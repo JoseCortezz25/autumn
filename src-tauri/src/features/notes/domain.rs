@@ -183,6 +183,50 @@ pub struct NoteGraph {
     pub links: Vec<NoteGraphLink>,
 }
 
+/// Westmost and eastmost real-world UTC offsets (UTC-12:00 .. UTC+14:00).
+pub const MIN_TZ_OFFSET_MINUTES: i32 = -720;
+pub const MAX_TZ_OFFSET_MINUTES: i32 = 840;
+
+/// Minutes east of UTC used to bucket `created_at` into the viewer's local days.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimezoneOffset(i32);
+
+impl TimezoneOffset {
+    pub fn parse(minutes: i32) -> Result<Self, AppError> {
+        if (MIN_TZ_OFFSET_MINUTES..=MAX_TZ_OFFSET_MINUTES).contains(&minutes) {
+            Ok(Self(minutes))
+        } else {
+            Err(AppError::validation(format!(
+                "The timezone offset must be between {MIN_TZ_OFFSET_MINUTES} and \
+                 {MAX_TZ_OFFSET_MINUTES} minutes."
+            )))
+        }
+    }
+
+    pub fn minutes(self) -> i32 {
+        self.0
+    }
+}
+
+/// Notes created on one local calendar day (`YYYY-MM-DD`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DailyNoteCount {
+    pub day: String,
+    pub count: i64,
+}
+
+/// Home-screen statistics. Deleted notes are gone from the table, so they are
+/// never counted; `daily_counts` covers the whole history (days with at least
+/// one note only, ascending) so streaks are not truncated by the heatmap window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteStats {
+    pub total_notes: i64,
+    pub total_groups: i64,
+    /// Distinct (source note, target key) references in the link index.
+    pub total_links: i64,
+    pub daily_counts: Vec<DailyNoteCount>,
+}
+
 /// Title typed in a link, validated for resolution.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkTarget(String);
@@ -213,6 +257,18 @@ impl LinkTarget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timezone_offset_is_bounded_to_real_offsets() {
+        assert_eq!(TimezoneOffset::parse(0).expect("utc").minutes(), 0);
+        assert_eq!(TimezoneOffset::parse(-300).expect("est").minutes(), -300);
+        assert_eq!(TimezoneOffset::parse(330).expect("ist").minutes(), 330);
+        assert!(TimezoneOffset::parse(MIN_TZ_OFFSET_MINUTES).is_ok());
+        assert!(TimezoneOffset::parse(MAX_TZ_OFFSET_MINUTES).is_ok());
+        assert!(TimezoneOffset::parse(MIN_TZ_OFFSET_MINUTES - 1).is_err());
+        assert!(TimezoneOffset::parse(MAX_TZ_OFFSET_MINUTES + 1).is_err());
+        assert!(TimezoneOffset::parse(i32::MAX).is_err());
+    }
 
     #[test]
     fn title_is_trimmed_bounded_and_defaulted() {

@@ -1,0 +1,25 @@
+.home-view {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: 48px 32px 9vh;
+}
+
+.home-view__hero {
+  position: relative;
+}
+
+/* Soft halo that keeps passing ripple glyphs from crossing the copy. */
+.home-view__hero::before {
+  position: absolute;
+  inset: -64px -110px;
+  z-index: -1;
+  background: radial-gradient(
+    closest-side,
+    var(--color-bg) 58%,
+    color-mix(in srgb, var(--color-bg) 0%, transparent)
+  );
+  content: '';
+  pointer-events: none;
+}

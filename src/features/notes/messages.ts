@@ -31,9 +31,6 @@ export const noteMessages = {
     confirm: 'Delete note'
   },
   workspace: {
-    emptyTitle: 'No note selected',
-    emptyDescription: 'Select a note from the sidebar or create a new one.',
-    emptyShortcut: (modifier: string) => `${modifier}N creates a note`,
     titleLabel: 'Note title',
     titlePlaceholder: 'Untitled',
     modeLabel: 'Editing mode',

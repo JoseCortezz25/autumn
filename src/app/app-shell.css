@@ -65,14 +65,6 @@
   background: var(--color-bg);
 }
 
-.app-shell__empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  padding: 24px;
-}
-
 .app-shell__toast {
   position: absolute;
   right: 20px;

@@ -65,6 +65,37 @@
   --graph-link-active: rgb(180 73 31 / 70%);
   --graph-label: #4a4640;
   --graph-halo: rgb(253 252 250 / 85%);
+
+  /* Home ripple (canvas reads these) and note heatmap. */
+  --home-ripple-drift: #a87414;
+  --home-ripple-trough: #3d6b78;
+  --heatmap-cell-edge: rgb(34 32 29 / 6%);
+}
+
+/*
+ * Theme-independent derivations: custom properties substitute `var()` on
+ * :root itself, so these follow whichever theme block set the base colours.
+ */
+:root {
+  --home-ripple-front: var(--color-accent);
+  --home-ripple-trail: var(--color-text-subtle);
+  --heatmap-level-0: color-mix(in srgb, var(--color-text) 7%, var(--color-bg));
+  --heatmap-level-1: color-mix(
+    in srgb,
+    var(--color-accent) 30%,
+    var(--color-bg)
+  );
+  --heatmap-level-2: color-mix(
+    in srgb,
+    var(--color-accent) 55%,
+    var(--color-bg)
+  );
+  --heatmap-level-3: color-mix(
+    in srgb,
+    var(--color-accent) 80%,
+    var(--color-bg)
+  );
+  --heatmap-level-4: var(--color-accent-strong);
 }
 
 :root[data-theme='dark'] {
@@ -115,6 +146,9 @@
   --graph-link-active: rgb(232 135 92 / 75%);
   --graph-label: #d6d2cb;
   --graph-halo: rgb(29 28 26 / 85%);
+  --home-ripple-drift: #e6b85c;
+  --home-ripple-trough: #6fa3b3;
+  --heatmap-cell-edge: rgb(235 232 227 / 5%);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -166,5 +200,8 @@
     --graph-link-active: rgb(232 135 92 / 75%);
     --graph-label: #d6d2cb;
     --graph-halo: rgb(29 28 26 / 85%);
+    --home-ripple-drift: #e6b85c;
+    --home-ripple-trough: #6fa3b3;
+    --heatmap-cell-edge: rgb(235 232 227 / 5%);
   }
 }

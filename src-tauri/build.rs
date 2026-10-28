@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "resolve_note_link",
     "get_backlinks",
     "get_note_graph",
+    "get_note_stats",
     "list_groups",
     "create_group",
     "rename_group",

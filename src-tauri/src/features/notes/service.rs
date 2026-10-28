@@ -1,8 +1,8 @@
 //! Note use cases, shared by UI commands and (future) MCP tools.
 
 use super::domain::{
-    Backlink, LinkTarget, MAX_SEARCH_RESULTS, MarkdownContent, Note, NoteGraph, NoteId,
-    NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery,
+    Backlink, LinkTarget, MAX_SEARCH_RESULTS, MarkdownContent, Note, NoteGraph, NoteId, NoteStats,
+    NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery, TimezoneOffset,
 };
 use super::ports::{
     CreateNoteOutcome, MoveNoteOutcome, NewNote, NoteRepository, UpdateNoteOutcome,
@@ -140,6 +140,15 @@ pub fn get_backlinks(
 /// Every note plus every distinct reference between notes (contract §9.5).
 pub fn get_note_graph(repository: &dyn NoteRepository) -> Result<NoteGraph, AppError> {
     repository.graph()
+}
+
+/// Home statistics; `tz_offset_minutes` is minutes east of UTC (viewer's zone).
+pub fn get_note_stats(
+    repository: &dyn NoteRepository,
+    tz_offset_minutes: i32,
+) -> Result<NoteStats, AppError> {
+    let offset = TimezoneOffset::parse(tz_offset_minutes)?;
+    repository.stats(offset)
 }
 
 #[cfg(test)]
@@ -625,5 +634,79 @@ mod tests {
             .map(|n| n.id)
             .collect();
         assert_eq!(ids, vec![first.id, second.id]);
+    }
+
+    fn set_created_at(db: &Database, note: &Note, created_at: i64) {
+        db.with_connection(|conn| {
+            conn.execute(
+                "UPDATE notes SET created_at = ?2 WHERE id = ?1",
+                rusqlite::params![note.id.as_str(), created_at],
+            )?;
+            Ok(())
+        })
+        .expect("set created_at");
+    }
+
+    #[test]
+    fn stats_bucket_by_local_day_and_skip_deleted_notes() {
+        let db = Arc::new(Database::open_in_memory().expect("db"));
+        let notes = SqliteNoteRepository::new(db.clone());
+        let groups = SqliteGroupRepository::new(db.clone());
+        group_service::create_group(&groups, "Work").expect("group");
+
+        // 2026-10-12T23:30:00Z and 2026-10-13T00:30:00Z.
+        let late = 1_791_847_800_000;
+        let early = late + 3_600_000;
+        let a = create_titled(&notes, "A", "[[B]] [[b]] [[Ghost]]");
+        let b = create_titled(&notes, "B", "[[A]]");
+        let c = create_titled(&notes, "C", "");
+        let d = create_titled(&notes, "D", "");
+        set_created_at(&db, &a, late);
+        set_created_at(&db, &b, early);
+        set_created_at(&db, &c, early + 60_000);
+        set_created_at(&db, &d, early);
+        delete_note(&notes, d.id.as_str()).expect("delete");
+
+        let utc = get_note_stats(&notes, 0).expect("utc");
+        assert_eq!(utc.total_notes, 3);
+        assert_eq!(utc.total_groups, 1);
+        // A→b (once, keys are normalized), A→ghost, B→a.
+        assert_eq!(utc.total_links, 3);
+        let days = |stats: &NoteStats| -> Vec<(String, i64)> {
+            stats
+                .daily_counts
+                .iter()
+                .map(|entry| (entry.day.clone(), entry.count))
+                .collect()
+        };
+        assert_eq!(
+            days(&utc),
+            vec![("2026-10-12".into(), 1), ("2026-10-13".into(), 2)]
+        );
+
+        // UTC-05:00: everything is still the 12th locally.
+        let new_york = get_note_stats(&notes, -300).expect("est");
+        assert_eq!(days(&new_york), vec![("2026-10-12".into(), 3)]);
+
+        // UTC+01:00: everything is already the 13th locally.
+        let paris = get_note_stats(&notes, 60).expect("cet");
+        assert_eq!(days(&paris), vec![("2026-10-13".into(), 3)]);
+    }
+
+    #[test]
+    fn stats_validate_the_offset_and_handle_an_empty_database() {
+        let (notes, _) = repositories();
+        let empty = get_note_stats(&notes, 0).expect("empty");
+        assert_eq!(
+            (empty.total_notes, empty.total_groups, empty.total_links),
+            (0, 0, 0)
+        );
+        assert!(empty.daily_counts.is_empty());
+        for invalid in [-721, 841, i32::MIN, i32::MAX] {
+            assert_eq!(
+                get_note_stats(&notes, invalid).expect_err("invalid").code,
+                ErrorCode::ValidationFailed
+            );
+        }
     }
 }

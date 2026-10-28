@@ -50,6 +50,7 @@ pub fn run() {
             notes::commands::resolve_note_link,
             notes::commands::get_backlinks,
             notes::commands::get_note_graph,
+            notes::commands::get_note_stats,
             groups::commands::list_groups,
             groups::commands::create_group,
             groups::commands::rename_group,

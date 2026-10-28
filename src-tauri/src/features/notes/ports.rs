@@ -1,8 +1,8 @@
 //! Persistence port for notes.
 
 use super::domain::{
-    Backlink, MarkdownContent, Note, NoteGraph, NoteId, NoteSummary, NoteTitle, NoteTitleEntry,
-    SearchQuery,
+    Backlink, MarkdownContent, Note, NoteGraph, NoteId, NoteStats, NoteSummary, NoteTitle,
+    NoteTitleEntry, SearchQuery, TimezoneOffset,
 };
 use crate::features::groups::domain::GroupId;
 use crate::ipc::error::AppError;
@@ -55,6 +55,8 @@ pub trait NoteRepository {
     /// Notes linking to `id`; `None` when the note does not exist.
     fn backlinks(&self, id: &NoteId) -> Result<Option<Vec<Backlink>>, AppError>;
     fn graph(&self) -> Result<NoteGraph, AppError>;
+    /// Totals plus notes created per local day, read in one snapshot.
+    fn stats(&self, offset: TimezoneOffset) -> Result<NoteStats, AppError>;
     fn move_to_group(
         &self,
         id: &NoteId,

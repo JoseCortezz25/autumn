@@ -142,6 +142,14 @@ export function formatBinding(
   return `${modifierLabel(isMac)}${binding.displayKey}`;
 }
 
+/** Primary binding as separate key caps (`['⌘', 'N']`, `['Ctrl', 'N']`). */
+export function shortcutKeyCaps(id: ShortcutId, isMac: boolean): string[] {
+  const [primary] = definitionOf(id).bindings;
+  return primary
+    ? [modifierLabel(isMac).replace(/\+$/, ''), primary.displayKey]
+    : [];
+}
+
 /** Primary binding, formatted for tooltips (`⌘B`, `Ctrl+B`). */
 export function shortcutLabel(id: ShortcutId, isMac: boolean): string {
   const [primary] = definitionOf(id).bindings;

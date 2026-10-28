@@ -1,6 +1,9 @@
 //! IPC contracts for notes (camelCase JSON).
 
-use super::domain::{Backlink, Note, NoteGraph, NoteGraphLink, NoteSummary, NoteTitleEntry};
+use super::domain::{
+    Backlink, DailyNoteCount, Note, NoteGraph, NoteGraphLink, NoteStats, NoteSummary,
+    NoteTitleEntry,
+};
 use crate::features::groups::domain::GroupId;
 use serde::{Deserialize, Serialize};
 
@@ -200,6 +203,55 @@ impl From<NoteGraph> for NoteGraphDto {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GetNoteStatsRequest {
+    /// Minutes east of UTC (`-new Date().getTimezoneOffset()` in the webview).
+    pub tz_offset_minutes: i32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyNoteCountDto {
+    /// Local calendar day, `YYYY-MM-DD`.
+    pub day: String,
+    pub count: i64,
+}
+
+impl From<DailyNoteCount> for DailyNoteCountDto {
+    fn from(entry: DailyNoteCount) -> Self {
+        Self {
+            day: entry.day,
+            count: entry.count,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteStatsDto {
+    pub total_notes: i64,
+    pub total_groups: i64,
+    pub total_links: i64,
+    /// Every day with at least one note created, ascending.
+    pub daily_counts: Vec<DailyNoteCountDto>,
+}
+
+impl From<NoteStats> for NoteStatsDto {
+    fn from(stats: NoteStats) -> Self {
+        Self {
+            total_notes: stats.total_notes,
+            total_groups: stats.total_groups,
+            total_links: stats.total_links,
+            daily_counts: stats
+                .daily_counts
+                .into_iter()
+                .map(DailyNoteCountDto::from)
+                .collect(),
+        }
+    }
+}
+
 /// Payload of the `notes-changed` event (an invalidation signal only).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -290,6 +342,43 @@ mod tests {
             serde_json::from_value(json!({ "noteId": "x" })).expect("parse");
         assert_eq!(request.note_id, "x");
         assert!(serde_json::from_value::<ResolveNoteLinkRequest>(json!({ "name": "x" })).is_err());
+    }
+
+    #[test]
+    fn stats_dtos_use_camel_case() {
+        let value = serde_json::to_value(NoteStatsDto::from(NoteStats {
+            total_notes: 3,
+            total_groups: 1,
+            total_links: 2,
+            daily_counts: vec![DailyNoteCount {
+                day: "2026-10-12".into(),
+                count: 3,
+            }],
+        }))
+        .expect("serialize");
+        assert_eq!(
+            value,
+            json!({
+                "totalNotes": 3,
+                "totalGroups": 1,
+                "totalLinks": 2,
+                "dailyCounts": [{ "day": "2026-10-12", "count": 3 }]
+            })
+        );
+        let request: GetNoteStatsRequest =
+            serde_json::from_value(json!({ "tzOffsetMinutes": -300 })).expect("parse");
+        assert_eq!(request.tz_offset_minutes, -300);
+        assert!(serde_json::from_value::<GetNoteStatsRequest>(json!({})).is_err());
+        assert!(
+            serde_json::from_value::<GetNoteStatsRequest>(json!({ "tzOffsetMinutes": 1.5 }))
+                .is_err()
+        );
+        assert!(
+            serde_json::from_value::<GetNoteStatsRequest>(
+                json!({ "tzOffsetMinutes": 0, "extra": true })
+            )
+            .is_err()
+        );
     }
 
     #[test]

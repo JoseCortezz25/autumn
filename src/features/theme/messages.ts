@@ -7,6 +7,12 @@ export const themeMessages = {
     open: (shortcut: string) => `Settings (${shortcut})`,
     title: 'Settings',
     done: 'Done',
+    sectionsLabel: 'Settings sections',
+    sections: {
+      general: 'General',
+      shortcuts: 'Shortcuts',
+      stats: 'Stats'
+    },
     editorModeLabel: 'Editing mode',
     editorModeToggle: 'Raw & live',
     editorModeLiveOnly: 'Live only',

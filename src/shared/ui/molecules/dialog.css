@@ -8,6 +8,10 @@
   box-shadow: var(--shadow-overlay);
 }
 
+.ui-dialog--wide {
+  width: min(860px, calc(100vw - 32px));
+}
+
 .ui-dialog::backdrop {
   background: var(--color-backdrop);
 }

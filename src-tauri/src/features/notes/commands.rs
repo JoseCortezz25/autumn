@@ -3,8 +3,9 @@
 use super::domain::NoteSummary;
 use super::dto::{
     BacklinkDto, CreateNoteRequest, DeleteNoteRequest, GetBacklinksRequest, GetNoteRequest,
-    MoveNoteToGroupRequest, NoteDto, NoteGraphDto, NoteSummaryDto, NoteTitleDto,
-    ResolveNoteLinkRequest, ResolveNoteLinkResponse, SearchNotesRequest, UpdateNoteRequest,
+    GetNoteStatsRequest, MoveNoteToGroupRequest, NoteDto, NoteGraphDto, NoteStatsDto,
+    NoteSummaryDto, NoteTitleDto, ResolveNoteLinkRequest, ResolveNoteLinkResponse,
+    SearchNotesRequest, UpdateNoteRequest,
 };
 use super::service::{self, CreateNoteInput, UpdateNoteInput};
 use crate::app_state::AppState;
@@ -146,4 +147,16 @@ pub async fn get_backlinks(
 pub async fn get_note_graph(state: State<'_, AppState>) -> Result<NoteGraphDto, AppErrorDto> {
     let repository = state.note_repository();
     run_blocking(move || service::get_note_graph(&repository).map(NoteGraphDto::from)).await
+}
+
+#[tauri::command]
+pub async fn get_note_stats(
+    state: State<'_, AppState>,
+    request: GetNoteStatsRequest,
+) -> Result<NoteStatsDto, AppErrorDto> {
+    let repository = state.note_repository();
+    run_blocking(move || {
+        service::get_note_stats(&repository, request.tz_offset_minutes).map(NoteStatsDto::from)
+    })
+    .await
 }

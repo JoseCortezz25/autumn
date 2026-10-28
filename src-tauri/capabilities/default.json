@@ -20,6 +20,7 @@
     "allow-resolve-note-link",
     "allow-get-backlinks",
     "allow-get-note-graph",
+    "allow-get-note-stats",
     "allow-list-groups",
     "allow-create-group",
     "allow-rename-group",

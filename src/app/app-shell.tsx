@@ -7,7 +7,11 @@ import { GRAPH_SCOPES } from '@/features/graph/model/graph-scope';
 import type { GraphScope } from '@/features/graph/model/graph-scope';
 import { NoteSidebar } from '@/features/notes/ui/organisms/note-sidebar';
 import { NoteWorkspace } from '@/features/notes/ui/organisms/note-workspace';
-import { EmptyState } from '@/features/notes/ui/molecules/empty-state';
+import { HomeView } from '@/features/home/ui/organisms/home-view';
+import { HomeHero } from '@/features/home/ui/molecules/home-hero';
+import { homeMessages } from '@/features/home/messages';
+import { formatToday } from '@/features/home/model/format-today';
+import { NoteStatsPanel } from '@/features/stats/ui/organisms/note-stats-panel';
 import {
   DEFAULT_EDITOR_MODE,
   toggleEditorMode
@@ -41,6 +45,7 @@ import {
   describeShortcuts,
   isMacPlatform,
   modifierLabel as formatModifier,
+  shortcutKeyCaps,
   shortcutLabel
 } from './app-shortcuts';
 import { useFlushPendingEdits } from './use-flush-pending-edits';
@@ -94,8 +99,8 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   >(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [mainView, setMainView] = useState<MainView>({ kind: 'editor' });
-  /** Bumped whenever notes may have changed, so the graph re-queries. */
-  const [graphRevision, setGraphRevision] = useState(0);
+  /** Bumped whenever notes or groups may have changed (graph, home stats). */
+  const [notesRevision, setNotesRevision] = useState(0);
 
   const isMac = isMacPlatform();
   const modifierLabel = formatModifier(isMac);
@@ -112,10 +117,14 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     selectedNoteId !== null && createdNoteId === selectedNoteId;
   const selectedMode = resolveEditorMode({ isLiveOnly, requestedMode });
 
+  function bumpNotesRevision() {
+    setNotesRevision(revision => revision + 1);
+  }
+
   function refreshAll() {
     void noteList.refresh();
     void groupList.refresh().catch(() => undefined);
-    setGraphRevision(revision => revision + 1);
+    bumpNotesRevision();
   }
 
   function openNote(noteId: string) {
@@ -130,7 +139,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       setCreatedNoteId(null);
       setSelectedNoteId(note.id);
       setMainView({ kind: 'editor' });
-      setGraphRevision(revision => revision + 1);
+      bumpNotesRevision();
       if (noteList.isSearching) {
         noteList.setQuery('');
       }
@@ -161,6 +170,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       setRevealNoteId(note.id);
       setSelectedNoteId(note.id);
       setMainView({ kind: 'editor' });
+      bumpNotesRevision();
       if (noteList.isSearching) {
         noteList.setQuery('');
       }
@@ -196,6 +206,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     }
     try {
       await noteList.remove(noteId);
+      bumpNotesRevision();
     } catch (error: unknown) {
       setErrorMessage(userFacingError(error));
       refreshAll();
@@ -215,6 +226,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         await groupList.rename(groupDialog.groupId, name);
       }
       setGroupDialog(null);
+      bumpNotesRevision();
     } catch (error: unknown) {
       setGroupDialogError(userFacingError(error));
     } finally {
@@ -231,6 +243,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     try {
       await groupList.remove(groupId);
       await noteList.refresh();
+      bumpNotesRevision();
     } catch (error: unknown) {
       setErrorMessage(userFacingError(error));
       refreshAll();
@@ -366,7 +379,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
             key={`${mainView.scope}-${selectedNoteId ?? 'none'}`}
             centerNoteId={selectedNoteId}
             initialScope={mainView.scope}
-            revision={graphRevision}
+            revision={notesRevision}
             closeShortcut={graphShortcut}
             onOpenNote={openNote}
             onCreateNote={title => void handleCreateNoteTitled(title)}
@@ -385,7 +398,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
             onModeChange={setRequestedMode}
             onSaved={() => {
               void noteList.refresh();
-              setGraphRevision(revision => revision + 1);
+              bumpNotesRevision();
             }}
             onOpenWikilink={target =>
               void wikilinkNavigation.openWikilink(target)
@@ -400,15 +413,17 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
             }
           />
         ) : (
-          <div className="app-shell__empty">
-            <EmptyState
-              title={noteMessages.workspace.emptyTitle}
-              description={noteMessages.workspace.emptyDescription}
-              hint={noteMessages.workspace.emptyShortcut(modifierLabel)}
+          <HomeView>
+            <HomeHero
+              eyebrow={formatToday(new Date())}
+              title={homeMessages.title}
+              description={homeMessages.description}
               actionLabel={noteMessages.sidebar.newNote}
+              shortcutPrefix={homeMessages.shortcutPrefix}
+              shortcutKeys={shortcutKeyCaps(SHORTCUT_IDS.newNote, isMac)}
               onAction={handleNewNote}
             />
-          </div>
+          </HomeView>
         )}
 
         {notesExport.notice ? (
@@ -463,6 +478,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         isExporting={notesExport.isExporting}
         onExportAll={notesExport.exportAll}
         shortcuts={describeShortcuts(isMac)}
+        statsPanel={<NoteStatsPanel revision={notesRevision} />}
         onClose={() => setIsSettingsOpen(false)}
       />
 

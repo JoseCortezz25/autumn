@@ -1,0 +1,120 @@
+.note-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  animation: note-stats-in 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.note-stats__headline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.note-stats__total {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+}
+
+.note-stats__number {
+  color: var(--color-text);
+  font-size: 40px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+
+.note-stats__number-label {
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.note-stats__lede {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 12.5px;
+}
+
+.note-stats__facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.note-stats__fact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 0 12px 14px;
+}
+
+.note-stats__fact:first-child {
+  padding-left: 0;
+}
+
+.note-stats__fact + .note-stats__fact {
+  border-left: 1px solid var(--color-border);
+}
+
+.note-stats__fact dt {
+  overflow: hidden;
+  color: var(--color-text-subtle);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-stats__fact dd {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.note-stats__unit {
+  margin-left: 4px;
+  color: var(--color-text-subtle);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.note-stats__activity {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.note-stats__section-title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.note-stats__status {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 12.5px;
+}
+
+@keyframes note-stats-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-stats {
+    animation: none;
+  }
+}

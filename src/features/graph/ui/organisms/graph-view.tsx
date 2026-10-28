@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNoteGraph } from '../../hooks/use-note-graph';
 import { useGraphTheme } from '../../hooks/use-graph-theme';
-import { usePrefersReducedMotion } from '../../hooks/use-prefers-reduced-motion';
+import { usePrefersReducedMotion } from '@/shared/hooks/use-prefers-reduced-motion';
 import {
   EMPTY_GRAPH,
   GRAPH_NODE_KINDS,

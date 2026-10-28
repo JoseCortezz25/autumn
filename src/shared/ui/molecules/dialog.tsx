@@ -11,6 +11,8 @@ export interface DialogProps {
   children?: ReactNode;
   /** Footer buttons; a `type="submit"` button triggers `onSubmit`. */
   actions: ReactNode;
+  /** `wide` for dialogs with navigation (e.g. settings sections). */
+  size?: 'default' | 'wide';
   onClose: () => void;
   onSubmit?: () => void;
 }
@@ -22,6 +24,7 @@ export function Dialog({
   description,
   children,
   actions,
+  size = 'default',
   onClose,
   onSubmit
 }: DialogProps) {
@@ -49,7 +52,7 @@ export function Dialog({
   return (
     <dialog
       ref={dialogRef}
-      className="ui-dialog"
+      className={size === 'wide' ? 'ui-dialog ui-dialog--wide' : 'ui-dialog'}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={event => {

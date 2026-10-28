@@ -5,6 +5,7 @@ import {
   ariaKeyShortcuts,
   describeShortcuts,
   matchShortcut,
+  shortcutKeyCaps,
   shortcutLabel
 } from './app-shortcuts';
 import type { ShortcutKeyEvent } from './app-shortcuts';
@@ -117,5 +118,12 @@ describe('shortcut labels', () => {
     expect(
       help.find(entry => entry.id === SHORTCUT_IDS.toggleSidebar)?.keys
     ).toEqual(['⌘B', '⌘\\']);
+  });
+});
+
+describe('shortcutKeyCaps', () => {
+  it('splits the primary binding into key caps per platform', () => {
+    expect(shortcutKeyCaps(SHORTCUT_IDS.newNote, MAC)).toEqual(['⌘', 'N']);
+    expect(shortcutKeyCaps(SHORTCUT_IDS.newNote, OTHER)).toEqual(['Ctrl', 'N']);
   });
 });

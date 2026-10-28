@@ -1,5 +1,8 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { Button } from '@/shared/ui/atoms/button';
+import { Icon } from '@/shared/ui/atoms/icon';
+import type { IconName } from '@/shared/ui/atoms/icon';
 import { Dialog } from '@/shared/ui/molecules/dialog';
 import { SegmentedControl } from '@/shared/ui/molecules/segmented-control';
 import type { SegmentedOption } from '@/shared/ui/molecules/segmented-control';
@@ -24,6 +27,15 @@ const EDITOR_MODE_OPTIONS: ReadonlyArray<SegmentedOption<EditorModeSetting>> = [
   }
 ];
 
+const SECTIONS = ['general', 'shortcuts', 'stats'] as const;
+type SettingsSection = (typeof SECTIONS)[number];
+
+const SECTION_ICONS: Record<SettingsSection, IconName> = {
+  general: 'settings',
+  shortcuts: 'keyboard',
+  stats: 'chart'
+};
+
 /** One row of the keyboard shortcut help (copy and keys come from the caller). */
 export interface ShortcutHelpItem {
   id: string;
@@ -39,6 +51,8 @@ export interface SettingsDialogProps {
   isExporting: boolean;
   onExportAll: () => void;
   shortcuts: ReadonlyArray<ShortcutHelpItem>;
+  /** Content of the Stats section; mounted only while that tab is shown. */
+  statsPanel: ReactNode;
   onClose: () => void;
 }
 
@@ -49,21 +63,34 @@ export function SettingsDialog({
   isExporting,
   onExportAll,
   shortcuts,
+  statsPanel,
   onClose
 }: SettingsDialogProps) {
   const shortcutsLabelId = useId();
-  return (
-    <Dialog
-      isOpen={isOpen}
-      title={messages.title}
-      actions={
-        <Button type="submit" variant="primary">
-          {messages.done}
-        </Button>
-      }
-      onClose={onClose}
-      onSubmit={onClose}
-    >
+  const tabsId = useId();
+  const [section, setSection] = useState<SettingsSection>('general');
+  const tabId = (value: SettingsSection) => `${tabsId}-tab-${value}`;
+  const panelId = (value: SettingsSection) => `${tabsId}-panel-${value}`;
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const step =
+      event.key === 'ArrowDown' || event.key === 'ArrowRight'
+        ? 1
+        : event.key === 'ArrowUp' || event.key === 'ArrowLeft'
+          ? -1
+          : 0;
+    if (step === 0) {
+      return;
+    }
+    event.preventDefault();
+    const index = SECTIONS.indexOf(section);
+    const next = SECTIONS[(index + step + SECTIONS.length) % SECTIONS.length];
+    setSection(next);
+    document.getElementById(tabId(next))?.focus();
+  }
+
+  const general = (
+    <>
       <div className="settings-dialog__field">
         <span className="settings-dialog__label">
           {messages.editorModeLabel}
@@ -94,32 +121,95 @@ export function SettingsDialog({
           {messages.exportAllDescription}
         </p>
       </div>
-      <div className="settings-dialog__field">
-        <span className="settings-dialog__label" id={shortcutsLabelId}>
-          {sharedMessages.shortcuts.title}
-        </span>
-        <dl
-          className="settings-dialog__shortcuts"
-          aria-labelledby={shortcutsLabelId}
+    </>
+  );
+
+  const shortcutsPanel = (
+    <div className="settings-dialog__field settings-dialog__field--flush">
+      <span className="settings-dialog__label" id={shortcutsLabelId}>
+        {sharedMessages.shortcuts.title}
+      </span>
+      <dl
+        className="settings-dialog__shortcuts"
+        aria-labelledby={shortcutsLabelId}
+      >
+        {shortcuts.map(shortcut => (
+          <div key={shortcut.id} className="settings-dialog__shortcut">
+            <dt>{shortcut.label}</dt>
+            <dd>
+              {shortcut.keys.map((key, index) => (
+                <span key={key} className="settings-dialog__keys">
+                  {index > 0 ? (
+                    <span className="settings-dialog__or">
+                      {sharedMessages.shortcuts.alternativeSeparator}
+                    </span>
+                  ) : null}
+                  <kbd className="settings-dialog__kbd">{key}</kbd>
+                </span>
+              ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+
+  return (
+    <Dialog
+      isOpen={isOpen}
+      title={messages.title}
+      size="wide"
+      actions={
+        <Button type="submit" variant="primary">
+          {messages.done}
+        </Button>
+      }
+      onClose={onClose}
+      onSubmit={onClose}
+    >
+      <div className="settings-dialog__layout">
+        <div
+          className="settings-dialog__nav"
+          role="tablist"
+          aria-label={messages.sectionsLabel}
+          aria-orientation="vertical"
+          onKeyDown={handleTabKeyDown}
         >
-          {shortcuts.map(shortcut => (
-            <div key={shortcut.id} className="settings-dialog__shortcut">
-              <dt>{shortcut.label}</dt>
-              <dd>
-                {shortcut.keys.map((key, index) => (
-                  <span key={key} className="settings-dialog__keys">
-                    {index > 0 ? (
-                      <span className="settings-dialog__or">
-                        {sharedMessages.shortcuts.alternativeSeparator}
-                      </span>
-                    ) : null}
-                    <kbd className="settings-dialog__kbd">{key}</kbd>
-                  </span>
-                ))}
-              </dd>
-            </div>
-          ))}
-        </dl>
+          {SECTIONS.map(value => {
+            const isSelected = value === section;
+            return (
+              <button
+                key={value}
+                id={tabId(value)}
+                type="button"
+                role="tab"
+                className="settings-dialog__tab"
+                aria-selected={isSelected}
+                aria-controls={panelId(value)}
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => setSection(value)}
+              >
+                <Icon name={SECTION_ICONS[value]} size={15} />
+                <span>{messages.sections[value]}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div
+          className="settings-dialog__panel"
+          id={panelId(section)}
+          role="tabpanel"
+          aria-labelledby={tabId(section)}
+        >
+          <h3 className="settings-dialog__panel-title">
+            {messages.sections[section]}
+          </h3>
+          {section === 'general'
+            ? general
+            : section === 'shortcuts'
+              ? shortcutsPanel
+              : statsPanel}
+        </div>
       </div>
     </Dialog>
   );

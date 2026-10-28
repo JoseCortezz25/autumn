@@ -2,8 +2,9 @@
 
 use crate::features::groups::domain::GroupId;
 use crate::features::notes::domain::{
-    Backlink, MAX_NOTE_CONTENT_BYTES, MarkdownContent, Note, NoteGraph, NoteGraphLink, NoteId,
-    NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery,
+    Backlink, DailyNoteCount, MAX_NOTE_CONTENT_BYTES, MarkdownContent, Note, NoteGraph,
+    NoteGraphLink, NoteId, NoteStats, NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery,
+    TimezoneOffset,
 };
 use crate::features::notes::links::{
     extract_links, indexed_links, is_linkable_title, normalize_link_key, rewrite_links,
@@ -435,6 +436,41 @@ impl NoteRepository for SqliteNoteRepository {
             Ok(links)
         })?;
         Ok(NoteGraph { notes, links })
+    }
+
+    fn stats(&self, offset: TimezoneOffset) -> Result<NoteStats, AppError> {
+        self.database.with_connection(|conn| {
+            // A read transaction keeps the totals and the day counts consistent.
+            let tx = conn.transaction()?;
+            let count = |sql: &str| tx.query_row(sql, [], |row| row.get::<_, i64>(0));
+            let total_notes = count("SELECT COUNT(*) FROM notes")?;
+            let total_groups = count("SELECT COUNT(*) FROM groups")?;
+            let total_links = count(
+                "SELECT COUNT(*) FROM (SELECT DISTINCT source_note_id, target_key FROM note_links)",
+            )?;
+            // `created_at` is Unix ms; shifting by the offset before `date()`
+            // yields the viewer's local calendar day.
+            let daily_counts = {
+                let mut statement = tx.prepare(
+                    "SELECT date((created_at + ?1 * 60000) / 1000, 'unixepoch') AS day, COUNT(*) \
+                     FROM notes GROUP BY day ORDER BY day ASC",
+                )?;
+                let rows = statement.query_map(params![offset.minutes()], |row| {
+                    Ok(DailyNoteCount {
+                        day: row.get(0)?,
+                        count: row.get(1)?,
+                    })
+                })?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            tx.commit()?;
+            Ok(NoteStats {
+                total_notes,
+                total_groups,
+                total_links,
+                daily_counts,
+            })
+        })
     }
 
     fn move_to_group(
