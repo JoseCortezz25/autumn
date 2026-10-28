@@ -1,0 +1,22 @@
+.note-title-input {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.note-title-input::placeholder {
+  color: var(--color-text-subtle);
+}
+
+.note-title-input:focus-visible {
+  outline: none;
+  box-shadow: 0 2px 0 0 var(--color-focus);
+}

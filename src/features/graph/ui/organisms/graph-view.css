@@ -1,0 +1,132 @@
+.graph-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background:
+    radial-gradient(
+      circle at 50% 45%,
+      color-mix(in srgb, var(--color-accent) 4%, transparent),
+      transparent 65%
+    ),
+    var(--color-bg);
+}
+
+.graph-view__toolbar {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  left: 14px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+/* Leave room for the sidebar reveal button when the sidebar is collapsed. */
+.app-shell--sidebar-collapsed .graph-view__toolbar {
+  left: 56px;
+}
+
+.graph-view__group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 3px 8px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.graph-view__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.graph-view__title > svg {
+  color: var(--color-accent);
+}
+
+.graph-view__search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.graph-view__search-icon {
+  position: absolute;
+  left: 9px;
+  color: var(--color-text-subtle);
+  pointer-events: none;
+}
+
+.graph-view .graph-view__search-input {
+  width: 160px;
+  height: 26px;
+  padding-left: 28px;
+  font-size: 12.5px;
+}
+
+.graph-view__stage {
+  flex: 1;
+  min-height: 0;
+}
+
+.graph-view__message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 13px;
+}
+
+.graph-view__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  padding: 24px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.graph-view__empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 4px;
+  border-radius: var(--radius-lg);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.graph-view__empty h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.graph-view__empty p {
+  max-width: 340px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}

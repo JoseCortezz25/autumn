@@ -1,0 +1,51 @@
+import { isErrorCode } from '@/shared/ipc/contracts';
+import type { ErrorCode } from '@/shared/ipc/contracts';
+
+export const sharedMessages = {
+  appName: 'Notacion',
+  actions: {
+    save: 'Save',
+    cancel: 'Cancel',
+    delete: 'Delete',
+    rename: 'Rename',
+    create: 'Create',
+    close: 'Close',
+    dismiss: 'Dismiss',
+    moreActions: 'More actions'
+  },
+  chrome: {
+    hideSidebar: (shortcut: string) => `Hide sidebar (${shortcut})`,
+    showSidebar: (shortcut: string) => `Show sidebar (${shortcut})`,
+    openGraph: (shortcut: string) => `Graph view (${shortcut})`
+  },
+  shortcuts: {
+    title: 'Keyboard shortcuts',
+    alternativeSeparator: 'or',
+    actions: {
+      newNote: 'New note (in the open note’s group)',
+      toggleEditorMode: 'Switch raw / live editing',
+      focusSearch: 'Search notes',
+      toggleSidebar: 'Show or hide the sidebar',
+      toggleGraph: 'Graph view',
+      openSettings: 'Settings'
+    }
+  },
+  errors: {
+    validation_failed: 'The request contains invalid data.',
+    not_found: 'The requested item no longer exists.',
+    conflict: 'This item was changed elsewhere.',
+    permission_denied: 'This operation is not permitted.',
+    storage_error: 'The change could not be saved. Please try again.',
+    internal_error: 'An unexpected internal error occurred.'
+  } satisfies Record<ErrorCode, string>
+} as const;
+
+export function getSharedMessages() {
+  return sharedMessages;
+}
+
+export function getSharedErrorMessage(code: string): string {
+  return isErrorCode(code)
+    ? sharedMessages.errors[code]
+    : sharedMessages.errors.internal_error;
+}

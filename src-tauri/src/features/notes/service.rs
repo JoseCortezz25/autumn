@@ -1,0 +1,712 @@
+//! Note use cases, shared by UI commands and (future) MCP tools.
+
+use super::domain::{
+    Backlink, LinkTarget, MAX_SEARCH_RESULTS, MarkdownContent, Note, NoteGraph, NoteId, NoteStats,
+    NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery, TimezoneOffset,
+};
+use super::ports::{
+    CreateNoteOutcome, MoveNoteOutcome, NewNote, NoteRepository, UpdateNoteOutcome,
+};
+use crate::features::groups::domain::GroupId;
+use crate::ipc::error::AppError;
+use crate::persistence::now_millis;
+
+pub struct CreateNoteInput<'a> {
+    pub title: Option<&'a str>,
+    pub content: Option<String>,
+    pub group_id: Option<&'a str>,
+}
+
+pub struct UpdateNoteInput<'a> {
+    pub note_id: &'a str,
+    pub title: &'a str,
+    pub content: String,
+    pub expected_version: i64,
+}
+
+fn note_not_found() -> AppError {
+    AppError::not_found("The note does not exist.")
+}
+
+fn group_not_found() -> AppError {
+    AppError::not_found("The group does not exist.")
+}
+
+fn parse_optional_group(raw: Option<&str>) -> Result<Option<GroupId>, AppError> {
+    raw.map(GroupId::parse).transpose()
+}
+
+pub fn list_notes(repository: &dyn NoteRepository) -> Result<Vec<NoteSummary>, AppError> {
+    repository.list()
+}
+
+pub fn search_notes(
+    repository: &dyn NoteRepository,
+    query: &str,
+) -> Result<Vec<NoteSummary>, AppError> {
+    let query = SearchQuery::parse(query)?;
+    if query.is_empty() {
+        return repository.list();
+    }
+    repository.search(&query, MAX_SEARCH_RESULTS)
+}
+
+pub fn get_note(repository: &dyn NoteRepository, note_id: &str) -> Result<Note, AppError> {
+    let id = NoteId::parse(note_id)?;
+    repository.get(&id)?.ok_or_else(note_not_found)
+}
+
+pub fn create_note(
+    repository: &dyn NoteRepository,
+    input: CreateNoteInput<'_>,
+) -> Result<Note, AppError> {
+    let new_note = NewNote {
+        title: NoteTitle::parse_or_default(input.title)?,
+        content: MarkdownContent::parse(input.content.unwrap_or_default())?,
+        group_id: parse_optional_group(input.group_id)?,
+        now: now_millis(),
+    };
+    match repository.create(new_note)? {
+        CreateNoteOutcome::Created(note) => Ok(note),
+        CreateNoteOutcome::GroupNotFound => Err(group_not_found()),
+    }
+}
+
+pub fn update_note(
+    repository: &dyn NoteRepository,
+    input: UpdateNoteInput<'_>,
+) -> Result<Note, AppError> {
+    let id = NoteId::parse(input.note_id)?;
+    let title = NoteTitle::parse(input.title)?;
+    let content = MarkdownContent::parse(input.content)?;
+    if input.expected_version < 1 {
+        return Err(AppError::validation("The expected version is not valid."));
+    }
+    match repository.update(&id, &title, &content, input.expected_version, now_millis())? {
+        UpdateNoteOutcome::Updated(note) => Ok(note),
+        UpdateNoteOutcome::NotFound => Err(note_not_found()),
+        UpdateNoteOutcome::VersionMismatch => Err(AppError::conflict(
+            "The note was changed elsewhere. Reload it before saving again.",
+        )),
+    }
+}
+
+pub fn delete_note(repository: &dyn NoteRepository, note_id: &str) -> Result<(), AppError> {
+    let id = NoteId::parse(note_id)?;
+    if repository.delete(&id)? {
+        Ok(())
+    } else {
+        Err(note_not_found())
+    }
+}
+
+pub fn move_note_to_group(
+    repository: &dyn NoteRepository,
+    note_id: &str,
+    group_id: Option<&str>,
+) -> Result<Note, AppError> {
+    let id = NoteId::parse(note_id)?;
+    let group_id = parse_optional_group(group_id)?;
+    match repository.move_to_group(&id, group_id.as_ref(), now_millis())? {
+        MoveNoteOutcome::Moved(note) => Ok(note),
+        MoveNoteOutcome::NoteNotFound => Err(note_not_found()),
+        MoveNoteOutcome::GroupNotFound => Err(group_not_found()),
+    }
+}
+
+/// Titles of every note (oldest first) for link autocomplete and resolution.
+pub fn list_note_titles(repository: &dyn NoteRepository) -> Result<Vec<NoteTitleEntry>, AppError> {
+    repository.list_titles()
+}
+
+/// Note a `[[title]]` link opens, if any (contract §9.2).
+pub fn resolve_note_link(
+    repository: &dyn NoteRepository,
+    title: &str,
+) -> Result<Option<NoteId>, AppError> {
+    let target = LinkTarget::parse(title)?;
+    repository.resolve_key(&target.key())
+}
+
+/// Notes that link to `note_id`, newest updated first (contract §9.5).
+pub fn get_backlinks(
+    repository: &dyn NoteRepository,
+    note_id: &str,
+) -> Result<Vec<Backlink>, AppError> {
+    let id = NoteId::parse(note_id)?;
+    repository.backlinks(&id)?.ok_or_else(note_not_found)
+}
+
+/// Every note plus every distinct reference between notes (contract §9.5).
+pub fn get_note_graph(repository: &dyn NoteRepository) -> Result<NoteGraph, AppError> {
+    repository.graph()
+}
+
+/// Home statistics; `tz_offset_minutes` is minutes east of UTC (viewer's zone).
+pub fn get_note_stats(
+    repository: &dyn NoteRepository,
+    tz_offset_minutes: i32,
+) -> Result<NoteStats, AppError> {
+    let offset = TimezoneOffset::parse(tz_offset_minutes)?;
+    repository.stats(offset)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::groups::adapters::sqlite::SqliteGroupRepository;
+    use crate::features::groups::service as group_service;
+    use crate::features::notes::adapters::sqlite::SqliteNoteRepository;
+    use crate::features::notes::domain::{DEFAULT_NOTE_TITLE, MAX_NOTE_CONTENT_BYTES};
+    use crate::ipc::error::ErrorCode;
+    use crate::persistence::Database;
+    use std::sync::Arc;
+
+    fn repositories() -> (SqliteNoteRepository, SqliteGroupRepository) {
+        let db = Arc::new(Database::open_in_memory().expect("db"));
+        (
+            SqliteNoteRepository::new(db.clone()),
+            SqliteGroupRepository::new(db),
+        )
+    }
+
+    fn create_empty(repo: &SqliteNoteRepository) -> Note {
+        create_note(
+            repo,
+            CreateNoteInput {
+                title: None,
+                content: None,
+                group_id: None,
+            },
+        )
+        .expect("create")
+    }
+
+    #[test]
+    fn create_defaults_title_and_starts_at_version_one() {
+        let (notes, _) = repositories();
+        let note = create_empty(&notes);
+        assert_eq!(note.title, DEFAULT_NOTE_TITLE);
+        assert_eq!(note.content, "");
+        assert_eq!(note.version, 1);
+        assert_eq!(get_note(&notes, note.id.as_str()).expect("get"), note);
+    }
+
+    #[test]
+    fn create_rejects_unknown_group_and_oversized_content() {
+        let (notes, _) = repositories();
+        let missing = GroupId::generate();
+        let error = create_note(
+            &notes,
+            CreateNoteInput {
+                title: Some("A"),
+                content: None,
+                group_id: Some(missing.as_str()),
+            },
+        )
+        .expect_err("missing group");
+        assert_eq!(error.code, ErrorCode::NotFound);
+
+        let error = create_note(
+            &notes,
+            CreateNoteInput {
+                title: Some("A"),
+                content: Some("x".repeat(MAX_NOTE_CONTENT_BYTES + 1)),
+                group_id: None,
+            },
+        )
+        .expect_err("too big");
+        assert_eq!(error.code, ErrorCode::ValidationFailed);
+    }
+
+    #[test]
+    fn update_bumps_version_and_detects_conflicts() {
+        let (notes, _) = repositories();
+        let note = create_empty(&notes);
+        let updated = update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: note.id.as_str(),
+                title: "  Shopping ",
+                content: "- milk".into(),
+                expected_version: 1,
+            },
+        )
+        .expect("update");
+        assert_eq!(updated.version, 2);
+        assert_eq!(updated.title, "Shopping");
+
+        let stale = update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: note.id.as_str(),
+                title: "Other",
+                content: "stale".into(),
+                expected_version: 1,
+            },
+        )
+        .expect_err("stale write");
+        assert_eq!(stale.code, ErrorCode::Conflict);
+        assert_eq!(
+            get_note(&notes, note.id.as_str()).expect("get").content,
+            "- milk"
+        );
+    }
+
+    #[test]
+    fn update_validates_title_and_existence() {
+        let (notes, _) = repositories();
+        let note = create_empty(&notes);
+        let blank = update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: note.id.as_str(),
+                title: "   ",
+                content: String::new(),
+                expected_version: 1,
+            },
+        )
+        .expect_err("blank title");
+        assert_eq!(blank.code, ErrorCode::ValidationFailed);
+
+        let missing = NoteId::generate();
+        let error = update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: missing.as_str(),
+                title: "A",
+                content: String::new(),
+                expected_version: 1,
+            },
+        )
+        .expect_err("missing");
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn delete_removes_note_and_reports_missing() {
+        let (notes, _) = repositories();
+        let note = create_empty(&notes);
+        delete_note(&notes, note.id.as_str()).expect("delete");
+        assert_eq!(
+            get_note(&notes, note.id.as_str()).expect_err("gone").code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            delete_note(&notes, note.id.as_str())
+                .expect_err("again")
+                .code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            get_note(&notes, "../etc/passwd").expect_err("invalid").code,
+            ErrorCode::ValidationFailed
+        );
+    }
+
+    #[test]
+    fn move_to_group_keeps_version_and_deleting_group_ungroups_notes() {
+        let (notes, groups) = repositories();
+        let group = group_service::create_group(&groups, "Work").expect("group");
+        let note = create_empty(&notes);
+        let moved =
+            move_note_to_group(&notes, note.id.as_str(), Some(group.id.as_str())).expect("move");
+        assert_eq!(moved.group_id.as_ref(), Some(&group.id));
+        assert_eq!(moved.version, note.version);
+
+        let missing = GroupId::generate();
+        assert_eq!(
+            move_note_to_group(&notes, note.id.as_str(), Some(missing.as_str()))
+                .expect_err("missing group")
+                .code,
+            ErrorCode::NotFound
+        );
+
+        group_service::delete_group(&groups, group.id.as_str()).expect("delete group");
+        assert_eq!(
+            get_note(&notes, note.id.as_str()).expect("get").group_id,
+            None
+        );
+    }
+
+    #[test]
+    fn search_matches_title_or_content_with_literal_wildcards() {
+        let (notes, _) = repositories();
+        for (title, content) in [("Groceries", "milk"), ("Plan", "100% done"), ("Other", "x")] {
+            create_note(
+                &notes,
+                CreateNoteInput {
+                    title: Some(title),
+                    content: Some(content.into()),
+                    group_id: None,
+                },
+            )
+            .expect("create");
+        }
+        let titles = |query: &str| -> Vec<String> {
+            search_notes(&notes, query)
+                .expect("search")
+                .into_iter()
+                .map(|n| n.title)
+                .collect()
+        };
+        assert_eq!(titles("grocer"), vec!["Groceries"]);
+        assert_eq!(titles("MILK"), vec!["Groceries"]);
+        assert_eq!(titles("0%"), vec!["Plan"]);
+        assert_eq!(titles("%"), vec!["Plan"]);
+        assert_eq!(titles("   ").len(), 3);
+    }
+
+    fn create_titled(repo: &SqliteNoteRepository, title: &str, content: &str) -> Note {
+        create_note(
+            repo,
+            CreateNoteInput {
+                title: Some(title),
+                content: Some(content.into()),
+                group_id: None,
+            },
+        )
+        .expect("create")
+    }
+
+    fn rename(repo: &SqliteNoteRepository, note: &Note, title: &str) -> Note {
+        update_note(
+            repo,
+            UpdateNoteInput {
+                note_id: note.id.as_str(),
+                title,
+                content: note.content.clone(),
+                expected_version: note.version,
+            },
+        )
+        .expect("rename")
+    }
+
+    fn reload(repo: &SqliteNoteRepository, note: &Note) -> Note {
+        get_note(repo, note.id.as_str()).expect("get")
+    }
+
+    fn tick() {
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+
+    #[test]
+    fn rename_rewrites_resolved_links_in_other_notes_only() {
+        let (notes, _) = repositories();
+        let target = create_titled(&notes, "Project", "self [[Project]]");
+        tick();
+        let linking = create_titled(
+            &notes,
+            "Daily",
+            "See [[project|the plan]] and [[Project]] but `[[Project]]` stays.",
+        );
+        let unrelated = create_titled(&notes, "Other", "[[Elsewhere]]");
+
+        let renamed = rename(&notes, &target, "Roadmap 2025");
+        assert_eq!(renamed.version, 2);
+
+        let linking_after = reload(&notes, &linking);
+        assert_eq!(
+            linking_after.content,
+            "See [[Roadmap 2025|the plan]] and [[Roadmap 2025]] but `[[Project]]` stays."
+        );
+        assert_eq!(linking_after.version, linking.version + 1);
+        assert!(linking_after.updated_at >= renamed.updated_at);
+        // The renamed note's own content is never rewritten by the server.
+        assert_eq!(reload(&notes, &target).content, "self [[Project]]");
+        assert_eq!(reload(&notes, &unrelated), unrelated);
+
+        // The index follows: the backlink is found under the new title.
+        let backlinks = get_backlinks(&notes, target.id.as_str()).expect("backlinks");
+        assert_eq!(backlinks.len(), 1);
+        assert_eq!(backlinks[0].source.id, linking.id);
+        assert_eq!(backlinks[0].link_count, 2);
+
+        // A stale editor of the rewritten note now gets the normal conflict.
+        let stale = update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: linking.id.as_str(),
+                title: "Daily",
+                content: "stale".into(),
+                expected_version: linking.version,
+            },
+        )
+        .expect_err("stale");
+        assert_eq!(stale.code, ErrorCode::Conflict);
+    }
+
+    #[test]
+    fn rename_skips_links_resolving_to_another_note() {
+        let (notes, _) = repositories();
+        let older = create_titled(&notes, "Ideas", "");
+        tick();
+        let newer = create_titled(&notes, "ideas", "");
+        tick();
+        let linking = create_titled(&notes, "Links", "[[Ideas]]");
+
+        // `[[Ideas]]` resolves to the older note, so renaming the newer one
+        // must not touch it.
+        rename(&notes, &newer, "Brainstorm");
+        assert_eq!(reload(&notes, &linking), linking);
+        assert_eq!(
+            resolve_note_link(&notes, " IDEAS ").expect("resolve"),
+            Some(older.id.clone())
+        );
+
+        // Renaming into a key that an older note owns would hand the links
+        // over to that note: nothing is rewritten.
+        let other = create_titled(&notes, "Draft", "");
+        tick();
+        let linking_draft = create_titled(&notes, "More", "[[Draft]]");
+        rename(&notes, &other, "Ideas");
+        assert_eq!(reload(&notes, &linking_draft), linking_draft);
+
+        // Case-only renames keep the key and rewrite nothing.
+        let solo = create_titled(&notes, "Solo", "");
+        let linking_solo = create_titled(&notes, "Ref", "[[Solo]]");
+        rename(&notes, &solo, "SOLO");
+        assert_eq!(reload(&notes, &linking_solo), linking_solo);
+
+        // Titles with link syntax can never be targets.
+        let piped = create_titled(&notes, "Piped", "");
+        let linking_piped = create_titled(&notes, "Ref 2", "[[Piped]]");
+        rename(&notes, &piped, "A|B");
+        assert_eq!(reload(&notes, &linking_piped), linking_piped);
+    }
+
+    #[test]
+    fn rename_rolls_back_entirely_when_the_update_fails() {
+        let (notes, _) = repositories();
+        let target = create_titled(&notes, "Alpha", "");
+        let linking = create_titled(&notes, "Beta", "[[Alpha]]");
+        let error = update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: target.id.as_str(),
+                title: "Gamma",
+                content: String::new(),
+                expected_version: 99,
+            },
+        )
+        .expect_err("conflict");
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(reload(&notes, &linking), linking);
+        assert_eq!(reload(&notes, &target), target);
+    }
+
+    #[test]
+    fn backlinks_and_graph_resolve_at_query_time() {
+        let (notes, _) = repositories();
+        let alpha = create_titled(&notes, "Alpha", "[[Beta]] [[Ghost|boo]] [[Alpha]] [[beta]]");
+        tick();
+        let beta = create_titled(&notes, "Beta", "Back to [[alpha]].");
+        tick();
+        let lonely = create_titled(&notes, "Lonely", "");
+
+        let backlinks = get_backlinks(&notes, beta.id.as_str()).expect("backlinks");
+        assert_eq!(backlinks.len(), 1);
+        assert_eq!(backlinks[0].source.id, alpha.id);
+        assert_eq!(backlinks[0].link_count, 2);
+        assert!(backlinks[0].snippet.contains("[[Beta]]"));
+        assert!(
+            get_backlinks(&notes, lonely.id.as_str())
+                .expect("none")
+                .is_empty()
+        );
+        assert_eq!(
+            get_backlinks(&notes, NoteId::generate().as_str())
+                .expect_err("missing")
+                .code,
+            ErrorCode::NotFound
+        );
+
+        let graph = get_note_graph(&notes).expect("graph");
+        assert_eq!(graph.notes.len(), 3);
+        let edges: Vec<(String, Option<String>, String)> = graph
+            .links
+            .iter()
+            .map(|link| {
+                (
+                    link.source_id.as_str().to_owned(),
+                    link.target_id.as_ref().map(|id| id.as_str().to_owned()),
+                    link.target_title.clone(),
+                )
+            })
+            .collect();
+        // Deduplicated per (source, key); the self-link is dropped.
+        assert_eq!(edges.len(), 3);
+        assert!(edges.contains(&(
+            alpha.id.as_str().into(),
+            Some(beta.id.as_str().into()),
+            "Beta".into()
+        )));
+        assert!(edges.contains(&(alpha.id.as_str().into(), None, "Ghost".into())));
+        assert!(edges.contains(&(
+            beta.id.as_str().into(),
+            Some(alpha.id.as_str().into()),
+            "alpha".into()
+        )));
+
+        // Creating the ghost's note resolves it; deleting a note unresolves.
+        let ghost = create_titled(&notes, "ghost", "");
+        let graph = get_note_graph(&notes).expect("graph");
+        assert!(
+            graph
+                .links
+                .iter()
+                .any(|link| link.target_id.as_ref() == Some(&ghost.id))
+        );
+        delete_note(&notes, beta.id.as_str()).expect("delete");
+        let graph = get_note_graph(&notes).expect("graph");
+        assert!(
+            graph
+                .links
+                .iter()
+                .any(|link| link.target_key == "beta" && link.target_id.is_none())
+        );
+        assert!(graph.links.iter().all(|link| link.source_id != beta.id));
+    }
+
+    #[test]
+    fn titles_and_link_resolution() {
+        let (notes, _) = repositories();
+        let first = create_titled(&notes, "Same", "");
+        tick();
+        create_titled(&notes, "same", "");
+        let titles = list_note_titles(&notes).expect("titles");
+        assert_eq!(titles.len(), 2);
+        assert_eq!(titles[0].id, first.id);
+        assert_eq!(
+            resolve_note_link(&notes, "SAME").expect("resolve"),
+            Some(first.id)
+        );
+        assert_eq!(resolve_note_link(&notes, "nothing").expect("resolve"), None);
+        assert_eq!(
+            resolve_note_link(&notes, "  ").expect_err("blank").code,
+            ErrorCode::ValidationFailed
+        );
+    }
+
+    #[test]
+    fn link_index_is_capped_but_content_is_kept() {
+        let (notes, _) = repositories();
+        let content = (0..1010)
+            .map(|i| format!("[[N{i}]]"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let note = create_titled(&notes, "Many", &content);
+        assert_eq!(note.content, content);
+        let graph = get_note_graph(&notes).expect("graph");
+        assert_eq!(
+            graph.links.len(),
+            crate::features::notes::links::MAX_LINKS_PER_NOTE
+        );
+    }
+
+    #[test]
+    fn list_orders_by_updated_at_desc() {
+        let (notes, _) = repositories();
+        let first = create_empty(&notes);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let second = create_empty(&notes);
+        let ids: Vec<_> = list_notes(&notes)
+            .expect("list")
+            .into_iter()
+            .map(|n| n.id)
+            .collect();
+        assert_eq!(ids, vec![second.id.clone(), first.id.clone()]);
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: first.id.as_str(),
+                title: "First",
+                content: String::new(),
+                expected_version: 1,
+            },
+        )
+        .expect("update");
+        let ids: Vec<_> = list_notes(&notes)
+            .expect("list")
+            .into_iter()
+            .map(|n| n.id)
+            .collect();
+        assert_eq!(ids, vec![first.id, second.id]);
+    }
+
+    fn set_created_at(db: &Database, note: &Note, created_at: i64) {
+        db.with_connection(|conn| {
+            conn.execute(
+                "UPDATE notes SET created_at = ?2 WHERE id = ?1",
+                rusqlite::params![note.id.as_str(), created_at],
+            )?;
+            Ok(())
+        })
+        .expect("set created_at");
+    }
+
+    #[test]
+    fn stats_bucket_by_local_day_and_skip_deleted_notes() {
+        let db = Arc::new(Database::open_in_memory().expect("db"));
+        let notes = SqliteNoteRepository::new(db.clone());
+        let groups = SqliteGroupRepository::new(db.clone());
+        group_service::create_group(&groups, "Work").expect("group");
+
+        // 2026-10-12T23:30:00Z and 2026-10-13T00:30:00Z.
+        let late = 1_791_847_800_000;
+        let early = late + 3_600_000;
+        let a = create_titled(&notes, "A", "[[B]] [[b]] [[Ghost]]");
+        let b = create_titled(&notes, "B", "[[A]]");
+        let c = create_titled(&notes, "C", "");
+        let d = create_titled(&notes, "D", "");
+        set_created_at(&db, &a, late);
+        set_created_at(&db, &b, early);
+        set_created_at(&db, &c, early + 60_000);
+        set_created_at(&db, &d, early);
+        delete_note(&notes, d.id.as_str()).expect("delete");
+
+        let utc = get_note_stats(&notes, 0).expect("utc");
+        assert_eq!(utc.total_notes, 3);
+        assert_eq!(utc.total_groups, 1);
+        // A→b (once, keys are normalized), A→ghost, B→a.
+        assert_eq!(utc.total_links, 3);
+        let days = |stats: &NoteStats| -> Vec<(String, i64)> {
+            stats
+                .daily_counts
+                .iter()
+                .map(|entry| (entry.day.clone(), entry.count))
+                .collect()
+        };
+        assert_eq!(
+            days(&utc),
+            vec![("2026-10-12".into(), 1), ("2026-10-13".into(), 2)]
+        );
+
+        // UTC-05:00: everything is still the 12th locally.
+        let new_york = get_note_stats(&notes, -300).expect("est");
+        assert_eq!(days(&new_york), vec![("2026-10-12".into(), 3)]);
+
+        // UTC+01:00: everything is already the 13th locally.
+        let paris = get_note_stats(&notes, 60).expect("cet");
+        assert_eq!(days(&paris), vec![("2026-10-13".into(), 3)]);
+    }
+
+    #[test]
+    fn stats_validate_the_offset_and_handle_an_empty_database() {
+        let (notes, _) = repositories();
+        let empty = get_note_stats(&notes, 0).expect("empty");
+        assert_eq!(
+            (empty.total_notes, empty.total_groups, empty.total_links),
+            (0, 0, 0)
+        );
+        assert!(empty.daily_counts.is_empty());
+        for invalid in [-721, 841, i32::MIN, i32::MAX] {
+            assert_eq!(
+                get_note_stats(&notes, invalid).expect_err("invalid").code,
+                ErrorCode::ValidationFailed
+            );
+        }
+    }
+}

@@ -1,0 +1,13 @@
+.graph-view-loader {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 0;
+}
+
+.graph-view-loader__label {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 13px;
+}

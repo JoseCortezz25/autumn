@@ -1,0 +1,482 @@
+import type { Database } from 'bun:sqlite';
+import { randomUUID } from 'node:crypto';
+import { MAX_NOTE_CONTENT_BYTES } from '../../shared/contract';
+import { utf8ByteLength } from '../../shared/text-rules';
+import type { GroupId } from '../groups/group-domain';
+import type {
+  Backlink,
+  MarkdownContent,
+  Note,
+  NoteGraphData,
+  NoteGraphLink,
+  NoteId,
+  NoteSummary,
+  NoteTitle,
+  SearchQuery
+} from './note-domain';
+import { toLikePattern } from './note-domain';
+import {
+  extractLinks,
+  indexedLinks,
+  isLinkableTitle,
+  normalizeLinkKey,
+  rewriteLinks,
+  snippetAround
+} from './note-links';
+
+/** Persistence rows; never leave this module. */
+interface NoteRow {
+  id: string;
+  title: string;
+  content: string;
+  group_id: string | null;
+  version: number;
+  created_at: number;
+  updated_at: number;
+}
+
+type NoteSummaryRow = Omit<NoteRow, 'content'>;
+
+interface BacklinkRow extends NoteRow {
+  link_count: number;
+}
+
+interface GraphLinkRow {
+  source_note_id: string;
+  target_key: string;
+  target_title: string;
+  target_id: string | null;
+}
+
+export interface NoteTitleEntry {
+  id: NoteId;
+  title: string;
+  createdAt: number;
+}
+
+const NOTE_COLUMNS =
+  'id, title, content, group_id, version, created_at, updated_at';
+const SUMMARY_COLUMNS = 'id, title, group_id, version, created_at, updated_at';
+const LIST_ORDER = 'ORDER BY updated_at DESC, id ASC';
+
+export type NoteListFilter =
+  { kind: 'all' } | { kind: 'ungrouped' } | { kind: 'group'; groupId: GroupId };
+
+export interface NewNote {
+  title: NoteTitle;
+  content: MarkdownContent;
+  groupId: GroupId | null;
+  now: number;
+}
+
+/** Title/content to write; `null` keeps the stored value. */
+export interface NoteChanges {
+  title: NoteTitle | null;
+  content: MarkdownContent | null;
+}
+
+/** Turns the stored content into the new content (validated by the caller). */
+export type ContentTransform = (current: string) => MarkdownContent;
+
+export interface SearchMatch {
+  summary: NoteSummary;
+  content: string;
+}
+
+export type CreateNoteOutcome =
+  { kind: 'created'; note: Note } | { kind: 'group_not_found' };
+
+export type UpdateNoteOutcome =
+  | { kind: 'updated'; note: Note }
+  | { kind: 'not_found' }
+  | { kind: 'version_mismatch'; currentVersion: number };
+
+export type AppendNoteOutcome =
+  { kind: 'appended'; note: Note } | { kind: 'not_found' };
+
+export type MoveNoteOutcome =
+  | { kind: 'moved'; note: Note }
+  | { kind: 'note_not_found' }
+  | { kind: 'group_not_found' };
+
+function toNote(row: NoteRow): Note {
+  return {
+    id: row.id as NoteId,
+    title: row.title,
+    content: row.content,
+    groupId: row.group_id as GroupId | null,
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function toSummary(row: NoteSummaryRow): NoteSummary {
+  return {
+    id: row.id as NoteId,
+    title: row.title,
+    groupId: row.group_id as GroupId | null,
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+/**
+ * SQLite adapter for notes. Mirrors `SqliteNoteRepository` in the Rust core:
+ * every mutation is one transaction (`BEGIN IMMEDIATE`, so a read-then-write
+ * never loses a race against the app's writer) that checks its invariants.
+ * Writes that set content rebuild the note's link index and title changes
+ * propagate to linking notes in that same transaction (contract §9.3–9.4).
+ */
+export class NoteRepository {
+  readonly #database: Database;
+
+  constructor(database: Database) {
+    this.#database = database;
+  }
+
+  list(filter: NoteListFilter): NoteSummary[] {
+    switch (filter.kind) {
+      case 'all':
+        return this.#database
+          .query<NoteSummaryRow, []>(
+            `SELECT ${SUMMARY_COLUMNS} FROM notes ${LIST_ORDER}`
+          )
+          .all()
+          .map(toSummary);
+      case 'ungrouped':
+        return this.#database
+          .query<NoteSummaryRow, []>(
+            `SELECT ${SUMMARY_COLUMNS} FROM notes WHERE group_id IS NULL ${LIST_ORDER}`
+          )
+          .all()
+          .map(toSummary);
+      case 'group':
+        return this.#database
+          .query<NoteSummaryRow, [string]>(
+            `SELECT ${SUMMARY_COLUMNS} FROM notes WHERE group_id = ? ${LIST_ORDER}`
+          )
+          .all(filter.groupId)
+          .map(toSummary);
+    }
+  }
+
+  /** Same statement as the Rust core's `search` (escaped `LIKE`, `ESCAPE '\'`). */
+  search(query: SearchQuery, limit: number): SearchMatch[] {
+    return this.#database
+      .query<NoteRow, [string, number]>(
+        `SELECT ${NOTE_COLUMNS} FROM notes ` +
+          "WHERE title LIKE ?1 ESCAPE '\\' OR content LIKE ?1 ESCAPE '\\' " +
+          `${LIST_ORDER} LIMIT ?2`
+      )
+      .all(toLikePattern(query), limit)
+      .map(row => {
+        const { content, ...summary } = row;
+        return { summary: toSummary(summary), content };
+      });
+  }
+
+  get(id: NoteId): Note | null {
+    return this.#load(id);
+  }
+
+  groupExists(groupId: GroupId): boolean {
+    return this.#groupExists(groupId);
+  }
+
+  create(note: NewNote): CreateNoteOutcome {
+    const run = this.#database.transaction((): CreateNoteOutcome => {
+      if (note.groupId !== null && !this.#groupExists(note.groupId)) {
+        return { kind: 'group_not_found' };
+      }
+      const id = randomUUID() as NoteId;
+      this.#database
+        .query(
+          'INSERT INTO notes (id, title, title_key, content, group_id, version, created_at, updated_at) ' +
+            'VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?6)'
+        )
+        .run(
+          id,
+          note.title,
+          normalizeLinkKey(note.title),
+          note.content,
+          note.groupId,
+          note.now
+        );
+      this.#writeLinkIndex(id, note.content);
+      return { kind: 'created', note: this.#loadOrThrow(id) };
+    });
+    return run.immediate();
+  }
+
+  /** Optimistic concurrency: writes only when the stored version is `expectedVersion`. */
+  update(
+    id: NoteId,
+    changes: NoteChanges,
+    expectedVersion: number,
+    now: number
+  ): UpdateNoteOutcome {
+    const run = this.#database.transaction((): UpdateNoteOutcome => {
+      const current = this.#load(id);
+      if (current === null) {
+        return { kind: 'not_found' };
+      }
+      if (current.version !== expectedVersion) {
+        return { kind: 'version_mismatch', currentVersion: current.version };
+      }
+      const title = changes.title ?? current.title;
+      const content = changes.content ?? current.content;
+      const oldKey = normalizeLinkKey(current.title);
+      const newKey = normalizeLinkKey(title);
+      const isRename = oldKey !== newKey;
+      const wasResolution = isRename && this.#resolveKey(oldKey) === id;
+      const changed = this.#database
+        .query(
+          'UPDATE notes SET title = ?2, title_key = ?3, content = ?4, version = version + 1, ' +
+            'updated_at = ?5 WHERE id = ?1 AND version = ?6'
+        )
+        .run(id, title, newKey, content, now, expectedVersion).changes;
+      if (changed === 0) {
+        return { kind: 'version_mismatch', currentVersion: current.version };
+      }
+      this.#writeLinkIndex(id, content);
+      if (
+        wasResolution &&
+        isLinkableTitle(title) &&
+        this.#resolveKey(newKey) === id
+      ) {
+        this.#propagateRename(id, current.title, title, now);
+      }
+      return { kind: 'updated', note: this.#loadOrThrow(id) };
+    });
+    return run.immediate();
+  }
+
+  /**
+   * Reads the content, applies `transform`, and writes it back in ONE
+   * transaction, bumping `version` exactly like an update.
+   */
+  append(
+    id: NoteId,
+    transform: ContentTransform,
+    now: number
+  ): AppendNoteOutcome {
+    const run = this.#database.transaction((): AppendNoteOutcome => {
+      const current = this.#load(id);
+      if (current === null) {
+        return { kind: 'not_found' };
+      }
+      const content = transform(current.content);
+      this.#database
+        .query(
+          'UPDATE notes SET content = ?2, version = version + 1, updated_at = ?3 ' +
+            'WHERE id = ?1 AND version = ?4'
+        )
+        .run(id, content, now, current.version);
+      this.#writeLinkIndex(id, content);
+      return { kind: 'appended', note: this.#loadOrThrow(id) };
+    });
+    return run.immediate();
+  }
+
+  delete(id: NoteId): boolean {
+    const run = this.#database.transaction(
+      (): boolean =>
+        this.#database.query('DELETE FROM notes WHERE id = ?').run(id).changes >
+        0
+    );
+    return run.immediate();
+  }
+
+  /** Moving does not bump `version`: it never conflicts with content edits. */
+  moveToGroup(
+    id: NoteId,
+    groupId: GroupId | null,
+    now: number
+  ): MoveNoteOutcome {
+    const run = this.#database.transaction((): MoveNoteOutcome => {
+      if (groupId !== null && !this.#groupExists(groupId)) {
+        return { kind: 'group_not_found' };
+      }
+      const changed = this.#database
+        .query('UPDATE notes SET group_id = ?2, updated_at = ?3 WHERE id = ?1')
+        .run(id, groupId, now).changes;
+      if (changed === 0) {
+        return { kind: 'note_not_found' };
+      }
+      return { kind: 'moved', note: this.#loadOrThrow(id) };
+    });
+    return run.immediate();
+  }
+
+  /** Every note's title, in resolution priority order (oldest first). */
+  listTitles(): NoteTitleEntry[] {
+    return this.#database
+      .query<{ id: string; title: string; created_at: number }, []>(
+        'SELECT id, title, created_at FROM notes ORDER BY created_at ASC, id ASC'
+      )
+      .all()
+      .map(row => ({
+        id: row.id as NoteId,
+        title: row.title,
+        createdAt: row.created_at
+      }));
+  }
+
+  /** Note a link with this normalized key resolves to (contract §9.2). */
+  resolveKey(key: string): NoteId | null {
+    return this.#resolveKey(key);
+  }
+
+  /** Notes linking to `id`, newest first; `null` when the note does not exist. */
+  backlinks(id: NoteId): Backlink[] | null {
+    const row = this.#database
+      .query<{ title_key: string }, [string]>(
+        'SELECT title_key FROM notes WHERE id = ?'
+      )
+      .get(id);
+    if (row === null) {
+      return null;
+    }
+    const key = row.title_key;
+    if (this.#resolveKey(key) !== id) {
+      return [];
+    }
+    return this.#database
+      .query<BacklinkRow, [string, string]>(
+        'SELECT n.id, n.title, n.content, n.group_id, n.version, n.created_at, ' +
+          'n.updated_at, COUNT(*) AS link_count ' +
+          'FROM note_links l JOIN notes n ON n.id = l.source_note_id ' +
+          'WHERE l.target_key = ?1 AND l.source_note_id <> ?2 ' +
+          'GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC'
+      )
+      .all(key, id)
+      .map(({ link_count: linkCount, content, ...summary }) => {
+        const link = extractLinks(content).find(
+          candidate => normalizeLinkKey(candidate.target) === key
+        );
+        return {
+          note: toSummary(summary),
+          snippet:
+            link === undefined
+              ? ''
+              : snippetAround(content, link.from, link.to),
+          linkCount
+        };
+      });
+  }
+
+  /** Every note and every distinct (source, key) reference (contract §9.5). */
+  graph(): NoteGraphData {
+    const notes = this.list({ kind: 'all' });
+    const links = this.#database
+      .query<GraphLinkRow, []>(
+        // Bare columns with MIN() come from the first link of each pair.
+        'SELECT l.source_note_id, l.target_key, l.target_title, MIN(l.position) AS first_position, ' +
+          '(SELECT t.id FROM notes t WHERE t.title_key = l.target_key ' +
+          'ORDER BY t.created_at ASC, t.id ASC LIMIT 1) AS target_id ' +
+          'FROM note_links l GROUP BY l.source_note_id, l.target_key ' +
+          'ORDER BY l.source_note_id ASC, MIN(l.position) ASC'
+      )
+      .all()
+      .filter(row => row.target_id !== row.source_note_id)
+      .map((row): NoteGraphLink => ({
+        sourceId: row.source_note_id as NoteId,
+        targetId: row.target_id as NoteId | null,
+        targetKey: row.target_key,
+        targetTitle: row.target_title
+      }));
+    return { notes, links };
+  }
+
+  /** Replaces the link index rows of `noteId` with the links of `content`. */
+  #writeLinkIndex(noteId: string, content: string): void {
+    this.#database
+      .query('DELETE FROM note_links WHERE source_note_id = ?')
+      .run(noteId);
+    const insert = this.#database.query(
+      'INSERT INTO note_links (source_note_id, position, target_title, target_key, alias) ' +
+        'VALUES (?1, ?2, ?3, ?4, ?5)'
+    );
+    indexedLinks(content).forEach((link, position) => {
+      insert.run(
+        noteId,
+        position,
+        link.target,
+        normalizeLinkKey(link.target),
+        link.alias
+      );
+    });
+  }
+
+  /** Resolution rule (contract §9.2): the oldest note with the key. */
+  #resolveKey(key: string): NoteId | null {
+    const row = this.#database
+      .query<{ id: string }, [string]>(
+        'SELECT id FROM notes WHERE title_key = ? ORDER BY created_at ASC, id ASC LIMIT 1'
+      )
+      .get(key);
+    return row === null ? null : (row.id as NoteId);
+  }
+
+  /** Rewrites links to the renamed note in every other note (contract §9.4). */
+  #propagateRename(
+    noteId: string,
+    oldTitle: string,
+    newTitle: string,
+    now: number
+  ): void {
+    const sources = this.#database
+      .query<{ id: string; content: string }, [string, string]>(
+        'SELECT n.id, n.content FROM notes n WHERE n.id <> ?2 AND EXISTS ' +
+          '(SELECT 1 FROM note_links l WHERE l.source_note_id = n.id AND l.target_key = ?1) ' +
+          'ORDER BY n.id'
+      )
+      .all(normalizeLinkKey(oldTitle), noteId);
+    for (const source of sources) {
+      const rewritten = rewriteLinks(source.content, oldTitle, newTitle);
+      if (
+        rewritten === source.content ||
+        utf8ByteLength(rewritten) > MAX_NOTE_CONTENT_BYTES
+      ) {
+        continue;
+      }
+      this.#database
+        .query(
+          'UPDATE notes SET content = ?2, version = version + 1, updated_at = ?3 WHERE id = ?1'
+        )
+        .run(source.id, rewritten, now);
+      this.#writeLinkIndex(source.id, rewritten);
+    }
+  }
+
+  #load(id: string): Note | null {
+    const row = this.#database
+      .query<NoteRow, [string]>(
+        `SELECT ${NOTE_COLUMNS} FROM notes WHERE id = ?`
+      )
+      .get(id);
+    return row === null ? null : toNote(row);
+  }
+
+  #loadOrThrow(id: string): Note {
+    const note = this.#load(id);
+    if (note === null) {
+      throw new Error(
+        'A note written in this transaction could not be read back.'
+      );
+    }
+    return note;
+  }
+
+  #groupExists(groupId: GroupId): boolean {
+    return (
+      this.#database
+        .query<{ found: number }, [string]>(
+          'SELECT 1 AS found FROM groups WHERE id = ?'
+        )
+        .get(groupId) !== null
+    );
+  }
+}

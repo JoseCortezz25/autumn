@@ -2,7 +2,7 @@
 
 **Essential domain concepts, entity lifecycles, invariants, and open product questions for `notacion`.**
 
-Items marked **TBD — pending decision** are genuinely open. Do not silently invent product policy or pick a technology for them; ask the maintainer first (§4).
+The product and technology decisions in §4 are **final**. Anything not covered there is still open: ask the maintainer before inventing product policy.
 
 ---
 
@@ -18,11 +18,11 @@ Items marked **TBD — pending decision** are genuinely open. Do not silently in
 
 | Concept               | Identity / Value         | Key Fields & Responsibilities                                                                                                                                                                                                      |
 | --------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`Note`**            | `NoteId` (Value Object)  | `id`, `title`, `content` (`MarkdownContent`), `groupId` (optional), `createdAt`, `updatedAt`. The unit the user edits and the sidebar lists. Persisted as a SQLite row.                                                            |
-| **`Group`**           | `GroupId` (Value Object) | `id`, `name`, `createdAt`, `updatedAt`. Organizes notes in the sidebar. Nesting, ordering, and multi-group membership are **TBD — pending decision** (§4).                                                                         |
+| **`Note`**            | `NoteId` (Value Object)  | `id`, `title`, `content` (`MarkdownContent`), `groupId` (optional), `version`, `createdAt`, `updatedAt`. The unit the user edits and the sidebar lists. Persisted as a SQLite row; `version` drives optimistic concurrency (§3.3). |
+| **`Group`**           | `GroupId` (Value Object) | `id`, `name`, `position`, `createdAt`, `updatedAt`. Flat (no nesting); a note belongs to at most one group; ordered by `position`; name unique case-insensitively (§4).                                                            |
 | **`MarkdownContent`** | Value Object             | The note body as Markdown text. Bounded by `MAX_NOTE_CONTENT_BYTES`. Treated as untrusted when rendered (it may be written by an AI agent through MCP).                                                                            |
-| **`ImageAsset`**      | `ImageId` (Value Object) | An image referenced from a note's Markdown. How bytes are stored (SQLite blob vs app-data assets folder) is **TBD — pending decision** (§4). Notes reference images by app-managed identifier, never by arbitrary filesystem path. |
-| **`ThemeMode`**       | Enum                     | `light`, `dark`. Whether a `system` (follow OS) mode exists is **TBD — pending decision**. The persisted preference is owned by Rust like all other data.                                                                          |
+| **`ImageAsset`**      | `ImageId` (Value Object) | An image referenced from a note's Markdown. Bytes are stored as a BLOB in the SQLite `images` table and referenced as `notacion-image://<id>`, never by filesystem path (§4).                                                      |
+| **`ThemeMode`**       | Enum                     | `light`, `dark`, `system` (follows `prefers-color-scheme` live). Persisted by Rust in the SQLite `settings` table (key `theme`, default `system`).                                                                                 |
 | **`McpTool`**         | Tool name                | One note/group operation exposed to AI agents (e.g. `list_notes`, `create_note`). Each tool maps 1:1 to an existing Rust use case; MCP never gets a capability the UI commands do not have.                                        |
 
 ---
@@ -44,20 +44,20 @@ create_note ──► persisted (title, content, groupId?)
 ```
 
 - **Referential integrity**: a note's `groupId`, when present, MUST reference an existing group. Enforce it in the service and with a SQLite foreign key.
-- **Group deletion**: what happens to the notes of a deleted group (ungroup vs delete vs block) is **TBD — pending decision**. Do not implement a policy until it is decided.
+- **Group deletion**: deleting a group moves its notes to "Ungrouped" (`ON DELETE SET NULL`); notes are never deleted with their group.
 - **Atomic writes**: every mutation is a single SQLite transaction; a failed write leaves the previous state intact.
 
 ### 3.3 Selection & External Changes
 
 1. When the selected note is deleted (by the UI or by MCP), the main area returns to an empty state; it never silently selects another note.
 2. When the user switches notes quickly, a late response for the previously selected note MUST be discarded.
-3. Changes made through MCP must become visible in the UI. The Rust core notifies the UI after mutations (`notes-changed` event); how out-of-process MCP writes are detected depends on the MCP topology (**TBD**, §4).
-4. Concurrent edits of the same note by the UI and an AI agent need a conflict strategy (last-write-wins vs revision check). **TBD — pending decision**, tied to the MCP topology.
+3. Changes made through MCP must become visible in the UI. The core polls `PRAGMA data_version` every ~1 s and emits `notes-changed` to the main window when another connection committed (§4.3).
+4. Concurrent edits use **optimistic concurrency**: `update_note` takes `expectedVersion`; a mismatch fails with the `conflict` error code, and the UI reloads the note and shows a non-blocking notice.
 
 ### 3.4 Markdown Rendering & Images
 
-- Rendered Markdown is untrusted: sanitize HTML, never execute scripts, and keep an explicit CSP in `src-tauri/tauri.conf.json`.
-- Images render only from app-managed storage. Loading remote (`http/https`) images is **TBD — pending decision**; keep it blocked by the CSP until decided.
+- Rendered Markdown is untrusted: the live preview styles CodeMirror ranges from the GFM syntax tree and builds widgets (images, tables, checkboxes) with `textContent`/DOM APIs only; raw HTML is never rendered (it stays visible as source), and an explicit CSP lives in `src-tauri/tauri.conf.json` (CodeMirror's injected base styles use Tauri's per-load style nonce in production).
+- Images render only from SQLite through the `notacion-image://` URI scheme. Remote (`http/https`) images are blocked by the CSP for now.
 
 ### 3.5 No Hardcoded Placeholder Data
 
@@ -65,16 +65,18 @@ create_note ──► persisted (title, content, groupId?)
 
 ---
 
-## 4. Open Product & Technical Questions (Ask Before Locking Behavior)
+## 4. Decided Product & Technical Choices (Final)
 
-Every item below is **TBD — pending decision**. Do not pre-build or assume an answer:
+The shared limits and invariants both writers (app and MCP) must enforce live in `docs/contracts/notes-contract.md`.
 
-1. **Image storage**: SQLite blob vs app-data assets folder (and the matching reference format inside Markdown).
-2. **MCP server topology**: Tauri sidecar binary vs separate process sharing the SQLite file, and the concurrency/locking strategy (WAL, busy timeout, single writer, change notification to the UI).
-3. **Editor approach**: raw Markdown editor (with preview) vs WYSIWYG, including the save trigger (explicit save vs autosave).
-4. **Markdown rendering library** for the webview.
-5. **SQLite crate**: `rusqlite` vs `sqlx` vs `tauri-plugin-sql`.
-6. **Group model details**: nesting, ordering, multi-group membership, and the deletion policy (§3.2).
-7. **Theme**: whether a `system` mode exists in addition to `light` and `dark`.
-8. **Remote images** in note Markdown (§3.4).
-9. **Edit conflict strategy** between UI and MCP writes (§3.3).
+1. **Storage**: all data in one local SQLite file, `notacion.db`, in the Tauri app-data directory. Crate: `rusqlite` (feature `bundled`). WAL mode, `busy_timeout` 5 s, `foreign_keys = ON`. Rust owns the schema and migrations, versioned with `PRAGMA user_version`.
+2. **Images**: BLOBs in the `images` table (`id`, `note_id` nullable FK `ON DELETE SET NULL`, `mime`, `bytes`, `size`, `created_at`). Limit 10 MB; allow-list `image/png`, `image/jpeg`, `image/gif`, `image/webp` (SVG is **not** allowed); the declared type must match the file signature. Markdown references them as `notacion-image://<id>`, served by a Tauri URI scheme protocol registered with `register_asynchronous_uri_scheme_protocol`. Remote images are blocked by the CSP.
+3. **MCP server**: a **separate stdio process** written in TypeScript (`@modelcontextprotocol/sdk`) under `mcp/`, compiled with `bun build --compile` using `bun:sqlite`, shipped as a Tauri sidecar, opening the same SQLite file. At startup it checks `PRAGMA user_version` and refuses to run on mismatch. It enforces the same contract as the Rust core (`docs/contracts/notes-contract.md`). The app detects its writes by polling `PRAGMA data_version` and emits `notes-changed`. Implemented in `mcp/` (see `mcp/README.md`): tools `list_groups`, `list_notes`, `get_note`, `search_notes`, `create_note`, `update_note`, `append_to_note`, `move_note_to_group`, `delete_note`, `create_group`, `rename_group`, `delete_group`, `get_backlinks`, `get_note_graph`; no image upload. The database path is `NOTACION_DB_PATH` or the Tauri app-data `notacion.db`. Machine-readable limits live in `docs/contracts/notes-contract.json`, asserted by `src-tauri/src/contract_tests.rs` and `mcp/test/contract.test.ts`.
+4. **Conflicts**: optimistic concurrency with `notes.version`; `update_note` requires `expectedVersion` and fails with `conflict` on mismatch. Moving a note between groups does not bump `version`.
+5. **Markdown rendering**: CodeMirror 6 live preview (decorations over `@lezer/markdown` GFM); no raw HTML rendering; images through the custom scheme; links open in the system browser with Cmd/Ctrl+click.
+6. **Editor**: CodeMirror 6 with two editing modes on the same document: `raw` (Markdown source) and `live` (Obsidian-style live preview, the default). Cmd/Ctrl+E toggles; the `editor_mode` setting is `toggle` or `live_only` (legacy `view_only` reads as `live_only`). The stored Markdown is exactly what was typed (no normalization). Debounced autosave (~600 ms) of the body plus save on blur/switch and on window close/hide (close waits up to 2 s for the flush). The title is saved only when committed (blur, Enter, switching notes, closing/hiding the window), never by the body autosave, so a rename never propagates through intermediate titles. Pasting or dropping an image stores it via `add_image` and inserts `![](notacion-image://<id>)` at the cursor.
+7. **Export**: `export_note`, `export_group`, `export_all_notes` open a native folder picker from Rust (`tauri-plugin-dialog`, no dialog/fs permission granted to the webview) and write `.md` copies with sanitized, collision-suffixed names; referenced images go to `assets/` and links are rewritten in the copy only. SQLite stays the authority.
+8. **Groups**: flat, at most one group per note (nullable `group_id`), `position` for ordering, name 1–80 chars unique case-insensitively. Deleting a group ungroups its notes. Notes are ordered by `updated_at DESC` inside each group (pinning may come later).
+9. **Theme**: `light` / `dark` / `system`, persisted in the SQLite `settings` table, applied with CSS custom properties keyed on `<html data-theme>`; `system` follows `prefers-color-scheme` live.
+10. **Note references**: Obsidian-style `[[Title]]` / `[[Title|alias]]` links (grammar, resolution and limits in `docs/contracts/notes-contract.md` §9, shared test vectors in `docs/contracts/wikilink-vectors.json`). Links resolve **at query time** by normalized title (trim + Unicode lowercase, stored as `notes.title_key`); when titles repeat, the **oldest** note wins. The `note_links` index (schema v2) is rebuilt in the same transaction as every content write, and a title change rewrites links that resolved to the renamed note in other notes (bumping their `version`). The editor offers `[[` autocomplete and link chips, each note shows "Linked mentions", and a graph view (Cmd/Ctrl+G, global or local) renders the link graph with `react-force-graph-2d`.
+11. **CSP & capabilities**: restrictive CSP (self + the image scheme; inline styles only in `devCsp` for Vite HMR). Capabilities grant only the app commands, event listen/unlisten, and opening external URLs, to the `main` window only.

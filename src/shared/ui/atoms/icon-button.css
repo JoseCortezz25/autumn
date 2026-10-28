@@ -1,0 +1,35 @@
+.ui-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.ui-icon-button--md {
+  width: 28px;
+  height: 28px;
+}
+
+.ui-icon-button--sm {
+  width: 22px;
+  height: 22px;
+}
+
+.ui-icon-button:hover:not(:disabled),
+.ui-icon-button[aria-expanded='true'] {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.ui-icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

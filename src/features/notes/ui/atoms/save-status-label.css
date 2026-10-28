@@ -1,0 +1,17 @@
+.save-status {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-subtle);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.save-status--busy {
+  color: var(--color-text-muted);
+}
+
+.save-status--error {
+  color: var(--color-danger-text);
+  font-weight: 500;
+}

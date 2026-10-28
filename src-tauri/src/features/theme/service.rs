@@ -1,0 +1,111 @@
+//! Theme and editor-mode preference use cases.
+
+use super::domain::{EditorMode, ThemeMode};
+use super::ports::{PreferenceKey, PreferenceStore};
+use crate::ipc::error::AppError;
+
+/// Returns the stored mode, falling back to `system` for missing or unknown values.
+pub fn get_theme(store: &dyn PreferenceStore) -> Result<ThemeMode, AppError> {
+    Ok(store
+        .load(PreferenceKey::Theme)?
+        .and_then(|value| ThemeMode::parse(&value).ok())
+        .unwrap_or_default())
+}
+
+pub fn set_theme(store: &dyn PreferenceStore, raw: &str) -> Result<ThemeMode, AppError> {
+    let mode = ThemeMode::parse(raw)?;
+    store.save(PreferenceKey::Theme, mode.as_str())?;
+    Ok(mode)
+}
+
+/// Returns the stored editor mode (legacy `view_only` reads as `live_only`),
+/// falling back to `toggle` for missing or unknown values.
+pub fn get_editor_mode(store: &dyn PreferenceStore) -> Result<EditorMode, AppError> {
+    Ok(store
+        .load(PreferenceKey::EditorMode)?
+        .and_then(|value| EditorMode::from_stored(&value))
+        .unwrap_or_default())
+}
+
+pub fn set_editor_mode(store: &dyn PreferenceStore, raw: &str) -> Result<EditorMode, AppError> {
+    let mode = EditorMode::parse(raw)?;
+    store.save(PreferenceKey::EditorMode, mode.as_str())?;
+    Ok(mode)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::theme::adapters::sqlite::SqlitePreferenceStore;
+    use crate::ipc::error::ErrorCode;
+    use crate::persistence::Database;
+    use std::sync::Arc;
+
+    fn store() -> SqlitePreferenceStore {
+        SqlitePreferenceStore::new(Arc::new(Database::open_in_memory().expect("db")))
+    }
+
+    #[test]
+    fn theme_defaults_to_system_and_round_trips() {
+        let store = store();
+        assert_eq!(get_theme(&store).expect("get"), ThemeMode::System);
+        set_theme(&store, "dark").expect("set");
+        assert_eq!(get_theme(&store).expect("get"), ThemeMode::Dark);
+        set_theme(&store, "light").expect("set");
+        assert_eq!(get_theme(&store).expect("get"), ThemeMode::Light);
+        assert_eq!(
+            set_theme(&store, "sepia").expect_err("invalid").code,
+            ErrorCode::ValidationFailed
+        );
+    }
+
+    #[test]
+    fn unknown_stored_value_falls_back_to_system() {
+        let store = store();
+        store.save(PreferenceKey::Theme, "neon").expect("save");
+        assert_eq!(get_theme(&store).expect("get"), ThemeMode::System);
+    }
+
+    #[test]
+    fn editor_mode_defaults_to_toggle_and_round_trips() {
+        let store = store();
+        assert_eq!(get_editor_mode(&store).expect("get"), EditorMode::Toggle);
+        set_editor_mode(&store, "live_only").expect("set");
+        assert_eq!(get_editor_mode(&store).expect("get"), EditorMode::LiveOnly);
+        set_editor_mode(&store, "toggle").expect("set");
+        assert_eq!(get_editor_mode(&store).expect("get"), EditorMode::Toggle);
+    }
+
+    #[test]
+    fn editor_mode_rejects_values_outside_the_allow_list() {
+        let store = store();
+        for invalid in ["", "edit", "LIVE_ONLY", "live-only", " toggle", "view_only"] {
+            assert_eq!(
+                set_editor_mode(&store, invalid).expect_err("invalid").code,
+                ErrorCode::ValidationFailed,
+                "{invalid:?} must be rejected"
+            );
+        }
+        assert_eq!(get_editor_mode(&store).expect("get"), EditorMode::Toggle);
+    }
+
+    #[test]
+    fn legacy_view_only_value_reads_as_live_only() {
+        let store = store();
+        store
+            .save(PreferenceKey::EditorMode, "view_only")
+            .expect("save legacy");
+        assert_eq!(get_editor_mode(&store).expect("get"), EditorMode::LiveOnly);
+    }
+
+    #[test]
+    fn editor_mode_is_stored_independently_of_theme() {
+        let store = store();
+        set_theme(&store, "dark").expect("set theme");
+        set_editor_mode(&store, "live_only").expect("set mode");
+        assert_eq!(get_theme(&store).expect("theme"), ThemeMode::Dark);
+        store.save(PreferenceKey::EditorMode, "neon").expect("save");
+        assert_eq!(get_editor_mode(&store).expect("mode"), EditorMode::Toggle);
+        assert_eq!(get_theme(&store).expect("theme"), ThemeMode::Dark);
+    }
+}

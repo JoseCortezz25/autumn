@@ -1,0 +1,28 @@
+export const themeMessages = {
+  label: 'Appearance',
+  light: 'Light',
+  dark: 'Dark',
+  system: 'System',
+  settings: {
+    open: (shortcut: string) => `Settings (${shortcut})`,
+    title: 'Settings',
+    done: 'Done',
+    sectionsLabel: 'Settings sections',
+    sections: {
+      general: 'General',
+      shortcuts: 'Shortcuts',
+      stats: 'Stats'
+    },
+    editorModeLabel: 'Editing mode',
+    editorModeToggle: 'Raw & live',
+    editorModeLiveOnly: 'Live only',
+    editorModeToggleDescription:
+      'Notes open in live preview. Use the toolbar switch or the shortcut to edit the raw Markdown source.',
+    editorModeLiveOnlyDescription:
+      'Notes are always edited with the live preview and the Raw/Live switch is hidden.',
+    exportLabel: 'Export',
+    exportAll: 'Export all notes…',
+    exportAllDescription:
+      'Saves every note as a .md file in a folder you choose: one sub-folder per group, images in assets/.'
+  }
+} as const;

@@ -1,14 +1,70 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+mod app_state;
+#[cfg(test)]
+mod contract_tests;
+mod features;
+mod ipc;
+mod persistence;
+
+use app_state::{AppState, MAIN_WINDOW_LABEL};
+use features::images::protocol::{IMAGE_URI_SCHEME, build_image_response};
+use features::{export, groups, images, notes, theme};
+use tauri::Manager;
+use tauri::http::{Response, StatusCode};
+
+fn status_response(status: StatusCode) -> Response<Vec<u8>> {
+    let mut response = Response::new(Vec::new());
+    *response.status_mut() = status;
+    response
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol(IMAGE_URI_SCHEME, |ctx, request, responder| {
+            if ctx.webview_label() != MAIN_WINDOW_LABEL {
+                responder.respond(status_response(StatusCode::FORBIDDEN));
+                return;
+            }
+            let Some(state) = ctx.app_handle().try_state::<AppState>() else {
+                responder.respond(status_response(StatusCode::SERVICE_UNAVAILABLE));
+                return;
+            };
+            let store = state.image_store();
+            let path = request.uri().path().to_owned();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(build_image_response(&store, &path));
+            });
+        })
+        .setup(|app| app_state::initialize(app))
+        .invoke_handler(tauri::generate_handler![
+            notes::commands::list_notes,
+            notes::commands::search_notes,
+            notes::commands::get_note,
+            notes::commands::create_note,
+            notes::commands::update_note,
+            notes::commands::delete_note,
+            notes::commands::move_note_to_group,
+            notes::commands::list_note_titles,
+            notes::commands::resolve_note_link,
+            notes::commands::get_backlinks,
+            notes::commands::get_note_graph,
+            notes::commands::get_note_stats,
+            groups::commands::list_groups,
+            groups::commands::create_group,
+            groups::commands::rename_group,
+            groups::commands::delete_group,
+            groups::commands::reorder_groups,
+            images::commands::add_image,
+            theme::commands::get_theme,
+            theme::commands::set_theme,
+            theme::commands::get_editor_mode,
+            theme::commands::set_editor_mode,
+            export::commands::export_note,
+            export::commands::export_group,
+            export::commands::export_all_notes,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

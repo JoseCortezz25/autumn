@@ -1,0 +1,148 @@
+.heatmap {
+  --heatmap-gap: 2px;
+  --heatmap-label-width: 28px;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--heatmap-gap);
+  min-width: 0;
+}
+
+.heatmap__hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Month row and every weekday row share this template, so columns align. */
+.heatmap__track {
+  display: grid;
+  grid-template-columns:
+    var(--heatmap-label-width)
+    repeat(var(--heatmap-weeks), minmax(0, 1fr));
+  gap: var(--heatmap-gap);
+  align-items: center;
+}
+
+.heatmap__months {
+  height: 16px;
+  margin-bottom: 2px;
+}
+
+.heatmap__month {
+  grid-row: 1;
+  overflow: visible;
+  color: var(--color-text-subtle);
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.heatmap__grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--heatmap-gap);
+  outline: none;
+}
+
+.heatmap__weekday {
+  overflow: visible;
+  color: var(--color-text-subtle);
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.heatmap__cell,
+.heatmap__swatch {
+  display: block;
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: var(--heatmap-level-0);
+  box-shadow: inset 0 0 0 1px var(--heatmap-cell-edge);
+}
+
+.heatmap__cell--void {
+  background: transparent;
+  box-shadow: none;
+}
+
+.heatmap__cell--level-1 {
+  background: var(--heatmap-level-1);
+}
+
+.heatmap__cell--level-2 {
+  background: var(--heatmap-level-2);
+}
+
+.heatmap__cell--level-3 {
+  background: var(--heatmap-level-3);
+}
+
+.heatmap__cell--level-4 {
+  background: var(--heatmap-level-4);
+}
+
+.heatmap__cell[role='gridcell']:hover {
+  box-shadow: inset 0 0 0 1px var(--color-text-subtle);
+}
+
+.heatmap__cell[role='gridcell']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.heatmap__cell[aria-current='date'] {
+  box-shadow: inset 0 0 0 1px var(--color-accent-soft-border);
+}
+
+.heatmap__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding-left: calc(var(--heatmap-label-width) + var(--heatmap-gap));
+  color: var(--color-text-subtle);
+  font-size: 11px;
+}
+
+.heatmap__legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.heatmap__swatch {
+  width: 10px;
+}
+
+.heatmap__legend > span:first-child {
+  margin-right: 4px;
+}
+
+.heatmap__legend > span:last-child {
+  margin-left: 4px;
+}
+
+.heatmap__tooltip {
+  position: absolute;
+  z-index: 2;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-text);
+  color: var(--color-bg);
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 6px));
+}
+
+.heatmap__tooltip--below {
+  transform: translate(-50%, 6px);
+}

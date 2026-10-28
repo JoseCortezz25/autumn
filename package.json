@@ -10,40 +10,55 @@
     "tauri": "tauri",
     "prepare": "husky",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src",
-    "lint:fix": "eslint src --fix",
+    "lint": "eslint src mcp",
+    "lint:fix": "eslint src mcp --fix",
     "test": "vitest run",
     "format": "prettier --write --ignore-unknown .",
     "format:check": "prettier --check --ignore-unknown .",
     "rust:fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml --all",
     "rust:fmt:check": "cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check",
-    "rust:clippy": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
-    "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "rust:clippy": "pnpm mcp:build && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "rust:test": "pnpm mcp:build && cargo test --manifest-path src-tauri/Cargo.toml",
+    "mcp:install": "bun install --cwd mcp --frozen-lockfile",
+    "mcp:typecheck": "pnpm mcp:install && bun run --cwd mcp typecheck",
+    "mcp:test": "pnpm mcp:install && bun run --cwd mcp test",
+    "mcp:build": "pnpm mcp:install && bun run --cwd mcp build",
+    "mcp:smoke": "pnpm mcp:build && bun run --cwd mcp smoke",
     "check:pr": "node scripts/verify-pr-conventions.mjs --pr",
-    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run rust:fmt:check && pnpm run rust:clippy"
+    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run mcp:typecheck && pnpm run mcp:test && pnpm run rust:fmt:check && pnpm run rust:clippy"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
+    "@lezer/common": "^1.5.4",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/markdown": "^1.8.1",
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-opener": "^2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "@tauri-apps/api": "^2",
-    "@tauri-apps/plugin-opener": "^2"
+    "react-force-graph-2d": "^1.29.2"
   },
   "devDependencies": {
-    "@types/react": "^19.1.8",
-    "@types/react-dom": "^19.1.6",
-    "@vitejs/plugin-react": "^6.0.2",
-    "typescript": "~6.0.3",
-    "vite": "^8.0.16",
-    "@tauri-apps/cli": "^2",
     "@commitlint/cli": "^19.8.1",
     "@commitlint/config-conventional": "^19.8.1",
     "@eslint/js": "^9.35.0",
+    "@tauri-apps/cli": "^2",
     "@types/node": "^22.15.0",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^6.0.2",
     "eslint": "^9.35.0",
     "husky": "^9.1.7",
     "lint-staged": "^15.5.2",
     "prettier": "^3.6.2",
+    "typescript": "~6.0.3",
     "typescript-eslint": "^8.42.0",
+    "vite": "^8.0.16",
     "vitest": "^5.0.5"
   },
   "lint-staged": {
@@ -53,6 +68,10 @@
     ],
     "*.{json,md,css,mjs}": [
       "prettier --write --ignore-unknown"
+    ],
+    "mcp/**/*.ts": [
+      "prettier --write",
+      "eslint --fix"
     ]
   }
 }

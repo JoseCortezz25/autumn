@@ -23,7 +23,7 @@ paths: src/**/*.{ts,tsx}, src-tauri/**/*.rs
 | **Ports (repository, image store)**  | N/A                                                            | `src-tauri/src/features/<feature>/ports.rs`             |
 | **Adapters (SQLite, image storage)** | N/A                                                            | `src-tauri/src/features/<feature>/adapters/*.rs`        |
 | **Schema migrations**                | N/A                                                            | `src-tauri/src/persistence/migrations/`                 |
-| **MCP input adapter**                | N/A                                                            | `src-tauri/src/features/mcp/` (topology TBD)            |
+| **MCP input adapter**                | N/A                                                            | `mcp/` (separate TypeScript process, planned)           |
 | **Cross-cutting IPC error mapping**  | `src/shared/ipc/client.ts`                                     | `src-tauri/src/ipc/error.rs`                            |
 
 ---

@@ -1,0 +1,56 @@
+/** Wire contracts mirroring `src-tauri/src/features/notes/dto.rs`. */
+
+export interface NoteSummaryDto {
+  id: string;
+  title: string;
+  groupId: string | null;
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NoteDto extends NoteSummaryDto {
+  content: string;
+}
+
+export interface CreateNoteRequest {
+  title?: string;
+  content?: string;
+  groupId?: string;
+}
+
+export interface UpdateNoteRequest {
+  noteId: string;
+  title: string;
+  content: string;
+  expectedVersion: number;
+}
+
+export interface MoveNoteToGroupRequest {
+  noteId: string;
+  groupId: string | null;
+}
+
+/** Mirrors `NoteTitleDto` (oldest first: the link resolution order). */
+export interface NoteTitleDto {
+  id: string;
+  title: string;
+  createdAt: number;
+}
+
+export interface ResolveNoteLinkResponse {
+  /** `null` when no note has that title (an unresolved link). */
+  noteId: string | null;
+}
+
+export interface BacklinkDto {
+  note: NoteSummaryDto;
+  snippet: string;
+  linkCount: number;
+}
+
+export const NOTES_CHANGED_EVENT = 'notes-changed';
+
+export interface NotesChangedPayload {
+  source: 'external';
+}

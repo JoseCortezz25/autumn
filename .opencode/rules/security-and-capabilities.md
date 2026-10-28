@@ -18,7 +18,7 @@ Webview IPC inputs, MCP tool inputs, and note Markdown (which AI agents can writ
 
 ## 2. Persistence & Data Privacy
 
-- Only the Rust repository adapter touches SQLite. Components never issue SQL; if `tauri-plugin-sql` is ever chosen (TBD), its webview permissions must stay locked down.
+- Only the Rust repository adapter touches SQLite. Components never issue SQL; `tauri-plugin-sql` is not used.
 - Always use parameterized queries; never interpolate input into SQL.
 - Never expose the database path, SQL, or raw storage errors in DTOs or MCP results.
 - Never log full note content; log IDs and `requestId`. No secrets are expected in this app; if any are introduced, they stay in Rust and out of DTOs, `VITE_*` variables, and logs.
@@ -27,15 +27,15 @@ Webview IPC inputs, MCP tool inputs, and note Markdown (which AI agents can writ
 
 ## 3. MCP Boundary
 
-- MCP tools map 1:1 onto existing Rust use cases and inherit their four-tier validation. No raw-SQL, generic mutate, or filesystem-path tools.
+- MCP tools map 1:1 onto the same intent-level operations as the UI commands and enforce the same four-tier validation (shared contract). No raw-SQL, generic mutate, or filesystem-path tools.
 - MCP gets no capability the UI commands do not have.
-- Topology (sidecar vs separate process) and multi-process locking are **TBD — pending decision**; whichever is chosen, it must not bypass the service layer.
+- The MCP server is a separate process sharing the SQLite file; it must enforce `docs/contracts/notes-contract.md` and refuse to run on a `PRAGMA user_version` mismatch.
 
 ---
 
 ## 4. Markdown Rendering, Images & CSP
 
 - Sanitize HTML produced from note Markdown; never execute embedded scripts or event handlers.
-- Replace the scaffold's `"csp": null` in `src-tauri/tauri.conf.json` with an explicit CSP before rendering notes.
-- Images load only from app-managed storage (storage TBD). Image references from Markdown never resolve to arbitrary filesystem paths; if storage is a folder, canonicalize and reject `..` traversal and symlink escapes.
-- Remote images are **TBD — pending decision**; keep them blocked by the CSP until decided.
+- Keep the explicit CSP in `src-tauri/tauri.conf.json` (never `"csp": null`); raw HTML in Markdown is never rendered.
+- Images load only from SQLite BLOBs via `notacion-image://<uuid>`; ids are validated as UUIDs, so references never resolve to filesystem paths. Only PNG/JPEG/GIF/WebP (no SVG), ≤ 10 MB, signature-checked.
+- Remote images stay blocked by the CSP.

@@ -6,30 +6,33 @@
 
 ## 1. Core Technologies
 
-| Layer                   | Technology                    | Version / Edition                                     | Purpose                                                                      |
-| ----------------------- | ----------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
-| **Desktop Shell & IPC** | Tauri                         | `2`                                                   | Native windowing, webview host, IPC commands, channels, events, capabilities |
-| **Local Core Language** | Rust                          | Edition per `src-tauri/Cargo.toml` (currently `2024`) | Use cases, SQLite persistence, security boundary, MCP tool handling          |
-| **Serialization**       | Serde + `serde_json`          | `1.x`                                                 | Typed JSON across IPC and MCP boundaries                                     |
-| **Async Runtime**       | Tokio (via Tauri)             | `1.x`                                                 | Async command execution and concurrency                                      |
-| **Frontend UI**         | React + React DOM             | `^19.1.0`                                             | Component rendering inside the Tauri webview                                 |
-| **Frontend Language**   | TypeScript                    | `~6.0.3` (`strict: true`)                             | Static type checking for UI and IPC client contracts                         |
-| **Frontend Bundler**    | Vite + `@vitejs/plugin-react` | `^8.0.16` / `^6.0.2`                                  | HMR dev server and production SPA bundle                                     |
-| **Native Plugins**      | `tauri-plugin-opener`         | `2.x`                                                 | Controlled external link/file opening                                        |
+| Layer                   | Technology                             | Version / Edition                                     | Purpose                                                                      |
+| ----------------------- | -------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **Desktop Shell & IPC** | Tauri                                  | `2`                                                   | Native windowing, webview host, IPC commands, channels, events, capabilities |
+| **Local Core Language** | Rust                                   | Edition per `src-tauri/Cargo.toml` (currently `2024`) | Use cases, SQLite persistence, security boundary, MCP tool handling          |
+| **Serialization**       | Serde + `serde_json`                   | `1.x`                                                 | Typed JSON across IPC and MCP boundaries                                     |
+| **Async Runtime**       | Tokio (via Tauri)                      | `1.x`                                                 | Async command execution and concurrency                                      |
+| **Frontend UI**         | React + React DOM                      | `^19.1.0`                                             | Component rendering inside the Tauri webview                                 |
+| **Frontend Language**   | TypeScript                             | `~6.0.3` (`strict: true`)                             | Static type checking for UI and IPC client contracts                         |
+| **Frontend Bundler**    | Vite + `@vitejs/plugin-react`          | `^8.0.16` / `^6.0.2`                                  | HMR dev server and production SPA bundle                                     |
+| **Native Plugins**      | `tauri-plugin-opener`                  | `2.x`                                                 | Controlled external link/file opening                                        |
+| **Persistence**         | `rusqlite` (bundled SQLite)            | `0.41`                                                | Local SQLite database, migrations, image BLOBs                               |
+| **Markdown editor**     | CodeMirror 6 + `@lezer/markdown` (GFM) | `6.x` / `1.x`                                         | Raw and live-preview editing; raw HTML never rendered                        |
 
-### Pending Technology Decisions
+### Decided Technologies
 
-Do not add a dependency for these until the maintainer decides (see `business-logic.md` §4):
+See `business-logic.md` §4 for the full rationale.
 
-| Concern                | Candidates                                                       | Status                 |
-| ---------------------- | ---------------------------------------------------------------- | ---------------------- |
-| **SQLite access**      | `rusqlite` vs `sqlx` vs `tauri-plugin-sql`                       | TBD — pending decision |
-| **Markdown rendering** | Not yet shortlisted                                              | TBD — pending decision |
-| **Editor**             | Raw Markdown editor vs WYSIWYG                                   | TBD — pending decision |
-| **MCP server runtime** | Tauri sidecar binary vs separate process sharing the SQLite file | TBD — pending decision |
-| **Image storage**      | SQLite blob vs app-data assets folder                            | TBD — pending decision |
+| Concern                | Choice                                                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| **SQLite access**      | `rusqlite` (feature `bundled`), WAL, `busy_timeout` 5 s, foreign keys ON, `PRAGMA user_version` migrations                                  |
+| **Markdown rendering** | Live preview = CodeMirror decorations from the GFM syntax tree; raw HTML stays as source text                                               |
+| **Editor**             | CodeMirror 6, per-note Raw/Live toggle (`live` default), debounced autosave (~600 ms)                                                       |
+| **MCP server runtime** | Separate stdio process: TypeScript + `@modelcontextprotocol/sdk`, `bun build --compile`, `bun:sqlite`, Tauri sidecar (`bundle.externalBin`) |
+| **Image storage**      | BLOBs in SQLite, served via the `notacion-image://` URI scheme                                                                              |
+| **Identifiers**        | `uuid` v4 strings                                                                                                                           |
 
-Whatever is chosen, persistence stays behind the Rust repository port: components never issue SQL (note that `tauri-plugin-sql` exposes SQL to the webview by default, which conflicts with that rule unless its permissions are locked down).
+Persistence stays behind the Rust repository port: components never issue SQL. `tauri-plugin-sql` is not used.
 
 ---
 
@@ -77,5 +80,9 @@ pnpm run rust:fmt:check   # Rust format check (rust:fmt to auto-format)
 pnpm run rust:clippy      # Clippy, warnings denied
 pnpm run rust:test        # Rust unit, repository, and contract tests
 pnpm run check:pr         # Branch & PR conventions
-pnpm run check            # All deterministic checks (Frontend + Rust)
+pnpm run mcp:typecheck    # MCP server typecheck (Bun; installs mcp/ deps first)
+pnpm run mcp:test         # MCP server tests (bun test)
+pnpm run mcp:build        # Compile src-tauri/binaries/notacion-mcp-<triple> (needed by any cargo build)
+pnpm run mcp:smoke        # Build + drive the binary over stdio with the MCP client
+pnpm run check            # All deterministic checks (Frontend + MCP + Rust)
 ```
