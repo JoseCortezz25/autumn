@@ -1,4 +1,4 @@
-import type { ClipboardEvent, DragEvent, Ref } from 'react';
+import type { ClipboardEvent, Ref } from 'react';
 import './markdown-editor.css';
 
 export interface TextSelection {
@@ -13,7 +13,7 @@ export interface MarkdownEditorProps {
   textareaRef?: Ref<HTMLTextAreaElement>;
   onChange: (value: string) => void;
   onBlur: () => void;
-  /** Image files pasted or dropped, with the selection they should replace. */
+  /** Image files pasted from the clipboard, with the selection they replace. */
   onImageFiles: (files: File[], selection: TextSelection) => void;
 }
 
@@ -23,7 +23,11 @@ function imageFiles(list: FileList | null): File[] {
     : [];
 }
 
-/** Plain-text Markdown editor that reports pasted/dropped images upward. */
+/**
+ * Plain-text Markdown editor that grows with its content (so the title and
+ * body scroll as one document) and reports pasted images upward. Dropped
+ * files are handled by the surrounding drop zone.
+ */
 export function MarkdownEditor({
   value,
   ariaLabel,
@@ -43,36 +47,21 @@ export function MarkdownEditor({
     onImageFiles(files, { start: selectionStart, end: selectionEnd });
   }
 
-  function handleDragOver(event: DragEvent<HTMLTextAreaElement>) {
-    if (event.dataTransfer.types.includes('Files')) {
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'copy';
-    }
-  }
-
-  function handleDrop(event: DragEvent<HTMLTextAreaElement>) {
-    const files = imageFiles(event.dataTransfer.files);
-    if (files.length === 0) {
-      return;
-    }
-    event.preventDefault();
-    const { selectionStart, selectionEnd } = event.currentTarget;
-    onImageFiles(files, { start: selectionStart, end: selectionEnd });
-  }
-
   return (
-    <textarea
-      ref={textareaRef}
-      className="markdown-editor"
-      aria-label={ariaLabel}
-      placeholder={placeholder}
-      value={value}
-      spellCheck
-      onChange={event => onChange(event.target.value)}
-      onBlur={onBlur}
-      onPaste={handlePaste}
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
-    />
+    // The hidden mirror (`data-value` → `::after`) sizes the grid cell, so the
+    // textarea auto-grows without measuring or scroll jumps.
+    <div className="markdown-editor" data-value={`${value} `}>
+      <textarea
+        ref={textareaRef}
+        className="markdown-editor__input"
+        aria-label={ariaLabel}
+        placeholder={placeholder}
+        value={value}
+        spellCheck
+        onChange={event => onChange(event.target.value)}
+        onBlur={onBlur}
+        onPaste={handlePaste}
+      />
+    </div>
   );
 }

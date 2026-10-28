@@ -31,6 +31,9 @@ export interface NoteSidebarProps {
   selectedNoteId: string | null;
   searchInputRef?: Ref<HTMLInputElement>;
   footer?: ReactNode;
+  /** Accessible name (and tooltip) of the collapse button. */
+  collapseLabel: string;
+  onCollapse: () => void;
   onQueryChange: (query: string) => void;
   onRetry: () => void;
   onSelectNote: (noteId: string) => void;
@@ -55,6 +58,8 @@ export function NoteSidebar({
   selectedNoteId,
   searchInputRef,
   footer,
+  collapseLabel,
+  onCollapse,
   onQueryChange,
   onRetry,
   onSelectNote,
@@ -255,7 +260,15 @@ export function NoteSidebar({
   return (
     <nav className="sidebar" aria-label={sharedMessages.appName}>
       <header className="sidebar__header">
-        <span className="sidebar__brand">{sharedMessages.appName}</span>
+        <div className="sidebar__title">
+          <IconButton
+            icon="sidebar"
+            label={collapseLabel}
+            aria-keyshortcuts="Meta+Backslash Control+Backslash"
+            onClick={onCollapse}
+          />
+          <span className="sidebar__brand">{sharedMessages.appName}</span>
+        </div>
         <div className="sidebar__actions">
           <IconButton
             icon="folderPlus"

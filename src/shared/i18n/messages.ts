@@ -13,6 +13,10 @@ export const sharedMessages = {
     dismiss: 'Dismiss',
     moreActions: 'More actions'
   },
+  chrome: {
+    hideSidebar: (shortcut: string) => `Hide sidebar (${shortcut})`,
+    showSidebar: (shortcut: string) => `Show sidebar (${shortcut})`
+  },
   errors: {
     validation_failed: 'The request contains invalid data.',
     not_found: 'The requested item no longer exists.',

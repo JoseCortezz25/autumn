@@ -1,6 +1,6 @@
-//! Tauri input adapter for the theme preference.
+//! Tauri input adapter for the theme and editor-mode preferences.
 
-use super::dto::{SetThemeRequest, ThemeDto};
+use super::dto::{EditorModeDto, SetEditorModeRequest, SetThemeRequest, ThemeDto};
 use super::service;
 use crate::app_state::AppState;
 use crate::ipc::error::AppErrorDto;
@@ -9,7 +9,7 @@ use tauri::State;
 
 #[tauri::command]
 pub async fn get_theme(state: State<'_, AppState>) -> Result<ThemeDto, AppErrorDto> {
-    let store = state.theme_store();
+    let store = state.preference_store();
     run_blocking(move || service::get_theme(&store).map(ThemeDto::from)).await
 }
 
@@ -18,6 +18,24 @@ pub async fn set_theme(
     state: State<'_, AppState>,
     request: SetThemeRequest,
 ) -> Result<ThemeDto, AppErrorDto> {
-    let store = state.theme_store();
+    let store = state.preference_store();
     run_blocking(move || service::set_theme(&store, &request.theme).map(ThemeDto::from)).await
+}
+
+#[tauri::command]
+pub async fn get_editor_mode(state: State<'_, AppState>) -> Result<EditorModeDto, AppErrorDto> {
+    let store = state.preference_store();
+    run_blocking(move || service::get_editor_mode(&store).map(EditorModeDto::from)).await
+}
+
+#[tauri::command]
+pub async fn set_editor_mode(
+    state: State<'_, AppState>,
+    request: SetEditorModeRequest,
+) -> Result<EditorModeDto, AppErrorDto> {
+    let store = state.preference_store();
+    run_blocking(move || {
+        service::set_editor_mode(&store, &request.editor_mode).map(EditorModeDto::from)
+    })
+    .await
 }

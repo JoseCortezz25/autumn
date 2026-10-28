@@ -4,6 +4,8 @@ export interface AppShortcutHandlers {
   onNewNote: () => void;
   onToggleEditorMode: () => void;
   onFocusSearch: () => void;
+  onToggleSidebar: () => void;
+  onOpenSettings: () => void;
 }
 
 export function isMacPlatform(): boolean {
@@ -13,7 +15,10 @@ export function isMacPlatform(): boolean {
   );
 }
 
-/** Global shortcuts: Cmd/Ctrl+N new note, Cmd/Ctrl+E edit/view, Cmd/Ctrl+F search. */
+/**
+ * Global shortcuts: Cmd/Ctrl+N new note, Cmd/Ctrl+E edit/view, Cmd/Ctrl+F
+ * search, Cmd/Ctrl+\ sidebar, Cmd/Ctrl+, settings.
+ */
 export function useAppShortcuts(handlers: AppShortcutHandlers): void {
   const handlersRef = useRef(handlers);
 
@@ -37,6 +42,12 @@ export function useAppShortcuts(handlers: AppShortcutHandlers): void {
       } else if (key === 'f') {
         event.preventDefault();
         handlersRef.current.onFocusSearch();
+      } else if (key === '\\' || event.code === 'Backslash') {
+        event.preventDefault();
+        handlersRef.current.onToggleSidebar();
+      } else if (key === ',') {
+        event.preventDefault();
+        handlersRef.current.onOpenSettings();
       }
     }
     window.addEventListener('keydown', handleKeyDown);

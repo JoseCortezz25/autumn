@@ -2,3 +2,7 @@
 export interface ThemeDto {
   theme: string;
 }
+
+export interface EditorModeDto {
+  editorMode: string;
+}

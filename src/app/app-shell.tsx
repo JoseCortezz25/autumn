@@ -14,8 +14,13 @@ import { useGroupList } from '@/features/groups/hooks/use-group-list';
 import { GroupNameDialog } from '@/features/groups/ui/organisms/group-name-dialog';
 import { groupMessages } from '@/features/groups/messages';
 import { useImageUpload } from '@/features/images/hooks/use-image-upload';
+import { resolveEditorMode } from '@/features/notes/model/note-composition';
 import { ThemeToggle } from '@/features/theme/ui/molecules/theme-toggle';
+import { SettingsDialog } from '@/features/theme/ui/molecules/settings-dialog';
 import type { ThemeControl } from '@/features/theme/hooks/use-theme';
+import type { EditorModeSettingControl } from '@/features/theme/hooks/use-editor-mode-setting';
+import { EDITOR_MODE_SETTINGS } from '@/features/theme/model/editor-mode-setting';
+import { themeMessages } from '@/features/theme/messages';
 import { ConfirmDialog } from '@/shared/ui/molecules/confirm-dialog';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Icon } from '@/shared/ui/atoms/icon';
@@ -23,6 +28,8 @@ import { toAppError } from '@/shared/ipc/app-error';
 import { ERROR_CODES } from '@/shared/ipc/contracts';
 import { getSharedErrorMessage, sharedMessages } from '@/shared/i18n/messages';
 import { isMacPlatform, useAppShortcuts } from './use-app-shortcuts';
+import { useSidebarCollapse } from './use-sidebar-collapse';
+import { usePreventFileNavigation } from './use-prevent-file-navigation';
 import './app-shell.css';
 
 type GroupDialogState =
@@ -30,6 +37,7 @@ type GroupDialogState =
 
 export interface AppShellProps {
   theme: ThemeControl;
+  editorModeSetting: EditorModeSettingControl;
 }
 
 function userFacingError(error: unknown): string {
@@ -39,17 +47,21 @@ function userFacingError(error: unknown): string {
     : getSharedErrorMessage(appError.code);
 }
 
-export function AppShell({ theme }: AppShellProps) {
+export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   const noteList = useNoteList();
   const groupList = useGroupList();
   const imageUpload = useImageUpload();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const sidebar = useSidebarCollapse();
+  usePreventFileNavigation();
 
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [createdNoteId, setCreatedNoteId] = useState<string | null>(null);
-  const [editorModes, setEditorModes] = useState<Record<string, EditorMode>>(
-    {}
+  /** Mode chosen with the toggle; reset to View whenever another note opens. */
+  const [requestedMode, setRequestedMode] = useState<EditorMode>(
+    EDITOR_MODES.view
   );
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupDialogError, setGroupDialogError] = useState<string | null>(null);
   const [isGroupSubmitting, setIsGroupSubmitting] = useState(false);
@@ -62,13 +74,16 @@ export function AppShell({ theme }: AppShellProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const modifierLabel = isMacPlatform() ? '⌘' : 'Ctrl+';
-  const selectedMode: EditorMode = selectedNoteId
-    ? (editorModes[selectedNoteId] ?? EDITOR_MODES.view)
-    : EDITOR_MODES.view;
-
-  function setModeFor(noteId: string, mode: EditorMode) {
-    setEditorModes(previous => ({ ...previous, [noteId]: mode }));
-  }
+  const sidebarShortcut = `${modifierLabel}\\`;
+  const isViewOnly =
+    editorModeSetting.setting === EDITOR_MODE_SETTINGS.viewOnly;
+  const isFreshNote =
+    selectedNoteId !== null && createdNoteId === selectedNoteId;
+  const selectedMode = resolveEditorMode({
+    isViewOnly,
+    isFreshNote,
+    requestedMode
+  });
 
   function refreshAll() {
     void noteList.refresh();
@@ -80,7 +95,7 @@ export function AppShell({ theme }: AppShellProps) {
   async function handleCreateNote(groupId: string | null) {
     try {
       const note = await noteList.create(groupId ? { groupId } : {});
-      setModeFor(note.id, EDITOR_MODES.edit);
+      setRequestedMode(EDITOR_MODES.edit);
       setCreatedNoteId(note.id);
       setSelectedNoteId(note.id);
       if (noteList.isSearching) {
@@ -153,7 +168,11 @@ export function AppShell({ theme }: AppShellProps) {
   }
 
   function handleSelectNote(noteId: string) {
+    if (noteId === selectedNoteId) {
+      return;
+    }
     setCreatedNoteId(null);
+    setRequestedMode(EDITOR_MODES.view);
     setSelectedNoteId(noteId);
   }
 
@@ -167,14 +186,19 @@ export function AppShell({ theme }: AppShellProps) {
       void handleCreateNote(null);
     },
     onToggleEditorMode: () => {
-      if (selectedNoteId) {
-        setModeFor(selectedNoteId, toggleEditorMode(selectedMode));
+      if (selectedNoteId && !isViewOnly) {
+        setRequestedMode(toggleEditorMode(selectedMode));
       }
     },
     onFocusSearch: () => {
-      searchInputRef.current?.focus();
-      searchInputRef.current?.select();
-    }
+      sidebar.setCollapsed(false);
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      });
+    },
+    onToggleSidebar: sidebar.toggle,
+    onOpenSettings: () => setIsSettingsOpen(true)
   });
 
   const noteTitlePendingDelete =
@@ -185,8 +209,18 @@ export function AppShell({ theme }: AppShellProps) {
     '';
 
   return (
-    <div className="app-shell">
-      <aside className="app-shell__sidebar">
+    <div
+      className={
+        sidebar.isCollapsed
+          ? 'app-shell app-shell--sidebar-collapsed'
+          : 'app-shell'
+      }
+    >
+      <aside
+        className="app-shell__sidebar"
+        inert={sidebar.isCollapsed}
+        aria-hidden={sidebar.isCollapsed}
+      >
         <NoteSidebar
           notes={noteList.notes}
           groups={groupList.groups}
@@ -195,7 +229,19 @@ export function AppShell({ theme }: AppShellProps) {
           status={noteList.status}
           selectedNoteId={selectedNoteId}
           searchInputRef={searchInputRef}
-          footer={<ThemeToggle mode={theme.mode} onChange={theme.changeMode} />}
+          footer={
+            <>
+              <ThemeToggle mode={theme.mode} onChange={theme.changeMode} />
+              <IconButton
+                icon="settings"
+                label={themeMessages.settings.open(`${modifierLabel},`)}
+                aria-haspopup="dialog"
+                onClick={() => setIsSettingsOpen(true)}
+              />
+            </>
+          }
+          collapseLabel={sharedMessages.chrome.hideSidebar(sidebarShortcut)}
+          onCollapse={() => sidebar.setCollapsed(true)}
           onQueryChange={noteList.setQuery}
           onRetry={refreshAll}
           onSelectNote={handleSelectNote}
@@ -218,14 +264,24 @@ export function AppShell({ theme }: AppShellProps) {
       </aside>
 
       <main className="app-shell__main">
+        {sidebar.isCollapsed ? (
+          <div className="app-shell__reveal">
+            <IconButton
+              icon="sidebar"
+              label={sharedMessages.chrome.showSidebar(sidebarShortcut)}
+              onClick={() => sidebar.setCollapsed(false)}
+            />
+          </div>
+        ) : null}
         {selectedNoteId ? (
           <NoteWorkspace
             key={selectedNoteId}
             noteId={selectedNoteId}
             mode={selectedMode}
             modifierLabel={modifierLabel}
-            shouldFocusTitle={createdNoteId === selectedNoteId}
-            onModeChange={mode => setModeFor(selectedNoteId, mode)}
+            isModeToggleHidden={isViewOnly}
+            isFreshNote={isFreshNote}
+            onModeChange={setRequestedMode}
             onSaved={() => void noteList.refresh()}
             onMissing={() => handleNoteMissing(selectedNoteId)}
             onUploadImages={files =>
@@ -257,6 +313,13 @@ export function AppShell({ theme }: AppShellProps) {
           </div>
         ) : null}
       </main>
+
+      <SettingsDialog
+        isOpen={isSettingsOpen}
+        editorMode={editorModeSetting.setting}
+        onEditorModeChange={editorModeSetting.changeSetting}
+        onClose={() => setIsSettingsOpen(false)}
+      />
 
       {groupDialog ? (
         <GroupNameDialog

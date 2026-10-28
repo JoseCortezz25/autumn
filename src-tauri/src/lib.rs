@@ -53,6 +53,8 @@ pub fn run() {
             images::commands::add_image,
             theme::commands::get_theme,
             theme::commands::set_theme,
+            theme::commands::get_editor_mode,
+            theme::commands::set_editor_mode,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

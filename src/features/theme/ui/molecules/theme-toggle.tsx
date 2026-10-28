@@ -21,6 +21,7 @@ export function ThemeToggle({ mode, onChange }: ThemeToggleProps) {
       options={OPTIONS}
       value={mode}
       ariaLabel={themeMessages.label}
+      isIconOnly
       onChange={onChange}
     />
   );

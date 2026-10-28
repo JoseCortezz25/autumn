@@ -1,24 +1,43 @@
 .markdown-editor {
-  display: block;
+  display: grid;
   width: 100%;
-  height: 100%;
-  min-height: 100%;
+}
+
+.markdown-editor::after,
+.markdown-editor__input {
+  grid-area: 1 / 1 / 2 / 2;
+  min-height: 12em;
   padding: 0;
   border: 0;
-  background: transparent;
-  color: var(--color-text);
   font-family: var(--font-mono);
   font-size: 14px;
   line-height: 1.75;
   tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.markdown-editor::after {
+  content: attr(data-value);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.markdown-editor__input {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: var(--color-text);
   resize: none;
   caret-color: var(--color-accent);
 }
 
-.markdown-editor::placeholder {
+.markdown-editor__input::placeholder {
   color: var(--color-text-subtle);
 }
 
-.markdown-editor:focus-visible {
+.markdown-editor__input:focus-visible {
   outline: none;
 }

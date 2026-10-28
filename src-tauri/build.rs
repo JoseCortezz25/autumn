@@ -14,6 +14,8 @@ const COMMANDS: &[&str] = &[
     "add_image",
     "get_theme",
     "set_theme",
+    "get_editor_mode",
+    "set_editor_mode",
 ];
 
 fn main() {

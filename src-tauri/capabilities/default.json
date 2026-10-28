@@ -22,6 +22,8 @@
     "allow-reorder-groups",
     "allow-add-image",
     "allow-get-theme",
-    "allow-set-theme"
+    "allow-set-theme",
+    "allow-get-editor-mode",
+    "allow-set-editor-mode"
   ]
 }

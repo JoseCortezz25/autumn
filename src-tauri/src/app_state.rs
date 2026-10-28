@@ -5,7 +5,7 @@ use crate::features::images::adapters::sqlite::SqliteImageStore;
 use crate::features::notes::NOTES_CHANGED_EVENT;
 use crate::features::notes::adapters::sqlite::SqliteNoteRepository;
 use crate::features::notes::dto::{NotesChangeSource, NotesChangedPayload};
-use crate::features::theme::adapters::sqlite::SqliteThemePreferenceStore;
+use crate::features::theme::adapters::sqlite::SqlitePreferenceStore;
 use crate::persistence::{DATABASE_FILE_NAME, Database, change_watcher};
 use std::sync::Arc;
 use tauri::{App, Emitter, Manager};
@@ -34,8 +34,8 @@ impl AppState {
         SqliteImageStore::new(self.database.clone())
     }
 
-    pub fn theme_store(&self) -> SqliteThemePreferenceStore {
-        SqliteThemePreferenceStore::new(self.database.clone())
+    pub fn preference_store(&self) -> SqlitePreferenceStore {
+        SqlitePreferenceStore::new(self.database.clone())
     }
 }
 

@@ -73,9 +73,10 @@ Remote images are blocked by the app's CSP.
 
 `settings(key TEXT PRIMARY KEY, value TEXT)`. Known keys:
 
-| Key     | Values                                 | Default  |
-| ------- | -------------------------------------- | -------- |
-| `theme` | `light`, `dark`, `system`              | `system` |
+| Key           | Values                    | Default  |
+| ------------- | ------------------------- | -------- |
+| `theme`       | `light`, `dark`, `system` | `system` |
+| `editor_mode` | `toggle`, `view_only`     | `toggle` |
 
 Unknown values are treated as the default when read.
 
