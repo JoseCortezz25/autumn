@@ -26,8 +26,15 @@ its writes within about a second and refreshes.
 | `move_note_to_group` | write       | Move to a group or to Ungrouped (`groupId: null`). Does not change `version`.                    |
 | `create_group`       | write       | New group at the end of the sidebar.                                                             |
 | `rename_group`       | write       | Rename a group (names are unique ignoring case).                                                 |
+| `get_backlinks`      | read        | Notes that reference a note through `[[its title]]`, with a snippet around the link.             |
+| `get_note_graph`     | read        | Link graph (notes, ghost nodes for missing titles, edges); optional `noteId` + `depth`.          |
 | `delete_note`        | destructive | Permanently delete a note.                                                                       |
 | `delete_group`       | destructive | Permanently delete a group; its notes become Ungrouped.                                          |
+
+Note content can reference other notes with `[[Note title]]` or
+`[[Note title|shown text]]` (`docs/contracts/notes-contract.md` §9). Writes keep
+the link index up to date exactly like the app, and renaming a note through
+`update_note` rewrites links to it in other notes (bumping their `version`).
 
 Images cannot be uploaded through MCP. Note content may contain
 `![alt](notacion-image://<id>)` references to images stored in the app; agents

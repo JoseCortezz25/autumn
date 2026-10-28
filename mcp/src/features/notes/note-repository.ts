@@ -1,15 +1,28 @@
 import type { Database } from 'bun:sqlite';
 import { randomUUID } from 'node:crypto';
+import { MAX_NOTE_CONTENT_BYTES } from '../../shared/contract';
+import { utf8ByteLength } from '../../shared/text-rules';
 import type { GroupId } from '../groups/group-domain';
 import type {
+  Backlink,
   MarkdownContent,
   Note,
+  NoteGraphData,
+  NoteGraphLink,
   NoteId,
   NoteSummary,
   NoteTitle,
   SearchQuery
 } from './note-domain';
 import { toLikePattern } from './note-domain';
+import {
+  extractLinks,
+  indexedLinks,
+  isLinkableTitle,
+  normalizeLinkKey,
+  rewriteLinks,
+  snippetAround
+} from './note-links';
 
 /** Persistence rows; never leave this module. */
 interface NoteRow {
@@ -23,6 +36,23 @@ interface NoteRow {
 }
 
 type NoteSummaryRow = Omit<NoteRow, 'content'>;
+
+interface BacklinkRow extends NoteRow {
+  link_count: number;
+}
+
+interface GraphLinkRow {
+  source_note_id: string;
+  target_key: string;
+  target_title: string;
+  target_id: string | null;
+}
+
+export interface NoteTitleEntry {
+  id: NoteId;
+  title: string;
+  createdAt: number;
+}
 
 const NOTE_COLUMNS =
   'id, title, content, group_id, version, created_at, updated_at';
@@ -96,6 +126,8 @@ function toSummary(row: NoteSummaryRow): NoteSummary {
  * SQLite adapter for notes. Mirrors `SqliteNoteRepository` in the Rust core:
  * every mutation is one transaction (`BEGIN IMMEDIATE`, so a read-then-write
  * never loses a race against the app's writer) that checks its invariants.
+ * Writes that set content rebuild the note's link index and title changes
+ * propagate to linking notes in that same transaction (contract §9.3–9.4).
  */
 export class NoteRepository {
   readonly #database: Database;
@@ -161,10 +193,18 @@ export class NoteRepository {
       const id = randomUUID() as NoteId;
       this.#database
         .query(
-          'INSERT INTO notes (id, title, content, group_id, version, created_at, updated_at) ' +
-            'VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)'
+          'INSERT INTO notes (id, title, title_key, content, group_id, version, created_at, updated_at) ' +
+            'VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?6)'
         )
-        .run(id, note.title, note.content, note.groupId, note.now);
+        .run(
+          id,
+          note.title,
+          normalizeLinkKey(note.title),
+          note.content,
+          note.groupId,
+          note.now
+        );
+      this.#writeLinkIndex(id, note.content);
       return { kind: 'created', note: this.#loadOrThrow(id) };
     });
     return run.immediate();
@@ -185,20 +225,28 @@ export class NoteRepository {
       if (current.version !== expectedVersion) {
         return { kind: 'version_mismatch', currentVersion: current.version };
       }
+      const title = changes.title ?? current.title;
+      const content = changes.content ?? current.content;
+      const oldKey = normalizeLinkKey(current.title);
+      const newKey = normalizeLinkKey(title);
+      const isRename = oldKey !== newKey;
+      const wasResolution = isRename && this.#resolveKey(oldKey) === id;
       const changed = this.#database
         .query(
-          'UPDATE notes SET title = ?2, content = ?3, version = version + 1, updated_at = ?4 ' +
-            'WHERE id = ?1 AND version = ?5'
+          'UPDATE notes SET title = ?2, title_key = ?3, content = ?4, version = version + 1, ' +
+            'updated_at = ?5 WHERE id = ?1 AND version = ?6'
         )
-        .run(
-          id,
-          changes.title ?? current.title,
-          changes.content ?? current.content,
-          now,
-          expectedVersion
-        ).changes;
+        .run(id, title, newKey, content, now, expectedVersion).changes;
       if (changed === 0) {
         return { kind: 'version_mismatch', currentVersion: current.version };
+      }
+      this.#writeLinkIndex(id, content);
+      if (
+        wasResolution &&
+        isLinkableTitle(title) &&
+        this.#resolveKey(newKey) === id
+      ) {
+        this.#propagateRename(id, current.title, title, now);
       }
       return { kind: 'updated', note: this.#loadOrThrow(id) };
     });
@@ -226,6 +274,7 @@ export class NoteRepository {
             'WHERE id = ?1 AND version = ?4'
         )
         .run(id, content, now, current.version);
+      this.#writeLinkIndex(id, content);
       return { kind: 'appended', note: this.#loadOrThrow(id) };
     });
     return run.immediate();
@@ -259,6 +308,147 @@ export class NoteRepository {
       return { kind: 'moved', note: this.#loadOrThrow(id) };
     });
     return run.immediate();
+  }
+
+  /** Every note's title, in resolution priority order (oldest first). */
+  listTitles(): NoteTitleEntry[] {
+    return this.#database
+      .query<{ id: string; title: string; created_at: number }, []>(
+        'SELECT id, title, created_at FROM notes ORDER BY created_at ASC, id ASC'
+      )
+      .all()
+      .map(row => ({
+        id: row.id as NoteId,
+        title: row.title,
+        createdAt: row.created_at
+      }));
+  }
+
+  /** Note a link with this normalized key resolves to (contract §9.2). */
+  resolveKey(key: string): NoteId | null {
+    return this.#resolveKey(key);
+  }
+
+  /** Notes linking to `id`, newest first; `null` when the note does not exist. */
+  backlinks(id: NoteId): Backlink[] | null {
+    const row = this.#database
+      .query<{ title_key: string }, [string]>(
+        'SELECT title_key FROM notes WHERE id = ?'
+      )
+      .get(id);
+    if (row === null) {
+      return null;
+    }
+    const key = row.title_key;
+    if (this.#resolveKey(key) !== id) {
+      return [];
+    }
+    return this.#database
+      .query<BacklinkRow, [string, string]>(
+        'SELECT n.id, n.title, n.content, n.group_id, n.version, n.created_at, ' +
+          'n.updated_at, COUNT(*) AS link_count ' +
+          'FROM note_links l JOIN notes n ON n.id = l.source_note_id ' +
+          'WHERE l.target_key = ?1 AND l.source_note_id <> ?2 ' +
+          'GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC'
+      )
+      .all(key, id)
+      .map(({ link_count: linkCount, content, ...summary }) => {
+        const link = extractLinks(content).find(
+          candidate => normalizeLinkKey(candidate.target) === key
+        );
+        return {
+          note: toSummary(summary),
+          snippet:
+            link === undefined
+              ? ''
+              : snippetAround(content, link.from, link.to),
+          linkCount
+        };
+      });
+  }
+
+  /** Every note and every distinct (source, key) reference (contract §9.5). */
+  graph(): NoteGraphData {
+    const notes = this.list({ kind: 'all' });
+    const links = this.#database
+      .query<GraphLinkRow, []>(
+        // Bare columns with MIN() come from the first link of each pair.
+        'SELECT l.source_note_id, l.target_key, l.target_title, MIN(l.position) AS first_position, ' +
+          '(SELECT t.id FROM notes t WHERE t.title_key = l.target_key ' +
+          'ORDER BY t.created_at ASC, t.id ASC LIMIT 1) AS target_id ' +
+          'FROM note_links l GROUP BY l.source_note_id, l.target_key ' +
+          'ORDER BY l.source_note_id ASC, MIN(l.position) ASC'
+      )
+      .all()
+      .filter(row => row.target_id !== row.source_note_id)
+      .map((row): NoteGraphLink => ({
+        sourceId: row.source_note_id as NoteId,
+        targetId: row.target_id as NoteId | null,
+        targetKey: row.target_key,
+        targetTitle: row.target_title
+      }));
+    return { notes, links };
+  }
+
+  /** Replaces the link index rows of `noteId` with the links of `content`. */
+  #writeLinkIndex(noteId: string, content: string): void {
+    this.#database
+      .query('DELETE FROM note_links WHERE source_note_id = ?')
+      .run(noteId);
+    const insert = this.#database.query(
+      'INSERT INTO note_links (source_note_id, position, target_title, target_key, alias) ' +
+        'VALUES (?1, ?2, ?3, ?4, ?5)'
+    );
+    indexedLinks(content).forEach((link, position) => {
+      insert.run(
+        noteId,
+        position,
+        link.target,
+        normalizeLinkKey(link.target),
+        link.alias
+      );
+    });
+  }
+
+  /** Resolution rule (contract §9.2): the oldest note with the key. */
+  #resolveKey(key: string): NoteId | null {
+    const row = this.#database
+      .query<{ id: string }, [string]>(
+        'SELECT id FROM notes WHERE title_key = ? ORDER BY created_at ASC, id ASC LIMIT 1'
+      )
+      .get(key);
+    return row === null ? null : (row.id as NoteId);
+  }
+
+  /** Rewrites links to the renamed note in every other note (contract §9.4). */
+  #propagateRename(
+    noteId: string,
+    oldTitle: string,
+    newTitle: string,
+    now: number
+  ): void {
+    const sources = this.#database
+      .query<{ id: string; content: string }, [string, string]>(
+        'SELECT n.id, n.content FROM notes n WHERE n.id <> ?2 AND EXISTS ' +
+          '(SELECT 1 FROM note_links l WHERE l.source_note_id = n.id AND l.target_key = ?1) ' +
+          'ORDER BY n.id'
+      )
+      .all(normalizeLinkKey(oldTitle), noteId);
+    for (const source of sources) {
+      const rewritten = rewriteLinks(source.content, oldTitle, newTitle);
+      if (
+        rewritten === source.content ||
+        utf8ByteLength(rewritten) > MAX_NOTE_CONTENT_BYTES
+      ) {
+        continue;
+      }
+      this.#database
+        .query(
+          'UPDATE notes SET content = ?2, version = version + 1, updated_at = ?3 WHERE id = ?1'
+        )
+        .run(source.id, rewritten, now);
+      this.#writeLinkIndex(source.id, rewritten);
+    }
   }
 
   #load(id: string): Note | null {

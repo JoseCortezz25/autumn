@@ -8,6 +8,7 @@ import {
   taskToggleChange
 } from './live-preview-plan';
 import type { LivePreviewItem, SelectionSpan } from './live-preview-plan';
+import { buildLinkTitleIndex } from '../model/link-resolution';
 
 function stateOf(doc: string): EditorState {
   return EditorState.create({
@@ -194,5 +195,75 @@ describe('documentReplacement', () => {
     expect(state.doc.toString()).toBe('a\r\nb');
     const change = documentReplacement('a\r\nb', 'a\r\nbc');
     expect(change).toEqual({ from: 4, to: 4, insert: 'c' });
+  });
+});
+
+describe('planLivePreview: wiki-links', () => {
+  const index = buildLinkTitleIndex([
+    { id: 'n1', title: 'Alpha', createdAt: 1 },
+    { id: 'n2', title: 'Twin', createdAt: 2 },
+    { id: 'n3', title: 'twin', createdAt: 3 }
+  ]);
+  const doc =
+    'See [[Alpha|the first]], [[Twin]] and [[Ghost]].\n`[[Alpha]]`\n\n| a |\n| - |\n| [[Alpha]] |';
+
+  function wikilinks(items: LivePreviewItem[]) {
+    return items.flatMap(item =>
+      item.kind === 'wikilink'
+        ? [[item.label, item.target, item.resolution.state] as const]
+        : []
+    );
+  }
+
+  it('renders chips labelled by alias, with resolution state', () => {
+    const state = stateOf(doc);
+    const items = planLivePreview(state, [], index.resolve);
+    expect(wikilinks(items)).toEqual([
+      ['the first', 'Alpha', 'resolved'],
+      ['Twin', 'Twin', 'ambiguous'],
+      ['Ghost', 'Ghost', 'unresolved']
+    ]);
+  });
+
+  it('skips code and links inside rendered tables', () => {
+    const state = stateOf(doc);
+    const items = planLivePreview(state, [], index.resolve);
+    const chips = items.filter(item => item.kind === 'wikilink');
+    expect(chips.every(item => item.from < doc.indexOf('`'))).toBe(true);
+  });
+
+  it('reveals only the link under the selection, as styled source', () => {
+    const state = stateOf(doc);
+    const caret = doc.indexOf('Twin') + 1;
+    const items = planLivePreview(
+      state,
+      [{ from: caret, to: caret }],
+      index.resolve
+    );
+    expect(wikilinks(items).map(([label]) => label)).toEqual([
+      'the first',
+      'Ghost'
+    ]);
+    const linkFrom = doc.indexOf('[[Twin');
+    const linkTo = linkFrom + '[[Twin]]'.length;
+    const marks = items.flatMap(item =>
+      item.kind === 'mark' && item.from >= linkFrom && item.to <= linkTo
+        ? [item]
+        : []
+    );
+    expect(
+      marks
+        .slice(0, 3)
+        .map(item => [state.sliceDoc(item.from, item.to), item.className])
+    ).toEqual([
+      ['[[', 'cm-lp-syntax'],
+      ['Twin', 'cm-wikilink cm-wikilink--ambiguous'],
+      [']]', 'cm-lp-syntax']
+    ]);
+  });
+
+  it('defaults to unresolved without a title index', () => {
+    const { items } = plan('[[Alpha]]');
+    expect(wikilinks(items)).toEqual([['Alpha', 'Alpha', 'unresolved']]);
   });
 });

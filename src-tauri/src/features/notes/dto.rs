@@ -1,6 +1,6 @@
 //! IPC contracts for notes (camelCase JSON).
 
-use super::domain::{Note, NoteSummary};
+use super::domain::{Backlink, Note, NoteGraph, NoteGraphLink, NoteSummary, NoteTitleEntry};
 use crate::features::groups::domain::GroupId;
 use serde::{Deserialize, Serialize};
 
@@ -103,6 +103,103 @@ impl From<NoteSummary> for NoteSummaryDto {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GetBacklinksRequest {
+    pub note_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResolveNoteLinkRequest {
+    /// Link target as typed inside `[[...]]`.
+    pub title: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveNoteLinkResponse {
+    /// `null` when no note has that title (an unresolved link).
+    pub note_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteTitleDto {
+    pub id: String,
+    pub title: String,
+    pub created_at: i64,
+}
+
+impl From<NoteTitleEntry> for NoteTitleDto {
+    fn from(entry: NoteTitleEntry) -> Self {
+        Self {
+            id: entry.id.as_str().to_owned(),
+            title: entry.title,
+            created_at: entry.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BacklinkDto {
+    pub note: NoteSummaryDto,
+    pub snippet: String,
+    pub link_count: usize,
+}
+
+impl From<Backlink> for BacklinkDto {
+    fn from(backlink: Backlink) -> Self {
+        Self {
+            note: NoteSummaryDto::from(backlink.source),
+            snippet: backlink.snippet,
+            link_count: backlink.link_count,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteGraphLinkDto {
+    pub source_id: String,
+    /// `null` for an unresolved ("ghost") target.
+    pub target_id: Option<String>,
+    pub target_key: String,
+    pub target_title: String,
+}
+
+impl From<NoteGraphLink> for NoteGraphLinkDto {
+    fn from(link: NoteGraphLink) -> Self {
+        Self {
+            source_id: link.source_id.as_str().to_owned(),
+            target_id: link.target_id.as_ref().map(|id| id.as_str().to_owned()),
+            target_key: link.target_key,
+            target_title: link.target_title,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteGraphDto {
+    pub notes: Vec<NoteSummaryDto>,
+    pub links: Vec<NoteGraphLinkDto>,
+}
+
+impl From<NoteGraph> for NoteGraphDto {
+    fn from(graph: NoteGraph) -> Self {
+        Self {
+            notes: graph.notes.into_iter().map(NoteSummaryDto::from).collect(),
+            links: graph
+                .links
+                .into_iter()
+                .map(NoteGraphLinkDto::from)
+                .collect(),
+        }
+    }
+}
+
 /// Payload of the `notes-changed` event (an invalidation signal only).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -160,6 +257,39 @@ mod tests {
     fn create_request_fields_are_optional() {
         let request: CreateNoteRequest = serde_json::from_value(json!({})).expect("parse");
         assert!(request.title.is_none() && request.group_id.is_none());
+    }
+
+    #[test]
+    fn link_dtos_use_camel_case() {
+        let id = NoteId::generate();
+        let link = serde_json::to_value(NoteGraphLinkDto::from(NoteGraphLink {
+            source_id: id.clone(),
+            target_id: None,
+            target_key: "k".into(),
+            target_title: "K".into(),
+        }))
+        .expect("serialize");
+        assert_eq!(
+            link,
+            json!({ "sourceId": id.as_str(), "targetId": null, "targetKey": "k", "targetTitle": "K" })
+        );
+        let title = serde_json::to_value(NoteTitleDto::from(NoteTitleEntry {
+            id: id.clone(),
+            title: "T".into(),
+            created_at: 5,
+        }))
+        .expect("serialize");
+        assert_eq!(
+            title,
+            json!({ "id": id.as_str(), "title": "T", "createdAt": 5 })
+        );
+        let resolved =
+            serde_json::to_value(ResolveNoteLinkResponse { note_id: None }).expect("serialize");
+        assert_eq!(resolved, json!({ "noteId": null }));
+        let request: GetBacklinksRequest =
+            serde_json::from_value(json!({ "noteId": "x" })).expect("parse");
+        assert_eq!(request.note_id, "x");
+        assert!(serde_json::from_value::<ResolveNoteLinkRequest>(json!({ "name": "x" })).is_err());
     }
 
     #[test]

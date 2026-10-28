@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, KeyboardEvent } from 'react';
 import { useNoteDocument } from '../../hooks/use-note-document';
+import { useNoteTitles } from '../../hooks/use-note-titles';
+import { useBacklinks } from '../../hooks/use-backlinks';
+import { LINK_STATES } from '../../model/link-resolution';
+import type { LinkResolution } from '../../model/link-resolution';
 import type { NoteDto } from '../../api/note.contracts';
 import { EDITOR_MODES } from '../../model/editor-mode';
 import type { EditorMode } from '../../model/editor-mode';
@@ -15,6 +19,7 @@ import { noteMessages } from '../../messages';
 import { NoteTitleInput } from '../atoms/note-title-input';
 import { SaveStatusLabel } from '../atoms/save-status-label';
 import { MarkdownEditor } from '../molecules/markdown-editor';
+import { BacklinksPanel } from '../molecules/backlinks-panel';
 import type {
   MarkdownEditorHandle,
   MarkdownEditorLabels,
@@ -36,10 +41,22 @@ import './note-workspace.css';
 
 const messages = noteMessages.workspace;
 
+function wikilinkTitle(target: string, resolution: LinkResolution): string {
+  switch (resolution.state) {
+    case LINK_STATES.unresolved:
+      return noteMessages.links.create(target);
+    case LINK_STATES.ambiguous:
+      return noteMessages.links.ambiguous(target, resolution.matchCount);
+    case LINK_STATES.resolved:
+      return noteMessages.links.open(target);
+  }
+}
+
 const EDITOR_LABELS: MarkdownEditorLabels = {
   blockedImage: messages.remoteImageBlocked,
   brokenImage: messages.imageUnavailable,
-  taskCheckbox: messages.taskCheckbox
+  taskCheckbox: messages.taskCheckbox,
+  wikilinkTitle
 };
 
 function modeOptions(
@@ -92,6 +109,12 @@ export interface NoteWorkspaceProps {
   onExport: () => void;
   /** Stores image files; resolves to image ids or rejects with a user-facing message. */
   onUploadImages: (files: File[]) => Promise<string[]>;
+  /** A `[[target]]` link was activated (open, or create when unresolved). */
+  onOpenWikilink: (target: string) => void;
+  /** A linked-mention entry was activated. */
+  onOpenNote: (noteId: string) => void;
+  /** Show the graph centred on this note. */
+  onOpenLocalGraph: () => void;
 }
 
 function statusTone(status: SaveStatus): 'neutral' | 'busy' | 'error' {
@@ -112,9 +135,29 @@ export function NoteWorkspace({
   onSaved,
   onMissing,
   onExport,
-  onUploadImages
+  onUploadImages,
+  onOpenWikilink,
+  onOpenNote,
+  onOpenLocalGraph
 }: NoteWorkspaceProps) {
-  const noteDocument = useNoteDocument(noteId, { onSaved, onMissing });
+  const noteTitles = useNoteTitles();
+  const backlinks = useBacklinks(noteId);
+  const savedTitleRef = useRef<string | null>(null);
+  const noteDocument = useNoteDocument(noteId, {
+    onSaved: note => {
+      // A rename changes which links resolve here (and may rewrite others).
+      if (
+        savedTitleRef.current !== null &&
+        savedTitleRef.current !== note.title
+      ) {
+        noteTitles.refresh();
+        backlinks.refresh();
+      }
+      savedTitleRef.current = note.title;
+      onSaved(note);
+    },
+    onMissing
+  });
   const { state } = noteDocument;
   const titleRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<MarkdownEditorHandle>(null);
@@ -130,8 +173,14 @@ export function NoteWorkspace({
   useEffect(() => {
     if (state.kind === 'ready') {
       contentRef.current = state.draftContent;
+      savedTitleRef.current ??= state.saved.title;
     }
   });
+
+  function handleOpenWikilink(target: string) {
+    noteDocument.flush();
+    onOpenWikilink(target);
+  }
 
   useEffect(() => {
     if (state.kind !== 'ready' || !isFreshNote || hasFocusedTitleRef.current) {
@@ -289,6 +338,14 @@ export function NoteWorkspace({
           title={statusTitle}
         />
         <IconButton
+          icon="graph"
+          label={messages.localGraph}
+          onClick={() => {
+            noteDocument.flush();
+            onOpenLocalGraph();
+          }}
+        />
+        <IconButton
           icon="download"
           label={messages.exportNote}
           disabled={isExporting}
@@ -371,6 +428,7 @@ export function NoteWorkspace({
                 ariaLabel={messages.editorLabel}
                 placeholder={messages.editorPlaceholder}
                 labels={EDITOR_LABELS}
+                linkIndex={noteTitles.index}
                 resolveImageSource={resolveImageSource}
                 onChange={noteDocument.editContent}
                 onBlur={noteDocument.flush}
@@ -378,9 +436,35 @@ export function NoteWorkspace({
                   void handleImageFiles(files, selection);
                 }}
                 onOpenLink={handleOpenLink}
+                onOpenWikilink={handleOpenWikilink}
               />
             )}
           </div>
+
+          {backlinks.isLoaded ? (
+            <div className="workspace__backlinks">
+              <BacklinksPanel
+                title={noteMessages.backlinks.title}
+                countLabel={noteMessages.backlinks.count(
+                  backlinks.items.length
+                )}
+                emptyLabel={noteMessages.backlinks.empty}
+                toggleLabel={noteMessages.backlinks.toggle}
+                items={backlinks.items.map(item => ({
+                  noteId: item.note.id,
+                  title: item.note.title,
+                  snippet: item.snippet,
+                  linkCountLabel: noteMessages.backlinks.linkCount(
+                    item.linkCount
+                  )
+                }))}
+                onOpenNote={nextNoteId => {
+                  noteDocument.flush();
+                  onOpenNote(nextNoteId);
+                }}
+              />
+            </div>
+          ) : null}
         </article>
       </div>
 

@@ -1,6 +1,9 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
+import { extractLinks } from '../model/wikilink';
+import { LINK_STATES } from '../model/link-resolution';
+import type { LinkResolution } from '../model/link-resolution';
 
 /**
  * Pure description of how the live preview renders a document: which Markdown
@@ -11,8 +14,9 @@ import type { SyntaxNode } from '@lezer/common';
  * Reveal rules: inline syntax is shown raw on every line touched by the
  * selection; block widgets (images, tables, code fences) are shown raw while
  * the selection touches their lines; list bullets and task checkboxes only
- * while the selection touches the marker itself. Nothing is revealed while
- * the editor is unfocused.
+ * while the selection touches the marker itself; wiki-links (`[[Title]]`)
+ * while the selection touches the link itself. Nothing is revealed while the
+ * editor is unfocused.
  */
 
 export const LIVE_PREVIEW_CLASSES = {
@@ -33,8 +37,23 @@ export const LIVE_PREVIEW_CLASSES = {
   listLine: 'cm-lp-list-line',
   taskDone: 'cm-lp-task-done',
   ruleLine: 'cm-lp-rule-line',
-  tableSource: 'cm-lp-table-source'
+  tableSource: 'cm-lp-table-source',
+  wikilink: 'cm-wikilink'
 } as const;
+
+/** Class of a revealed (or raw-mode) wiki-link target for its resolution state. */
+export function wikilinkClassName(state: LinkResolution['state']): string {
+  return `${LIVE_PREVIEW_CLASSES.wikilink} ${LIVE_PREVIEW_CLASSES.wikilink}--${state}`;
+}
+
+/** Resolves a link target; injected so the plan stays pure. */
+export type LinkResolver = (target: string) => LinkResolution;
+
+const UNRESOLVED_LINKS: LinkResolver = () => ({
+  state: LINK_STATES.unresolved,
+  noteId: null,
+  matchCount: 0
+});
 
 export type TableAlignment = 'left' | 'center' | 'right' | null;
 
@@ -77,7 +96,26 @@ export type LivePreviewItem =
       alt: string;
       placement: ImagePlacement;
     }
-  | { kind: 'table'; from: number; to: number; table: TableData };
+  | { kind: 'table'; from: number; to: number; table: TableData }
+  | {
+      kind: 'wikilink';
+      from: number;
+      to: number;
+      /** Alias when present, otherwise the target as written. */
+      label: string;
+      target: string;
+      resolution: LinkResolution;
+    };
+
+/** Plan items that replace source text (wiki-link chips never overlap them). */
+const REPLACING_KINDS: ReadonlySet<LivePreviewItem['kind']> = new Set([
+  'hide',
+  'bullet',
+  'task',
+  'rule',
+  'image',
+  'table'
+]);
 
 export interface SelectionSpan {
   from: number;
@@ -136,7 +174,8 @@ function splitTableRow(text: string): string[] {
  */
 export function planLivePreview(
   state: EditorState,
-  selection: ReadonlyArray<SelectionSpan>
+  selection: ReadonlyArray<SelectionSpan>,
+  resolveLink: LinkResolver = UNRESOLVED_LINKS
 ): LivePreviewItem[] {
   const items: LivePreviewItem[] = [];
   const doc = state.doc;
@@ -509,7 +548,64 @@ export function planLivePreview(
       }
     }
   });
+  planWikilinks(items, doc.toString(), selection, resolveLink);
   return items;
+}
+
+/**
+ * Wiki-links (contract §9.1, same grammar as the link index): a chip while
+ * the selection is elsewhere, styled source while it touches the link. Links
+ * overlapping other replaced syntax (tables, images...) are left to it.
+ */
+function planWikilinks(
+  items: LivePreviewItem[],
+  text: string,
+  selection: ReadonlyArray<SelectionSpan>,
+  resolveLink: LinkResolver
+) {
+  const replaced = items
+    .filter(item => REPLACING_KINDS.has(item.kind))
+    .map(item => ({
+      from: item.from,
+      to: 'to' in item ? item.to : item.from
+    }));
+  for (const link of extractLinks(text)) {
+    if (replaced.some(range => range.from < link.to && range.to > link.from)) {
+      continue;
+    }
+    const resolution = resolveLink(link.target);
+    if (!rangesTouch(selection, link.from, link.to)) {
+      items.push({
+        kind: 'wikilink',
+        from: link.from,
+        to: link.to,
+        label: link.alias ?? link.target,
+        target: link.target,
+        resolution
+      });
+      continue;
+    }
+    items.push(
+      {
+        kind: 'mark',
+        from: link.from,
+        to: link.from + 2,
+        className: LIVE_PREVIEW_CLASSES.syntax
+      },
+      {
+        kind: 'mark',
+        from: link.targetFrom,
+        to: link.targetTo,
+        className: wikilinkClassName(resolution.state)
+      },
+      {
+        kind: 'mark',
+        from: link.targetTo,
+        to: link.to,
+        className: LIVE_PREVIEW_CLASSES.syntax
+      }
+    );
+  }
 }
 
 /** Text edit that flips a task marker (`[ ]` ↔ `[x]`) on one line. */

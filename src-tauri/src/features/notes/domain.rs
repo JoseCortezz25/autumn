@@ -149,6 +149,67 @@ pub struct NoteSummary {
     pub updated_at: i64,
 }
 
+/// Lightweight title entry for link autocomplete and client-side resolution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteTitleEntry {
+    pub id: NoteId,
+    pub title: String,
+    pub created_at: i64,
+}
+
+/// A note that links to another note (contract §9.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Backlink {
+    pub source: NoteSummary,
+    /// Excerpt of the source around its first link to the target.
+    pub snippet: String,
+    /// Number of links from the source to the target.
+    pub link_count: usize,
+}
+
+/// One distinct (source, key) reference; `target_id` is `None` when unresolved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteGraphLink {
+    pub source_id: NoteId,
+    pub target_id: Option<NoteId>,
+    pub target_key: String,
+    /// Target text as first written in the source (labels ghost nodes).
+    pub target_title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteGraph {
+    pub notes: Vec<NoteSummary>,
+    pub links: Vec<NoteGraphLink>,
+}
+
+/// Title typed in a link, validated for resolution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkTarget(String);
+
+impl LinkTarget {
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        let trimmed = raw.trim();
+        let length = trimmed.chars().count();
+        if length == 0 || length > MAX_NOTE_TITLE_CHARS {
+            return Err(AppError::validation(format!(
+                "The link target must be 1 to {MAX_NOTE_TITLE_CHARS} characters."
+            )));
+        }
+        if text_rules::has_control_chars(trimmed) {
+            return Err(AppError::validation(
+                "The link target cannot contain control characters.",
+            ));
+        }
+        Ok(Self(trimmed.to_owned()))
+    }
+
+    /// Normalized resolution key (contract §9.2).
+    pub fn key(&self) -> String {
+        super::links::normalize_link_key(&self.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,6 +238,14 @@ mod tests {
         assert!(MarkdownContent::parse("a".repeat(MAX_NOTE_CONTENT_BYTES)).is_ok());
         assert!(MarkdownContent::parse("a".repeat(MAX_NOTE_CONTENT_BYTES + 1)).is_err());
         assert!(MarkdownContent::parse("a\0b".into()).is_err());
+    }
+
+    #[test]
+    fn link_target_is_trimmed_bounded_and_keyed() {
+        assert_eq!(LinkTarget::parse("  Café ").expect("valid").key(), "café");
+        assert!(LinkTarget::parse("   ").is_err());
+        assert!(LinkTarget::parse(&"a".repeat(201)).is_err());
+        assert!(LinkTarget::parse("a\tb").is_err());
     }
 
     #[test]

@@ -20,6 +20,14 @@ import type { SyntaxNode } from '@lezer/common';
 import { focusTracking, livePreview } from './live-preview-extension';
 import type { LivePreviewRuntime } from './live-preview-widgets';
 import { taskToggleChange } from './live-preview-plan';
+import {
+  linkIndexField,
+  rawWikilinkHighlight,
+  setLinkIndex,
+  wikilinkAt,
+  wikilinkAutocomplete
+} from './wikilink-extension';
+import type { LinkTitleIndex } from '../model/link-resolution';
 import type { TextChange } from './live-preview-plan';
 
 /**
@@ -31,6 +39,11 @@ export interface MarkdownEditorBridge extends LivePreviewRuntime {
   onBlur: () => void;
   onImageFiles: (files: File[]) => void;
   onOpenLink: (href: string) => void;
+}
+
+/** Effect that swaps the title index (links restyle, autocomplete updates). */
+export function linkIndexEffect(index: LinkTitleIndex) {
+  return setLinkIndex.of(index);
 }
 
 /** Marks transactions that mirror external state (never echoed as edits). */
@@ -139,6 +152,8 @@ export interface MarkdownEditorOptions {
   isLivePreview: boolean;
   ariaLabel: string;
   placeholderText: string;
+  /** Note titles for link styling and `[[` autocomplete. */
+  linkIndex: LinkTitleIndex;
   /** CSP nonce for CodeMirror's injected base styles (production only). */
   styleNonce: string | null;
   bridge: MarkdownEditorBridge;
@@ -168,7 +183,10 @@ export function createMarkdownEditorSetup(
           livePreviewKeymap,
           livePreviewExtension
         ]
-      : EditorView.editorAttributes.of({ class: 'cm-mode-raw' });
+      : [
+          EditorView.editorAttributes.of({ class: 'cm-mode-raw' }),
+          rawWikilinkHighlight
+        ];
 
   const extensions: Extension[] = [
     // Keep `\r\n` and lone `\r` as typed: the stored Markdown is never normalized.
@@ -190,6 +208,8 @@ export function createMarkdownEditorSetup(
       autocapitalize: 'sentences'
     }),
     focusTracking,
+    linkIndexField.init(() => options.linkIndex),
+    wikilinkAutocomplete,
     modeCompartment.of(modeExtension(options.isLivePreview)),
     EditorView.updateListener.of(update => {
       if (!update.docChanged) {
@@ -224,6 +244,12 @@ export function createMarkdownEditorSetup(
           return false;
         }
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        const wikilink = pos === null ? null : wikilinkAt(view.state, pos);
+        if (wikilink) {
+          event.preventDefault();
+          bridge.onOpenWikilink(wikilink.target);
+          return true;
+        }
         const href = pos === null ? null : linkHrefAt(view.state, pos);
         if (!href) {
           return false;

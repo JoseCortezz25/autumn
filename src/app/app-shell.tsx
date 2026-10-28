@@ -1,6 +1,12 @@
 import { useRef, useState } from 'react';
 import { useNoteList } from '@/features/notes/hooks/use-note-list';
 import { useNotesChanged } from '@/features/notes/hooks/use-notes-changed';
+import { useWikilinkNavigation } from '@/features/notes/hooks/use-wikilink-navigation';
+import {
+  GRAPH_SCOPES,
+  GraphView
+} from '@/features/graph/ui/organisms/graph-view';
+import type { GraphScope } from '@/features/graph/ui/organisms/graph-view';
 import { NoteSidebar } from '@/features/notes/ui/organisms/note-sidebar';
 import { NoteWorkspace } from '@/features/notes/ui/organisms/note-workspace';
 import { EmptyState } from '@/features/notes/ui/molecules/empty-state';
@@ -33,6 +39,8 @@ import { isMacPlatform, useAppShortcuts } from './use-app-shortcuts';
 import { useSidebarCollapse } from './use-sidebar-collapse';
 import { usePreventFileNavigation } from './use-prevent-file-navigation';
 import './app-shell.css';
+
+type MainView = { kind: 'editor' } | { kind: 'graph'; scope: GraphScope };
 
 type GroupDialogState =
   { mode: 'create' } | { mode: 'rename'; groupId: string; name: string };
@@ -74,9 +82,14 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     string | null
   >(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [mainView, setMainView] = useState<MainView>({ kind: 'editor' });
+  /** Bumped whenever notes may have changed, so the graph re-queries. */
+  const [graphRevision, setGraphRevision] = useState(0);
 
   const modifierLabel = isMacPlatform() ? '⌘' : 'Ctrl+';
   const sidebarShortcut = `${modifierLabel}\\`;
+  const graphShortcut = `${modifierLabel}G`;
+  const isGraphOpen = mainView.kind === 'graph';
   const isLiveOnly =
     editorModeSetting.setting === EDITOR_MODE_SETTINGS.liveOnly;
   const isFreshNote =
@@ -86,6 +99,40 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   function refreshAll() {
     void noteList.refresh();
     void groupList.refresh().catch(() => undefined);
+    setGraphRevision(revision => revision + 1);
+  }
+
+  function openNote(noteId: string) {
+    setMainView({ kind: 'editor' });
+    handleSelectNote(noteId);
+  }
+
+  async function handleCreateNoteTitled(title: string) {
+    try {
+      const note = await noteList.create({ title });
+      setRequestedMode(DEFAULT_EDITOR_MODE);
+      setCreatedNoteId(null);
+      setSelectedNoteId(note.id);
+      setMainView({ kind: 'editor' });
+      setGraphRevision(revision => revision + 1);
+      if (noteList.isSearching) {
+        noteList.setQuery('');
+      }
+    } catch (error: unknown) {
+      setErrorMessage(userFacingError(error));
+    }
+  }
+
+  const wikilinkNavigation = useWikilinkNavigation({
+    onOpenNote: openNote,
+    onCreateNote: title => void handleCreateNoteTitled(title),
+    onError: error => setErrorMessage(userFacingError(error))
+  });
+
+  function toggleGraph(scope: GraphScope = GRAPH_SCOPES.global) {
+    setMainView(current =>
+      current.kind === 'graph' ? { kind: 'editor' } : { kind: 'graph', scope }
+    );
   }
 
   useNotesChanged(refreshAll);
@@ -96,6 +143,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       setRequestedMode(DEFAULT_EDITOR_MODE);
       setCreatedNoteId(note.id);
       setSelectedNoteId(note.id);
+      setMainView({ kind: 'editor' });
       if (noteList.isSearching) {
         noteList.setQuery('');
       }
@@ -196,7 +244,8 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       });
     },
     onToggleSidebar: sidebar.toggle,
-    onOpenSettings: () => setIsSettingsOpen(true)
+    onOpenSettings: () => setIsSettingsOpen(true),
+    onToggleGraph: () => toggleGraph()
   });
 
   const noteTitlePendingDelete =
@@ -239,10 +288,13 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
             </>
           }
           collapseLabel={sharedMessages.chrome.hideSidebar(sidebarShortcut)}
+          graphLabel={sharedMessages.chrome.openGraph(graphShortcut)}
+          isGraphOpen={isGraphOpen}
           onCollapse={() => sidebar.setCollapsed(true)}
+          onToggleGraph={() => toggleGraph()}
           onQueryChange={noteList.setQuery}
           onRetry={refreshAll}
-          onSelectNote={handleSelectNote}
+          onSelectNote={openNote}
           onCreateNote={groupId => void handleCreateNote(groupId)}
           onCreateGroup={() => {
             setGroupDialogError(null);
@@ -273,7 +325,18 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
             />
           </div>
         ) : null}
-        {selectedNoteId ? (
+        {mainView.kind === 'graph' ? (
+          <GraphView
+            key={`${mainView.scope}-${selectedNoteId ?? 'none'}`}
+            centerNoteId={selectedNoteId}
+            initialScope={mainView.scope}
+            revision={graphRevision}
+            closeShortcut={graphShortcut}
+            onOpenNote={openNote}
+            onCreateNote={title => void handleCreateNoteTitled(title)}
+            onClose={() => setMainView({ kind: 'editor' })}
+          />
+        ) : selectedNoteId ? (
           <NoteWorkspace
             key={selectedNoteId}
             noteId={selectedNoteId}
@@ -284,7 +347,17 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
             isExporting={notesExport.isExporting}
             onExport={() => notesExport.exportNote(selectedNoteId)}
             onModeChange={setRequestedMode}
-            onSaved={() => void noteList.refresh()}
+            onSaved={() => {
+              void noteList.refresh();
+              setGraphRevision(revision => revision + 1);
+            }}
+            onOpenWikilink={target =>
+              void wikilinkNavigation.openWikilink(target)
+            }
+            onOpenNote={openNote}
+            onOpenLocalGraph={() =>
+              setMainView({ kind: 'graph', scope: GRAPH_SCOPES.local })
+            }
             onMissing={() => handleNoteMissing(selectedNoteId)}
             onUploadImages={files =>
               imageUpload.uploadImages(files, selectedNoteId)

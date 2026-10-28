@@ -1,0 +1,44 @@
+.graph-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-subtle);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.graph-toggle-chip:hover {
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.graph-toggle-chip:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.graph-toggle-chip__dot {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.graph-toggle-chip[aria-pressed='true'] {
+  border-color: var(--color-accent-soft-border);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.graph-toggle-chip[aria-pressed='true'] .graph-toggle-chip__dot {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}

@@ -28,6 +28,7 @@
     "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run mcp:typecheck && pnpm run mcp:test && pnpm run rust:fmt:check && pnpm run rust:clippy"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.13.1",
@@ -39,7 +40,8 @@
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "react-force-graph-2d": "^1.29.2"
   },
   "devDependencies": {
     "@commitlint/cli": "^19.8.1",

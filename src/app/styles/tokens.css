@@ -48,6 +48,23 @@
   --shadow-overlay:
     0 12px 32px rgb(20 18 15 / 14%), 0 2px 6px rgb(20 18 15 / 8%);
   --shadow-thumb: 0 1px 2px rgb(20 18 15 / 14%);
+
+  /* Graph view (canvas reads these; group colours are picked by id hash). */
+  --graph-group-1: #c4592e;
+  --graph-group-2: #2f7f8f;
+  --graph-group-3: #7558a8;
+  --graph-group-4: #4a8536;
+  --graph-group-5: #b07d1f;
+  --graph-group-6: #b0466e;
+  --graph-group-7: #3a68ad;
+  --graph-group-8: #85664a;
+  --graph-node: #8f897f;
+  --graph-ghost: #a8a196;
+  --graph-link: rgb(34 32 29 / 15%);
+  --graph-link-dim: rgb(34 32 29 / 5%);
+  --graph-link-active: rgb(180 73 31 / 70%);
+  --graph-label: #4a4640;
+  --graph-halo: rgb(253 252 250 / 85%);
 }
 
 :root[data-theme='dark'] {
@@ -83,6 +100,21 @@
   --color-backdrop: rgb(0 0 0 / 50%);
   --shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%), 0 2px 6px rgb(0 0 0 / 30%);
   --shadow-thumb: 0 1px 2px rgb(0 0 0 / 40%);
+  --graph-group-1: #ef9469;
+  --graph-group-2: #67b8c8;
+  --graph-group-3: #a98ee0;
+  --graph-group-4: #86c46f;
+  --graph-group-5: #e0b259;
+  --graph-group-6: #e27fa5;
+  --graph-group-7: #80a6e8;
+  --graph-group-8: #c9a27e;
+  --graph-node: #9a958d;
+  --graph-ghost: #6f6b64;
+  --graph-link: rgb(235 232 227 / 13%);
+  --graph-link-dim: rgb(235 232 227 / 4%);
+  --graph-link-active: rgb(232 135 92 / 75%);
+  --graph-label: #d6d2cb;
+  --graph-halo: rgb(29 28 26 / 85%);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -119,5 +151,20 @@
     --color-backdrop: rgb(0 0 0 / 50%);
     --shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%), 0 2px 6px rgb(0 0 0 / 30%);
     --shadow-thumb: 0 1px 2px rgb(0 0 0 / 40%);
+    --graph-group-1: #ef9469;
+    --graph-group-2: #67b8c8;
+    --graph-group-3: #a98ee0;
+    --graph-group-4: #86c46f;
+    --graph-group-5: #e0b259;
+    --graph-group-6: #e27fa5;
+    --graph-group-7: #80a6e8;
+    --graph-group-8: #c9a27e;
+    --graph-node: #9a958d;
+    --graph-ghost: #6f6b64;
+    --graph-link: rgb(235 232 227 / 13%);
+    --graph-link-dim: rgb(235 232 227 / 4%);
+    --graph-link-active: rgb(232 135 92 / 75%);
+    --graph-label: #d6d2cb;
+    --graph-halo: rgb(29 28 26 / 85%);
   }
 }

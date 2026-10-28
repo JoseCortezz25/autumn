@@ -47,6 +47,14 @@ describe('openDatabase', () => {
     );
   });
 
+  test('refuses a v1 database (the app migrates it to v2 first)', () => {
+    expect(SCHEMA_VERSION).toBe(2);
+    temp = createTempDatabase({ userVersion: 1 });
+    expect(() => openDatabase(temp?.path ?? '')).toThrow(
+      /expected 2, found 1\. Open the notacion app once so it can migrate/
+    );
+  });
+
   test('refuses a missing file and never creates it', () => {
     const directory = mkdtempSync(join(tmpdir(), 'notacion-mcp-missing-'));
     const path = join(directory, 'notacion.db');

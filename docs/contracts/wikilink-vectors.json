@@ -1,0 +1,450 @@
+{
+  "description": "Shared wiki-link test vectors (docs/contracts/notes-contract.md section 9). Asserted by the Rust core (src-tauri/src/features/notes/links.rs), the MCP server (mcp/test/links.test.ts), and the editor (src/features/notes/model/wikilink.test.ts).",
+  "extract": [
+    {
+      "name": "simple link",
+      "content": "See [[Alpha]] now",
+      "links": [
+        {
+          "raw": "[[Alpha]]",
+          "target": "Alpha",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "alias",
+      "content": "[[Alpha|the first]]",
+      "links": [
+        {
+          "raw": "[[Alpha|the first]]",
+          "target": "Alpha",
+          "alias": "the first"
+        }
+      ]
+    },
+    {
+      "name": "target and alias are trimmed; blank alias is null",
+      "content": "[[ Alpha | ]]",
+      "links": [
+        {
+          "raw": "[[ Alpha | ]]",
+          "target": "Alpha",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "only the first pipe splits",
+      "content": "[[A|b|c]]",
+      "links": [
+        {
+          "raw": "[[A|b|c]]",
+          "target": "A",
+          "alias": "b|c"
+        }
+      ]
+    },
+    {
+      "name": "alias keeps inner spaces after trim",
+      "content": "[[A|  two  words ]]",
+      "links": [
+        {
+          "raw": "[[A|  two  words ]]",
+          "target": "A",
+          "alias": "two  words"
+        }
+      ]
+    },
+    {
+      "name": "empty target is not a link",
+      "content": "[[]] [[ ]] [[ |x]]",
+      "links": []
+    },
+    {
+      "name": "inline code is not a link",
+      "content": "`[[Alpha]]` and [[Beta]]",
+      "links": [
+        {
+          "raw": "[[Beta]]",
+          "target": "Beta",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "double-backtick code span",
+      "content": "``a ` [[X]]`` [[Y]]",
+      "links": [
+        {
+          "raw": "[[Y]]",
+          "target": "Y",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "unmatched backtick is literal",
+      "content": "`not code [[Z]]",
+      "links": [
+        {
+          "raw": "[[Z]]",
+          "target": "Z",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "code spans on both sides",
+      "content": "`a` [[B]] `c`",
+      "links": [
+        {
+          "raw": "[[B]]",
+          "target": "B",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "fenced code is skipped",
+      "content": "```\n[[X]]\n```\n[[Y]]",
+      "links": [
+        {
+          "raw": "[[Y]]",
+          "target": "Y",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "tilde fence closed by a longer fence",
+      "content": "~~~~js\n[[X]]\n~~~~~\n[[Y]]",
+      "links": [
+        {
+          "raw": "[[Y]]",
+          "target": "Y",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "unclosed fence runs to the end",
+      "content": "text [[A]]\n```\n[[B]]",
+      "links": [
+        {
+          "raw": "[[A]]",
+          "target": "A",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "fence must close with the same character",
+      "content": "```\n[[X]]\n~~~\n[[Y]]",
+      "links": []
+    },
+    {
+      "name": "closing fence cannot carry text",
+      "content": "```\n[[A]]\n``` x\n[[B]]",
+      "links": []
+    },
+    {
+      "name": "fence indented up to three spaces",
+      "content": "   ```\n[[A]]\n   ```\n[[B]]",
+      "links": [
+        {
+          "raw": "[[B]]",
+          "target": "B",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "four-space indent is not a fence",
+      "content": "    ```\n[[A]]",
+      "links": [
+        {
+          "raw": "[[A]]",
+          "target": "A",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "backtick fence info cannot contain a backtick",
+      "content": "``` a`b\n[[A]]",
+      "links": [
+        {
+          "raw": "[[A]]",
+          "target": "A",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "CRLF line endings",
+      "content": "```\r\n[[X]]\r\n```\r\n[[Y]]\r\n",
+      "links": [
+        {
+          "raw": "[[Y]]",
+          "target": "Y",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "escaped opening bracket",
+      "content": "\\[[A]] and [[B]]",
+      "links": [
+        {
+          "raw": "[[B]]",
+          "target": "B",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "escaped backtick does not open code",
+      "content": "\\`[[A]]`",
+      "links": [
+        {
+          "raw": "[[A]]",
+          "target": "A",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "nested brackets are not a link",
+      "content": "[[a[b]]]",
+      "links": []
+    },
+    {
+      "name": "triple opening bracket",
+      "content": "[[[A]]]",
+      "links": [
+        {
+          "raw": "[[A]]",
+          "target": "A",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "closing bracket inside is not a link",
+      "content": "[[a]b]]",
+      "links": []
+    },
+    {
+      "name": "unicode titles and aliases",
+      "content": "[[Café ☕]] [[ÉCOLE|École]]",
+      "links": [
+        {
+          "raw": "[[Café ☕]]",
+          "target": "Café ☕",
+          "alias": null
+        },
+        {
+          "raw": "[[ÉCOLE|École]]",
+          "target": "ÉCOLE",
+          "alias": "École"
+        }
+      ]
+    },
+    {
+      "name": "astral characters",
+      "content": "x [[🦀 Rust]] y",
+      "links": [
+        {
+          "raw": "[[🦀 Rust]]",
+          "target": "🦀 Rust",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "a link cannot span lines",
+      "content": "[[Line\nbreak]]",
+      "links": []
+    },
+    {
+      "name": "missing closing brackets",
+      "content": "[[Open",
+      "links": []
+    },
+    {
+      "name": "embed syntax counts as a link",
+      "content": "![[Diagram]]",
+      "links": [
+        {
+          "raw": "[[Diagram]]",
+          "target": "Diagram",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "target of 200 characters",
+      "content": "[[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]]",
+      "links": [
+        {
+          "raw": "[[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]]",
+          "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "target over 200 characters is not a link",
+      "content": "[[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]]",
+      "links": []
+    },
+    {
+      "name": "control characters in the target",
+      "content": "[[a\tb]]",
+      "links": []
+    },
+    {
+      "name": "links in tables and headings",
+      "content": "# About [[A]]\n| [[B]] | x |",
+      "links": [
+        {
+          "raw": "[[A]]",
+          "target": "A",
+          "alias": null
+        },
+        {
+          "raw": "[[B]]",
+          "target": "B",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "adjacent links",
+      "content": "[[A]][[B]]",
+      "links": [
+        {
+          "raw": "[[A]]",
+          "target": "A",
+          "alias": null
+        },
+        {
+          "raw": "[[B]]",
+          "target": "B",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "link text wins over a later backtick",
+      "content": "[[A `x]]` y]]",
+      "links": [
+        {
+          "raw": "[[A `x]]",
+          "target": "A `x",
+          "alias": null
+        }
+      ]
+    },
+    {
+      "name": "duplicate links are all reported",
+      "content": "[[A]] [[a]] [[A|x]]",
+      "links": [
+        {
+          "raw": "[[A]]",
+          "target": "A",
+          "alias": null
+        },
+        {
+          "raw": "[[a]]",
+          "target": "a",
+          "alias": null
+        },
+        {
+          "raw": "[[A|x]]",
+          "target": "A",
+          "alias": "x"
+        }
+      ]
+    }
+  ],
+  "normalize": [
+    {
+      "input": "Alpha",
+      "key": "alpha"
+    },
+    {
+      "input": "  Mixed Case  ",
+      "key": "mixed case"
+    },
+    {
+      "input": " nbsp　",
+      "key": "nbsp"
+    },
+    {
+      "input": "a  b",
+      "key": "a  b"
+    },
+    {
+      "input": "ÉCOLE",
+      "key": "école"
+    },
+    {
+      "input": "ΣΑΣ",
+      "key": "σας"
+    },
+    {
+      "input": "Straße",
+      "key": "straße"
+    },
+    {
+      "input": "🦀 Rust",
+      "key": "🦀 rust"
+    }
+  ],
+  "rewrite": [
+    {
+      "name": "rewrites plain and aliased links, keeps others",
+      "content": "See [[Old]] and [[old|alias]] and [[Other]]",
+      "oldTitle": "Old",
+      "newTitle": "New Name",
+      "expected": "See [[New Name]] and [[New Name|alias]] and [[Other]]"
+    },
+    {
+      "name": "alias text is preserved verbatim",
+      "content": "[[ Old |  spaced alias ]]",
+      "oldTitle": "Old",
+      "newTitle": "New",
+      "expected": "[[New|  spaced alias ]]"
+    },
+    {
+      "name": "code is never rewritten",
+      "content": "`[[Old]]`\n```\n[[Old]]\n```\n[[Old]]",
+      "oldTitle": "Old",
+      "newTitle": "New",
+      "expected": "`[[Old]]`\n```\n[[Old]]\n```\n[[New]]"
+    },
+    {
+      "name": "case-insensitive unicode match",
+      "content": "x [[ÉCOLE]] y",
+      "oldTitle": "école",
+      "newTitle": "Lycée",
+      "expected": "x [[Lycée]] y"
+    },
+    {
+      "name": "no matching link leaves content unchanged",
+      "content": "[[Older]] [[Ol]]",
+      "oldTitle": "Old",
+      "newTitle": "New",
+      "expected": "[[Older]] [[Ol]]"
+    },
+    {
+      "name": "astral characters before the link",
+      "content": "🦀 [[Old|a]] 🦀 [[Old]]",
+      "oldTitle": "Old",
+      "newTitle": "Neu",
+      "expected": "🦀 [[Neu|a]] 🦀 [[Neu]]"
+    }
+  ]
+}

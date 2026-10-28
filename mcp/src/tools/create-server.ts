@@ -10,7 +10,8 @@ export const SERVER_VERSION = '0.1.0';
 
 const SERVER_INSTRUCTIONS =
   'Tools for the notacion desktop notes app (local SQLite, shared with the running app). ' +
-  'Notes are Markdown with a title and an optional group. Read before writing: update_note needs ' +
+  'Notes are Markdown with a title and an optional group; `[[Note title]]` in content references ' +
+  'another note (see get_backlinks and get_note_graph). Read before writing: update_note needs ' +
   'the `version` from get_note and fails with `conflict` if the note changed meanwhile. ' +
   'delete_note and delete_group are permanent. Errors carry a stable `code`: validation_failed, ' +
   'not_found, conflict, storage_error, internal_error.';

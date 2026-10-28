@@ -2,6 +2,7 @@ import { WidgetType } from '@codemirror/view';
 import type { EditorView } from '@codemirror/view';
 import type { TableData } from './live-preview-plan';
 import { taskToggleChange } from './live-preview-plan';
+import type { LinkResolution } from '../model/link-resolution';
 
 /** Copy and URL policy injected by the React molecule (no IPC here). */
 export interface LivePreviewRuntime {
@@ -10,6 +11,10 @@ export interface LivePreviewRuntime {
   blockedImageLabel: (alt: string) => string;
   brokenImageLabel: (alt: string) => string;
   taskCheckboxLabel: string;
+  /** Opens the note a `[[target]]` link points to (creating it when unresolved). */
+  onOpenWikilink: (target: string) => void;
+  /** Tooltip of a wiki-link chip. */
+  wikilinkTitle: (target: string, resolution: LinkResolution) => string;
 }
 
 /**
@@ -208,5 +213,54 @@ export class TableWidget extends WidgetType {
 
   ignoreEvent(): boolean {
     return false;
+  }
+}
+
+/**
+ * Rendered `[[target|alias]]`: a link chip (text only, never markup). A plain
+ * click opens the target; resolved, ambiguous and unresolved links differ in
+ * style only.
+ */
+export class WikilinkWidget extends WidgetType {
+  constructor(
+    private readonly label: string,
+    private readonly target: string,
+    private readonly resolution: LinkResolution,
+    private readonly runtime: LivePreviewRuntime
+  ) {
+    super();
+  }
+
+  eq(other: WikilinkWidget): boolean {
+    return (
+      other.label === this.label &&
+      other.target === this.target &&
+      other.resolution.state === this.resolution.state &&
+      other.resolution.matchCount === this.resolution.matchCount
+    );
+  }
+
+  toDOM(): HTMLElement {
+    const chip = document.createElement('span');
+    chip.className = `cm-wikilink-chip cm-wikilink-chip--${this.resolution.state}`;
+    chip.textContent = this.label;
+    chip.title = this.runtime.wikilinkTitle(this.target, this.resolution);
+    chip.setAttribute('role', 'link');
+    chip.dataset.target = this.target;
+    // Keep the caret where it is; the click itself navigates.
+    chip.addEventListener('mousedown', event => {
+      if (event.button === 0) {
+        event.preventDefault();
+      }
+    });
+    chip.addEventListener('click', event => {
+      event.preventDefault();
+      this.runtime.onOpenWikilink(this.target);
+    });
+    return chip;
+  }
+
+  ignoreEvent(event: Event): boolean {
+    return event.type === 'mousedown' || event.type === 'click';
   }
 }

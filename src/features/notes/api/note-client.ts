@@ -2,11 +2,14 @@ import { ipcInvoke, ipcListen } from '@/shared/ipc/client';
 import type { UnlistenFn } from '@/shared/ipc/client';
 import { NOTES_CHANGED_EVENT } from './note.contracts';
 import type {
+  BacklinkDto,
   CreateNoteRequest,
   MoveNoteToGroupRequest,
   NoteDto,
   NoteSummaryDto,
+  NoteTitleDto,
   NotesChangedPayload,
+  ResolveNoteLinkResponse,
   UpdateNoteRequest
 } from './note.contracts';
 
@@ -38,6 +41,23 @@ export function moveNoteToGroup(
   request: MoveNoteToGroupRequest
 ): Promise<NoteDto> {
   return ipcInvoke<NoteDto>('move_note_to_group', { request });
+}
+
+export function listNoteTitles(): Promise<NoteTitleDto[]> {
+  return ipcInvoke<NoteTitleDto[]>('list_note_titles');
+}
+
+/** Note a `[[title]]` link opens, or `null` when unresolved. */
+export async function resolveNoteLink(title: string): Promise<string | null> {
+  const response = await ipcInvoke<ResolveNoteLinkResponse>(
+    'resolve_note_link',
+    { request: { title } }
+  );
+  return response.noteId;
+}
+
+export function getBacklinks(noteId: string): Promise<BacklinkDto[]> {
+  return ipcInvoke<BacklinkDto[]>('get_backlinks', { request: { noteId } });
 }
 
 /** Fires when another process (e.g. the MCP server) committed changes. */

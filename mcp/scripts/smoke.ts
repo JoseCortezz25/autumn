@@ -57,7 +57,7 @@ async function main(): Promise<void> {
     );
 
     const { tools } = await client.listTools();
-    assert(tools.length === 12, `tools/list returns 12 tools`);
+    assert(tools.length === 14, `tools/list returns 14 tools`);
 
     const created = payload(
       (await client.callTool({
@@ -89,6 +89,39 @@ async function main(): Promise<void> {
     assert(
       stale.isError === true && staleError.code === 'conflict',
       'update_note with a stale version fails with conflict'
+    );
+
+    const linked = payload(
+      (await client.callTool({
+        name: 'create_note',
+        arguments: {
+          title: 'Linked from smoke',
+          content: 'This points to [[smoke test|the first note]].'
+        }
+      })) as CallToolResult
+    ).note as { id: string };
+    const backlinks = payload(
+      (await client.callTool({
+        name: 'get_backlinks',
+        arguments: { id: created.id }
+      })) as CallToolResult
+    ).backlinks as { note: { id: string }; snippet: string }[];
+    assert(
+      backlinks.length === 1 &&
+        backlinks[0]?.note.id === linked.id &&
+        backlinks[0].snippet.includes('[[smoke test|the first note]]'),
+      'get_backlinks returns the linking note with a snippet'
+    );
+
+    const graph = payload(
+      (await client.callTool({
+        name: 'get_note_graph',
+        arguments: { noteId: created.id, depth: 1 }
+      })) as CallToolResult
+    ) as { nodes: unknown[]; edges: unknown[] };
+    assert(
+      graph.nodes.length === 2 && graph.edges.length === 1,
+      'get_note_graph returns the local graph of the linked pair'
     );
   } finally {
     await client.close();

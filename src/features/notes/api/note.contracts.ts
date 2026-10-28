@@ -31,6 +31,24 @@ export interface MoveNoteToGroupRequest {
   groupId: string | null;
 }
 
+/** Mirrors `NoteTitleDto` (oldest first: the link resolution order). */
+export interface NoteTitleDto {
+  id: string;
+  title: string;
+  createdAt: number;
+}
+
+export interface ResolveNoteLinkResponse {
+  /** `null` when no note has that title (an unresolved link). */
+  noteId: string | null;
+}
+
+export interface BacklinkDto {
+  note: NoteSummaryDto;
+  snippet: string;
+  linkCount: number;
+}
+
 export const NOTES_CHANGED_EVENT = 'notes-changed';
 
 export interface NotesChangedPayload {

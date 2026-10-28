@@ -105,6 +105,10 @@
   margin-top: 20px;
 }
 
+.workspace__backlinks {
+  margin-top: 56px;
+}
+
 .workspace__hint {
   margin: 0;
   color: var(--color-text-subtle);

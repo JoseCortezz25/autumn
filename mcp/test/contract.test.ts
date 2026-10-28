@@ -23,7 +23,13 @@ const contractJsonSchema = z.object({
   }),
   search: z.object({ maxQueryChars: z.number(), maxResults: z.number() }),
   group: z.object({ maxNameChars: z.number(), maxGroups: z.number() }),
-  errorCodes: z.array(z.string())
+  errorCodes: z.array(z.string()),
+  links: z.object({
+    maxLinksPerNote: z.number(),
+    maxTargetChars: z.number(),
+    snippetCharsBefore: z.number(),
+    snippetCharsAfter: z.number()
+  })
 });
 
 const sharedContract = contractJsonSchema.parse(
@@ -63,6 +69,15 @@ describe('shared notes contract', () => {
       search: sharedContract.search,
       group: sharedContract.group
     });
+  });
+
+  test('link limits match the contract', () => {
+    expect({
+      maxLinksPerNote: contract.MAX_LINKS_PER_NOTE,
+      maxTargetChars: contract.MAX_LINK_TARGET_CHARS,
+      snippetCharsBefore: contract.SNIPPET_CHARS_BEFORE,
+      snippetCharsAfter: contract.SNIPPET_CHARS_AFTER
+    }).toEqual(sharedContract.links);
   });
 
   test('error codes match the contract', () => {

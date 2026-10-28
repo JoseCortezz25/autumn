@@ -2,6 +2,7 @@ pub mod adapters;
 pub mod commands;
 pub mod domain;
 pub mod dto;
+pub mod links;
 pub mod ports;
 pub mod service;
 

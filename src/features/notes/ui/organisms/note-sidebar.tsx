@@ -33,7 +33,11 @@ export interface NoteSidebarProps {
   footer?: ReactNode;
   /** Accessible name (and tooltip) of the collapse button. */
   collapseLabel: string;
+  /** Accessible name (and tooltip) of the graph view button. */
+  graphLabel: string;
+  isGraphOpen: boolean;
   onCollapse: () => void;
+  onToggleGraph: () => void;
   onQueryChange: (query: string) => void;
   onRetry: () => void;
   onSelectNote: (noteId: string) => void;
@@ -61,7 +65,10 @@ export function NoteSidebar({
   searchInputRef,
   footer,
   collapseLabel,
+  graphLabel,
+  isGraphOpen,
   onCollapse,
+  onToggleGraph,
   onQueryChange,
   onRetry,
   onSelectNote,
@@ -286,6 +293,14 @@ export function NoteSidebar({
           <span className="sidebar__brand">{sharedMessages.appName}</span>
         </div>
         <div className="sidebar__actions">
+          <IconButton
+            icon="graph"
+            label={graphLabel}
+            aria-pressed={isGraphOpen}
+            aria-keyshortcuts="Meta+G Control+G"
+            className={isGraphOpen ? 'sidebar__graph--active' : undefined}
+            onClick={onToggleGraph}
+          />
           <IconButton
             icon="folderPlus"
             label={messages.newGroup}

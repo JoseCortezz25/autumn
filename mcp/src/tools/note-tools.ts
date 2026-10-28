@@ -6,13 +6,16 @@ import {
   appendToNote,
   createNote,
   deleteNote,
+  getBacklinks,
   getNote,
+  getNoteGraph,
   listNotes,
   moveNoteToGroup,
   searchNotes,
   updateNote
 } from '../features/notes/note-service';
 import {
+  MAX_GRAPH_DEPTH,
   MAX_NOTE_CONTENT_BYTES,
   MAX_NOTE_TITLE_CHARS,
   MAX_SEARCH_QUERY_CHARS,
@@ -33,6 +36,12 @@ const IMAGE_REFERENCE_NOTE =
   'and remote image URLs are not displayed by the app.';
 
 const TIMESTAMP_NOTE = 'Timestamps are Unix epoch milliseconds.';
+
+const LINK_NOTE =
+  'Reference other notes with `[[Note title]]` or `[[Note title|shown text]]` (not inside code). ' +
+  'Links match titles case-insensitively; when several notes share a title the oldest one wins. ' +
+  'A link to a title that does not exist yet is allowed and resolves once that note is created. ' +
+  'Use list_notes or search_notes to find exact titles.';
 
 const noteIdField = z
   .string()
@@ -145,6 +154,8 @@ export function registerNoteTools(
         `trimmed, 1-${MAX_NOTE_TITLE_CHARS} characters, no line breaks). \`content\` is Markdown, ` +
         `at most ${MAX_NOTE_CONTENT_BYTES} UTF-8 bytes. \`groupId\` (from list_groups) files it in a ` +
         'group; omit it or pass null for Ungrouped. ' +
+        LINK_NOTE +
+        ' ' +
         IMAGE_REFERENCE_NOTE,
       inputSchema: {
         title: z.string().optional().describe('Note title.'),
@@ -172,7 +183,11 @@ export function registerNoteTools(
         'the `version` you last read (get_note). If the note changed since then (for example the user ' +
         'edited it in the app) the call fails with error code `conflict` and nothing is written; call ' +
         'get_note again, merge, and retry. On success `version` increases by 1. Omitted fields keep ' +
-        'their current value. To add text at the end, prefer append_to_note. ' +
+        'their current value. To add text at the end, prefer append_to_note. Renaming a note also ' +
+        'rewrites `[[Old title]]` links in other notes to the new title (those notes get a new ' +
+        '`version`). ' +
+        LINK_NOTE +
+        ' ' +
         IMAGE_REFERENCE_NOTE,
       inputSchema: {
         id: noteIdField,
@@ -210,7 +225,8 @@ export function registerNoteTools(
       description:
         'Append Markdown `text` to the end of a note (on a new line) without needing its version. ' +
         'The read and the write happen in one transaction, so concurrent edits are never lost. ' +
-        `Bumps \`version\`. Fails with \`validation_failed\` if the result would exceed ${MAX_NOTE_CONTENT_BYTES} bytes.`,
+        `Bumps \`version\`. Fails with \`validation_failed\` if the result would exceed ${MAX_NOTE_CONTENT_BYTES} bytes. ` +
+        LINK_NOTE,
       inputSchema: {
         id: noteIdField,
         text: z.string().describe('Markdown text to append (not empty).')
@@ -242,6 +258,56 @@ export function registerNoteTools(
     ({ id, groupId }) =>
       runTool('move_note_to_group', () => ({
         note: noteToSummaryDto(moveNoteToGroup(repository, id, groupId))
+      }))
+  );
+
+  server.registerTool(
+    'get_backlinks',
+    {
+      title: 'Get backlinks',
+      description:
+        'List the notes that reference a note through `[[its title]]` links, newest updated first. ' +
+        'Each result has the source note summary, `linkCount`, and a short `snippet` of text around ' +
+        'its first link. Links resolve by title (case-insensitive; the oldest note wins when titles ' +
+        'repeat), so a note that shares its title with an older note has no backlinks.',
+      inputSchema: { id: noteIdField },
+      annotations: READ_ONLY
+    },
+    ({ id }) =>
+      runTool('get_backlinks', () => ({
+        backlinks: getBacklinks(repository, id).map(backlink => ({
+          note: noteToSummaryDto(backlink.note),
+          snippet: backlink.snippet,
+          linkCount: backlink.linkCount
+        }))
+      }))
+  );
+
+  server.registerTool(
+    'get_note_graph',
+    {
+      title: 'Get note graph',
+      description:
+        'The knowledge graph built from `[[title]]` links: `nodes` (notes, plus `ghost` nodes for ' +
+        'links to titles that do not exist yet, id `ghost:<lowercase title>`) with `degree`, and ' +
+        'undirected deduplicated `edges`. Pass `noteId` (and optionally `depth`, 1-' +
+        `${MAX_GRAPH_DEPTH}, default 1) to get only that note and its neighbours.`,
+      inputSchema: {
+        noteId: z
+          .string()
+          .optional()
+          .describe('Center the graph on this note (UUID).'),
+        depth: z
+          .number()
+          .int()
+          .optional()
+          .describe('Hops from noteId to include (requires noteId).')
+      },
+      annotations: READ_ONLY
+    },
+    ({ noteId, depth }) =>
+      runTool('get_note_graph', () => ({
+        ...getNoteGraph(repository, { noteId, depth })
       }))
   );
 

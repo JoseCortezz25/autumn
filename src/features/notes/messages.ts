@@ -56,7 +56,24 @@ export const noteMessages = {
     imageUnavailable: (alt: string) =>
       alt ? `Image unavailable: ${alt}` : 'Image unavailable',
     taskCheckbox: 'Toggle task (⌘/Ctrl+Enter)',
+    localGraph: 'Local graph',
     updatedAt: (formatted: string) => `Edited ${formatted}`
+  },
+  links: {
+    open: (target: string) => `Open “${target}”`,
+    ambiguous: (target: string, count: number) =>
+      `${count} notes are titled “${target}”. Opens the oldest.`,
+    create: (target: string) =>
+      `“${target}” does not exist yet. Click to create it.`,
+    openFailed: 'The linked note could not be opened.'
+  },
+  backlinks: {
+    title: 'Linked mentions',
+    toggle: (isCollapsed: boolean) =>
+      isCollapsed ? 'Show linked mentions' : 'Hide linked mentions',
+    count: (count: number) => `${count}`,
+    empty: 'No other notes link here yet.',
+    linkCount: (count: number) => (count > 1 ? `${count} links` : '')
   },
   saveStatus: {
     idle: '',

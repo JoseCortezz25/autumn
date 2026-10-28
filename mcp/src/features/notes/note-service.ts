@@ -1,9 +1,11 @@
 import { AppError } from '../../shared/app-error';
 import { nowMillis } from '../../shared/clock';
-import { MAX_SEARCH_RESULTS } from '../../shared/contract';
+import { MAX_GRAPH_DEPTH, MAX_SEARCH_RESULTS } from '../../shared/contract';
 import type { GroupId } from '../groups/group-domain';
 import { parseGroupId } from '../groups/group-domain';
-import type { Note, NoteSummary } from './note-domain';
+import type { Backlink, Note, NoteSummary } from './note-domain';
+import type { NoteGraph } from './note-graph';
+import { buildNoteGraph, neighborhood } from './note-graph';
 import {
   appendText,
   parseMarkdownContent,
@@ -214,4 +216,47 @@ export function moveNoteToGroup(
     case 'group_not_found':
       throw groupNotFound();
   }
+}
+
+/** Notes linking to `noteId`, newest updated first, with snippets. */
+export function getBacklinks(
+  repository: NoteRepository,
+  noteId: string
+): Backlink[] {
+  const backlinks = repository.backlinks(parseNoteId(noteId));
+  if (backlinks === null) {
+    throw noteNotFound();
+  }
+  return backlinks;
+}
+
+export interface NoteGraphInput {
+  /** Restrict to the neighbourhood of this note. */
+  noteId?: string;
+  /** Hops from `noteId` (1 to MAX_GRAPH_DEPTH, default 1). */
+  depth?: number;
+}
+
+/** Whole graph, or the neighbourhood of one note (contract §9.5). */
+export function getNoteGraph(
+  repository: NoteRepository,
+  input: NoteGraphInput = {}
+): NoteGraph {
+  if (input.noteId === undefined) {
+    if (input.depth !== undefined) {
+      throw AppError.validation('`depth` requires `noteId`.');
+    }
+    return buildNoteGraph(repository.graph());
+  }
+  const id = parseNoteId(input.noteId);
+  const depth = input.depth ?? 1;
+  if (!Number.isSafeInteger(depth) || depth < 1 || depth > MAX_GRAPH_DEPTH) {
+    throw AppError.validation(
+      `The depth must be an integer from 1 to ${MAX_GRAPH_DEPTH}.`
+    );
+  }
+  if (repository.get(id) === null) {
+    throw noteNotFound();
+  }
+  return neighborhood(buildNoteGraph(repository.graph()), id, depth);
 }

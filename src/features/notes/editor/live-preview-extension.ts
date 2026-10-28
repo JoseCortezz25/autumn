@@ -10,8 +10,10 @@ import {
   ImageWidget,
   RuleWidget,
   TableWidget,
-  TaskCheckboxWidget
+  TaskCheckboxWidget,
+  WikilinkWidget
 } from './live-preview-widgets';
+import { linkIndexField, setLinkIndex } from './wikilink-extension';
 import type { LivePreviewRuntime } from './live-preview-widgets';
 
 const setFocused = StateEffect.define<boolean>();
@@ -88,6 +90,15 @@ function toDecoration(
         widget: new TableWidget(item.table),
         block: true
       }).range(item.from, item.to);
+    case 'wikilink':
+      return Decoration.replace({
+        widget: new WikilinkWidget(
+          item.label,
+          item.target,
+          item.resolution,
+          runtime
+        )
+      }).range(item.from, item.to);
   }
 }
 
@@ -102,8 +113,9 @@ function buildDecorations(
         to: range.to
       }))
     : [];
-  const ranges = planLivePreview(state, selection).map(item =>
-    toDecoration(item, runtime)
+  const linkIndex = state.field(linkIndexField, false);
+  const ranges = planLivePreview(state, selection, linkIndex?.resolve).map(
+    item => toDecoration(item, runtime)
   );
   return Decoration.set(ranges, true);
 }
@@ -117,8 +129,8 @@ export function livePreview(runtime: LivePreviewRuntime): Extension {
   const decorations = StateField.define<DecorationSet>({
     create: state => buildDecorations(state, runtime),
     update: (value, transaction) => {
-      const hasFocusChange = transaction.effects.some(effect =>
-        effect.is(setFocused)
+      const hasFocusChange = transaction.effects.some(
+        effect => effect.is(setFocused) || effect.is(setLinkIndex)
       );
       const hasTreeChange =
         syntaxTree(transaction.state) !== syntaxTree(transaction.startState);

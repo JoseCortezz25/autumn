@@ -58,7 +58,9 @@ describe('MCP tool surface', () => {
         'create_note',
         'delete_group',
         'delete_note',
+        'get_backlinks',
         'get_note',
+        'get_note_graph',
         'list_groups',
         'list_notes',
         'move_note_to_group',
@@ -71,7 +73,9 @@ describe('MCP tool surface', () => {
       'list_groups',
       'list_notes',
       'get_note',
-      'search_notes'
+      'search_notes',
+      'get_backlinks',
+      'get_note_graph'
     ]) {
       expect(byName.get(name)?.annotations?.readOnlyHint).toBe(true);
     }
@@ -83,6 +87,68 @@ describe('MCP tool surface', () => {
     expect(byName.get('update_note')?.inputSchema.required).toContain(
       'expectedVersion'
     );
+    for (const name of ['create_note', 'update_note', 'append_to_note']) {
+      expect(byName.get(name)?.description).toContain('[[Note title]]');
+    }
+  });
+
+  test('linked notes expose backlinks and a graph', async () => {
+    const target = structured(
+      await call('create_note', { title: 'Target', content: '' })
+    ).note as { id: string };
+    const source = structured(
+      await call('create_note', {
+        title: 'Source',
+        content: 'Points to [[target|the target]] and [[Missing]].'
+      })
+    ).note as { id: string };
+
+    const backlinks = structured(await call('get_backlinks', { id: target.id }))
+      .backlinks as {
+      note: { id: string };
+      snippet: string;
+      linkCount: number;
+    }[];
+    expect(backlinks).toHaveLength(1);
+    expect(backlinks[0]?.note.id).toBe(source.id);
+    expect(backlinks[0]?.snippet).toContain('[[target|the target]]');
+
+    const graph = structured(await call('get_note_graph')) as {
+      nodes: { id: string; kind: string }[];
+      edges: unknown[];
+    };
+    expect(graph.nodes.map(node => node.kind).sort()).toEqual([
+      'ghost',
+      'note',
+      'note'
+    ]);
+    expect(graph.edges).toHaveLength(2);
+
+    const local = structured(
+      await call('get_note_graph', { noteId: target.id, depth: 1 })
+    ) as { nodes: { id: string }[] };
+    expect(local.nodes.map(node => node.id).sort()).toEqual(
+      [source.id, target.id].sort()
+    );
+    expect(
+      errorCode(await call('get_note_graph', { noteId: target.id, depth: 9 }))
+    ).toBe('validation_failed');
+    expect(
+      errorCode(await call('get_backlinks', { id: crypto.randomUUID() }))
+    ).toBe('not_found');
+
+    // Renaming through MCP propagates like the app.
+    await call('update_note', {
+      id: target.id,
+      expectedVersion: 1,
+      title: 'Renamed'
+    });
+    const updated = structured(await call('get_note', { id: source.id }))
+      .note as { content: string; version: number };
+    expect(updated.content).toBe(
+      'Points to [[Renamed|the target]] and [[Missing]].'
+    );
+    expect(updated.version).toBe(2);
   });
 
   test('create, read, and conflicting update round-trip with stable codes', async () => {

@@ -6,6 +6,7 @@ export interface AppShortcutHandlers {
   onFocusSearch: () => void;
   onToggleSidebar: () => void;
   onOpenSettings: () => void;
+  onToggleGraph: () => void;
 }
 
 export function isMacPlatform(): boolean {
@@ -17,7 +18,7 @@ export function isMacPlatform(): boolean {
 
 /**
  * Global shortcuts: Cmd/Ctrl+N new note, Cmd/Ctrl+E edit/view, Cmd/Ctrl+F
- * search, Cmd/Ctrl+\ sidebar, Cmd/Ctrl+, settings.
+ * search, Cmd/Ctrl+\ sidebar, Cmd/Ctrl+, settings, Cmd/Ctrl+G graph.
  */
 export function useAppShortcuts(handlers: AppShortcutHandlers): void {
   const handlersRef = useRef(handlers);
@@ -45,6 +46,9 @@ export function useAppShortcuts(handlers: AppShortcutHandlers): void {
       } else if (key === '\\' || event.code === 'Backslash') {
         event.preventDefault();
         handlersRef.current.onToggleSidebar();
+      } else if (key === 'g') {
+        event.preventDefault();
+        handlersRef.current.onToggleGraph();
       } else if (key === ',') {
         event.preventDefault();
         handlersRef.current.onOpenSettings();

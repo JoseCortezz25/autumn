@@ -309,3 +309,116 @@
 .markdown-editor .cm-editor .cm-lp-table .cm-lp-align-right {
   text-align: right;
 }
+
+/* Wiki-links: `[[Title]]` (contract §9). Chips in live mode, source styling
+   in raw mode and while the caret is on a link. */
+.markdown-editor .cm-wikilink {
+  color: var(--color-link);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-link) 35%, transparent);
+  text-underline-offset: 2px;
+}
+
+.markdown-editor .cm-wikilink--ambiguous {
+  text-decoration-style: double;
+}
+
+.markdown-editor .cm-wikilink--unresolved {
+  color: var(--color-text-muted);
+  text-decoration-style: dashed;
+  text-decoration-color: var(--color-border-strong);
+}
+
+.markdown-editor .cm-mode-raw .cm-lp-syntax {
+  color: var(--color-text-subtle);
+}
+
+.markdown-editor .cm-wikilink-chip {
+  padding: 0 3px;
+  margin: 0 -1px;
+  border-radius: 4px;
+  color: var(--color-link);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-link) 35%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    text-decoration-color 120ms ease;
+}
+
+.markdown-editor .cm-wikilink-chip:hover {
+  background: var(--color-accent-soft);
+  text-decoration-color: currentColor;
+}
+
+/* Several notes share the title: a subtle superscript dot. */
+.markdown-editor .cm-wikilink-chip--ambiguous::after {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  opacity: 0.7;
+  vertical-align: super;
+}
+
+/* Ghost link: the note does not exist yet. */
+.markdown-editor .cm-wikilink-chip--unresolved {
+  color: var(--color-text-muted);
+  font-weight: 400;
+  text-decoration-style: dashed;
+  text-decoration-color: var(--color-border-strong);
+}
+
+.markdown-editor .cm-wikilink-chip--unresolved:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+/* `[[` autocomplete popup. */
+.markdown-editor .cm-tooltip.cm-tooltip-autocomplete {
+  overflow: hidden;
+  padding: 4px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
+}
+
+.markdown-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  min-width: 220px;
+  max-width: min(420px, 70vw);
+  max-height: 260px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.markdown-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  overflow: hidden;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+}
+
+.markdown-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.markdown-editor .cm-tooltip-autocomplete .cm-completionMatchedText {
+  color: var(--color-accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown-editor .cm-wikilink-chip {
+    transition: none;
+  }
+}

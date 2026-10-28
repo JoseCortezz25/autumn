@@ -1,6 +1,9 @@
 //! Persistence port for notes.
 
-use super::domain::{MarkdownContent, Note, NoteId, NoteSummary, NoteTitle, SearchQuery};
+use super::domain::{
+    Backlink, MarkdownContent, Note, NoteGraph, NoteId, NoteSummary, NoteTitle, NoteTitleEntry,
+    SearchQuery,
+};
 use crate::features::groups::domain::GroupId;
 use crate::ipc::error::AppError;
 
@@ -29,6 +32,8 @@ pub enum MoveNoteOutcome {
 }
 
 /// Each mutating method runs in one transaction and checks its invariants atomically.
+/// Writes that set content also rebuild the note's link index, and title changes
+/// propagate to linking notes (contract §9.3–9.4), in the same transaction.
 pub trait NoteRepository {
     fn list(&self) -> Result<Vec<NoteSummary>, AppError>;
     fn search(&self, query: &SearchQuery, limit: usize) -> Result<Vec<NoteSummary>, AppError>;
@@ -43,6 +48,13 @@ pub trait NoteRepository {
         now: i64,
     ) -> Result<UpdateNoteOutcome, AppError>;
     fn delete(&self, id: &NoteId) -> Result<bool, AppError>;
+    /// Every note's title, in resolution priority order (oldest first).
+    fn list_titles(&self) -> Result<Vec<NoteTitleEntry>, AppError>;
+    /// Note a link with this normalized key resolves to (contract §9.2).
+    fn resolve_key(&self, key: &str) -> Result<Option<NoteId>, AppError>;
+    /// Notes linking to `id`; `None` when the note does not exist.
+    fn backlinks(&self, id: &NoteId) -> Result<Option<Vec<Backlink>>, AppError>;
+    fn graph(&self) -> Result<NoteGraph, AppError>;
     fn move_to_group(
         &self,
         id: &NoteId,

@@ -44,6 +44,29 @@ export interface NoteSummary {
   updatedAt: number;
 }
 
+/** A note that links to another note (contract §9.5). */
+export interface Backlink {
+  note: NoteSummary;
+  /** Excerpt of the source around its first link to the target. */
+  snippet: string;
+  /** Number of links from the source to the target. */
+  linkCount: number;
+}
+
+/** One distinct (source, key) reference; `targetId` is `null` when unresolved. */
+export interface NoteGraphLink {
+  sourceId: NoteId;
+  targetId: NoteId | null;
+  targetKey: string;
+  /** Target text as first written in the source. */
+  targetTitle: string;
+}
+
+export interface NoteGraphData {
+  notes: NoteSummary[];
+  links: NoteGraphLink[];
+}
+
 export function parseNoteId(raw: string): NoteId {
   const id = parseUuid(raw);
   if (id === null) {

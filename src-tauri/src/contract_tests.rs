@@ -9,6 +9,9 @@ use crate::features::notes::domain::{
     DEFAULT_NOTE_TITLE, MAX_NOTE_CONTENT_BYTES, MAX_NOTE_TITLE_CHARS, MAX_SEARCH_QUERY_CHARS,
     MAX_SEARCH_RESULTS,
 };
+use crate::features::notes::links::{
+    MAX_LINK_TARGET_CHARS, MAX_LINKS_PER_NOTE, SNIPPET_CHARS_AFTER, SNIPPET_CHARS_BEFORE,
+};
 use crate::features::theme::domain::EditorMode;
 use crate::ipc::error::ErrorCode;
 use crate::persistence::migrations::SCHEMA_VERSION;
@@ -147,4 +150,14 @@ fn editor_mode_values_match_contract() {
             "legacy value {legacy:?}"
         );
     }
+}
+
+#[test]
+fn link_limits_match_contract() {
+    let contract = contract();
+    let limit = |pointer: &str| usize::try_from(as_u64(&contract, pointer)).expect("usize");
+    assert_eq!(limit("/links/maxLinksPerNote"), MAX_LINKS_PER_NOTE);
+    assert_eq!(limit("/links/maxTargetChars"), MAX_LINK_TARGET_CHARS);
+    assert_eq!(limit("/links/snippetCharsBefore"), SNIPPET_CHARS_BEFORE);
+    assert_eq!(limit("/links/snippetCharsAfter"), SNIPPET_CHARS_AFTER);
 }

@@ -2,8 +2,9 @@
 
 use super::domain::NoteSummary;
 use super::dto::{
-    CreateNoteRequest, DeleteNoteRequest, GetNoteRequest, MoveNoteToGroupRequest, NoteDto,
-    NoteSummaryDto, SearchNotesRequest, UpdateNoteRequest,
+    BacklinkDto, CreateNoteRequest, DeleteNoteRequest, GetBacklinksRequest, GetNoteRequest,
+    MoveNoteToGroupRequest, NoteDto, NoteGraphDto, NoteSummaryDto, NoteTitleDto,
+    ResolveNoteLinkRequest, ResolveNoteLinkResponse, SearchNotesRequest, UpdateNoteRequest,
 };
 use super::service::{self, CreateNoteInput, UpdateNoteInput};
 use crate::app_state::AppState;
@@ -100,4 +101,49 @@ pub async fn move_note_to_group(
             .map(NoteDto::from)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn list_note_titles(
+    state: State<'_, AppState>,
+) -> Result<Vec<NoteTitleDto>, AppErrorDto> {
+    let repository = state.note_repository();
+    run_blocking(move || {
+        service::list_note_titles(&repository)
+            .map(|titles| titles.into_iter().map(NoteTitleDto::from).collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn resolve_note_link(
+    state: State<'_, AppState>,
+    request: ResolveNoteLinkRequest,
+) -> Result<ResolveNoteLinkResponse, AppErrorDto> {
+    let repository = state.note_repository();
+    run_blocking(move || {
+        service::resolve_note_link(&repository, &request.title).map(|id| ResolveNoteLinkResponse {
+            note_id: id.map(|id| id.as_str().to_owned()),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_backlinks(
+    state: State<'_, AppState>,
+    request: GetBacklinksRequest,
+) -> Result<Vec<BacklinkDto>, AppErrorDto> {
+    let repository = state.note_repository();
+    run_blocking(move || {
+        service::get_backlinks(&repository, &request.note_id)
+            .map(|backlinks| backlinks.into_iter().map(BacklinkDto::from).collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_note_graph(state: State<'_, AppState>) -> Result<NoteGraphDto, AppErrorDto> {
+    let repository = state.note_repository();
+    run_blocking(move || service::get_note_graph(&repository).map(NoteGraphDto::from)).await
 }

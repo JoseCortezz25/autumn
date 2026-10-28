@@ -15,7 +15,8 @@ export const sharedMessages = {
   },
   chrome: {
     hideSidebar: (shortcut: string) => `Hide sidebar (${shortcut})`,
-    showSidebar: (shortcut: string) => `Show sidebar (${shortcut})`
+    showSidebar: (shortcut: string) => `Show sidebar (${shortcut})`,
+    openGraph: (shortcut: string) => `Graph view (${shortcut})`
   },
   errors: {
     validation_failed: 'The request contains invalid data.',

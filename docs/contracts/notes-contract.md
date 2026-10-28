@@ -1,4 +1,4 @@
-# Notes Data Contract (v1)
+# Notes Data Contract (v2)
 
 Shared validation contract for every writer of `notacion.db`: the Tauri app
 (Rust core, authoritative implementation in `src-tauri/src/features/*/domain.rs`)
@@ -16,14 +16,20 @@ when either implementation drifts from it. Update all three together.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | File              | `notacion.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 1`                                                |
+| Schema version    | `PRAGMA user_version = 2`                                                |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for.
+it differs from the version it was built for (a v1 database is refused; the app
+migrates v1 → v2 on its next start).
+
+Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
+(`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
+Rust core then backfills both for every existing note **in the same
+transaction** that sets `user_version = 2`.
 
 ## 2. Identifiers & timestamps
 
@@ -40,6 +46,7 @@ it differs from the version it was built for.
 | `group_id`   | `NULL` (Ungrouped) or the id of an existing group.                                     |
 | `version`    | Starts at `1`. Every title/content update MUST be `version = version + 1` guarded by `WHERE id = ? AND version = <expectedVersion>`. A mismatch is a `conflict`. Moving a note between groups does **not** change `version`. |
 | `updated_at` | Set to "now" on every update and move. Lists are ordered by `updated_at DESC`.        |
+| `title_key`  | Always `normalize(title)` (§9.2). Every writer sets it on create and on every title change. |
 
 Search: case-insensitive substring match on title or content (`LIKE` with `%`,
 `_`, `\` escaped, `ESCAPE '\'`); query trimmed, at most 200 characters; at most
@@ -95,3 +102,106 @@ or note content.
 Every mutation is a single transaction. The app detects commits from other
 connections by polling `PRAGMA data_version` (~1 s) and refreshes its UI, so the
 MCP process needs no extra signalling.
+
+## 9. Note references (wiki-links)
+
+Notes reference each other with Obsidian-style links. The grammar below is
+implemented three times (Rust core `src-tauri/src/features/notes/links.rs`,
+MCP `mcp/src/features/notes/note-links.ts`, editor
+`src/features/notes/model/wikilink.ts`); all three are tested against the same
+vectors in `wikilink-vectors.json`. Change the grammar only together with the
+vectors and all three implementations.
+
+### 9.1 Grammar
+
+- A link is `[[target]]` or `[[target|alias]]` on a single line.
+- The text between `[[` and the **first** following `]]` (the *inner text*)
+  must not contain `[` or `]`; otherwise there is no link at that `[[` and
+  scanning resumes one character later (so `[[[A]]]` contains the link `[[A]]`).
+- The inner text splits at its **first** `|`: before it is the target, after it
+  the alias. Both are trimmed (Unicode `White_Space`). A blank alias is no alias.
+- The trimmed target must be 1–200 characters (Unicode scalar values) with no
+  control characters; otherwise it is not a link.
+- `![[target]]` (embed syntax) counts as a link; the `!` is ordinary text.
+- `[[target#heading]]` has no special meaning: the whole text is the target.
+- Not links:
+  - anything inside a **fenced code block**: a line indented 0–3 spaces that
+    starts with at least three backticks or tildes opens a fence (a backtick
+    fence's info string cannot contain a backtick); it closes at a line indented
+    0–3 spaces with at least as many of the **same** character and nothing but
+    spaces/tabs after them. An unclosed fence runs to the end of the note. A
+    trailing `\r` is ignored when recognizing fence lines. Indented code
+    blocks, and fences inside block quotes or deeply nested lists, are **not**
+    recognized (they are scanned as text).
+  - anything inside an **inline code span** on the same line: a run of N
+    backticks opens a span that closes at the next run of exactly N backticks
+    on that line; without one the run is literal text.
+  - a `[` or backtick preceded by a backslash: `\` followed by any ASCII
+    punctuation character escapes it.
+- Scanning is left to right; a link or code span consumes its text.
+
+### 9.2 Normalization and resolution
+
+- `normalize(text)` = trim (Unicode `White_Space`) then Unicode lowercase (Rust
+  `str::to_lowercase`, JS `toLowerCase`). No case folding beyond that (`ß`
+  stays `ß`), no Unicode normalization (NFC/NFD), inner whitespace kept.
+- A link's key is `normalize(target)`; a note's key is `notes.title_key`.
+- **Resolution**: a link resolves to the note whose `title_key` equals the
+  link's key, choosing the **oldest** one when several notes share it
+  (`ORDER BY created_at ASC, id ASC LIMIT 1`). Editing a note never changes
+  which note a link resolves to; only creating, renaming, or deleting notes
+  does. When several notes share the key the link is *ambiguous*; the UI marks
+  it but still opens the oldest note.
+- A link whose key matches no note is *unresolved* (a "ghost"); it is allowed
+  and starts resolving as soon as a note with that title exists.
+- A title containing `[`, `]` or `|` can never be a link target.
+
+### 9.3 Link index (`note_links`)
+
+| Column            | Rule                                                                 |
+| ----------------- | -------------------------------------------------------------------- |
+| `source_note_id`  | Note containing the link; `ON DELETE CASCADE`.                       |
+| `position`        | 0-based order of the link in the source (primary key with the source). |
+| `target_title`    | The trimmed target as written.                                       |
+| `target_key`      | `normalize(target)`.                                                 |
+| `alias`           | Trimmed alias or `NULL`.                                             |
+
+- Targets are **resolved at query time** (join on `notes.title_key`); the
+  index stores no target note id, so creating, renaming or deleting notes never
+  leaves stale references.
+- Every write that sets a note's content (create, update, append, rename
+  propagation) replaces that note's rows **in the same transaction**: delete the
+  source's rows, insert one row per link in document order.
+- At most **1000** links per note are indexed (the first 1000); content with
+  more links is still saved unchanged.
+
+### 9.4 Rename propagation
+
+When an update changes a note's key (`normalize(old title) ≠ normalize(new
+title)`), in the **same transaction** as the update:
+
+1. Propagate only if the renamed note was the resolution of the old key before
+   the update **and** is the resolution of the new key after it, and the new
+   title contains no `[`, `]` or `|`. (Otherwise the rewritten links would point
+   at a different note; nothing is rewritten.)
+2. For every **other** note with an indexed link whose key is the old key,
+   replace the target text of each such link (outside code, §9.1) with the new
+   title, keeping `[[`, the `|alias` part and `]]` byte-for-byte. A note's own
+   content is never rewritten by the server.
+3. Each rewritten note gets `version = version + 1`, `updated_at = now`, and a
+   re-built index, so open editors and agents holding the old version get the
+   normal `conflict`. A note whose rewritten content would exceed the content
+   limit is left unchanged.
+
+A title change that only changes case or surrounding whitespace keeps the key
+and rewrites nothing.
+
+### 9.5 Backlinks and graph
+
+- **Backlinks** of note N: notes (other than N) with an indexed link whose key
+  equals N's key, **if N is that key's resolution**; newest updated first. Each
+  carries a snippet of the source around its first such link: up to 60
+  characters before and 80 after, whitespace collapsed, `…` where truncated.
+- **Graph**: every note is a node; every distinct (source, key) pair is an edge
+  to the resolved note, or to a ghost node (one per unresolved key, labelled by
+  the first target text seen) when unresolved. Self-links are ignored.

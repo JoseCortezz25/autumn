@@ -2,7 +2,12 @@
 
 use crate::features::groups::domain::GroupId;
 use crate::features::notes::domain::{
-    MarkdownContent, Note, NoteId, NoteSummary, NoteTitle, SearchQuery,
+    Backlink, MAX_NOTE_CONTENT_BYTES, MarkdownContent, Note, NoteGraph, NoteGraphLink, NoteId,
+    NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery,
+};
+use crate::features::notes::links::{
+    extract_links, indexed_links, is_linkable_title, normalize_link_key, rewrite_links,
+    snippet_around,
 };
 use crate::features::notes::ports::{
     CreateNoteOutcome, MoveNoteOutcome, NewNote, NoteRepository, UpdateNoteOutcome,
@@ -101,6 +106,90 @@ fn load_note(conn: &Connection, id: &str) -> Result<Option<Note>, AppError> {
         .map(NoteRow::into_domain))
 }
 
+/// Replaces the link index rows of `note_id` with the links of `content`.
+fn write_link_index(conn: &Connection, note_id: &str, content: &str) -> Result<(), AppError> {
+    conn.execute(
+        "DELETE FROM note_links WHERE source_note_id = ?1",
+        params![note_id],
+    )?;
+    let mut insert = conn.prepare_cached(
+        "INSERT INTO note_links (source_note_id, position, target_title, target_key, alias) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for (position, link) in indexed_links(content).iter().enumerate() {
+        let position = i64::try_from(position).unwrap_or(i64::MAX);
+        insert.execute(params![
+            note_id,
+            position,
+            link.target,
+            link.key(),
+            link.alias
+        ])?;
+    }
+    Ok(())
+}
+
+/// Resolution rule (contract §9.2): the oldest note with the key.
+fn resolve_key(conn: &Connection, key: &str) -> Result<Option<String>, AppError> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM notes WHERE title_key = ?1 ORDER BY created_at ASC, id ASC LIMIT 1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Rewrites links to the renamed note in every other note (contract §9.4).
+/// Runs inside the caller's transaction, after the renamed note was written.
+fn propagate_rename(
+    conn: &Connection,
+    note_id: &str,
+    old_title: &str,
+    new_title: &str,
+    now: i64,
+) -> Result<(), AppError> {
+    let old_key = normalize_link_key(old_title);
+    let sources: Vec<(String, String)> = conn
+        .prepare(
+            "SELECT n.id, n.content FROM notes n WHERE n.id <> ?2 AND EXISTS \
+             (SELECT 1 FROM note_links l WHERE l.source_note_id = n.id AND l.target_key = ?1) \
+             ORDER BY n.id",
+        )?
+        .query_map(params![old_key, note_id], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    for (source_id, content) in sources {
+        let rewritten = rewrite_links(&content, old_title, new_title);
+        if rewritten == content || rewritten.len() > MAX_NOTE_CONTENT_BYTES {
+            continue;
+        }
+        conn.execute(
+            "UPDATE notes SET content = ?2, version = version + 1, updated_at = ?3 WHERE id = ?1",
+            params![source_id, rewritten, now],
+        )?;
+        write_link_index(conn, &source_id, &rewritten)?;
+    }
+    Ok(())
+}
+
+/// v2 migration step: fills `notes.title_key` and `note_links` for every note.
+pub(crate) fn backfill_link_index(conn: &rusqlite::Transaction<'_>) -> Result<(), AppError> {
+    let notes: Vec<(String, String, String)> = conn
+        .prepare("SELECT id, title, content FROM notes")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    for (id, title, content) in notes {
+        conn.execute(
+            "UPDATE notes SET title_key = ?2 WHERE id = ?1",
+            params![id, normalize_link_key(&title)],
+        )?;
+        write_link_index(conn, &id, &content)?;
+    }
+    Ok(())
+}
+
 fn group_exists(conn: &Connection, group_id: &GroupId) -> Result<bool, AppError> {
     Ok(conn
         .query_row(
@@ -163,16 +252,18 @@ impl NoteRepository for SqliteNoteRepository {
             }
             let id = NoteId::generate();
             tx.execute(
-                "INSERT INTO notes (id, title, content, group_id, version, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)",
+                "INSERT INTO notes (id, title, title_key, content, group_id, version, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?6)",
                 params![
                     id.as_str(),
                     note.title.as_str(),
+                    normalize_link_key(note.title.as_str()),
                     note.content.as_str(),
                     note.group_id.as_ref().map(GroupId::as_str),
                     note.now
                 ],
             )?;
+            write_link_index(&tx, id.as_str(), note.content.as_str())?;
             let created = load_note(&tx, id.as_str())?;
             tx.commit()?;
             created
@@ -191,30 +282,43 @@ impl NoteRepository for SqliteNoteRepository {
     ) -> Result<UpdateNoteOutcome, AppError> {
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
-            let current: Option<i64> = tx
+            let current: Option<(i64, String)> = tx
                 .query_row(
-                    "SELECT version FROM notes WHERE id = ?1",
+                    "SELECT version, title FROM notes WHERE id = ?1",
                     params![id.as_str()],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?;
-            let Some(current_version) = current else {
+            let Some((current_version, old_title)) = current else {
                 return Ok(UpdateNoteOutcome::NotFound);
             };
             if current_version != expected_version {
                 return Ok(UpdateNoteOutcome::VersionMismatch);
             }
+            let old_key = normalize_link_key(&old_title);
+            let new_key = normalize_link_key(title.as_str());
+            let is_rename = old_key != new_key;
+            let was_resolution =
+                is_rename && resolve_key(&tx, &old_key)?.as_deref() == Some(id.as_str());
             tx.execute(
-                "UPDATE notes SET title = ?2, content = ?3, version = version + 1, updated_at = ?4 \
-                 WHERE id = ?1 AND version = ?5",
+                "UPDATE notes SET title = ?2, title_key = ?3, content = ?4, version = version + 1, \
+                 updated_at = ?5 WHERE id = ?1 AND version = ?6",
                 params![
                     id.as_str(),
                     title.as_str(),
+                    new_key,
                     content.as_str(),
                     now,
                     expected_version
                 ],
             )?;
+            write_link_index(&tx, id.as_str(), content.as_str())?;
+            if was_resolution
+                && is_linkable_title(title.as_str())
+                && resolve_key(&tx, &new_key)?.as_deref() == Some(id.as_str())
+            {
+                propagate_rename(&tx, id.as_str(), &old_title, title.as_str(), now)?;
+            }
             let updated = load_note(&tx, id.as_str())?;
             tx.commit()?;
             Ok(updated.map_or(UpdateNoteOutcome::NotFound, UpdateNoteOutcome::Updated))
@@ -228,6 +332,109 @@ impl NoteRepository for SqliteNoteRepository {
             tx.commit()?;
             Ok(affected > 0)
         })
+    }
+
+    fn list_titles(&self) -> Result<Vec<NoteTitleEntry>, AppError> {
+        self.database.with_connection(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT id, title, created_at FROM notes ORDER BY created_at ASC, id ASC",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok(NoteTitleEntry {
+                    id: NoteId::from_stored(row.get(0)?),
+                    title: row.get(1)?,
+                    created_at: row.get(2)?,
+                })
+            })?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+    }
+
+    fn resolve_key(&self, key: &str) -> Result<Option<NoteId>, AppError> {
+        self.database
+            .with_connection(|conn| Ok(resolve_key(conn, key)?.map(NoteId::from_stored)))
+    }
+
+    fn backlinks(&self, id: &NoteId) -> Result<Option<Vec<Backlink>>, AppError> {
+        self.database.with_connection(|conn| {
+            let key: Option<String> = conn
+                .query_row(
+                    "SELECT title_key FROM notes WHERE id = ?1",
+                    params![id.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let Some(key) = key else {
+                return Ok(None);
+            };
+            if resolve_key(conn, &key)?.as_deref() != Some(id.as_str()) {
+                return Ok(Some(Vec::new()));
+            }
+            let mut statement = conn.prepare(
+                "SELECT n.id, n.title, n.group_id, n.version, n.created_at, n.updated_at, \
+                 n.content, COUNT(*) FROM note_links l JOIN notes n ON n.id = l.source_note_id \
+                 WHERE l.target_key = ?1 AND l.source_note_id <> ?2 \
+                 GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC",
+            )?;
+            let rows = statement.query_map(params![key, id.as_str()], |row| {
+                let summary = NoteSummaryRow::from_row(row)?;
+                let content: String = row.get(6)?;
+                let count: i64 = row.get(7)?;
+                Ok((summary, content, count))
+            })?;
+            let mut backlinks = Vec::new();
+            for row in rows {
+                let (summary, content, count) = row?;
+                let snippet = extract_links(&content)
+                    .into_iter()
+                    .find(|link| link.key() == key)
+                    .map(|link| snippet_around(&content, link.from, link.to))
+                    .unwrap_or_default();
+                backlinks.push(Backlink {
+                    source: summary.into_domain(),
+                    snippet,
+                    link_count: usize::try_from(count).unwrap_or(0),
+                });
+            }
+            Ok(Some(backlinks))
+        })
+    }
+
+    fn graph(&self) -> Result<NoteGraph, AppError> {
+        let notes = self.list()?;
+        let links = self.database.with_connection(|conn| {
+            // Bare columns with MIN() come from the first link of each pair.
+            let mut statement = conn.prepare(
+                "SELECT l.source_note_id, l.target_key, l.target_title, MIN(l.position), \
+                 (SELECT t.id FROM notes t WHERE t.title_key = l.target_key \
+                  ORDER BY t.created_at ASC, t.id ASC LIMIT 1) \
+                 FROM note_links l GROUP BY l.source_note_id, l.target_key \
+                 ORDER BY l.source_note_id ASC, MIN(l.position) ASC",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(4)?,
+                ))
+            })?;
+            let mut links = Vec::new();
+            for row in rows {
+                let (source_id, target_key, target_title, target_id) = row?;
+                if target_id.as_deref() == Some(source_id.as_str()) {
+                    continue;
+                }
+                links.push(NoteGraphLink {
+                    source_id: NoteId::from_stored(source_id),
+                    target_id: target_id.map(NoteId::from_stored),
+                    target_key,
+                    target_title,
+                });
+            }
+            Ok(links)
+        })?;
+        Ok(NoteGraph { notes, links })
     }
 
     fn move_to_group(

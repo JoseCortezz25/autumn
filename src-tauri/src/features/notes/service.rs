@@ -1,7 +1,8 @@
 //! Note use cases, shared by UI commands and (future) MCP tools.
 
 use super::domain::{
-    MAX_SEARCH_RESULTS, MarkdownContent, Note, NoteId, NoteSummary, NoteTitle, SearchQuery,
+    Backlink, LinkTarget, MAX_SEARCH_RESULTS, MarkdownContent, Note, NoteGraph, NoteId,
+    NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery,
 };
 use super::ports::{
     CreateNoteOutcome, MoveNoteOutcome, NewNote, NoteRepository, UpdateNoteOutcome,
@@ -111,6 +112,34 @@ pub fn move_note_to_group(
         MoveNoteOutcome::NoteNotFound => Err(note_not_found()),
         MoveNoteOutcome::GroupNotFound => Err(group_not_found()),
     }
+}
+
+/// Titles of every note (oldest first) for link autocomplete and resolution.
+pub fn list_note_titles(repository: &dyn NoteRepository) -> Result<Vec<NoteTitleEntry>, AppError> {
+    repository.list_titles()
+}
+
+/// Note a `[[title]]` link opens, if any (contract §9.2).
+pub fn resolve_note_link(
+    repository: &dyn NoteRepository,
+    title: &str,
+) -> Result<Option<NoteId>, AppError> {
+    let target = LinkTarget::parse(title)?;
+    repository.resolve_key(&target.key())
+}
+
+/// Notes that link to `note_id`, newest updated first (contract §9.5).
+pub fn get_backlinks(
+    repository: &dyn NoteRepository,
+    note_id: &str,
+) -> Result<Vec<Backlink>, AppError> {
+    let id = NoteId::parse(note_id)?;
+    repository.backlinks(&id)?.ok_or_else(note_not_found)
+}
+
+/// Every note plus every distinct reference between notes (contract §9.5).
+pub fn get_note_graph(repository: &dyn NoteRepository) -> Result<NoteGraph, AppError> {
+    repository.graph()
 }
 
 #[cfg(test)]
@@ -317,6 +346,253 @@ mod tests {
         assert_eq!(titles("0%"), vec!["Plan"]);
         assert_eq!(titles("%"), vec!["Plan"]);
         assert_eq!(titles("   ").len(), 3);
+    }
+
+    fn create_titled(repo: &SqliteNoteRepository, title: &str, content: &str) -> Note {
+        create_note(
+            repo,
+            CreateNoteInput {
+                title: Some(title),
+                content: Some(content.into()),
+                group_id: None,
+            },
+        )
+        .expect("create")
+    }
+
+    fn rename(repo: &SqliteNoteRepository, note: &Note, title: &str) -> Note {
+        update_note(
+            repo,
+            UpdateNoteInput {
+                note_id: note.id.as_str(),
+                title,
+                content: note.content.clone(),
+                expected_version: note.version,
+            },
+        )
+        .expect("rename")
+    }
+
+    fn reload(repo: &SqliteNoteRepository, note: &Note) -> Note {
+        get_note(repo, note.id.as_str()).expect("get")
+    }
+
+    fn tick() {
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+
+    #[test]
+    fn rename_rewrites_resolved_links_in_other_notes_only() {
+        let (notes, _) = repositories();
+        let target = create_titled(&notes, "Project", "self [[Project]]");
+        tick();
+        let linking = create_titled(
+            &notes,
+            "Daily",
+            "See [[project|the plan]] and [[Project]] but `[[Project]]` stays.",
+        );
+        let unrelated = create_titled(&notes, "Other", "[[Elsewhere]]");
+
+        let renamed = rename(&notes, &target, "Roadmap 2025");
+        assert_eq!(renamed.version, 2);
+
+        let linking_after = reload(&notes, &linking);
+        assert_eq!(
+            linking_after.content,
+            "See [[Roadmap 2025|the plan]] and [[Roadmap 2025]] but `[[Project]]` stays."
+        );
+        assert_eq!(linking_after.version, linking.version + 1);
+        assert!(linking_after.updated_at >= renamed.updated_at);
+        // The renamed note's own content is never rewritten by the server.
+        assert_eq!(reload(&notes, &target).content, "self [[Project]]");
+        assert_eq!(reload(&notes, &unrelated), unrelated);
+
+        // The index follows: the backlink is found under the new title.
+        let backlinks = get_backlinks(&notes, target.id.as_str()).expect("backlinks");
+        assert_eq!(backlinks.len(), 1);
+        assert_eq!(backlinks[0].source.id, linking.id);
+        assert_eq!(backlinks[0].link_count, 2);
+
+        // A stale editor of the rewritten note now gets the normal conflict.
+        let stale = update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: linking.id.as_str(),
+                title: "Daily",
+                content: "stale".into(),
+                expected_version: linking.version,
+            },
+        )
+        .expect_err("stale");
+        assert_eq!(stale.code, ErrorCode::Conflict);
+    }
+
+    #[test]
+    fn rename_skips_links_resolving_to_another_note() {
+        let (notes, _) = repositories();
+        let older = create_titled(&notes, "Ideas", "");
+        tick();
+        let newer = create_titled(&notes, "ideas", "");
+        tick();
+        let linking = create_titled(&notes, "Links", "[[Ideas]]");
+
+        // `[[Ideas]]` resolves to the older note, so renaming the newer one
+        // must not touch it.
+        rename(&notes, &newer, "Brainstorm");
+        assert_eq!(reload(&notes, &linking), linking);
+        assert_eq!(
+            resolve_note_link(&notes, " IDEAS ").expect("resolve"),
+            Some(older.id.clone())
+        );
+
+        // Renaming into a key that an older note owns would hand the links
+        // over to that note: nothing is rewritten.
+        let other = create_titled(&notes, "Draft", "");
+        tick();
+        let linking_draft = create_titled(&notes, "More", "[[Draft]]");
+        rename(&notes, &other, "Ideas");
+        assert_eq!(reload(&notes, &linking_draft), linking_draft);
+
+        // Case-only renames keep the key and rewrite nothing.
+        let solo = create_titled(&notes, "Solo", "");
+        let linking_solo = create_titled(&notes, "Ref", "[[Solo]]");
+        rename(&notes, &solo, "SOLO");
+        assert_eq!(reload(&notes, &linking_solo), linking_solo);
+
+        // Titles with link syntax can never be targets.
+        let piped = create_titled(&notes, "Piped", "");
+        let linking_piped = create_titled(&notes, "Ref 2", "[[Piped]]");
+        rename(&notes, &piped, "A|B");
+        assert_eq!(reload(&notes, &linking_piped), linking_piped);
+    }
+
+    #[test]
+    fn rename_rolls_back_entirely_when_the_update_fails() {
+        let (notes, _) = repositories();
+        let target = create_titled(&notes, "Alpha", "");
+        let linking = create_titled(&notes, "Beta", "[[Alpha]]");
+        let error = update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: target.id.as_str(),
+                title: "Gamma",
+                content: String::new(),
+                expected_version: 99,
+            },
+        )
+        .expect_err("conflict");
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(reload(&notes, &linking), linking);
+        assert_eq!(reload(&notes, &target), target);
+    }
+
+    #[test]
+    fn backlinks_and_graph_resolve_at_query_time() {
+        let (notes, _) = repositories();
+        let alpha = create_titled(&notes, "Alpha", "[[Beta]] [[Ghost|boo]] [[Alpha]] [[beta]]");
+        tick();
+        let beta = create_titled(&notes, "Beta", "Back to [[alpha]].");
+        tick();
+        let lonely = create_titled(&notes, "Lonely", "");
+
+        let backlinks = get_backlinks(&notes, beta.id.as_str()).expect("backlinks");
+        assert_eq!(backlinks.len(), 1);
+        assert_eq!(backlinks[0].source.id, alpha.id);
+        assert_eq!(backlinks[0].link_count, 2);
+        assert!(backlinks[0].snippet.contains("[[Beta]]"));
+        assert!(
+            get_backlinks(&notes, lonely.id.as_str())
+                .expect("none")
+                .is_empty()
+        );
+        assert_eq!(
+            get_backlinks(&notes, NoteId::generate().as_str())
+                .expect_err("missing")
+                .code,
+            ErrorCode::NotFound
+        );
+
+        let graph = get_note_graph(&notes).expect("graph");
+        assert_eq!(graph.notes.len(), 3);
+        let edges: Vec<(String, Option<String>, String)> = graph
+            .links
+            .iter()
+            .map(|link| {
+                (
+                    link.source_id.as_str().to_owned(),
+                    link.target_id.as_ref().map(|id| id.as_str().to_owned()),
+                    link.target_title.clone(),
+                )
+            })
+            .collect();
+        // Deduplicated per (source, key); the self-link is dropped.
+        assert_eq!(edges.len(), 3);
+        assert!(edges.contains(&(
+            alpha.id.as_str().into(),
+            Some(beta.id.as_str().into()),
+            "Beta".into()
+        )));
+        assert!(edges.contains(&(alpha.id.as_str().into(), None, "Ghost".into())));
+        assert!(edges.contains(&(
+            beta.id.as_str().into(),
+            Some(alpha.id.as_str().into()),
+            "alpha".into()
+        )));
+
+        // Creating the ghost's note resolves it; deleting a note unresolves.
+        let ghost = create_titled(&notes, "ghost", "");
+        let graph = get_note_graph(&notes).expect("graph");
+        assert!(
+            graph
+                .links
+                .iter()
+                .any(|link| link.target_id.as_ref() == Some(&ghost.id))
+        );
+        delete_note(&notes, beta.id.as_str()).expect("delete");
+        let graph = get_note_graph(&notes).expect("graph");
+        assert!(
+            graph
+                .links
+                .iter()
+                .any(|link| link.target_key == "beta" && link.target_id.is_none())
+        );
+        assert!(graph.links.iter().all(|link| link.source_id != beta.id));
+    }
+
+    #[test]
+    fn titles_and_link_resolution() {
+        let (notes, _) = repositories();
+        let first = create_titled(&notes, "Same", "");
+        tick();
+        create_titled(&notes, "same", "");
+        let titles = list_note_titles(&notes).expect("titles");
+        assert_eq!(titles.len(), 2);
+        assert_eq!(titles[0].id, first.id);
+        assert_eq!(
+            resolve_note_link(&notes, "SAME").expect("resolve"),
+            Some(first.id)
+        );
+        assert_eq!(resolve_note_link(&notes, "nothing").expect("resolve"), None);
+        assert_eq!(
+            resolve_note_link(&notes, "  ").expect_err("blank").code,
+            ErrorCode::ValidationFailed
+        );
+    }
+
+    #[test]
+    fn link_index_is_capped_but_content_is_kept() {
+        let (notes, _) = repositories();
+        let content = (0..1010)
+            .map(|i| format!("[[N{i}]]"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let note = create_titled(&notes, "Many", &content);
+        assert_eq!(note.content, content);
+        let graph = get_note_graph(&notes).expect("graph");
+        assert_eq!(
+            graph.links.len(),
+            crate::features::notes::links::MAX_LINKS_PER_NOTE
+        );
     }
 
     #[test]

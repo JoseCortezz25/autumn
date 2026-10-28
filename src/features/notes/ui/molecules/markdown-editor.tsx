@@ -4,8 +4,13 @@ import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import {
   createMarkdownEditorSetup,
-  externalSync
+  externalSync,
+  linkIndexEffect
 } from '../../editor/markdown-editor-setup';
+import type {
+  LinkResolution,
+  LinkTitleIndex
+} from '../../model/link-resolution';
 import type {
   MarkdownEditorBridge,
   MarkdownEditorSetup
@@ -31,6 +36,7 @@ export interface MarkdownEditorLabels {
   blockedImage: (alt: string) => string;
   brokenImage: (alt: string) => string;
   taskCheckbox: string;
+  wikilinkTitle: (target: string, resolution: LinkResolution) => string;
 }
 
 export interface MarkdownEditorProps {
@@ -40,6 +46,8 @@ export interface MarkdownEditorProps {
   ariaLabel: string;
   placeholder: string;
   labels: MarkdownEditorLabels;
+  /** Note titles: styles `[[links]]` and feeds `[[` autocomplete. */
+  linkIndex: LinkTitleIndex;
   handleRef?: Ref<MarkdownEditorHandle>;
   /** Maps an image `src` to a loadable URL, or `null` to block it. */
   resolveImageSource: (src: string) => string | null;
@@ -49,6 +57,8 @@ export interface MarkdownEditorProps {
   onImageFiles: (files: File[], selection: TextSelection) => void;
   /** Cmd/Ctrl+click on a link. */
   onOpenLink: (href: string) => void;
+  /** Click on a `[[wiki-link]]` chip, or Cmd/Ctrl+click on its source. */
+  onOpenWikilink: (target: string) => void;
 }
 
 function selectionOf(view: EditorView): TextSelection {
@@ -65,6 +75,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   const {
     value,
     isLivePreview,
+    linkIndex,
     ariaLabel,
     placeholder: placeholderText,
     handleRef
@@ -95,6 +106,9 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         }
       },
       onOpenLink: href => propsRef.current.onOpenLink(href),
+      onOpenWikilink: target => propsRef.current.onOpenWikilink(target),
+      wikilinkTitle: (target, resolution) =>
+        propsRef.current.labels.wikilinkTitle(target, resolution),
       resolveImageSource: src => propsRef.current.resolveImageSource(src),
       blockedImageLabel: alt => propsRef.current.labels.blockedImage(alt),
       brokenImageLabel: alt => propsRef.current.labels.brokenImage(alt),
@@ -113,6 +127,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     const setup = createMarkdownEditorSetup({
       doc: propsRef.current.value,
       isLivePreview: propsRef.current.isLivePreview,
+      linkIndex: propsRef.current.linkIndex,
       ariaLabel,
       placeholderText,
       styleNonce: readStyleNonce(),
@@ -154,6 +169,13 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       });
     }
   }, [isLivePreview]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (view) {
+      view.dispatch({ effects: linkIndexEffect(linkIndex) });
+    }
+  }, [linkIndex]);
 
   useImperativeHandle(handleRef, () => ({
     focus: () => viewRef.current?.focus(),
