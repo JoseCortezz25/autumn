@@ -7,7 +7,7 @@ mod persistence;
 
 use app_state::{AppState, MAIN_WINDOW_LABEL};
 use features::images::protocol::{IMAGE_URI_SCHEME, build_image_response};
-use features::{export, groups, images, notes, theme};
+use features::{export, groups, images, mcp, notes, theme};
 use tauri::Manager;
 use tauri::http::{Response, StatusCode};
 
@@ -64,6 +64,7 @@ pub fn run() {
             export::commands::export_note,
             export::commands::export_group,
             export::commands::export_all_notes,
+            mcp::commands::get_mcp_setup,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

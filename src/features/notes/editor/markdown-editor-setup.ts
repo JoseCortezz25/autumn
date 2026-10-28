@@ -15,26 +15,38 @@ import {
 } from '@codemirror/state';
 import type { Extension } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
-import { classHighlighter } from '@lezer/highlight';
+import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight';
 import type { SyntaxNode } from '@lezer/common';
+import { autocompletion } from '@codemirror/autocomplete';
 import { focusTracking, livePreview } from './live-preview-extension';
 import type { LivePreviewRuntime } from './live-preview-widgets';
-import { taskToggleChange } from './live-preview-plan';
 import {
   linkIndexField,
   rawWikilinkHighlight,
   setLinkIndex,
   wikilinkAt,
-  wikilinkAutocomplete
+  wikilinkCompletions
 } from './wikilink-extension';
 import type { LinkTitleIndex } from '../model/link-resolution';
-import type { TextChange } from './live-preview-plan';
+import { formattingKeymap, slashCompletionSource } from './formatting-commands';
+import type { FormattingRuntime } from './formatting-commands';
+import {
+  FORMATTING_SHORTCUT_IDS,
+  formattingShortcutKey,
+  isApplePlatform
+} from './formatting-shortcuts';
+import {
+  focusSelectionToolbar,
+  selectionToolbar
+} from './selection-toolbar-extension';
+import type { SelectionToolbarRuntime } from './selection-toolbar-extension';
 
 /**
  * Callbacks and copy the React molecule keeps up to date. The editor reads
  * the latest values at call time, so it never needs to be re-created.
  */
-export interface MarkdownEditorBridge extends LivePreviewRuntime {
+export interface MarkdownEditorBridge
+  extends LivePreviewRuntime, FormattingRuntime, SelectionToolbarRuntime {
   onChange: (value: string) => void;
   onBlur: () => void;
   onImageFiles: (files: File[]) => void;
@@ -45,6 +57,20 @@ export interface MarkdownEditorBridge extends LivePreviewRuntime {
 export function linkIndexEffect(index: LinkTitleIndex) {
   return setLinkIndex.of(index);
 }
+
+/**
+ * Markdown-specific token classes on top of `classHighlighter` (raw-mode
+ * styling: heading levels, strike, quotes, rules, code, syntax marks).
+ */
+const markdownHighlighter = tagHighlighter([
+  { tag: tags.heading1, class: 'tok-h1' },
+  { tag: tags.heading2, class: 'tok-h2' },
+  { tag: tags.heading3, class: 'tok-h3' },
+  { tag: tags.strikethrough, class: 'tok-strikethrough' },
+  { tag: tags.contentSeparator, class: 'tok-hr' },
+  { tag: tags.monospace, class: 'tok-monospace' },
+  { tag: tags.processingInstruction, class: 'tok-mark' }
+]);
 
 /** Marks transactions that mirror external state (never echoed as edits). */
 export const externalSync = Annotation.define<boolean>();
@@ -68,33 +94,6 @@ export function linkHrefAt(state: EditorState, pos: number): string | null {
     return url ? state.sliceDoc(url.from, url.to) : null;
   }
   return null;
-}
-
-/** Toggles the task checkbox on every line touched by the selection. */
-function toggleTasksInSelection(view: EditorView): boolean {
-  const { state } = view;
-  const changes: TextChange[] = [];
-  const seen = new Set<number>();
-  for (const range of state.selection.ranges) {
-    const first = state.doc.lineAt(range.from).number;
-    const last = state.doc.lineAt(range.to).number;
-    for (let number = first; number <= last; number += 1) {
-      if (seen.has(number)) {
-        continue;
-      }
-      seen.add(number);
-      const line = state.doc.line(number);
-      const change = taskToggleChange(line.text, line.from);
-      if (change) {
-        changes.push(change);
-      }
-    }
-  }
-  if (changes.length === 0) {
-    return false;
-  }
-  view.dispatch({ changes, userEvent: 'input.toggle-task' });
-  return true;
 }
 
 /**
@@ -195,12 +194,17 @@ export function createMarkdownEditorSetup(
     EditorView.lineWrapping,
     markdown({ base: markdownLanguage, completeHTMLTags: false }),
     syntaxHighlighting(classHighlighter),
-    keymap.of([
-      { key: 'Mod-Enter', run: toggleTasksInSelection },
-      ...defaultKeymap,
-      ...historyKeymap,
-      indentWithTab
-    ]),
+    syntaxHighlighting(markdownHighlighter),
+    formattingKeymap(bridge),
+    Prec.high(
+      keymap.of([
+        {
+          key: formattingShortcutKey(FORMATTING_SHORTCUT_IDS.focusToolbar),
+          run: focusSelectionToolbar
+        }
+      ])
+    ),
+    keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
     placeholder(options.placeholderText),
     EditorView.contentAttributes.of({
       'aria-label': options.ariaLabel,
@@ -209,7 +213,18 @@ export function createMarkdownEditorSetup(
     }),
     focusTracking,
     linkIndexField.init(() => options.linkIndex),
-    wikilinkAutocomplete,
+    // One autocompletion config: `[[` note titles and the `/` block menu.
+    autocompletion({
+      override: [
+        wikilinkCompletions,
+        slashCompletionSource(bridge, isApplePlatform())
+      ],
+      icons: false,
+      activateOnTyping: true,
+      closeOnBlur: true,
+      maxRenderedOptions: 50
+    }),
+    selectionToolbar(bridge),
     modeCompartment.of(modeExtension(options.isLivePreview)),
     EditorView.updateListener.of(update => {
       if (!update.docChanged) {

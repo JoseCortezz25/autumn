@@ -1,7 +1,9 @@
-import { useEffect, useImperativeHandle, useRef } from 'react';
-import type { Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import type { ChangeEvent, Ref } from 'react';
+import { createPortal } from 'react-dom';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import type { IconName } from '@/shared/ui/atoms/icon';
 import {
   createMarkdownEditorSetup,
   externalSync,
@@ -17,6 +19,23 @@ import type {
 } from '../../editor/markdown-editor-setup';
 import { documentReplacement } from '../../editor/live-preview-plan';
 import { readStyleNonce } from '../../editor/style-nonce';
+import {
+  FORMATTING_ACTIONS,
+  formattingCommand
+} from '../../editor/formatting-commands';
+import type { FormattingAction } from '../../editor/formatting-commands';
+import {
+  ariaShortcutKey,
+  formatShortcutKey,
+  formattingShortcutKey,
+  isApplePlatform
+} from '../../editor/formatting-shortcuts';
+import type { FormattingShortcutId } from '../../editor/formatting-shortcuts';
+import type { FormatState } from '../../editor/formatting-transforms';
+import type { SlashCommandId } from '../../editor/slash-commands';
+import { setToolbarFocus } from '../../editor/selection-toolbar-extension';
+import { SelectionToolbar } from './selection-toolbar';
+import type { SelectionToolbarButton } from './selection-toolbar';
 import './markdown-editor.css';
 
 export interface TextSelection {
@@ -32,11 +51,93 @@ export interface MarkdownEditorHandle {
   applyEdit: (nextValue: string, cursor: number) => void;
 }
 
+/** Toolbar actions; each also has a formatting shortcut of the same id. */
+type ToolbarAction = FormattingAction & FormattingShortcutId;
+
+export interface MarkdownEditorFormattingLabels {
+  toolbarLabel: string;
+  withShortcut: (label: string, shortcut: string) => string;
+  actions: Record<ToolbarAction, string>;
+  slashCommands: Record<SlashCommandId, string>;
+  tableHeader: (column: number) => string;
+  linkUrlPlaceholder: string;
+}
+
 export interface MarkdownEditorLabels {
   blockedImage: (alt: string) => string;
   brokenImage: (alt: string) => string;
   taskCheckbox: string;
   wikilinkTitle: (target: string, resolution: LinkResolution) => string;
+  formatting: MarkdownEditorFormattingLabels;
+}
+
+interface ToolbarButtonSpec {
+  action: ToolbarAction;
+  icon: IconName;
+  isActive: (formats: FormatState) => boolean;
+}
+
+const TOOLBAR_LAYOUT: ReadonlyArray<ReadonlyArray<ToolbarButtonSpec>> = [
+  [
+    { action: FORMATTING_ACTIONS.bold, icon: 'bold', isActive: f => f.bold },
+    {
+      action: FORMATTING_ACTIONS.italic,
+      icon: 'italic',
+      isActive: f => f.italic
+    },
+    {
+      action: FORMATTING_ACTIONS.strike,
+      icon: 'strikethrough',
+      isActive: f => f.strike
+    },
+    { action: FORMATTING_ACTIONS.code, icon: 'code', isActive: f => f.code },
+    { action: FORMATTING_ACTIONS.link, icon: 'link', isActive: f => f.link }
+  ],
+  [
+    {
+      action: FORMATTING_ACTIONS.heading1,
+      icon: 'heading1',
+      isActive: f => f.heading === 1
+    },
+    {
+      action: FORMATTING_ACTIONS.heading2,
+      icon: 'heading2',
+      isActive: f => f.heading === 2
+    },
+    {
+      action: FORMATTING_ACTIONS.heading3,
+      icon: 'heading3',
+      isActive: f => f.heading === 3
+    }
+  ],
+  [
+    { action: FORMATTING_ACTIONS.quote, icon: 'quote', isActive: f => f.quote },
+    {
+      action: FORMATTING_ACTIONS.bulletList,
+      icon: 'listBullet',
+      isActive: f => f.bullet
+    },
+    {
+      action: FORMATTING_ACTIONS.taskList,
+      icon: 'listTask',
+      isActive: f => f.task
+    }
+  ]
+];
+
+const TOOLBAR_ACTIONS: ReadonlySet<string> = new Set(
+  TOOLBAR_LAYOUT.flat().map(spec => spec.action)
+);
+
+function isToolbarAction(id: string): id is ToolbarAction {
+  return TOOLBAR_ACTIONS.has(id);
+}
+
+const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp';
+
+interface ToolbarState {
+  host: HTMLElement;
+  formats: FormatState;
 }
 
 export interface MarkdownEditorProps {
@@ -87,6 +188,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   /** Last document value known to match the parent's `value`. */
   const syncedValueRef = useRef(value);
   const bridgeRef = useRef<MarkdownEditorBridge | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [toolbar, setToolbar] = useState<ToolbarState | null>(null);
 
   useEffect(() => {
     propsRef.current = props;
@@ -114,6 +217,24 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       brokenImageLabel: alt => propsRef.current.labels.brokenImage(alt),
       get taskCheckboxLabel() {
         return propsRef.current.labels.taskCheckbox;
+      },
+      get formattingLabels() {
+        const labels = propsRef.current.labels.formatting;
+        return {
+          tableHeader: labels.tableHeader,
+          linkUrlPlaceholder: labels.linkUrlPlaceholder,
+          slashCommands: labels.slashCommands
+        };
+      },
+      onRequestImage: () => fileInputRef.current?.click(),
+      onSelectionToolbarChange: ({ host, formats }) => {
+        setToolbar(current => {
+          if (formats) {
+            return { host, formats };
+          }
+          // A replaced toolbar may report its removal after the new one mounted.
+          return current?.host === host ? null : current;
+        });
       }
     };
   }
@@ -200,5 +321,77 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     }
   }));
 
-  return <div ref={hostRef} className="markdown-editor" />;
+  function handleToolbarAction(id: string) {
+    const view = viewRef.current;
+    const bridge = bridgeRef.current;
+    if (!view || !bridge || !isToolbarAction(id)) {
+      return;
+    }
+    const hadToolbarFocus = Boolean(
+      toolbar?.host.contains(document.activeElement)
+    );
+    formattingCommand(id, bridge)(view);
+    if (hadToolbarFocus) {
+      view.focus();
+    }
+  }
+
+  function handleImageInput(event: ChangeEvent<HTMLInputElement>) {
+    const view = viewRef.current;
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (view && files.length > 0) {
+      propsRef.current.onImageFiles(files, selectionOf(view));
+    }
+  }
+
+  const isMac = isApplePlatform();
+  const formattingLabels = props.labels.formatting;
+  const toolbarGroups: SelectionToolbarButton[][] | null = toolbar
+    ? TOOLBAR_LAYOUT.map(group =>
+        group.map(spec => {
+          const key = formattingShortcutKey(spec.action);
+          return {
+            id: spec.action,
+            label: formattingLabels.actions[spec.action],
+            shortcut: key ? formatShortcutKey(key, isMac) : '',
+            ariaKeyShortcuts: key ? ariaShortcutKey(key, isMac) : '',
+            icon: spec.icon,
+            isActive: spec.isActive(toolbar.formats)
+          };
+        })
+      )
+    : null;
+
+  return (
+    <>
+      <div ref={hostRef} className="markdown-editor" />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={IMAGE_ACCEPT}
+        multiple
+        hidden
+        tabIndex={-1}
+        onChange={handleImageInput}
+      />
+      {toolbar && toolbarGroups
+        ? createPortal(
+            <SelectionToolbar
+              label={formattingLabels.toolbarLabel}
+              groups={toolbarGroups}
+              tooltip={formattingLabels.withShortcut}
+              onAction={handleToolbarAction}
+              onEscape={() => viewRef.current?.focus()}
+              onFocusChange={isFocused =>
+                viewRef.current?.dispatch({
+                  effects: setToolbarFocus.of(isFocused)
+                })
+              }
+            />,
+            toolbar.host
+          )
+        : null}
+    </>
+  );
 }

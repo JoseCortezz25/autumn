@@ -27,21 +27,29 @@ const EDITOR_MODE_OPTIONS: ReadonlyArray<SegmentedOption<EditorModeSetting>> = [
   }
 ];
 
-const SECTIONS = ['general', 'shortcuts', 'stats'] as const;
+const SECTIONS = ['general', 'shortcuts', 'stats', 'mcp'] as const;
 type SettingsSection = (typeof SECTIONS)[number];
 
 const SECTION_ICONS: Record<SettingsSection, IconName> = {
   general: 'settings',
   shortcuts: 'keyboard',
-  stats: 'chart'
+  stats: 'chart',
+  mcp: 'plug'
 };
 
 /** One row of the keyboard shortcut help (copy and keys come from the caller). */
 export interface ShortcutHelpItem {
   id: string;
   label: string;
-  /** Formatted bindings, primary first (`⌘B`, `⌘\\`). */
+  /** Formatted bindings, primary first (`⌘S`, `⌘\\`). */
   keys: ReadonlyArray<string>;
+}
+
+/** A titled group of shortcut rows (App, Formatting…). */
+export interface ShortcutHelpSection {
+  id: string;
+  title: string;
+  entries: ReadonlyArray<ShortcutHelpItem>;
 }
 
 export interface SettingsDialogProps {
@@ -50,9 +58,11 @@ export interface SettingsDialogProps {
   onEditorModeChange: (editorMode: EditorModeSetting) => void;
   isExporting: boolean;
   onExportAll: () => void;
-  shortcuts: ReadonlyArray<ShortcutHelpItem>;
+  shortcuts: ReadonlyArray<ShortcutHelpSection>;
   /** Content of the Stats section; mounted only while that tab is shown. */
   statsPanel: ReactNode;
+  /** Content of the AI / MCP section; mounted only while that tab is shown. */
+  mcpPanel: ReactNode;
   onClose: () => void;
 }
 
@@ -64,6 +74,7 @@ export function SettingsDialog({
   onExportAll,
   shortcuts,
   statsPanel,
+  mcpPanel,
   onClose
 }: SettingsDialogProps) {
   const shortcutsLabelId = useId();
@@ -129,28 +140,39 @@ export function SettingsDialog({
       <span className="settings-dialog__label" id={shortcutsLabelId}>
         {sharedMessages.shortcuts.title}
       </span>
-      <dl
-        className="settings-dialog__shortcuts"
-        aria-labelledby={shortcutsLabelId}
-      >
-        {shortcuts.map(shortcut => (
-          <div key={shortcut.id} className="settings-dialog__shortcut">
-            <dt>{shortcut.label}</dt>
-            <dd>
-              {shortcut.keys.map((key, index) => (
-                <span key={key} className="settings-dialog__keys">
-                  {index > 0 ? (
-                    <span className="settings-dialog__or">
-                      {sharedMessages.shortcuts.alternativeSeparator}
+      {shortcuts.map(section => (
+        <section
+          key={section.id}
+          className="settings-dialog__shortcut-group"
+          aria-labelledby={`${shortcutsLabelId}-${section.id}`}
+        >
+          <h4
+            className="settings-dialog__group-title"
+            id={`${shortcutsLabelId}-${section.id}`}
+          >
+            {section.title}
+          </h4>
+          <dl className="settings-dialog__shortcuts">
+            {section.entries.map(shortcut => (
+              <div key={shortcut.id} className="settings-dialog__shortcut">
+                <dt>{shortcut.label}</dt>
+                <dd>
+                  {shortcut.keys.map((key, index) => (
+                    <span key={key} className="settings-dialog__keys">
+                      {index > 0 ? (
+                        <span className="settings-dialog__or">
+                          {sharedMessages.shortcuts.alternativeSeparator}
+                        </span>
+                      ) : null}
+                      <kbd className="settings-dialog__kbd">{key}</kbd>
                     </span>
-                  ) : null}
-                  <kbd className="settings-dialog__kbd">{key}</kbd>
-                </span>
-              ))}
-            </dd>
-          </div>
-        ))}
-      </dl>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
     </div>
   );
 
@@ -204,11 +226,14 @@ export function SettingsDialog({
           <h3 className="settings-dialog__panel-title">
             {messages.sections[section]}
           </h3>
-          {section === 'general'
-            ? general
-            : section === 'shortcuts'
-              ? shortcutsPanel
-              : statsPanel}
+          {
+            {
+              general,
+              shortcuts: shortcutsPanel,
+              stats: statsPanel,
+              mcp: mcpPanel
+            }[section]
+          }
         </div>
       </div>
     </Dialog>

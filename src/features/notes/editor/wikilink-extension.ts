@@ -1,4 +1,3 @@
-import { autocompletion } from '@codemirror/autocomplete';
 import type {
   Completion,
   CompletionContext,
@@ -110,7 +109,8 @@ function applyTitle(title: string) {
   };
 }
 
-function wikilinkCompletions(
+/** `[[` opens a keyboard-navigable list of note titles (both modes). */
+export function wikilinkCompletions(
   context: CompletionContext
 ): CompletionResult | null {
   const match = context.matchBefore(/\[\[[^[\]|\n]*$/);
@@ -138,12 +138,3 @@ function wikilinkCompletions(
     }))
   };
 }
-
-/** `[[` opens a keyboard-navigable list of note titles (both modes). */
-export const wikilinkAutocomplete: Extension = autocompletion({
-  override: [wikilinkCompletions],
-  icons: false,
-  activateOnTyping: true,
-  closeOnBlur: true,
-  maxRenderedOptions: 50
-});

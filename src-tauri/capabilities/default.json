@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window: app data commands, event listening, destroying the window after pending edits are flushed on close, opening external links, and exporting notes (the folder picker runs in Rust; no dialog or fs permission is granted to the webview).",
+  "description": "Capability for the main window: app data commands, event listening, destroying the window after pending edits are flushed on close, opening external links, exporting notes (the folder picker runs in Rust; no dialog or fs permission is granted to the webview), and reading the AI / MCP setup (sidecar location and embedded tool manifest; the app never spawns the sidecar, so no shell permission is granted).",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
@@ -33,6 +33,7 @@
     "allow-set-editor-mode",
     "allow-export-note",
     "allow-export-group",
-    "allow-export-all-notes"
+    "allow-export-all-notes",
+    "allow-get-mcp-setup"
   ]
 }

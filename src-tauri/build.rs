@@ -24,6 +24,7 @@ const COMMANDS: &[&str] = &[
     "export_note",
     "export_group",
     "export_all_notes",
+    "get_mcp_setup",
 ];
 
 fn main() {

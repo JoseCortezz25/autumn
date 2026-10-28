@@ -1,0 +1,32 @@
+.tool-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tool-badge--read {
+  border-color: color-mix(in srgb, var(--graph-group-2) 35%, transparent);
+  background: color-mix(in srgb, var(--graph-group-2) 10%, transparent);
+  color: color-mix(in srgb, var(--graph-group-2) 75%, var(--color-text));
+}
+
+.tool-badge--write {
+  border-color: var(--color-accent-soft-border);
+  background: var(--color-accent-soft);
+  color: color-mix(in srgb, var(--color-accent) 80%, var(--color-text));
+}
+
+.tool-badge--destructive {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}

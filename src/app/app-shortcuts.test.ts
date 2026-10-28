@@ -9,6 +9,7 @@ import {
   shortcutLabel
 } from './app-shortcuts';
 import type { ShortcutKeyEvent } from './app-shortcuts';
+import { FORMATTING_SHORTCUTS } from '@/features/notes/editor/formatting-shortcuts';
 
 function keyEvent(
   key: string,
@@ -29,17 +30,22 @@ const MAC = true;
 const OTHER = false;
 
 describe('matchShortcut', () => {
-  it('toggles the sidebar with Cmd+B on macOS and Ctrl+B elsewhere', () => {
-    expect(matchShortcut(keyEvent('b', { metaKey: true }), MAC)).toBe(
+  it('toggles the sidebar with Cmd+S on macOS and Ctrl+S elsewhere', () => {
+    expect(matchShortcut(keyEvent('s', { metaKey: true }), MAC)).toBe(
       SHORTCUT_IDS.toggleSidebar
     );
-    expect(matchShortcut(keyEvent('B', { metaKey: true }), MAC)).toBe(
+    expect(matchShortcut(keyEvent('S', { metaKey: true }), MAC)).toBe(
       SHORTCUT_IDS.toggleSidebar
     );
-    expect(matchShortcut(keyEvent('b', { ctrlKey: true }), OTHER)).toBe(
+    expect(matchShortcut(keyEvent('s', { ctrlKey: true }), OTHER)).toBe(
       SHORTCUT_IDS.toggleSidebar
     );
-    expect(matchShortcut(keyEvent('b', { ctrlKey: true }), MAC)).toBeNull();
+    expect(matchShortcut(keyEvent('s', { ctrlKey: true }), MAC)).toBeNull();
+  });
+
+  it('leaves Cmd+B to the editor (bold)', () => {
+    expect(matchShortcut(keyEvent('b', { metaKey: true }), MAC)).toBeNull();
+    expect(matchShortcut(keyEvent('b', { ctrlKey: true }), OTHER)).toBeNull();
   });
 
   it('keeps Cmd+\\ even when the layout needs Option for the backslash', () => {
@@ -63,10 +69,10 @@ describe('matchShortcut', () => {
 
   it('ignores Alt on letter shortcuts, Shift, and IME composition', () => {
     expect(
-      matchShortcut(keyEvent('b', { metaKey: true, altKey: true }), MAC)
+      matchShortcut(keyEvent('s', { metaKey: true, altKey: true }), MAC)
     ).toBeNull();
     expect(
-      matchShortcut(keyEvent('b', { metaKey: true, shiftKey: true }), MAC)
+      matchShortcut(keyEvent('s', { metaKey: true, shiftKey: true }), MAC)
     ).toBeNull();
     expect(
       matchShortcut(keyEvent('n', { metaKey: true, isComposing: true }), MAC)
@@ -96,28 +102,53 @@ describe('matchShortcut', () => {
 
 describe('shortcut labels', () => {
   it('formats the primary binding per platform', () => {
-    expect(shortcutLabel(SHORTCUT_IDS.toggleSidebar, MAC)).toBe('⌘B');
-    expect(shortcutLabel(SHORTCUT_IDS.toggleSidebar, OTHER)).toBe('Ctrl+B');
+    expect(shortcutLabel(SHORTCUT_IDS.toggleSidebar, MAC)).toBe('⌘S');
+    expect(shortcutLabel(SHORTCUT_IDS.toggleSidebar, OTHER)).toBe('Ctrl+S');
   });
 
   it('lists every binding for aria-keyshortcuts', () => {
     expect(ariaKeyShortcuts(SHORTCUT_IDS.toggleSidebar, MAC)).toBe(
-      'Meta+B Meta+Backslash'
+      'Meta+S Meta+Backslash'
     );
     expect(ariaKeyShortcuts(SHORTCUT_IDS.openSettings, OTHER)).toBe(
       'Control+Comma'
     );
   });
 
-  it('describes all shortcuts for the help with copy', () => {
-    const help = describeShortcuts(MAC);
-    expect(help.map(entry => entry.id)).toEqual(
+  it('describes app and formatting shortcuts, grouped, with copy', () => {
+    const [app, formatting] = describeShortcuts(MAC);
+    expect(app.entries.map(entry => entry.id)).toEqual(
       APP_SHORTCUTS.map(shortcut => shortcut.id)
     );
-    expect(help.every(entry => entry.label.length > 0)).toBe(true);
     expect(
-      help.find(entry => entry.id === SHORTCUT_IDS.toggleSidebar)?.keys
-    ).toEqual(['⌘B', '⌘\\']);
+      app.entries.find(entry => entry.id === SHORTCUT_IDS.toggleSidebar)?.keys
+    ).toEqual(['⌘S', '⌘\\']);
+    expect(formatting.entries.map(entry => entry.id)).toEqual(
+      FORMATTING_SHORTCUTS.map(shortcut => shortcut.id)
+    );
+    for (const group of [app, formatting]) {
+      expect(group.title.length).toBeGreaterThan(0);
+      expect(group.entries.every(entry => entry.label.length > 0)).toBe(true);
+    }
+    const keysOf = (id: string) =>
+      formatting.entries.find(entry => entry.id === id)?.keys;
+    expect(keysOf('bold')).toEqual(['⌘B']);
+    expect(keysOf('strike')).toEqual(['⇧⌘X']);
+    expect(keysOf('heading2')).toEqual(['⌥⌘2']);
+    expect(keysOf('quote')).toEqual(['⇧⌘.']);
+    const other = describeShortcuts(OTHER)[1].entries;
+    expect(other.find(entry => entry.id === 'orderedList')?.keys).toEqual([
+      'Ctrl+Shift+7'
+    ]);
+  });
+
+  it('never gives an app shortcut the same chord as a formatting one', () => {
+    const appChords = APP_SHORTCUTS.flatMap(shortcut =>
+      shortcut.bindings.map(binding => `mod-${binding.key}`)
+    );
+    for (const shortcut of FORMATTING_SHORTCUTS) {
+      expect(appChords).not.toContain(shortcut.key.toLowerCase());
+    }
   });
 });
 

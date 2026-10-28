@@ -11,6 +11,7 @@ import { HomeView } from '@/features/home/ui/organisms/home-view';
 import { HomeHero } from '@/features/home/ui/molecules/home-hero';
 import { homeMessages } from '@/features/home/messages';
 import { formatToday } from '@/features/home/model/format-today';
+import { McpSetupPanel } from '@/features/mcp/ui/organisms/mcp-setup-panel';
 import { NoteStatsPanel } from '@/features/stats/ui/organisms/note-stats-panel';
 import {
   DEFAULT_EDITOR_MODE,
@@ -479,6 +480,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         onExportAll={notesExport.exportAll}
         shortcuts={describeShortcuts(isMac)}
         statsPanel={<NoteStatsPanel revision={notesRevision} />}
+        mcpPanel={<McpSetupPanel />}
         onClose={() => setIsSettingsOpen(false)}
       />
 
