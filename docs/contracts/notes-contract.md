@@ -76,9 +76,12 @@ Remote images are blocked by the app's CSP.
 | Key           | Values                    | Default  |
 | ------------- | ------------------------- | -------- |
 | `theme`       | `light`, `dark`, `system` | `system` |
-| `editor_mode` | `toggle`, `view_only`     | `toggle` |
+| `editor_mode` | `toggle`, `live_only`     | `toggle` |
 
-Unknown values are treated as the default when read.
+Both editor modes edit notes: `toggle` shows the Raw/Live switch, `live_only`
+hides it and always edits with the live preview. Writers store only the values
+above. The legacy value `view_only` (written by earlier builds) is read as
+`live_only`. Other unknown values are treated as the default when read.
 
 ## 7. Errors
 

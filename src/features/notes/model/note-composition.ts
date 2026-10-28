@@ -33,25 +33,16 @@ export function shouldClearDefaultTitle(
 }
 
 export interface EditorModeInput {
-  /** `true` when the persisted preference is `view_only`. */
-  isViewOnly: boolean;
-  /** The note was just created and has not been left yet. */
-  isFreshNote: boolean;
-  /** Mode chosen with the Edit/View toggle (ignored in view-only). */
+  /** `true` when the persisted preference is `live_only`. */
+  isLiveOnly: boolean;
+  /** Mode chosen with the Raw/Live toggle (ignored in live-only). */
   requestedMode: EditorMode;
 }
 
-/**
- * View-only renders every note read-only, except a freshly created note, which
- * stays editable until the user opens another note.
- */
+/** Live-only always edits with the live preview; otherwise the toggle decides. */
 export function resolveEditorMode({
-  isViewOnly,
-  isFreshNote,
+  isLiveOnly,
   requestedMode
 }: EditorModeInput): EditorMode {
-  if (!isViewOnly) {
-    return requestedMode;
-  }
-  return isFreshNote ? EDITOR_MODES.edit : EDITOR_MODES.view;
+  return isLiveOnly ? EDITOR_MODES.live : requestedMode;
 }

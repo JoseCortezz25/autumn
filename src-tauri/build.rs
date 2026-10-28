@@ -16,6 +16,9 @@ const COMMANDS: &[&str] = &[
     "set_theme",
     "get_editor_mode",
     "set_editor_mode",
+    "export_note",
+    "export_group",
+    "export_all_notes",
 ];
 
 fn main() {

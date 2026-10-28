@@ -8,11 +8,15 @@ export const themeMessages = {
     title: 'Settings',
     done: 'Done',
     editorModeLabel: 'Editing mode',
-    editorModeToggle: 'Edit & view',
-    editorModeViewOnly: 'View only',
+    editorModeToggle: 'Raw & live',
+    editorModeLiveOnly: 'Live only',
     editorModeToggleDescription:
-      'Notes open in View mode. Use the pencil button or the shortcut to switch to editing.',
-    editorModeViewOnlyDescription:
-      'Notes are always shown read-only and the Edit/View switch is hidden. A new note stays editable until you open another note.'
+      'Notes open in live preview. Use the toolbar switch or the shortcut to edit the raw Markdown source.',
+    editorModeLiveOnlyDescription:
+      'Notes are always edited with the live preview and the Raw/Live switch is hidden.',
+    exportLabel: 'Export',
+    exportAll: 'Export all notes…',
+    exportAllDescription:
+      'Saves every note as a .md file in a folder you choose: one sub-folder per group, images in assets/.'
   }
 } as const;

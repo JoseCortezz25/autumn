@@ -33,11 +33,10 @@ notacion/
 │   │   │       ├── atoms/
 │   │   │       ├── molecules/
 │   │   │       │   ├── note-list-item.tsx
-│   │   │       │   ├── markdown-editor.tsx   # Textarea + image paste/drop
-│   │   │       │   └── markdown-preview.tsx  # react-markdown + remark-gfm
+│   │   │       │   ├── markdown-editor.tsx   # CodeMirror 6 (raw/live) + image paste
 │   │   │       └── organisms/
 │   │   │           ├── note-sidebar.tsx
-│   │   │           └── note-workspace.tsx # Title, Edit/View toggle, autosave
+│   │   │           └── note-workspace.tsx # Title, Raw/Live toggle, autosave, export
 │   │   ├── groups/
 │   │   │   ├── api/group-client.ts
 │   │   │   ├── hooks/use-groups.ts

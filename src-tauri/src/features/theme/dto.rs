@@ -49,8 +49,8 @@ mod tests {
 
     #[test]
     fn editor_mode_wire_format_is_camel_case() {
-        let json = serde_json::to_value(EditorModeDto::from(EditorMode::ViewOnly)).expect("json");
-        assert_eq!(json, serde_json::json!({ "editorMode": "view_only" }));
+        let json = serde_json::to_value(EditorModeDto::from(EditorMode::LiveOnly)).expect("json");
+        assert_eq!(json, serde_json::json!({ "editorMode": "live_only" }));
 
         let request: SetEditorModeRequest =
             serde_json::from_value(serde_json::json!({ "editorMode": "toggle" })).expect("parse");

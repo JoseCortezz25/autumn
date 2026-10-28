@@ -18,11 +18,12 @@ pub fn set_theme(store: &dyn PreferenceStore, raw: &str) -> Result<ThemeMode, Ap
     Ok(mode)
 }
 
-/// Returns the stored editor mode, falling back to `toggle` for missing or unknown values.
+/// Returns the stored editor mode (legacy `view_only` reads as `live_only`),
+/// falling back to `toggle` for missing or unknown values.
 pub fn get_editor_mode(store: &dyn PreferenceStore) -> Result<EditorMode, AppError> {
     Ok(store
         .load(PreferenceKey::EditorMode)?
-        .and_then(|value| EditorMode::parse(&value).ok())
+        .and_then(|value| EditorMode::from_stored(&value))
         .unwrap_or_default())
 }
 
@@ -69,8 +70,8 @@ mod tests {
     fn editor_mode_defaults_to_toggle_and_round_trips() {
         let store = store();
         assert_eq!(get_editor_mode(&store).expect("get"), EditorMode::Toggle);
-        set_editor_mode(&store, "view_only").expect("set");
-        assert_eq!(get_editor_mode(&store).expect("get"), EditorMode::ViewOnly);
+        set_editor_mode(&store, "live_only").expect("set");
+        assert_eq!(get_editor_mode(&store).expect("get"), EditorMode::LiveOnly);
         set_editor_mode(&store, "toggle").expect("set");
         assert_eq!(get_editor_mode(&store).expect("get"), EditorMode::Toggle);
     }
@@ -78,7 +79,7 @@ mod tests {
     #[test]
     fn editor_mode_rejects_values_outside_the_allow_list() {
         let store = store();
-        for invalid in ["", "edit", "VIEW_ONLY", "view-only", " toggle"] {
+        for invalid in ["", "edit", "LIVE_ONLY", "live-only", " toggle", "view_only"] {
             assert_eq!(
                 set_editor_mode(&store, invalid).expect_err("invalid").code,
                 ErrorCode::ValidationFailed,
@@ -89,10 +90,19 @@ mod tests {
     }
 
     #[test]
+    fn legacy_view_only_value_reads_as_live_only() {
+        let store = store();
+        store
+            .save(PreferenceKey::EditorMode, "view_only")
+            .expect("save legacy");
+        assert_eq!(get_editor_mode(&store).expect("get"), EditorMode::LiveOnly);
+    }
+
+    #[test]
     fn editor_mode_is_stored_independently_of_theme() {
         let store = store();
         set_theme(&store, "dark").expect("set theme");
-        set_editor_mode(&store, "view_only").expect("set mode");
+        set_editor_mode(&store, "live_only").expect("set mode");
         assert_eq!(get_theme(&store).expect("theme"), ThemeMode::Dark);
         store.save(PreferenceKey::EditorMode, "neon").expect("save");
         assert_eq!(get_editor_mode(&store).expect("mode"), EditorMode::Toggle);

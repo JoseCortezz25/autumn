@@ -59,19 +59,6 @@
   color: var(--color-accent);
 }
 
-.workspace__title {
-  margin: 0;
-  padding: 2px 0;
-  color: var(--color-text);
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-  user-select: text;
-  -webkit-user-select: text;
-}
-
 .workspace__document .note-title-input:focus-visible {
   box-shadow: 0 1px 0 0 var(--color-border-strong);
 }

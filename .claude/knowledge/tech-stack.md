@@ -6,18 +6,18 @@
 
 ## 1. Core Technologies
 
-| Layer                   | Technology                      | Version / Edition                                     | Purpose                                                                      |
-| ----------------------- | ------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
-| **Desktop Shell & IPC** | Tauri                           | `2`                                                   | Native windowing, webview host, IPC commands, channels, events, capabilities |
-| **Local Core Language** | Rust                            | Edition per `src-tauri/Cargo.toml` (currently `2024`) | Use cases, SQLite persistence, security boundary, MCP tool handling          |
-| **Serialization**       | Serde + `serde_json`            | `1.x`                                                 | Typed JSON across IPC and MCP boundaries                                     |
-| **Async Runtime**       | Tokio (via Tauri)               | `1.x`                                                 | Async command execution and concurrency                                      |
-| **Frontend UI**         | React + React DOM               | `^19.1.0`                                             | Component rendering inside the Tauri webview                                 |
-| **Frontend Language**   | TypeScript                      | `~6.0.3` (`strict: true`)                             | Static type checking for UI and IPC client contracts                         |
-| **Frontend Bundler**    | Vite + `@vitejs/plugin-react`   | `^8.0.16` / `^6.0.2`                                  | HMR dev server and production SPA bundle                                     |
-| **Native Plugins**      | `tauri-plugin-opener`           | `2.x`                                                 | Controlled external link/file opening                                        |
-| **Persistence**         | `rusqlite` (bundled SQLite)     | `0.41`                                                | Local SQLite database, migrations, image BLOBs                               |
-| **Markdown**            | `react-markdown` + `remark-gfm` | `10.x` / `4.x`                                        | Rendering note Markdown (GFM), no raw HTML                                   |
+| Layer                   | Technology                             | Version / Edition                                     | Purpose                                                                      |
+| ----------------------- | -------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **Desktop Shell & IPC** | Tauri                                  | `2`                                                   | Native windowing, webview host, IPC commands, channels, events, capabilities |
+| **Local Core Language** | Rust                                   | Edition per `src-tauri/Cargo.toml` (currently `2024`) | Use cases, SQLite persistence, security boundary, MCP tool handling          |
+| **Serialization**       | Serde + `serde_json`                   | `1.x`                                                 | Typed JSON across IPC and MCP boundaries                                     |
+| **Async Runtime**       | Tokio (via Tauri)                      | `1.x`                                                 | Async command execution and concurrency                                      |
+| **Frontend UI**         | React + React DOM                      | `^19.1.0`                                             | Component rendering inside the Tauri webview                                 |
+| **Frontend Language**   | TypeScript                             | `~6.0.3` (`strict: true`)                             | Static type checking for UI and IPC client contracts                         |
+| **Frontend Bundler**    | Vite + `@vitejs/plugin-react`          | `^8.0.16` / `^6.0.2`                                  | HMR dev server and production SPA bundle                                     |
+| **Native Plugins**      | `tauri-plugin-opener`                  | `2.x`                                                 | Controlled external link/file opening                                        |
+| **Persistence**         | `rusqlite` (bundled SQLite)            | `0.41`                                                | Local SQLite database, migrations, image BLOBs                               |
+| **Markdown editor**     | CodeMirror 6 + `@lezer/markdown` (GFM) | `6.x` / `1.x`                                         | Raw and live-preview editing; raw HTML never rendered                        |
 
 ### Decided Technologies
 
@@ -26,8 +26,8 @@ See `business-logic.md` §4 for the full rationale.
 | Concern                | Choice                                                                                                                                      |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | **SQLite access**      | `rusqlite` (feature `bundled`), WAL, `busy_timeout` 5 s, foreign keys ON, `PRAGMA user_version` migrations                                  |
-| **Markdown rendering** | `react-markdown` + `remark-gfm` (no raw HTML)                                                                                               |
-| **Editor**             | Plain textarea, per-note Edit/View toggle, debounced autosave (~600 ms)                                                                     |
+| **Markdown rendering** | Live preview = CodeMirror decorations from the GFM syntax tree; raw HTML stays as source text                                               |
+| **Editor**             | CodeMirror 6, per-note Raw/Live toggle (`live` default), debounced autosave (~600 ms)                                                       |
 | **MCP server runtime** | Separate stdio process: TypeScript + `@modelcontextprotocol/sdk`, `bun build --compile`, `bun:sqlite`, Tauri sidecar (`bundle.externalBin`) |
 | **Image storage**      | BLOBs in SQLite, served via the `notacion-image://` URI scheme                                                                              |
 | **Identifiers**        | `uuid` v4 strings                                                                                                                           |

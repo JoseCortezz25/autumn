@@ -43,6 +43,8 @@ export interface NoteSidebarProps {
   onDeleteGroup: (groupId: string) => void;
   onDeleteNote: (noteId: string) => void;
   onMoveNote: (noteId: string, groupId: string | null) => void;
+  onExportNote: (noteId: string) => void;
+  onExportGroup: (groupId: string) => void;
 }
 
 function sectionGroupId(section: NoteSection): string | null {
@@ -68,7 +70,9 @@ export function NoteSidebar({
   onRenameGroup,
   onDeleteGroup,
   onDeleteNote,
-  onMoveNote
+  onMoveNote,
+  onExportNote,
+  onExportGroup
 }: NoteSidebarProps) {
   const [collapsedKeys, setCollapsedKeys] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -112,6 +116,12 @@ export function NoteSidebar({
       { kind: 'separator', id: 'separator' },
       {
         kind: 'item',
+        id: 'export',
+        label: messages.exportNote,
+        onSelect: () => onExportNote(note.id)
+      },
+      {
+        kind: 'item',
         id: 'delete',
         label: messages.deleteNote,
         isDanger: true,
@@ -133,6 +143,12 @@ export function NoteSidebar({
         id: 'rename',
         label: messages.renameGroup,
         onSelect: () => onRenameGroup(group.id)
+      },
+      {
+        kind: 'item',
+        id: 'export',
+        label: messages.exportGroup,
+        onSelect: () => onExportGroup(group.id)
       },
       { kind: 'separator', id: 'separator' },
       {

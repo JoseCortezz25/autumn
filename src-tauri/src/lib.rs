@@ -7,7 +7,7 @@ mod persistence;
 
 use app_state::{AppState, MAIN_WINDOW_LABEL};
 use features::images::protocol::{IMAGE_URI_SCHEME, build_image_response};
-use features::{groups, images, notes, theme};
+use features::{export, groups, images, notes, theme};
 use tauri::Manager;
 use tauri::http::{Response, StatusCode};
 
@@ -21,6 +21,7 @@ fn status_response(status: StatusCode) -> Response<Vec<u8>> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(IMAGE_URI_SCHEME, |ctx, request, responder| {
             if ctx.webview_label() != MAIN_WINDOW_LABEL {
                 responder.respond(status_response(StatusCode::FORBIDDEN));
@@ -55,6 +56,9 @@ pub fn run() {
             theme::commands::set_theme,
             theme::commands::get_editor_mode,
             theme::commands::set_editor_mode,
+            export::commands::export_note,
+            export::commands::export_group,
+            export::commands::export_all_notes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

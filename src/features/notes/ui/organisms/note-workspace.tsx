@@ -15,8 +15,11 @@ import { noteMessages } from '../../messages';
 import { NoteTitleInput } from '../atoms/note-title-input';
 import { SaveStatusLabel } from '../atoms/save-status-label';
 import { MarkdownEditor } from '../molecules/markdown-editor';
-import type { TextSelection } from '../molecules/markdown-editor';
-import { MarkdownPreview } from '../molecules/markdown-preview';
+import type {
+  MarkdownEditorHandle,
+  MarkdownEditorLabels,
+  TextSelection
+} from '../molecules/markdown-editor';
 import { SegmentedControl } from '@/shared/ui/molecules/segmented-control';
 import type { SegmentedOption } from '@/shared/ui/molecules/segmented-control';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
@@ -31,18 +34,26 @@ import { openExternalUrl } from '@/shared/ipc/external-link-client';
 import { getSharedErrorMessage, sharedMessages } from '@/shared/i18n/messages';
 import './note-workspace.css';
 
+const messages = noteMessages.workspace;
+
+const EDITOR_LABELS: MarkdownEditorLabels = {
+  blockedImage: messages.remoteImageBlocked,
+  brokenImage: messages.imageUnavailable,
+  taskCheckbox: messages.taskCheckbox
+};
+
 function modeOptions(
   modifierLabel: string
 ): ReadonlyArray<SegmentedOption<EditorMode>> {
   return [
     {
-      value: EDITOR_MODES.edit,
-      label: noteMessages.workspace.modeEdit(modifierLabel),
-      icon: 'pencil'
+      value: EDITOR_MODES.raw,
+      label: messages.modeRaw(modifierLabel),
+      icon: 'code'
     },
     {
-      value: EDITOR_MODES.view,
-      label: noteMessages.workspace.modeView(modifierLabel),
+      value: EDITOR_MODES.live,
+      label: messages.modeLive(modifierLabel),
       icon: 'eye'
     }
   ];
@@ -56,24 +67,31 @@ function imageFilesFrom(list: FileList): File[] {
   return Array.from(list).filter(file => file.type.startsWith('image/'));
 }
 
+/** Only app-stored images load; anything else is shown as blocked (CSP). */
+function resolveImageSource(src: string): string | null {
+  const imageId = parseImageUri(src);
+  return imageId ? toCustomSchemeUrl(NOTACION_IMAGE_SCHEME, imageId) : null;
+}
+
+function handleOpenLink(href: string) {
+  void openExternalUrl(href).catch(() => undefined);
+}
+
 export interface NoteWorkspaceProps {
   noteId: string;
   mode: EditorMode;
   modifierLabel: string;
-  /** Hide the Edit/View switch (view-only preference). */
+  /** Hide the Raw/Live switch (live-only preference). */
   isModeToggleHidden: boolean;
   /** Just created: open with the title focused and the default title cleared. */
   isFreshNote: boolean;
+  isExporting: boolean;
   onModeChange: (mode: EditorMode) => void;
   onSaved: (note: NoteDto) => void;
   onMissing: () => void;
+  onExport: () => void;
   /** Stores image files; resolves to image ids or rejects with a user-facing message. */
   onUploadImages: (files: File[]) => Promise<string[]>;
-}
-
-function resolveImageSource(src: string): string | null {
-  const imageId = parseImageUri(src);
-  return imageId ? toCustomSchemeUrl(NOTACION_IMAGE_SCHEME, imageId) : null;
 }
 
 function statusTone(status: SaveStatus): 'neutral' | 'busy' | 'error' {
@@ -89,15 +107,17 @@ export function NoteWorkspace({
   modifierLabel,
   isModeToggleHidden,
   isFreshNote,
+  isExporting,
   onModeChange,
   onSaved,
   onMissing,
+  onExport,
   onUploadImages
 }: NoteWorkspaceProps) {
   const noteDocument = useNoteDocument(noteId, { onSaved, onMissing });
   const { state } = noteDocument;
   const titleRef = useRef<HTMLInputElement>(null);
-  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<MarkdownEditorHandle>(null);
   const contentRef = useRef('');
   const hasFocusedTitleRef = useRef(false);
   const dragDepthRef = useRef(0);
@@ -106,7 +126,6 @@ export function NoteWorkspace({
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   const isReady = state.kind === 'ready';
-  const isEditing = mode === EDITOR_MODES.edit;
 
   useEffect(() => {
     if (state.kind === 'ready') {
@@ -126,11 +145,8 @@ export function NoteWorkspace({
     // Runs once per fresh note, when it first becomes ready.
   }, [isReady, isFreshNote]);
 
-  async function handleImageFiles(
-    files: File[],
-    selection: TextSelection,
-    isAppend = false
-  ) {
+  /** Inserts uploaded images at `selection` (the caret when the files arrived). */
+  async function handleImageFiles(files: File[], selection: TextSelection) {
     setIsUploading(true);
     setUploadError(null);
     try {
@@ -139,25 +155,21 @@ export function NoteWorkspace({
         return;
       }
       const images = imageIds.map(id => buildImageMarkdown(id)).join('\n');
-      // Appending starts a new paragraph so the image never continues a list.
-      const markdown =
-        isAppend && contentRef.current.trim().length > 0
-          ? `\n${images}`
-          : images;
       const result = insertAtSelection(
         contentRef.current,
         selection.start,
         selection.end,
-        markdown,
+        images,
         true
       );
-      contentRef.current = result.value;
-      noteDocument.editContent(result.value);
+      const editor = editorRef.current;
+      if (editor) {
+        editor.applyEdit(result.value, result.cursor);
+      } else {
+        contentRef.current = result.value;
+        noteDocument.editContent(result.value);
+      }
       noteDocument.flush();
-      requestAnimationFrame(() => {
-        editorRef.current?.focus();
-        editorRef.current?.setSelectionRange(result.cursor, result.cursor);
-      });
     } catch (error: unknown) {
       setUploadError(
         error instanceof Error
@@ -175,23 +187,17 @@ export function NoteWorkspace({
     }
     event.preventDefault();
     noteDocument.flush();
-    if (isEditing) {
-      editorRef.current?.focus();
-    }
+    requestAnimationFrame(() => editorRef.current?.focus());
   }
 
-  /** Edit mode inserts at the caret; view mode (or no editor) appends at the end. */
+  /** Inserts at the caret; without an editor yet, appends to the body. */
   function insertDroppedImages(files: File[]) {
     const editor = editorRef.current;
-    if (isEditing && editor) {
-      void handleImageFiles(files, {
-        start: editor.selectionStart,
-        end: editor.selectionEnd
-      });
-      return;
-    }
     const end = contentRef.current.length;
-    void handleImageFiles(files, { start: end, end }, true);
+    void handleImageFiles(
+      files,
+      editor ? editor.getSelection() : { start: end, end }
+    );
   }
 
   function resetDrag() {
@@ -237,16 +243,10 @@ export function NoteWorkspace({
     }
   };
 
-  function handleOpenLink(href: string) {
-    void openExternalUrl(href).catch(() => undefined);
-  }
-
   if (state.kind === 'loading') {
     return (
       <div className="workspace workspace--centered" aria-busy="true">
-        <p className="workspace__placeholder">
-          {noteMessages.workspace.loading}
-        </p>
+        <p className="workspace__placeholder">{messages.loading}</p>
       </div>
     );
   }
@@ -256,8 +256,8 @@ export function NoteWorkspace({
       <div className="workspace workspace--centered">
         <p className="workspace__placeholder" role="alert">
           {state.kind === 'missing'
-            ? noteMessages.workspace.missing
-            : `${noteMessages.workspace.loadFailed} ${state.errorMessage}`}
+            ? messages.missing
+            : `${messages.loadFailed} ${state.errorMessage}`}
         </p>
       </div>
     );
@@ -265,7 +265,7 @@ export function NoteWorkspace({
 
   const statusLabel =
     state.saveStatus === 'idle'
-      ? noteMessages.workspace.updatedAt(
+      ? messages.updatedAt(
           formatNoteTimestamp(state.saved.updatedAt, Date.now())
         )
       : noteMessages.saveStatus[state.saveStatus];
@@ -280,63 +280,28 @@ export function NoteWorkspace({
     workspaceClasses.push('workspace--dragging');
   }
 
-  function renderBody() {
-    if (state.kind !== 'ready') {
-      return null;
-    }
-    if (isEditing) {
-      return isLocked ? (
-        <p className="workspace__hint">
-          {noteMessages.workspace.titleFirstHint}
-        </p>
-      ) : (
-        <MarkdownEditor
-          textareaRef={editorRef}
-          value={state.draftContent}
-          ariaLabel={noteMessages.workspace.editorLabel}
-          placeholder={noteMessages.workspace.editorPlaceholder}
-          onChange={noteDocument.editContent}
-          onBlur={noteDocument.flush}
-          onImageFiles={(files, selection) => {
-            void handleImageFiles(files, selection);
-          }}
-        />
-      );
-    }
-    if (state.draftContent.trim().length === 0) {
-      return (
-        <p className="workspace__hint">
-          {isModeToggleHidden
-            ? noteMessages.workspace.emptyNoteReadOnly
-            : noteMessages.workspace.emptyNote(modifierLabel)}
-        </p>
-      );
-    }
-    return (
-      <MarkdownPreview
-        content={state.draftContent}
-        resolveImageSource={resolveImageSource}
-        blockedImageLabel={noteMessages.workspace.remoteImageBlocked}
-        onOpenLink={handleOpenLink}
-      />
-    );
-  }
-
   return (
     <div className={workspaceClasses.join(' ')} {...dropZoneHandlers}>
       <div className="workspace__toolbar">
         <SaveStatusLabel
-          label={
-            isUploading ? noteMessages.workspace.uploadingImage : statusLabel
-          }
+          label={isUploading ? messages.uploadingImage : statusLabel}
           tone={isUploading ? 'busy' : statusTone(state.saveStatus)}
           title={statusTitle}
+        />
+        <IconButton
+          icon="download"
+          label={messages.exportNote}
+          disabled={isExporting}
+          onClick={() => {
+            noteDocument.flush();
+            onExport();
+          }}
         />
         {isModeToggleHidden ? null : (
           <SegmentedControl
             options={modeOptions(modifierLabel)}
             value={mode}
-            ariaLabel={noteMessages.workspace.modeLabel}
+            ariaLabel={messages.modeLabel}
             isIconOnly
             onChange={nextMode => {
               noteDocument.flush();
@@ -347,40 +312,28 @@ export function NoteWorkspace({
       </div>
 
       <div className="workspace__scroller">
-        <article
-          className={
-            isEditing
-              ? 'workspace__document workspace__document--edit'
-              : 'workspace__document'
-          }
-        >
+        <article className="workspace__document">
           <div className="workspace__icon" aria-hidden="true">
             <Icon name="note" size={26} />
           </div>
 
-          {isEditing ? (
-            <NoteTitleInput
-              ref={titleRef}
-              aria-label={noteMessages.workspace.titleLabel}
-              placeholder={noteMessages.workspace.titlePlaceholder}
-              value={state.draftTitle}
-              maxLength={200}
-              onChange={event => noteDocument.editTitle(event.target.value)}
-              onBlur={noteDocument.flush}
-              onKeyDown={handleTitleKeyDown}
-            />
-          ) : (
-            <h1 className="workspace__title">
-              {state.draftTitle.trim() || noteMessages.untitled}
-            </h1>
-          )}
+          <NoteTitleInput
+            ref={titleRef}
+            aria-label={messages.titleLabel}
+            placeholder={messages.titlePlaceholder}
+            value={state.draftTitle}
+            maxLength={200}
+            onChange={event => noteDocument.editTitle(event.target.value)}
+            onBlur={noteDocument.flush}
+            onKeyDown={handleTitleKeyDown}
+          />
 
           {state.hasConflictNotice || uploadError ? (
             <div className="workspace__notices">
               {state.hasConflictNotice ? (
                 <div className="workspace__notice" role="status">
                   <Icon name="alert" size={14} />
-                  <span>{noteMessages.workspace.conflictNotice}</span>
+                  <span>{messages.conflictNotice}</span>
                   <IconButton
                     icon="close"
                     size="sm"
@@ -407,7 +360,27 @@ export function NoteWorkspace({
             </div>
           ) : null}
 
-          <div className="workspace__body">{renderBody()}</div>
+          <div className="workspace__body">
+            {isLocked ? (
+              <p className="workspace__hint">{messages.titleFirstHint}</p>
+            ) : (
+              <MarkdownEditor
+                handleRef={editorRef}
+                value={state.draftContent}
+                isLivePreview={mode === EDITOR_MODES.live}
+                ariaLabel={messages.editorLabel}
+                placeholder={messages.editorPlaceholder}
+                labels={EDITOR_LABELS}
+                resolveImageSource={resolveImageSource}
+                onChange={noteDocument.editContent}
+                onBlur={noteDocument.flush}
+                onImageFiles={(files, selection) => {
+                  void handleImageFiles(files, selection);
+                }}
+                onOpenLink={handleOpenLink}
+              />
+            )}
+          </div>
         </article>
       </div>
 
@@ -415,11 +388,9 @@ export function NoteWorkspace({
         <div className="workspace__drop-zone" aria-hidden="true">
           <div className="workspace__drop-card">
             <Icon name="image" size={22} />
-            <strong>{noteMessages.workspace.dropImageTitle}</strong>
+            <strong>{messages.dropImageTitle}</strong>
             <span>
-              {isEditing
-                ? noteMessages.workspace.dropImageAtCursor
-                : noteMessages.workspace.dropImageAtEnd}
+              {isLocked ? messages.dropImageAtEnd : messages.dropImageAtCursor}
             </span>
           </div>
         </div>

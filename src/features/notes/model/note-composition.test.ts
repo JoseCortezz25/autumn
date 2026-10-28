@@ -45,37 +45,18 @@ describe('shouldClearDefaultTitle', () => {
 });
 
 describe('resolveEditorMode', () => {
-  it('follows the toggle when view-only is off', () => {
+  it('follows the toggle when live-only is off', () => {
+    expect(resolveEditorMode({ isLiveOnly: false, requestedMode: 'raw' })).toBe(
+      'raw'
+    );
     expect(
-      resolveEditorMode({
-        isViewOnly: false,
-        isFreshNote: false,
-        requestedMode: 'edit'
-      })
-    ).toBe('edit');
-    expect(
-      resolveEditorMode({
-        isViewOnly: false,
-        isFreshNote: true,
-        requestedMode: 'view'
-      })
-    ).toBe('view');
+      resolveEditorMode({ isLiveOnly: false, requestedMode: 'live' })
+    ).toBe('live');
   });
 
-  it('forces view in view-only, except for a fresh note', () => {
-    expect(
-      resolveEditorMode({
-        isViewOnly: true,
-        isFreshNote: false,
-        requestedMode: 'edit'
-      })
-    ).toBe('view');
-    expect(
-      resolveEditorMode({
-        isViewOnly: true,
-        isFreshNote: true,
-        requestedMode: 'view'
-      })
-    ).toBe('edit');
+  it('always edits live in live-only', () => {
+    expect(resolveEditorMode({ isLiveOnly: true, requestedMode: 'raw' })).toBe(
+      'live'
+    );
   });
 });

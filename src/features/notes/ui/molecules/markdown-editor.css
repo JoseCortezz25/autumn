@@ -1,43 +1,311 @@
+/*
+ * CodeMirror styles live in this static file (not EditorView.theme) so they
+ * work under the strict CSP. Selectors carry three classes to win over
+ * CodeMirror's injected base theme.
+ */
 .markdown-editor {
-  display: grid;
   width: 100%;
+  min-width: 0;
 }
 
-.markdown-editor::after,
-.markdown-editor__input {
-  grid-area: 1 / 1 / 2 / 2;
-  min-height: 12em;
-  padding: 0;
-  border: 0;
-  font-family: var(--font-mono);
-  font-size: 14px;
-  line-height: 1.75;
-  tab-size: 2;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  word-break: normal;
-}
-
-.markdown-editor::after {
-  content: attr(data-value);
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.markdown-editor__input {
-  display: block;
-  width: 100%;
-  overflow: hidden;
+.markdown-editor .cm-editor {
   background: transparent;
   color: var(--color-text);
-  resize: none;
-  caret-color: var(--color-accent);
 }
 
-.markdown-editor__input::placeholder {
+.markdown-editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.markdown-editor .cm-editor .cm-scroller {
+  overflow: visible;
+  font-family: inherit;
+  line-height: inherit;
+}
+
+.markdown-editor .cm-editor .cm-content {
+  min-height: 12em;
+  padding: 0 0 4em;
+  caret-color: var(--color-accent);
+  tab-size: 2;
+}
+
+.markdown-editor .cm-editor .cm-line {
+  padding: 0;
+}
+
+.markdown-editor .cm-editor .cm-placeholder {
   color: var(--color-text-subtle);
 }
 
-.markdown-editor__input:focus-visible {
-  outline: none;
+.markdown-editor .cm-editor .cm-cursor {
+  border-left-color: var(--color-accent);
+}
+
+.markdown-editor .cm-editor ::selection,
+.markdown-editor .cm-editor .cm-selectionBackground {
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+/* ---------- Raw mode: plain Markdown source ---------- */
+.markdown-editor .cm-editor.cm-mode-raw {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.markdown-editor .cm-mode-raw .tok-heading {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.markdown-editor .cm-mode-raw :is(.tok-emphasis) {
+  font-style: italic;
+}
+
+.markdown-editor .cm-mode-raw :is(.tok-strong) {
+  font-weight: 700;
+}
+
+.markdown-editor .cm-mode-raw :is(.tok-link, .tok-url) {
+  color: var(--color-link);
+}
+
+.markdown-editor .cm-mode-raw :is(.tok-meta, .tok-processingInstruction) {
+  color: var(--color-text-subtle);
+}
+
+.markdown-editor .cm-mode-raw .tok-monospace {
+  color: var(--color-accent-strong);
+}
+
+/* ---------- Live mode: rendered while typing ---------- */
+.markdown-editor .cm-editor.cm-mode-live {
+  font-family: var(--font-sans);
+  font-size: 15.5px;
+  line-height: 1.7;
+}
+
+.markdown-editor .cm-mode-live .cm-line {
+  overflow-wrap: anywhere;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-syntax {
+  color: var(--color-text-subtle);
+  font-weight: 400;
+  font-style: normal;
+  text-decoration: none;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-heading {
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-h1 {
+  padding-top: 0.6em;
+  font-size: 1.75em;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-h2 {
+  padding-top: 0.5em;
+  font-size: 1.4em;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-h3 {
+  padding-top: 0.4em;
+  font-size: 1.2em;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-h4 {
+  font-size: 1.05em;
+}
+
+.markdown-editor .cm-mode-live :is(.cm-lp-h5, .cm-lp-h6) {
+  color: var(--color-text-muted);
+  font-size: 0.95em;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-strong {
+  font-weight: 700;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-em {
+  font-style: italic;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-strike {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-inline-code {
+  padding: 0.12em 0.3em;
+  border-radius: 4px;
+  background: var(--color-code-bg);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-link {
+  color: var(--color-link);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-link) 40%, transparent);
+  text-underline-offset: 2px;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-quote {
+  padding-left: 1em;
+  border-left: 3px solid var(--color-accent-soft-border);
+  color: var(--color-text-muted);
+}
+
+.markdown-editor .cm-mode-live .cm-lp-ordered-mark {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-bullet {
+  display: inline-block;
+  width: 0.7em;
+  text-align: center;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-bullet::before {
+  content: '•';
+  color: var(--color-text-muted);
+}
+
+.markdown-editor .cm-mode-live .cm-lp-task {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: -2px;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-task input {
+  width: 15px;
+  height: 15px;
+  margin: 0 0.35em 0 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-task-done {
+  color: var(--color-text-subtle);
+  text-decoration: line-through;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-rule-line {
+  display: flex;
+  align-items: center;
+  min-height: 1.7em;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-rule {
+  display: inline-block;
+  width: 100%;
+  height: 1px;
+  background: var(--color-border-strong);
+  vertical-align: middle;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-codeblock {
+  padding: 0 14px;
+  background: var(--color-code-bg);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-codeblock-first {
+  padding-top: 8px;
+  border-top-left-radius: var(--radius-md);
+  border-top-right-radius: var(--radius-md);
+}
+
+.markdown-editor .cm-mode-live .cm-lp-codeblock-last {
+  padding-bottom: 8px;
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
+}
+
+.markdown-editor .cm-mode-live .cm-lp-fence-hidden {
+  font-size: 4px;
+  line-height: 1;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-table-source {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  white-space: pre;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-url {
+  color: var(--color-text-subtle);
+}
+
+/* Images: stable box, never wider than the column. */
+.markdown-editor .cm-editor .cm-lp-image img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+  vertical-align: bottom;
+}
+
+.markdown-editor .cm-editor .cm-lp-image--block {
+  display: block;
+  padding: 6px 0;
+}
+
+.markdown-editor .cm-editor .cm-lp-image--block img {
+  display: block;
+  max-height: 480px;
+  object-fit: contain;
+}
+
+.markdown-editor .cm-editor .cm-lp-image:not(.cm-lp-image--block) img {
+  max-height: 1.6em;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-subtle);
+  font-size: 0.85em;
+}
+
+.markdown-editor .cm-editor .cm-lp-table {
+  overflow-x: auto;
+  padding: 6px 0;
+}
+
+.markdown-editor .cm-editor .cm-lp-table table {
+  border-collapse: collapse;
+  font-size: 0.93em;
+}
+
+.markdown-editor .cm-editor .cm-lp-table :is(th, td) {
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  text-align: left;
+}
+
+.markdown-editor .cm-editor .cm-lp-table th {
+  background: var(--color-code-bg);
+  font-weight: 600;
+}
+
+.markdown-editor .cm-editor .cm-lp-table .cm-lp-align-center {
+  text-align: center;
+}
+
+.markdown-editor .cm-editor .cm-lp-table .cm-lp-align-right {
+  text-align: right;
 }

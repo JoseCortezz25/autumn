@@ -5,7 +5,7 @@ import { NoteSidebar } from '@/features/notes/ui/organisms/note-sidebar';
 import { NoteWorkspace } from '@/features/notes/ui/organisms/note-workspace';
 import { EmptyState } from '@/features/notes/ui/molecules/empty-state';
 import {
-  EDITOR_MODES,
+  DEFAULT_EDITOR_MODE,
   toggleEditorMode
 } from '@/features/notes/model/editor-mode';
 import type { EditorMode } from '@/features/notes/model/editor-mode';
@@ -21,6 +21,8 @@ import type { ThemeControl } from '@/features/theme/hooks/use-theme';
 import type { EditorModeSettingControl } from '@/features/theme/hooks/use-editor-mode-setting';
 import { EDITOR_MODE_SETTINGS } from '@/features/theme/model/editor-mode-setting';
 import { themeMessages } from '@/features/theme/messages';
+import { useNotesExport } from '@/features/export/hooks/use-notes-export';
+import { EXPORT_NOTICE_TONES } from '@/features/export/model/export-summary';
 import { ConfirmDialog } from '@/shared/ui/molecules/confirm-dialog';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Icon } from '@/shared/ui/atoms/icon';
@@ -51,16 +53,16 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   const noteList = useNoteList();
   const groupList = useGroupList();
   const imageUpload = useImageUpload();
+  const notesExport = useNotesExport();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sidebar = useSidebarCollapse();
   usePreventFileNavigation();
 
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [createdNoteId, setCreatedNoteId] = useState<string | null>(null);
-  /** Mode chosen with the toggle; reset to View whenever another note opens. */
-  const [requestedMode, setRequestedMode] = useState<EditorMode>(
-    EDITOR_MODES.view
-  );
+  /** Mode chosen with the toggle; every note opens in live preview. */
+  const [requestedMode, setRequestedMode] =
+    useState<EditorMode>(DEFAULT_EDITOR_MODE);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupDialogError, setGroupDialogError] = useState<string | null>(null);
@@ -75,15 +77,11 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
 
   const modifierLabel = isMacPlatform() ? '⌘' : 'Ctrl+';
   const sidebarShortcut = `${modifierLabel}\\`;
-  const isViewOnly =
-    editorModeSetting.setting === EDITOR_MODE_SETTINGS.viewOnly;
+  const isLiveOnly =
+    editorModeSetting.setting === EDITOR_MODE_SETTINGS.liveOnly;
   const isFreshNote =
     selectedNoteId !== null && createdNoteId === selectedNoteId;
-  const selectedMode = resolveEditorMode({
-    isViewOnly,
-    isFreshNote,
-    requestedMode
-  });
+  const selectedMode = resolveEditorMode({ isLiveOnly, requestedMode });
 
   function refreshAll() {
     void noteList.refresh();
@@ -95,7 +93,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   async function handleCreateNote(groupId: string | null) {
     try {
       const note = await noteList.create(groupId ? { groupId } : {});
-      setRequestedMode(EDITOR_MODES.edit);
+      setRequestedMode(DEFAULT_EDITOR_MODE);
       setCreatedNoteId(note.id);
       setSelectedNoteId(note.id);
       if (noteList.isSearching) {
@@ -172,7 +170,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       return;
     }
     setCreatedNoteId(null);
-    setRequestedMode(EDITOR_MODES.view);
+    setRequestedMode(DEFAULT_EDITOR_MODE);
     setSelectedNoteId(noteId);
   }
 
@@ -186,7 +184,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       void handleCreateNote(null);
     },
     onToggleEditorMode: () => {
-      if (selectedNoteId && !isViewOnly) {
+      if (selectedNoteId && !isLiveOnly) {
         setRequestedMode(toggleEditorMode(selectedMode));
       }
     },
@@ -259,6 +257,8 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           }}
           onDeleteGroup={setGroupIdPendingDelete}
           onDeleteNote={setNoteIdPendingDelete}
+          onExportNote={notesExport.exportNote}
+          onExportGroup={notesExport.exportGroup}
           onMoveNote={(noteId, groupId) => void handleMoveNote(noteId, groupId)}
         />
       </aside>
@@ -279,8 +279,10 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
             noteId={selectedNoteId}
             mode={selectedMode}
             modifierLabel={modifierLabel}
-            isModeToggleHidden={isViewOnly}
+            isModeToggleHidden={isLiveOnly}
             isFreshNote={isFreshNote}
+            isExporting={notesExport.isExporting}
+            onExport={() => notesExport.exportNote(selectedNoteId)}
             onModeChange={setRequestedMode}
             onSaved={() => void noteList.refresh()}
             onMissing={() => handleNoteMissing(selectedNoteId)}
@@ -300,6 +302,37 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           </div>
         )}
 
+        {notesExport.notice ? (
+          <div
+            className={
+              notesExport.notice.tone === EXPORT_NOTICE_TONES.error
+                ? 'app-shell__toast'
+                : 'app-shell__toast app-shell__toast--info'
+            }
+            role={
+              notesExport.notice.tone === EXPORT_NOTICE_TONES.error
+                ? 'alert'
+                : 'status'
+            }
+          >
+            <Icon
+              name={
+                notesExport.notice.tone === EXPORT_NOTICE_TONES.success
+                  ? 'check'
+                  : 'alert'
+              }
+              size={14}
+            />
+            <span>{notesExport.notice.message}</span>
+            <IconButton
+              icon="close"
+              size="sm"
+              label={sharedMessages.actions.dismiss}
+              onClick={notesExport.dismissNotice}
+            />
+          </div>
+        ) : null}
+
         {errorMessage ? (
           <div className="app-shell__toast" role="alert">
             <Icon name="alert" size={14} />
@@ -318,6 +351,8 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         isOpen={isSettingsOpen}
         editorMode={editorModeSetting.setting}
         onEditorModeChange={editorModeSetting.changeSetting}
+        isExporting={notesExport.isExporting}
+        onExportAll={notesExport.exportAll}
         onClose={() => setIsSettingsOpen(false)}
       />
 

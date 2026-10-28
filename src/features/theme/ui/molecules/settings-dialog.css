@@ -22,3 +22,9 @@
   font-size: 12.5px;
   line-height: 1.5;
 }
+
+.settings-dialog__field + .settings-dialog__field {
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}

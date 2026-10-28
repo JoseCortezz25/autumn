@@ -90,10 +90,23 @@
   font-size: 13px;
 }
 
+.app-shell__toast--info {
+  border-color: var(--color-border-strong);
+}
+
+/* Stack the export notice above an error toast when both are shown. */
+.app-shell__toast + .app-shell__toast {
+  bottom: 72px;
+}
+
 .app-shell__toast > span {
   flex: 1;
 }
 
 .app-shell__toast > svg {
   color: var(--color-danger-text);
+}
+
+.app-shell__toast--info > svg {
+  color: var(--color-accent);
 }

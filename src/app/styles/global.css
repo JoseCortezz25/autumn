@@ -30,7 +30,7 @@ body {
 /* Content stays selectable; chrome does not (native desktop feel). */
 input,
 textarea,
-.markdown-preview {
+.markdown-editor {
   user-select: text;
   -webkit-user-select: text;
 }

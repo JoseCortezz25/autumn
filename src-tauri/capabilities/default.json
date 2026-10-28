@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window: app data commands, event listening, and opening external links.",
+  "description": "Capability for the main window: app data commands, event listening, opening external links, and exporting notes (the folder picker runs in Rust; no dialog or fs permission is granted to the webview).",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
@@ -24,6 +24,9 @@
     "allow-get-theme",
     "allow-set-theme",
     "allow-get-editor-mode",
-    "allow-set-editor-mode"
+    "allow-set-editor-mode",
+    "allow-export-note",
+    "allow-export-group",
+    "allow-export-all-notes"
   ]
 }

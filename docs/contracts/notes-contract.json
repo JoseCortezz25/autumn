@@ -23,6 +23,11 @@
     "maxBytes": 10485760,
     "allowedMimeTypes": ["image/png", "image/jpeg", "image/gif", "image/webp"]
   },
+  "settings": {
+    "editorModes": ["toggle", "live_only"],
+    "defaultEditorMode": "toggle",
+    "legacyEditorModeAliases": { "view_only": "live_only" }
+  },
   "errorCodes": [
     "validation_failed",
     "not_found",

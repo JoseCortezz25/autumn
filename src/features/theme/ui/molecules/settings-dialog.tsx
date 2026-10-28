@@ -13,11 +13,11 @@ const EDITOR_MODE_OPTIONS: ReadonlyArray<SegmentedOption<EditorModeSetting>> = [
   {
     value: EDITOR_MODE_SETTINGS.toggle,
     label: messages.editorModeToggle,
-    icon: 'pencil'
+    icon: 'code'
   },
   {
-    value: EDITOR_MODE_SETTINGS.viewOnly,
-    label: messages.editorModeViewOnly,
+    value: EDITOR_MODE_SETTINGS.liveOnly,
+    label: messages.editorModeLiveOnly,
     icon: 'eye'
   }
 ];
@@ -26,6 +26,8 @@ export interface SettingsDialogProps {
   isOpen: boolean;
   editorMode: EditorModeSetting;
   onEditorModeChange: (editorMode: EditorModeSetting) => void;
+  isExporting: boolean;
+  onExportAll: () => void;
   onClose: () => void;
 }
 
@@ -33,6 +35,8 @@ export function SettingsDialog({
   isOpen,
   editorMode,
   onEditorModeChange,
+  isExporting,
+  onExportAll,
   onClose
 }: SettingsDialogProps) {
   return (
@@ -58,9 +62,23 @@ export function SettingsDialog({
           onChange={onEditorModeChange}
         />
         <p className="settings-dialog__description" aria-live="polite">
-          {editorMode === EDITOR_MODE_SETTINGS.viewOnly
-            ? messages.editorModeViewOnlyDescription
+          {editorMode === EDITOR_MODE_SETTINGS.liveOnly
+            ? messages.editorModeLiveOnlyDescription
             : messages.editorModeToggleDescription}
+        </p>
+      </div>
+      <div className="settings-dialog__field">
+        <span className="settings-dialog__label">{messages.exportLabel}</span>
+        <Button
+          size="sm"
+          icon="download"
+          disabled={isExporting}
+          onClick={onExportAll}
+        >
+          {messages.exportAll}
+        </Button>
+        <p className="settings-dialog__description">
+          {messages.exportAllDescription}
         </p>
       </div>
     </Dialog>

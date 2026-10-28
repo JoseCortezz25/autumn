@@ -9,6 +9,7 @@ use crate::features::notes::domain::{
     DEFAULT_NOTE_TITLE, MAX_NOTE_CONTENT_BYTES, MAX_NOTE_TITLE_CHARS, MAX_SEARCH_QUERY_CHARS,
     MAX_SEARCH_RESULTS,
 };
+use crate::features::theme::domain::EditorMode;
 use crate::ipc::error::ErrorCode;
 use crate::persistence::migrations::SCHEMA_VERSION;
 use crate::persistence::{BUSY_TIMEOUT, DATABASE_FILE_NAME};
@@ -120,4 +121,30 @@ fn error_codes_match_contract() {
     .collect();
     codes.sort();
     assert_eq!(string_list(&contract(), "/errorCodes"), codes);
+}
+
+#[test]
+fn editor_mode_values_match_contract() {
+    let contract = contract();
+    let mut values: Vec<String> = [EditorMode::Toggle, EditorMode::LiveOnly]
+        .iter()
+        .map(|mode| mode.as_str().to_owned())
+        .collect();
+    values.sort();
+    assert_eq!(string_list(&contract, "/settings/editorModes"), values);
+    assert_eq!(
+        as_str(&contract, "/settings/defaultEditorMode"),
+        EditorMode::default().as_str()
+    );
+    let aliases = contract
+        .pointer("/settings/legacyEditorModeAliases")
+        .and_then(Value::as_object)
+        .expect("aliases");
+    for (legacy, target) in aliases {
+        assert_eq!(
+            EditorMode::from_stored(legacy).map(EditorMode::as_str),
+            target.as_str(),
+            "legacy value {legacy:?}"
+        );
+    }
 }

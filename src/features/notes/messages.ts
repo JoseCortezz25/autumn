@@ -16,6 +16,8 @@ export const noteMessages = {
     renameGroup: 'Rename group',
     deleteGroup: 'Delete group',
     deleteNote: 'Delete note',
+    exportNote: 'Export as Markdown…',
+    exportGroup: 'Export group as Markdown…',
     noteCount: (count: number) => `${count}`,
     loadFailed: 'Notes could not be loaded.',
     retry: 'Retry'
@@ -32,16 +34,14 @@ export const noteMessages = {
     emptyShortcut: (modifier: string) => `${modifier}N creates a note`,
     titleLabel: 'Note title',
     titlePlaceholder: 'Untitled',
-    modeLabel: 'Editor mode',
-    modeEdit: (modifier: string) => `Edit (${modifier}E)`,
-    modeView: (modifier: string) => `View (${modifier}E)`,
+    modeLabel: 'Editing mode',
+    modeRaw: (modifier: string) => `Raw Markdown (${modifier}E)`,
+    modeLive: (modifier: string) => `Live preview (${modifier}E)`,
+    exportNote: 'Export as Markdown',
     editorLabel: 'Note content (Markdown)',
     editorPlaceholder: 'Start writing in Markdown…',
     titleFirstHint:
       'Give your note a title, then press Enter to start writing.',
-    emptyNote: (modifier: string) =>
-      `This note is empty. Switch to Edit (${modifier}E) to start writing.`,
-    emptyNoteReadOnly: 'This note is empty.',
     dropImageTitle: 'Drop to add image',
     dropImageAtCursor: 'It will be inserted at the cursor.',
     dropImageAtEnd: 'It will be added at the end of the note.',
@@ -53,6 +53,9 @@ export const noteMessages = {
     uploadingImage: 'Adding image…',
     remoteImageBlocked: (alt: string) =>
       alt ? `Remote image blocked: ${alt}` : 'Remote image blocked',
+    imageUnavailable: (alt: string) =>
+      alt ? `Image unavailable: ${alt}` : 'Image unavailable',
+    taskCheckbox: 'Toggle task (⌘/Ctrl+Enter)',
     updatedAt: (formatted: string) => `Edited ${formatted}`
   },
   saveStatus: {
