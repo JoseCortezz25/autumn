@@ -9,7 +9,7 @@ This file is the authoritative context entrypoint for AI coding agents working i
 `notacion` is a small local-first desktop notes application built with **Tauri 2 (Rust)** and **React 19 (TypeScript ~6.0 + Vite 8)**. Users create, edit, save, and group Markdown notes; all data lives locally in **SQLite**; a left sidebar lists grouped notes and the main area renders the selected note (including images) in light or dark mode; an **MCP server** lets AI agents manipulate notes and groups.
 
 - **Architecture**: **Modular Monolith by Feature** (`src/features/` + `src-tauri/src/features/`) with **Selective Ports & Adapters** at external Rust boundaries (note/group repository on SQLite, image store, MCP boundary) and **Atomic Design** (`atoms/`, `molecules/`, `organisms/`) for all UI components.
-- **Open decisions**: image storage, MCP topology, editor approach, Markdown library, and SQLite crate are **TBD — pending decision** (see `.opencode/knowledge/business-logic.md` §4). Never decide them unilaterally.
+- **Decisions (final)**: SQLite via `rusqlite`, images as BLOBs served through `notacion-image://`, MCP as a separate TypeScript stdio process sharing the database, textarea editor with autosave, `react-markdown` + `remark-gfm`, optimistic concurrency. See `.opencode/knowledge/business-logic.md` §4 and `docs/contracts/notes-contract.md`.
 
 ---
 

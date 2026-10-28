@@ -1,0 +1,45 @@
+import { useEffect, useRef } from 'react';
+
+export interface AppShortcutHandlers {
+  onNewNote: () => void;
+  onToggleEditorMode: () => void;
+  onFocusSearch: () => void;
+}
+
+export function isMacPlatform(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    /Mac|iPhone|iPad/.test(navigator.userAgent)
+  );
+}
+
+/** Global shortcuts: Cmd/Ctrl+N new note, Cmd/Ctrl+E edit/view, Cmd/Ctrl+F search. */
+export function useAppShortcuts(handlers: AppShortcutHandlers): void {
+  const handlersRef = useRef(handlers);
+
+  useEffect(() => {
+    handlersRef.current = handlers;
+  });
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      const hasModifier = isMacPlatform() ? event.metaKey : event.ctrlKey;
+      if (!hasModifier || event.altKey || event.shiftKey || event.isComposing) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === 'n') {
+        event.preventDefault();
+        handlersRef.current.onNewNote();
+      } else if (key === 'e') {
+        event.preventDefault();
+        handlersRef.current.onToggleEditorMode();
+      } else if (key === 'f') {
+        event.preventDefault();
+        handlersRef.current.onFocusSearch();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+}

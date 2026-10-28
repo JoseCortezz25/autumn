@@ -23,7 +23,7 @@ Load this skill when:
 - Never hold a synchronous `MutexGuard` across an `.await`. Clone or extract values, drop the lock, `.await` the I/O, and re-lock briefly to reconcile.
 - Do not serialize the entire application behind a single global `Mutex`; partition state by owner (repository, image store, preferences).
 - Never use `.unwrap()` or `.expect()` on fallible runtime paths; propagate with `?` into domain errors mapped to `AppErrorDto`.
-- Every mutation runs in one SQLite transaction with parameterized queries. Do not pick the SQLite crate, image storage, or MCP topology on your own: they are **TBD — pending decision**.
+- Every mutation runs in one SQLite transaction with parameterized queries. Respect the final decisions (rusqlite, image BLOBs, separate MCP process) in `business-logic.md` §4.
 
 ## Decision Gates
 

@@ -1,7 +1,27 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
+  "description": "Capability for the main window: app data commands, event listening, and opening external links.",
   "windows": ["main"],
-  "permissions": ["core:default", "opener:default"]
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "opener:allow-open-url",
+    "opener:allow-default-urls",
+    "allow-list-notes",
+    "allow-search-notes",
+    "allow-get-note",
+    "allow-create-note",
+    "allow-update-note",
+    "allow-delete-note",
+    "allow-move-note-to-group",
+    "allow-list-groups",
+    "allow-create-group",
+    "allow-rename-group",
+    "allow-delete-group",
+    "allow-reorder-groups",
+    "allow-add-image",
+    "allow-get-theme",
+    "allow-set-theme"
+  ]
 }

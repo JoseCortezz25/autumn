@@ -21,7 +21,7 @@ User intent
   → Concrete Adapter (SQLite / image storage in adapters/)
 ```
 
-AI agents enter through the MCP input adapter (`src-tauri/src/features/mcp/` or the MCP process, topology TBD) and MUST call the same use cases.
+AI agents enter through the separate MCP process (`mcp/`, TypeScript) that shares the SQLite file. It cannot call Rust use cases directly, so it MUST enforce the same limits and invariants, defined once in `docs/contracts/notes-contract.md`, and refuse to run on a `PRAGMA user_version` mismatch.
 
 ---
 
@@ -76,7 +76,7 @@ export function listNotes(): Promise<NoteSummaryDto[]> {
 - **NEVER**: Reuse one struct as the IPC DTO, the domain entity, and the SQLite row (or MCP tool schema).
 - **NEVER**: Expose database file paths, SQL, or raw storage errors in IPC DTOs or MCP results.
 - **ALWAYS**: Annotate Rust IPC DTOs with `#[serde(rename_all = "camelCase")]` (and `deny_unknown_fields` on strict inputs).
-- **ALWAYS**: Normalize errors into `AppErrorDto` with stable `snake_case` codes (`validation_failed`, `not_found`, `permission_denied`, `storage_error`, `internal_error`), `message`, `retryable`, and `requestId`. Never assume a rejected `invoke()` promise is a JS `Error`.
+- **ALWAYS**: Normalize errors into `AppErrorDto` with stable `snake_case` codes (`validation_failed`, `not_found`, `conflict`, `permission_denied`, `storage_error`, `internal_error`), `message`, `retryable`, and `requestId`. Never assume a rejected `invoke()` promise is a JS `Error`.
 
 ---
 
@@ -85,7 +85,7 @@ export function listNotes(): Promise<NoteSummaryDto[]> {
 TypeScript typing and Serde deserialization only check shape. Every command or MCP tool that reads or mutates data MUST validate:
 
 1. **Shape**: Serde types, closed enums, required fields.
-2. **Limits**: `MAX_NOTE_CONTENT_BYTES`, title/group name length, image byte size, collection bounds (values to be set when implemented).
+2. **Limits**: title 1–200 chars, `MAX_NOTE_CONTENT_BYTES` (1 MiB), group name 1–80 chars, images ≤ 10 MB with an allow-listed MIME type, search text ≤ 200 chars (see `docs/contracts/notes-contract.md`).
 3. **Invariants**: The note exists; a referenced `groupId` exists; the requested transition is valid for the current state.
 4. **Authority**: The caller may perform the operation: UI commands are granted only to the `main` window via capabilities; MCP exposes only the declared note/group tools; image references resolve only inside app-managed storage (never arbitrary paths from input).
 
@@ -97,7 +97,7 @@ TypeScript typing and Serde deserialization only check shape. Every command or M
 - **NEVER**: Build SQL by string concatenation; always use parameterized queries.
 - **NEVER**: Assume `capabilities/default.json` restricts custom `#[tauri::command]` functions automatically, or that `std::fs` inherits plugin scopes. Declare commands in `build.rs` (`tauri_build::AppManifest::commands`) with explicit permissions.
 - **NEVER**: Log full note content; log IDs and `requestId`.
-- **ALWAYS**: Treat note Markdown as untrusted (MCP lets AI agents write it). Sanitize rendered HTML and replace the scaffold's `"csp": null` with an explicit CSP in `tauri.conf.json` before rendering notes.
+- **ALWAYS**: Treat note Markdown as untrusted (MCP lets AI agents write it). Never render raw HTML (no `rehype-raw`) and keep the explicit CSP in `tauri.conf.json`.
 
 ---
 
@@ -109,7 +109,7 @@ TypeScript typing and Serde deserialization only check shape. Every command or M
   - **React**: Presentation state (selected note, open dialogs, sidebar collapse, unsent edits).
   - **Rust Local Core**: Notes, groups, images, theme preference, and the SQLite connection(s).
 - **ALWAYS**: Discard stale async responses when the selected note changes, and clean up listeners idempotently (`unlisten`).
-- **ALWAYS**: Wrap each mutation in one SQLite transaction. Multi-process locking for MCP is **TBD — pending decision**.
+- **ALWAYS**: Wrap each mutation in one SQLite transaction. Multi-process safety relies on WAL, `busy_timeout` (5 s), and optimistic concurrency (`notes.version` + `conflict`).
 
 ---
 
@@ -130,4 +130,4 @@ TypeScript typing and Serde deserialization only check shape. Every command or M
 - [ ] Does the Rust entry point validate Shape, Limits, Invariants, and Authority?
 - [ ] Are mutations transactional, `MutexGuard`s dropped before `.await`, and SQL parameterized?
 - [ ] Are identifiers English and UI copy routed through `messages.ts`?
-- [ ] Did you avoid deciding any **TBD — pending decision** item without the maintainer?
+- [ ] Does the change respect the final decisions in `business-logic.md` §4 and the shared contract in `docs/contracts/notes-contract.md`?

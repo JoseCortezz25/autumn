@@ -1,0 +1,35 @@
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 340px;
+  text-align: center;
+}
+
+.empty-state__icon {
+  display: inline-flex;
+  padding: 14px;
+  border-radius: 50%;
+  background: var(--color-hover);
+  color: var(--color-text-subtle);
+}
+
+.empty-state__title {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.empty-state__description {
+  margin: 0 0 6px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.empty-state__hint {
+  margin: 2px 0 0;
+  color: var(--color-text-subtle);
+  font-size: 12px;
+}

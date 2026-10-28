@@ -10,14 +10,14 @@
 
 1. **UI (Webview Frontend)**: React 19 inside the system webview. Owns layout (sidebar + main area), theme application, accessibility, ephemeral view state, and user intent capture.
 2. **Local Core (Rust Main Process)**: Owns note/group use cases, validation, SQLite persistence, image storage, and preferences. There is no embedded Node.js server; React and Rust communicate via Tauri IPC.
-3. **MCP Server (AI Entry Point)**: Exposes note/group operations to AI agents. It is an **input adapter** to the same use cases the UI commands call. Whether it runs as a Tauri sidecar or as a separate process sharing the SQLite file is **TBD — pending decision**; either way it never bypasses the core's validation.
+3. **MCP Server (AI Entry Point)**: Exposes note/group operations to AI agents with the same intent-level operations the UI commands offer. It runs as a **separate stdio process** (TypeScript, `@modelcontextprotocol/sdk`, compiled with `bun build --compile`, shipped as a Tauri sidecar) that opens the same SQLite file and enforces the shared contract in `docs/contracts/notes-contract.md`.
 
 ---
 
 ## 2. Architectural Style: Modular Monolith + Selective Ports & Adapters + Atomic Design
 
 - **Modular Monolith by Feature**: `src/features/` and `src-tauri/src/features/` are organized around capabilities (`notes`, `groups`, `images`, `theme`, `mcp`) rather than technical layers (`controllers/`, `services/`, `repositories/`).
-- **Selective Ports & Adapters**: Use cases (`service.rs`) depend on ports (`ports.rs`) only where a real external boundary exists: the **note/group repository** (SQLite), the **image store** (storage TBD), and the **MCP boundary** (tool schemas mapped onto use cases). Avoid traits for pure internal helpers.
+- **Selective Ports & Adapters**: Use cases (`service.rs`) depend on ports (`ports.rs`) only where a real external boundary exists: the **note/group repository** (SQLite), the **image store** (BLOBs in SQLite), and the **MCP boundary** (tool schemas mapped onto use cases). Avoid traits for pure internal helpers.
 - **Atomic Design in UI**: Shared UI (`src/shared/ui/`) and feature UI (`src/features/<feature>/ui/`) are structured into `atoms/`, `molecules/`, and `organisms/`.
 
 ### High-Level Dependency Flow
@@ -88,15 +88,15 @@
 | Need                                           | Mechanism                      | Contract Required                                                       |
 | ---------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------- |
 | List/get/create/update/delete notes and groups | Command + `invoke`             | Request DTO, Response DTO, `AppErrorDto`                                |
-| Tell the UI that persisted data changed        | Tauri Event (`notes-changed`)  | `kebab-case` event name, payload DTO (affected IDs), listener cleanup   |
+| Tell the UI that persisted data changed        | Tauri Event (`notes-changed`)  | `kebab-case` event name, payload `{ source: "external" }`, cleanup      |
 | Incremental stream (only if one is introduced) | `Channel<T>` passed to command | Discriminated union, monotonic `seq`, receiver registered before invoke |
-| AI agent operations                            | MCP tool → Rust use case       | Tool input/output schema, same validation as the UI command             |
+| AI agent operations                            | MCP process → shared SQLite    | Tool schema, same validation via `docs/contracts/notes-contract.md`     |
 
 ### Notification Rules
 
-1. Rust emits `notes-changed` after every committed mutation, whichever entry point caused it.
-2. Events are invalidation signals: on receipt, the UI re-queries the authoritative snapshot instead of trusting the payload as data.
-3. How writes from an out-of-process MCP server reach the UI is **TBD — pending decision** (depends on MCP topology).
+1. UI-initiated mutations return the updated DTO; the issuing feature hook refreshes its own snapshot. They do **not** emit `notes-changed` (that would cause self-refresh loops while autosaving).
+2. Writes committed by another connection (the MCP process, or any external tool) are detected by a background thread polling `PRAGMA data_version` on the app connection every ~1 s. `data_version` only changes when a **different** connection commits, so the app's own writes never trigger it. On change, Rust emits `notes-changed` to the `main` window.
+3. Events are invalidation signals: on receipt, the UI re-queries the authoritative snapshot instead of trusting the payload as data. The open note is reloaded only if it has no unsent edits; otherwise the next save surfaces a `conflict`.
 
 ---
 
@@ -122,6 +122,8 @@ pub struct AppErrorDto {
 }
 ```
 
-- All Tauri commands return `Result<TDto, AppErrorDto>`.
+- All Tauri commands return `Result<TDto, AppErrorDto>`. Stable codes: `validation_failed`, `not_found`, `conflict`, `permission_denied`, `storage_error`, `internal_error`.
+- Commands are `async` and run SQLite work on the blocking pool (`spawn_blocking`); the connection `Mutex` is locked only inside that closure, never across `.await`.
+- `add_image` receives the raw image bytes as the IPC body (`tauri::ipc::Request`), with metadata in the `x-notacion-image-mime` / `x-notacion-note-id` headers.
 - `shared/ipc/client.ts` catches rejected `invoke()` promises, normalizes `unknown` into a typed `AppError`, and surfaces `code` for i18n and `requestId` for log correlation.
 - MCP tool handlers map the same internal errors to MCP error results using the same stable codes.

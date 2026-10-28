@@ -1,0 +1,189 @@
+//! Note domain: identity, value objects, limits, and entities.
+
+use crate::features::groups::domain::GroupId;
+use crate::features::text_rules;
+use crate::ipc::error::AppError;
+
+pub const MAX_NOTE_TITLE_CHARS: usize = 200;
+pub const MAX_NOTE_CONTENT_BYTES: usize = 1_048_576;
+pub const MAX_SEARCH_QUERY_CHARS: usize = 200;
+pub const MAX_SEARCH_RESULTS: usize = 500;
+pub const DEFAULT_NOTE_TITLE: &str = "Untitled";
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct NoteId(String);
+
+impl NoteId {
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        text_rules::parse_uuid(raw)
+            .map(Self)
+            .ok_or_else(|| AppError::validation("The note id is not valid."))
+    }
+
+    pub fn generate() -> Self {
+        Self(uuid::Uuid::new_v4().to_string())
+    }
+
+    pub fn from_stored(raw: String) -> Self {
+        Self(raw)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteTitle(String);
+
+impl NoteTitle {
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        let trimmed = raw.trim();
+        let length = trimmed.chars().count();
+        if length == 0 {
+            return Err(AppError::validation("The note title cannot be empty."));
+        }
+        if length > MAX_NOTE_TITLE_CHARS {
+            return Err(AppError::validation(format!(
+                "The note title cannot exceed {MAX_NOTE_TITLE_CHARS} characters."
+            )));
+        }
+        if text_rules::has_control_chars(trimmed) {
+            return Err(AppError::validation(
+                "The note title cannot contain control characters.",
+            ));
+        }
+        Ok(Self(trimmed.to_owned()))
+    }
+
+    /// Title used on create when none (or a blank one) is supplied.
+    pub fn parse_or_default(raw: Option<&str>) -> Result<Self, AppError> {
+        match raw {
+            Some(value) if !value.trim().is_empty() => Self::parse(value),
+            _ => Ok(Self(DEFAULT_NOTE_TITLE.to_owned())),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Note body as Markdown. Untrusted when rendered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkdownContent(String);
+
+impl MarkdownContent {
+    pub fn parse(raw: String) -> Result<Self, AppError> {
+        if raw.len() > MAX_NOTE_CONTENT_BYTES {
+            return Err(AppError::validation(format!(
+                "The note content cannot exceed {MAX_NOTE_CONTENT_BYTES} bytes."
+            )));
+        }
+        if raw.contains('\0') {
+            return Err(AppError::validation(
+                "The note content cannot contain NUL characters.",
+            ));
+        }
+        Ok(Self(raw))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Normalized search text: trimmed, bounded; empty means "no filter".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchQuery(String);
+
+impl SearchQuery {
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        let trimmed = raw.trim();
+        if trimmed.chars().count() > MAX_SEARCH_QUERY_CHARS {
+            return Err(AppError::validation(format!(
+                "The search text cannot exceed {MAX_SEARCH_QUERY_CHARS} characters."
+            )));
+        }
+        Ok(Self(trimmed.to_owned()))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// `LIKE` pattern with `%`, `_` and `\` escaped (use with `ESCAPE '\'`).
+    pub fn like_pattern(&self) -> String {
+        let mut pattern = String::with_capacity(self.0.len() + 2);
+        pattern.push('%');
+        for character in self.0.chars() {
+            if matches!(character, '%' | '_' | '\\') {
+                pattern.push('\\');
+            }
+            pattern.push(character);
+        }
+        pattern.push('%');
+        pattern
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Note {
+    pub id: NoteId,
+    pub title: String,
+    pub content: String,
+    pub group_id: Option<GroupId>,
+    /// Optimistic-concurrency revision; bumped on every title/content update.
+    pub version: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteSummary {
+    pub id: NoteId,
+    pub title: String,
+    pub group_id: Option<GroupId>,
+    pub version: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn title_is_trimmed_bounded_and_defaulted() {
+        assert_eq!(NoteTitle::parse("  Hi  ").expect("valid").as_str(), "Hi");
+        assert!(NoteTitle::parse("").is_err());
+        assert!(NoteTitle::parse(&"a".repeat(201)).is_err());
+        assert!(NoteTitle::parse(&"a".repeat(200)).is_ok());
+        assert!(NoteTitle::parse("line\nbreak").is_err());
+        assert_eq!(
+            NoteTitle::parse_or_default(None).expect("default").as_str(),
+            DEFAULT_NOTE_TITLE
+        );
+        assert_eq!(
+            NoteTitle::parse_or_default(Some("   "))
+                .expect("default")
+                .as_str(),
+            DEFAULT_NOTE_TITLE
+        );
+    }
+
+    #[test]
+    fn content_is_bounded_in_bytes() {
+        assert!(MarkdownContent::parse("a".repeat(MAX_NOTE_CONTENT_BYTES)).is_ok());
+        assert!(MarkdownContent::parse("a".repeat(MAX_NOTE_CONTENT_BYTES + 1)).is_err());
+        assert!(MarkdownContent::parse("a\0b".into()).is_err());
+    }
+
+    #[test]
+    fn search_pattern_escapes_wildcards() {
+        let query = SearchQuery::parse(" 50%_off\\ ").expect("valid");
+        assert_eq!(query.like_pattern(), "%50\\%\\_off\\\\%");
+        assert!(SearchQuery::parse("   ").expect("valid").is_empty());
+        assert!(SearchQuery::parse(&"q".repeat(201)).is_err());
+    }
+}

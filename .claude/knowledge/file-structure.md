@@ -6,7 +6,7 @@
 
 ## 1. Project Directory Tree (Target Incremental Layout)
 
-Create folders only as features are implemented—never pre-create empty directory trees. Paths for TBD areas (images, MCP) are indicative and may change with the decision.
+Create folders only as features are implemented—never pre-create empty directory trees. The `mcp/` process is decided but not implemented yet.
 
 ```text
 notacion/
@@ -22,21 +22,22 @@ notacion/
 │   │   │   │   ├── note-client.ts        # Typed IPC calls for notes
 │   │   │   │   └── note.contracts.ts     # Feature DTO types
 │   │   │   ├── hooks/
-│   │   │   │   ├── use-notes.ts
-│   │   │   │   └── use-note.ts
-│   │   │   ├── stores/
-│   │   │   │   └── note-selection.store.ts
+│   │   │   │   ├── use-note-list.ts      # Sidebar summaries + search
+│   │   │   │   ├── use-note-document.ts  # Open note, autosave, conflicts
+│   │   │   │   └── use-notes-changed.ts  # notes-changed subscription
 │   │   │   ├── model/
-│   │   │   │   └── note.types.ts
+│   │   │   │   ├── note-sections.ts      # Grouping/sorting selectors
+│   │   │   │   └── note-document.ts      # Pure editor state machine
 │   │   │   ├── messages.ts               # Feature i18n messages
 │   │   │   └── ui/
 │   │   │       ├── atoms/
 │   │   │       ├── molecules/
-│   │   │       │   └── note-list-item.tsx
+│   │   │       │   ├── note-list-item.tsx
+│   │   │       │   ├── markdown-editor.tsx   # Textarea + image paste/drop
+│   │   │       │   └── markdown-preview.tsx  # react-markdown + remark-gfm
 │   │   │       └── organisms/
 │   │   │           ├── note-sidebar.tsx
-│   │   │           ├── note-view.tsx     # Rendered Markdown (library TBD)
-│   │   │           └── note-editor.tsx   # Editor approach TBD
+│   │   │           └── note-workspace.tsx # Title, Edit/View toggle, autosave
 │   │   ├── groups/
 │   │   │   ├── api/group-client.ts
 │   │   │   ├── hooks/use-groups.ts
@@ -74,8 +75,9 @@ notacion/
 │   │   │   ├── mod.rs
 │   │   │   └── error.rs                  # AppErrorDto and error mapping
 │   │   ├── persistence/
-│   │   │   ├── mod.rs
-│   │   │   └── migrations/               # Versioned SQLite schema migrations
+│   │   │   ├── mod.rs                    # Connection setup (WAL, pragmas)
+│   │   │   ├── change_watcher.rs         # PRAGMA data_version polling → notes-changed
+│   │   │   └── migrations/               # Versioned migrations (PRAGMA user_version)
 │   │   └── features/
 │   │       ├── mod.rs
 │   │       ├── notes/
@@ -87,12 +89,14 @@ notacion/
 │   │       │   ├── ports.rs              # NoteRepository trait
 │   │       │   └── adapters/
 │   │       │       ├── mod.rs
-│   │       │       └── sqlite.rs         # SQLite repository (crate TBD)
+│   │       │       └── sqlite.rs         # SQLite repository (rusqlite)
 │   │       ├── groups/                   # Same shape as notes/
-│   │       ├── images/                   # ImageStore port + adapter (storage TBD)
-│   │       ├── theme/                    # Theme preference use cases
-│   │       └── mcp/                      # MCP tool handlers → services (topology TBD)
+│   │       ├── images/                   # ImageStore port + SQLite BLOB adapter + URI scheme
+│   │       └── theme/                    # Theme preference (settings table)
 │   └── tests/                            # Rust integration, repository & contract tests
+│
+├── mcp/                                  # (planned) MCP stdio server: TypeScript + bun:sqlite, Tauri sidecar
+└── docs/contracts/notes-contract.md      # Shared limits/invariants for the app and MCP
 ```
 
 ---

@@ -1,0 +1,53 @@
+.app-shell {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.app-shell__sidebar {
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--color-border);
+}
+
+.app-shell__main {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-bg);
+}
+
+.app-shell__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 24px;
+}
+
+.app-shell__toast {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(420px, calc(100% - 40px));
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+.app-shell__toast > span {
+  flex: 1;
+}
+
+.app-shell__toast > svg {
+  color: var(--color-danger-text);
+}

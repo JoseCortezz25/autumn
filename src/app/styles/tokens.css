@@ -1,0 +1,123 @@
+/*
+ * Theme tokens. `<html data-theme>` is `light`, `dark`, or `system`;
+ * `system` (and no attribute yet) follows `prefers-color-scheme` live.
+ */
+:root {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI',
+    system-ui, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono:
+    ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono',
+    monospace;
+
+  --sidebar-width: 272px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  color-scheme: light;
+  --color-bg: #fdfcfa;
+  --color-sidebar: #f4f2ee;
+  --color-sidebar-input: #ffffff;
+  --color-surface: #ffffff;
+  --color-text: #22201d;
+  --color-text-muted: #5f5b55;
+  --color-text-subtle: #8a857d;
+  --color-border: #e6e2db;
+  --color-border-strong: #d6d1c8;
+  --color-hover: rgb(34 32 29 / 6%);
+  --color-selected: #e7e2d9;
+  --color-accent: #b4491f;
+  --color-accent-strong: #983b16;
+  --color-accent-soft: rgb(180 73 31 / 8%);
+  --color-accent-soft-border: rgb(180 73 31 / 35%);
+  --color-on-accent: #ffffff;
+  --color-link: #a8441c;
+  --color-focus: #c4592e;
+  --color-danger: #c0362c;
+  --color-danger-strong: #a02b22;
+  --color-danger-text: #b3261e;
+  --color-danger-bg: #fdf0ee;
+  --color-danger-border: #f0c4bf;
+  --color-notice-bg: #fbf4e4;
+  --color-notice-border: #ecdcb4;
+  --color-code-bg: #f3f0ea;
+  --color-segment-track: rgb(34 32 29 / 7%);
+  --color-segment-thumb: #ffffff;
+  --color-backdrop: rgb(20 18 15 / 35%);
+  --shadow-overlay:
+    0 12px 32px rgb(20 18 15 / 14%), 0 2px 6px rgb(20 18 15 / 8%);
+  --shadow-thumb: 0 1px 2px rgb(20 18 15 / 14%);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #1d1c1a;
+  --color-sidebar: #222120;
+  --color-sidebar-input: #2a2927;
+  --color-surface: #2a2927;
+  --color-text: #ebe8e3;
+  --color-text-muted: #b2ada5;
+  --color-text-subtle: #858079;
+  --color-border: #34322f;
+  --color-border-strong: #45423e;
+  --color-hover: rgb(235 232 227 / 7%);
+  --color-selected: #363431;
+  --color-accent: #e8875c;
+  --color-accent-strong: #f09a73;
+  --color-accent-soft: rgb(232 135 92 / 12%);
+  --color-accent-soft-border: rgb(232 135 92 / 45%);
+  --color-on-accent: #1d1c1a;
+  --color-link: #f0a07c;
+  --color-focus: #ef9469;
+  --color-danger: #e5675c;
+  --color-danger-strong: #ee8178;
+  --color-danger-text: #f2877e;
+  --color-danger-bg: #3a2422;
+  --color-danger-border: #5c3330;
+  --color-notice-bg: #352f22;
+  --color-notice-border: #574b2f;
+  --color-code-bg: #262523;
+  --color-segment-track: rgb(235 232 227 / 8%);
+  --color-segment-thumb: #3b3936;
+  --color-backdrop: rgb(0 0 0 / 50%);
+  --shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%), 0 2px 6px rgb(0 0 0 / 30%);
+  --shadow-thumb: 0 1px 2px rgb(0 0 0 / 40%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    color-scheme: dark;
+    --color-bg: #1d1c1a;
+    --color-sidebar: #222120;
+    --color-sidebar-input: #2a2927;
+    --color-surface: #2a2927;
+    --color-text: #ebe8e3;
+    --color-text-muted: #b2ada5;
+    --color-text-subtle: #858079;
+    --color-border: #34322f;
+    --color-border-strong: #45423e;
+    --color-hover: rgb(235 232 227 / 7%);
+    --color-selected: #363431;
+    --color-accent: #e8875c;
+    --color-accent-strong: #f09a73;
+    --color-accent-soft: rgb(232 135 92 / 12%);
+    --color-accent-soft-border: rgb(232 135 92 / 45%);
+    --color-on-accent: #1d1c1a;
+    --color-link: #f0a07c;
+    --color-focus: #ef9469;
+    --color-danger: #e5675c;
+    --color-danger-strong: #ee8178;
+    --color-danger-text: #f2877e;
+    --color-danger-bg: #3a2422;
+    --color-danger-border: #5c3330;
+    --color-notice-bg: #352f22;
+    --color-notice-border: #574b2f;
+    --color-code-bg: #262523;
+    --color-segment-track: rgb(235 232 227 / 8%);
+    --color-segment-thumb: #3b3936;
+    --color-backdrop: rgb(0 0 0 / 50%);
+    --shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%), 0 2px 6px rgb(0 0 0 / 30%);
+    --shadow-thumb: 0 1px 2px rgb(0 0 0 / 40%);
+  }
+}
