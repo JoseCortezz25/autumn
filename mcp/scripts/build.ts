@@ -1,9 +1,13 @@
 /**
  * Compiles the MCP server into a single executable named the way Tauri expects
- * sidecars: `src-tauri/binaries/notacion-mcp-<target-triple>[.exe]`.
+ * sidecars: `src-tauri/binaries/notacion-mcp-<target-triple>[.exe]`, and
+ * writes the tool manifest the desktop app embeds (`include_str!`) for its
+ * AI / MCP setup screen. Both come from the same tool declarations.
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { buildManifest, serializeManifest } from '../src/tools/tool-manifest';
+import { MANIFEST_PATH } from './manifest-path';
 
 const PACKAGE_ROOT = resolve(import.meta.dir, '..');
 const BINARIES_DIRECTORY = resolve(PACKAGE_ROOT, '../src-tauri/binaries');
@@ -66,3 +70,6 @@ run([
   outfile
 ]);
 process.stdout.write(`Built ${outfile}\n`);
+
+writeFileSync(MANIFEST_PATH, serializeManifest(buildManifest()));
+process.stdout.write(`Wrote ${MANIFEST_PATH}\n`);

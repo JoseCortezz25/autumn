@@ -2,11 +2,18 @@ import type { Database } from 'bun:sqlite';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { GroupRepository } from '../features/groups/group-repository';
 import { NoteRepository } from '../features/notes/note-repository';
-import { registerGroupTools } from './group-tools';
-import { registerNoteTools } from './note-tools';
+import { GROUP_TOOLS } from './group-tools';
+import { NOTE_TOOLS } from './note-tools';
+import type { ToolMetadata } from './tool-definition';
 
 export const SERVER_NAME = 'notacion';
 export const SERVER_VERSION = '0.1.0';
+
+/** Every declared tool in registration order (what `--manifest` describes). */
+export const DECLARED_TOOLS: ReadonlyArray<ToolMetadata> = [
+  ...NOTE_TOOLS,
+  ...GROUP_TOOLS
+];
 
 const SERVER_INSTRUCTIONS =
   'Tools for the notacion desktop notes app (local SQLite, shared with the running app). ' +
@@ -22,7 +29,13 @@ export function createServer(database: Database): McpServer {
     { name: SERVER_NAME, version: SERVER_VERSION },
     { instructions: SERVER_INSTRUCTIONS }
   );
-  registerNoteTools(server, new NoteRepository(database));
-  registerGroupTools(server, new GroupRepository(database));
+  const notes = new NoteRepository(database);
+  for (const tool of NOTE_TOOLS) {
+    tool.register(server, notes);
+  }
+  const groups = new GroupRepository(database);
+  for (const tool of GROUP_TOOLS) {
+    tool.register(server, groups);
+  }
   return server;
 }

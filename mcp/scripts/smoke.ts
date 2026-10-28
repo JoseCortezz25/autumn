@@ -6,16 +6,27 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createTempDatabase } from '../test/test-database';
+import { MANIFEST_PATH } from './manifest-path';
 
 const BINARIES_DIRECTORY = resolve(import.meta.dir, '../../src-tauri/binaries');
 
+/** Sidecars for other targets (cross builds) may sit next to the host one. */
+function isHostBinary(file: string): boolean {
+  const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+  const os =
+    process.platform === 'darwin'
+      ? 'apple-darwin'
+      : process.platform === 'win32'
+        ? 'windows'
+        : 'linux';
+  return file.startsWith(`notacion-mcp-${arch}-`) && file.includes(os);
+}
+
 function findBinary(): string {
-  const name = readdirSync(BINARIES_DIRECTORY).find(file =>
-    file.startsWith('notacion-mcp-')
-  );
+  const name = readdirSync(BINARIES_DIRECTORY).find(isHostBinary);
   if (name === undefined) {
     throw new Error('No sidecar binary found. Run `pnpm mcp:build` first.');
   }
@@ -42,6 +53,12 @@ async function main(): Promise<void> {
     throw new Error('No sidecar binary found. Run `pnpm mcp:build` first.');
   }
   const binary = findBinary();
+  const manifest = Bun.spawnSync([binary, '--manifest']);
+  assert(
+    manifest.exitCode === 0 &&
+      manifest.stdout.toString() === readFileSync(MANIFEST_PATH, 'utf8'),
+    '--manifest prints the manifest embedded by the app'
+  );
   const database = createTempDatabase();
   const client = new Client({ name: 'notacion-smoke', version: '0.0.0' });
   const transport = new StdioClientTransport({

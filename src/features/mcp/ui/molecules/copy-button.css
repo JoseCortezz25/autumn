@@ -1,0 +1,17 @@
+.copy-button {
+  flex: none;
+}
+
+.copy-button--copied,
+.copy-button--copied:hover:not(:disabled) {
+  color: color-mix(in srgb, var(--graph-group-4) 75%, var(--color-text));
+}
+
+.copy-button__subject {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -1,6 +1,7 @@
 pub mod export;
 pub mod groups;
 pub mod images;
+pub mod mcp;
 pub mod notes;
 pub mod theme;
 

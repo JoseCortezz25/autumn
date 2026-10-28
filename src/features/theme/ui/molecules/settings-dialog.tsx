@@ -27,13 +27,14 @@ const EDITOR_MODE_OPTIONS: ReadonlyArray<SegmentedOption<EditorModeSetting>> = [
   }
 ];
 
-const SECTIONS = ['general', 'shortcuts', 'stats'] as const;
+const SECTIONS = ['general', 'shortcuts', 'stats', 'mcp'] as const;
 type SettingsSection = (typeof SECTIONS)[number];
 
 const SECTION_ICONS: Record<SettingsSection, IconName> = {
   general: 'settings',
   shortcuts: 'keyboard',
-  stats: 'chart'
+  stats: 'chart',
+  mcp: 'plug'
 };
 
 /** One row of the keyboard shortcut help (copy and keys come from the caller). */
@@ -60,6 +61,8 @@ export interface SettingsDialogProps {
   shortcuts: ReadonlyArray<ShortcutHelpSection>;
   /** Content of the Stats section; mounted only while that tab is shown. */
   statsPanel: ReactNode;
+  /** Content of the AI / MCP section; mounted only while that tab is shown. */
+  mcpPanel: ReactNode;
   onClose: () => void;
 }
 
@@ -71,6 +74,7 @@ export function SettingsDialog({
   onExportAll,
   shortcuts,
   statsPanel,
+  mcpPanel,
   onClose
 }: SettingsDialogProps) {
   const shortcutsLabelId = useId();
@@ -222,11 +226,14 @@ export function SettingsDialog({
           <h3 className="settings-dialog__panel-title">
             {messages.sections[section]}
           </h3>
-          {section === 'general'
-            ? general
-            : section === 'shortcuts'
-              ? shortcutsPanel
-              : statsPanel}
+          {
+            {
+              general,
+              shortcuts: shortcutsPanel,
+              stats: statsPanel,
+              mcp: mcpPanel
+            }[section]
+          }
         </div>
       </div>
     </Dialog>

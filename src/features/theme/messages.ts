@@ -11,7 +11,8 @@ export const themeMessages = {
     sections: {
       general: 'General',
       shortcuts: 'Shortcuts',
-      stats: 'Stats'
+      stats: 'Stats',
+      mcp: 'AI / MCP'
     },
     editorModeLabel: 'Editing mode',
     editorModeToggle: 'Raw & live',

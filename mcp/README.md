@@ -56,9 +56,19 @@ The Tauri build runs this automatically (`beforeBuildCommand`) and ships the
 binary as a sidecar (`bundle.externalBin`). The app itself never spawns it;
 MCP clients do.
 
+The build also writes `src-tauri/src/features/mcp/mcp-manifest.json`, which the
+app embeds for **Settings → AI / MCP** (binary path, tool list and per-agent
+setup snippets). It is generated from the same tool declarations the server
+registers (`src/tools/tool-definition.ts`); `notacion-mcp --manifest` prints
+the same JSON without opening the database. `bun test` fails if the committed
+file drifts from the tools, so run `pnpm mcp:build` after changing a tool.
+
 ## Register it
 
-Use the built binary path (or the sidecar installed next to the app, e.g.
+The easiest way is **Settings → AI / MCP** in the app: it shows the exact
+binary path for your install and ready-to-copy snippets for Claude Code,
+Claude Desktop, Cursor, VS Code, opencode and Codex CLI. Manually, use the
+built binary path (or the sidecar installed next to the app, e.g.
 `/Applications/notacion.app/Contents/MacOS/notacion-mcp` on macOS).
 
 **Claude Code**
