@@ -120,8 +120,8 @@ describe('planLivePreview: widgets', () => {
     const doc = '- [ ] open\n- [x] done';
     const { items } = plan(doc, [{ from: 9, to: 9 }]);
     expect(items.filter(item => item.kind === 'task')).toEqual([
-      { kind: 'task', from: 0, to: 5, isChecked: false },
-      { kind: 'task', from: 11, to: 16, isChecked: true }
+      { kind: 'task', from: 0, to: 6, isChecked: false },
+      { kind: 'task', from: 11, to: 17, isChecked: true }
     ]);
     const onMarker = plan(doc, [{ from: 3, to: 3 }]).items;
     expect(onMarker.filter(item => item.kind === 'task')).toHaveLength(1);
@@ -265,5 +265,59 @@ describe('planLivePreview: wiki-links', () => {
   it('defaults to unresolved without a title index', () => {
     const { items } = plan('[[Alpha]]');
     expect(wikilinks(items)).toEqual([['Alpha', 'Alpha', 'unresolved']]);
+  });
+});
+
+describe('planLivePreview: reveal without reflow', () => {
+  function marks(items: LivePreviewItem[], className: string) {
+    return items.filter(
+      item => item.kind === 'mark' && item.className.includes(className)
+    );
+  }
+
+  it('hangs a revealed heading marker (with its space) into the margin', () => {
+    const { state, items } = plan('## Title', [{ from: 4, to: 4 }]);
+    const [mark] = marks(items, 'cm-lp-heading-mark');
+    expect(mark && state.sliceDoc(mark.from, 'to' in mark ? mark.to : 0)).toBe(
+      '## '
+    );
+  });
+
+  it('gives bullets and their revealed source the same span', () => {
+    const rendered = plan('- item').items.find(item => item.kind === 'bullet');
+    expect(rendered).toMatchObject({ from: 0, to: 2 });
+    const revealed = marks(
+      plan('- item', [{ from: 1, to: 1 }]).items,
+      'cm-lp-bullet-source'
+    );
+    expect(revealed).toEqual([expect.objectContaining({ from: 0, to: 2 })]);
+  });
+
+  it('marks nested indentation per ancestor level and sets the hanging indent', () => {
+    const doc = '- a\n  - b\n    1. c';
+    const { items } = plan(doc);
+    const indents = marks(items, 'cm-lp-list-indent').map(item => [
+      item.from,
+      'to' in item ? item.to : 0
+    ]);
+    const third = doc.indexOf('    1.');
+    expect(indents).toEqual([
+      [4, 6],
+      [third, third + 2],
+      [third + 2, third + 4]
+    ]);
+    const lineClasses = items
+      .filter(item => item.kind === 'line')
+      .map(item => ('className' in item ? item.className : ''));
+    expect(lineClasses).toEqual([
+      'cm-lp-list-line cm-lp-hang-2',
+      'cm-lp-list-line cm-lp-hang-4',
+      'cm-lp-list-line cm-lp-hang-7'
+    ]);
+  });
+
+  it('keeps the code language visible as a label', () => {
+    const { items } = plan('```ts\nx\n```');
+    expect(marks(items, 'cm-lp-code-lang')).toHaveLength(1);
   });
 });

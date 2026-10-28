@@ -56,7 +56,8 @@ const EDITOR_LABELS: MarkdownEditorLabels = {
   blockedImage: messages.remoteImageBlocked,
   brokenImage: messages.imageUnavailable,
   taskCheckbox: messages.taskCheckbox,
-  wikilinkTitle
+  wikilinkTitle,
+  formatting: noteMessages.formatting
 };
 
 function modeOptions(

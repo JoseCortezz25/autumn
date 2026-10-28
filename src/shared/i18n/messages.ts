@@ -21,6 +21,10 @@ export const sharedMessages = {
   shortcuts: {
     title: 'Keyboard shortcuts',
     alternativeSeparator: 'or',
+    groups: {
+      app: 'App',
+      formatting: 'Formatting (in a note)'
+    },
     actions: {
       newNote: 'New note (in the open note’s group)',
       toggleEditorMode: 'Switch raw / live editing',

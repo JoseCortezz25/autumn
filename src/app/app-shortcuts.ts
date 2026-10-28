@@ -1,8 +1,15 @@
 import { sharedMessages } from '@/shared/i18n/messages';
+import { noteMessages } from '@/features/notes/messages';
+import {
+  FORMATTING_SHORTCUTS,
+  formatShortcutKey
+} from '@/features/notes/editor/formatting-shortcuts';
 
 /**
  * Single source of truth for the global keyboard shortcuts: the keydown
- * handler matches against this list and the Settings help renders it.
+ * handler matches against this list and the Settings help renders it
+ * (together with the editor's formatting shortcuts, defined next to the
+ * editor in `formatting-shortcuts.ts`).
  *
  * Bindings match `KeyboardEvent.key` (the character the active layout
  * produces), never `KeyboardEvent.code` (the physical US-QWERTY position):
@@ -56,10 +63,11 @@ export const APP_SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
   },
   {
     id: SHORTCUT_IDS.toggleSidebar,
-    // Cmd/Ctrl+B is reachable on every layout (VS Code convention); the
-    // editor binds no Mod-b. Cmd/Ctrl+\ stays as the legacy alternative.
+    // Cmd/Ctrl+S: notes autosave, so "save" is free, and S is reachable on
+    // every layout. Cmd/Ctrl+B belongs to the editor (bold). Cmd/Ctrl+\
+    // stays as the legacy alternative.
     bindings: [
-      { key: 'b', displayKey: 'B', ariaKey: 'B' },
+      { key: 's', displayKey: 'S', ariaKey: 'S' },
       { key: '\\', displayKey: '\\', ariaKey: 'Backslash', allowsAlt: true }
     ]
   },
@@ -165,17 +173,39 @@ export function ariaKeyShortcuts(id: ShortcutId, isMac: boolean): string {
 }
 
 export interface ShortcutHelpEntry {
-  id: ShortcutId;
+  id: string;
   label: string;
   /** Formatted bindings, primary first. */
   keys: string[];
 }
 
-/** Rows for the Settings "Keyboard shortcuts" section. */
-export function describeShortcuts(isMac: boolean): ShortcutHelpEntry[] {
-  return APP_SHORTCUTS.map(shortcut => ({
-    id: shortcut.id,
-    label: sharedMessages.shortcuts.actions[shortcut.id],
-    keys: shortcut.bindings.map(binding => formatBinding(binding, isMac))
-  }));
+export interface ShortcutHelpGroup {
+  id: 'app' | 'formatting';
+  title: string;
+  entries: ShortcutHelpEntry[];
+}
+
+/** Grouped rows for the Settings "Keyboard shortcuts" section. */
+export function describeShortcuts(isMac: boolean): ShortcutHelpGroup[] {
+  const groups = sharedMessages.shortcuts.groups;
+  return [
+    {
+      id: 'app',
+      title: groups.app,
+      entries: APP_SHORTCUTS.map(shortcut => ({
+        id: shortcut.id,
+        label: sharedMessages.shortcuts.actions[shortcut.id],
+        keys: shortcut.bindings.map(binding => formatBinding(binding, isMac))
+      }))
+    },
+    {
+      id: 'formatting',
+      title: groups.formatting,
+      entries: FORMATTING_SHORTCUTS.map(shortcut => ({
+        id: shortcut.id,
+        label: noteMessages.formatting.actions[shortcut.id],
+        keys: [formatShortcutKey(shortcut.key, isMac)]
+      }))
+    }
+  ];
 }

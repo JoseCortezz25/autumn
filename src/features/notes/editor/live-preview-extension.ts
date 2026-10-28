@@ -31,6 +31,11 @@ const focusField = StateField.define<boolean>({
   }
 });
 
+/** Whether the editor content has focus (as last reported to the state). */
+export function isEditorFocused(state: EditorState): boolean {
+  return state.field(focusField, false) ?? false;
+}
+
 /** Lives outside the mode compartment so focus survives mode switches. */
 export const focusTracking: Extension = [
   focusField,

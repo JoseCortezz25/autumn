@@ -161,3 +161,23 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+.settings-dialog__shortcut-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.settings-dialog__shortcut-group + .settings-dialog__shortcut-group {
+  margin-top: 14px;
+}
+
+.settings-dialog__group-title {
+  margin: 0 0 2px;
+  color: var(--color-text-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}

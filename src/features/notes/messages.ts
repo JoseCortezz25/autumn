@@ -58,6 +58,43 @@ export const noteMessages = {
     localGraph: 'Local graph',
     updatedAt: (formatted: string) => `Edited ${formatted}`
   },
+  formatting: {
+    toolbarLabel: 'Formatting',
+    withShortcut: (label: string, shortcut: string) => `${label} (${shortcut})`,
+    actions: {
+      bold: 'Bold',
+      italic: 'Italic',
+      strike: 'Strikethrough',
+      code: 'Inline code',
+      link: 'Link',
+      heading1: 'Heading 1',
+      heading2: 'Heading 2',
+      heading3: 'Heading 3',
+      bulletList: 'Bulleted list',
+      orderedList: 'Numbered list',
+      taskList: 'Task list',
+      quote: 'Quote',
+      toggleTask: 'Check or uncheck tasks',
+      focusToolbar: 'Focus the formatting toolbar',
+      slashMenu: 'Insert a block (at the start of a line)'
+    },
+    slashCommands: {
+      heading1: 'Heading 1',
+      heading2: 'Heading 2',
+      heading3: 'Heading 3',
+      bulletList: 'Bulleted list',
+      orderedList: 'Numbered list',
+      taskList: 'Task list',
+      quote: 'Quote',
+      codeBlock: 'Code block',
+      table: 'Table',
+      divider: 'Divider',
+      image: 'Image',
+      wikilink: 'Link to note'
+    },
+    tableHeader: (column: number) => `Column ${column}`,
+    linkUrlPlaceholder: 'url'
+  },
   links: {
     open: (target: string) => `Open “${target}”`,
     ambiguous: (target: string, count: number) =>

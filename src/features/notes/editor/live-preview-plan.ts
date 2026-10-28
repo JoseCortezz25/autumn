@@ -35,6 +35,11 @@ export const LIVE_PREVIEW_CLASSES = {
   fenceHidden: 'cm-lp-fence-hidden',
   orderedMark: 'cm-lp-ordered-mark',
   listLine: 'cm-lp-list-line',
+  listIndent: 'cm-lp-list-indent',
+  bulletSource: 'cm-lp-bullet-source',
+  taskSource: 'cm-lp-task-source',
+  headingMark: 'cm-lp-heading-mark',
+  codeLang: 'cm-lp-code-lang',
   taskDone: 'cm-lp-task-done',
   ruleLine: 'cm-lp-rule-line',
   tableSource: 'cm-lp-table-source',
@@ -122,6 +127,9 @@ export interface SelectionSpan {
   to: number;
 }
 
+/** Widest list hanging indent with a CSS class (`cm-lp-hang-N`), in 0.75em units. */
+const MAX_HANG_UNITS = 16;
+
 /** Parse budget (ms) before falling back to the partial tree. */
 const PARSE_BUDGET_MS = 50;
 
@@ -190,19 +198,37 @@ export function planLivePreview(
     rangesTouch(lineSpans, doc.lineAt(from).from, doc.lineAt(to).to);
   const slice = (from: number, to: number) => doc.sliceString(from, to);
 
-  function hideOrMute(mark: SyntaxNode, isRevealed: boolean, trailing = 0) {
+  /** End of `to` plus up to `count` following spaces. */
+  function withSpaces(to: number, count: number): number {
+    let end = to;
+    while (end - to < count && slice(end, end + 1) === ' ') {
+      end += 1;
+    }
+    return end;
+  }
+
+  /**
+   * Hides a syntax mark (and `trailing` spaces), or mutes it when revealed.
+   * With `revealClass`, the revealed mark keeps its trailing spaces and gets
+   * that class: CSS hangs it into the left margin so the text never shifts.
+   */
+  function hideOrMute(
+    mark: SyntaxNode,
+    isRevealed: boolean,
+    trailing = 0,
+    revealClass?: string
+  ) {
+    const end = withSpaces(mark.to, trailing);
     if (isRevealed) {
       items.push({
         kind: 'mark',
         from: mark.from,
-        to: mark.to,
-        className: LIVE_PREVIEW_CLASSES.syntax
+        to: revealClass ? end : mark.to,
+        className: revealClass
+          ? `${LIVE_PREVIEW_CLASSES.syntax} ${revealClass}`
+          : LIVE_PREVIEW_CLASSES.syntax
       });
       return;
-    }
-    let end = mark.to;
-    while (end - mark.to < trailing && slice(end, end + 1) === ' ') {
-      end += 1;
     }
     items.push({ kind: 'hide', from: mark.from, to: end });
   }
@@ -302,26 +328,88 @@ export function planLivePreview(
     }
   }
 
+  /**
+   * Leading indentation of a nested list line, split at each ancestor
+   * marker column: every chunk draws one indent guide. Chunks are marks over
+   * the real spaces (nothing hidden), so revealing never moves the text.
+   */
+  function planListIndent(node: SyntaxNode, line: { from: number }) {
+    let start = node.from;
+    while (start > line.from && /[ \t]/.test(slice(start - 1, start))) {
+      start -= 1;
+    }
+    const columns: { at: number; isOrdered: boolean }[] = [];
+    for (
+      let item = node.parent?.parent?.parent ?? null;
+      item;
+      item = item.parent?.parent ?? null
+    ) {
+      if (item.name !== 'ListItem') {
+        break;
+      }
+      const mark = childrenOf(item, 'ListMark')[0];
+      if (!mark) {
+        break;
+      }
+      // The ancestor marker's column, projected onto this line.
+      const at = line.from + (mark.from - doc.lineAt(mark.from).from);
+      if (at >= start && at < node.from) {
+        columns.push({
+          at,
+          isOrdered: item.parent?.name === 'OrderedList'
+        });
+      }
+    }
+    columns.sort((a, b) => a.at - b.at);
+    if (columns.length === 0 || columns[0].at > start) {
+      columns.unshift({ at: start, isOrdered: false });
+    }
+    columns.forEach((column, index) => {
+      const to = index + 1 < columns.length ? columns[index + 1].at : node.from;
+      if (to > column.at) {
+        items.push({
+          kind: 'mark',
+          from: column.at,
+          to,
+          className: column.isOrdered
+            ? `${LIVE_PREVIEW_CLASSES.listIndent} ${LIVE_PREVIEW_CLASSES.listIndent}--ordered`
+            : LIVE_PREVIEW_CLASSES.listIndent
+        });
+      }
+    });
+    return node.from - start;
+  }
+
   function planListMark(node: SyntaxNode) {
     const item = node.parent;
     const list = item?.parent;
     const task = node.nextSibling?.name === 'Task' ? node.nextSibling : null;
     const line = doc.lineAt(node.from);
+    const indentColumns = planListIndent(node, line);
+    const markerEnd = withSpaces(node.to, 1);
+    const marker = task ? childrenOf(task, 'TaskMarker')[0] : undefined;
+    // Marker width in 0.75em units: bullet 2, task 3, ordered = its chars.
+    const markerUnits = marker
+      ? 3
+      : list?.name === 'OrderedList'
+        ? Math.max(2, markerEnd - node.from)
+        : 2;
+    const hang = Math.min(MAX_HANG_UNITS, indentColumns + markerUnits);
     items.push({
       kind: 'line',
       from: line.from,
-      className: LIVE_PREVIEW_CLASSES.listLine
+      className: `${LIVE_PREVIEW_CLASSES.listLine} cm-lp-hang-${hang}`
     });
     if (task) {
-      const marker = childrenOf(task, 'TaskMarker')[0];
       if (!marker) {
         return;
       }
       const isChecked = /\[[xX]\]/.test(slice(marker.from, marker.to));
+      const taskEnd = withSpaces(marker.to, 1);
       if (isChecked) {
         items.push({
           kind: 'mark',
-          from: marker.to,
+          from: taskEnd,
           to: line.to,
           className: LIVE_PREVIEW_CLASSES.taskDone
         });
@@ -330,11 +418,11 @@ export function planLivePreview(
         items.push({
           kind: 'mark',
           from: node.from,
-          to: marker.to,
-          className: LIVE_PREVIEW_CLASSES.syntax
+          to: taskEnd,
+          className: `${LIVE_PREVIEW_CLASSES.syntax} ${LIVE_PREVIEW_CLASSES.taskSource}`
         });
       } else {
-        items.push({ kind: 'task', from: node.from, to: marker.to, isChecked });
+        items.push({ kind: 'task', from: node.from, to: taskEnd, isChecked });
       }
       return;
     }
@@ -342,13 +430,20 @@ export function planLivePreview(
       items.push({
         kind: 'mark',
         from: node.from,
-        to: node.to,
-        className: LIVE_PREVIEW_CLASSES.orderedMark
+        to: markerEnd,
+        className: `${LIVE_PREVIEW_CLASSES.orderedMark} cm-lp-marker-w${Math.min(markerUnits, 8)}`
       });
       return;
     }
-    if (!rangesTouch(selection, node.from, node.to)) {
-      items.push({ kind: 'bullet', from: node.from, to: node.to });
+    if (rangesTouch(selection, node.from, node.to)) {
+      items.push({
+        kind: 'mark',
+        from: node.from,
+        to: markerEnd,
+        className: `${LIVE_PREVIEW_CLASSES.syntax} ${LIVE_PREVIEW_CLASSES.bulletSource}`
+      });
+    } else {
+      items.push({ kind: 'bullet', from: node.from, to: markerEnd });
     }
   }
 
@@ -377,10 +472,19 @@ export function planLivePreview(
         });
       }
     }
-    for (const name of ['CodeMark', 'CodeInfo']) {
-      for (const mark of childrenOf(node, name)) {
-        hideOrMute(mark, isRevealed);
-      }
+    for (const mark of childrenOf(node, 'CodeMark')) {
+      hideOrMute(mark, isRevealed);
+    }
+    // The language stays visible as a small label on the fence row.
+    for (const info of childrenOf(node, 'CodeInfo')) {
+      items.push({
+        kind: 'mark',
+        from: info.from,
+        to: info.to,
+        className: isRevealed
+          ? LIVE_PREVIEW_CLASSES.syntax
+          : LIVE_PREVIEW_CLASSES.codeLang
+      });
     }
   }
 
@@ -429,7 +533,7 @@ export function planLivePreview(
           if (name.startsWith('Setext')) {
             hideOrMute(mark, true);
           } else {
-            hideOrMute(mark, isRevealed, 1);
+            hideOrMute(mark, isRevealed, 1, LIVE_PREVIEW_CLASSES.headingMark);
           }
         }
         return undefined;
@@ -510,6 +614,7 @@ export function planLivePreview(
           addLineClasses(node.from, node.to, LIVE_PREVIEW_CLASSES.quote);
           return undefined;
         case 'QuoteMark':
+          // Blockquotes keep their original look and reveal behaviour.
           hideOrMute(node, isLineRevealed(node.from, node.to), 1);
           return undefined;
         case 'HorizontalRule':

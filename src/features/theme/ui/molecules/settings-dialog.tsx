@@ -40,8 +40,15 @@ const SECTION_ICONS: Record<SettingsSection, IconName> = {
 export interface ShortcutHelpItem {
   id: string;
   label: string;
-  /** Formatted bindings, primary first (`⌘B`, `⌘\\`). */
+  /** Formatted bindings, primary first (`⌘S`, `⌘\\`). */
   keys: ReadonlyArray<string>;
+}
+
+/** A titled group of shortcut rows (App, Formatting…). */
+export interface ShortcutHelpSection {
+  id: string;
+  title: string;
+  entries: ReadonlyArray<ShortcutHelpItem>;
 }
 
 export interface SettingsDialogProps {
@@ -50,7 +57,7 @@ export interface SettingsDialogProps {
   onEditorModeChange: (editorMode: EditorModeSetting) => void;
   isExporting: boolean;
   onExportAll: () => void;
-  shortcuts: ReadonlyArray<ShortcutHelpItem>;
+  shortcuts: ReadonlyArray<ShortcutHelpSection>;
   /** Content of the Stats section; mounted only while that tab is shown. */
   statsPanel: ReactNode;
   onClose: () => void;
@@ -129,28 +136,39 @@ export function SettingsDialog({
       <span className="settings-dialog__label" id={shortcutsLabelId}>
         {sharedMessages.shortcuts.title}
       </span>
-      <dl
-        className="settings-dialog__shortcuts"
-        aria-labelledby={shortcutsLabelId}
-      >
-        {shortcuts.map(shortcut => (
-          <div key={shortcut.id} className="settings-dialog__shortcut">
-            <dt>{shortcut.label}</dt>
-            <dd>
-              {shortcut.keys.map((key, index) => (
-                <span key={key} className="settings-dialog__keys">
-                  {index > 0 ? (
-                    <span className="settings-dialog__or">
-                      {sharedMessages.shortcuts.alternativeSeparator}
+      {shortcuts.map(section => (
+        <section
+          key={section.id}
+          className="settings-dialog__shortcut-group"
+          aria-labelledby={`${shortcutsLabelId}-${section.id}`}
+        >
+          <h4
+            className="settings-dialog__group-title"
+            id={`${shortcutsLabelId}-${section.id}`}
+          >
+            {section.title}
+          </h4>
+          <dl className="settings-dialog__shortcuts">
+            {section.entries.map(shortcut => (
+              <div key={shortcut.id} className="settings-dialog__shortcut">
+                <dt>{shortcut.label}</dt>
+                <dd>
+                  {shortcut.keys.map((key, index) => (
+                    <span key={key} className="settings-dialog__keys">
+                      {index > 0 ? (
+                        <span className="settings-dialog__or">
+                          {sharedMessages.shortcuts.alternativeSeparator}
+                        </span>
+                      ) : null}
+                      <kbd className="settings-dialog__kbd">{key}</kbd>
                     </span>
-                  ) : null}
-                  <kbd className="settings-dialog__kbd">{key}</kbd>
-                </span>
-              ))}
-            </dd>
-          </div>
-        ))}
-      </dl>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
     </div>
   );
 
