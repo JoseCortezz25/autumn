@@ -388,9 +388,9 @@ export function planLivePreview(
     const indentColumns = planListIndent(node, line);
     const markerEnd = withSpaces(node.to, 1);
     const marker = task ? childrenOf(task, 'TaskMarker')[0] : undefined;
-    // Marker width in 0.75em units: bullet 2, task 3, ordered = its chars.
+    // Marker width in 0.75em units: bullet 2, task 2, ordered = its chars.
     const markerUnits = marker
-      ? 3
+      ? 2
       : list?.name === 'OrderedList'
         ? Math.max(2, markerEnd - node.from)
         : 2;

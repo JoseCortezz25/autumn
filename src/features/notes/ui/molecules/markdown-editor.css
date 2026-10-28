@@ -297,7 +297,7 @@
 }
 
 /*
- * Lists. Every marker is a fixed multiple of 0.75em (bullet 2 units, task 3,
+ * Lists. Every marker is a fixed multiple of 0.75em (bullet 2 units, task 2,
  * ordered = its characters) and each indentation space is 0.75em too, so
  * `cm-lp-hang-N` (N units) gives wrapped lines an exact hanging indent and
  * nested markers line up under their parent's text.
@@ -471,7 +471,7 @@
 .markdown-editor .cm-mode-live :is(.cm-lp-task, .cm-lp-task-source) {
   display: inline-flex;
   align-items: center;
-  width: 2.25em;
+  width: 1.5em;
   text-indent: 0;
   white-space: pre;
   vertical-align: top;
@@ -479,6 +479,8 @@
 
 .markdown-editor .cm-mode-live .cm-lp-task-source {
   display: inline-block;
+  width: auto;
+  min-width: 1.5em;
   overflow: visible;
 }
 
@@ -489,11 +491,11 @@
 .markdown-editor .cm-mode-live .cm-lp-task input {
   position: relative;
   flex: none;
-  width: 1.05em;
-  height: 1.05em;
-  margin: 0 0 0 0.12em;
+  width: 1.15em;
+  height: 1.15em;
+  margin: 0;
   border: 1.5px solid var(--color-border-strong);
-  border-radius: 0.3em;
+  border-radius: 0.28em;
   background: var(--color-surface);
   cursor: pointer;
   -webkit-appearance: none;
@@ -515,12 +517,12 @@
 .markdown-editor .cm-mode-live .cm-lp-task input:checked::after {
   content: '';
   position: absolute;
-  top: 0.12em;
-  left: 0.3em;
-  width: 0.24em;
-  height: 0.48em;
+  top: 0.14em;
+  left: 0.36em;
+  width: 0.26em;
+  height: 0.52em;
   border: solid var(--color-on-accent);
-  border-width: 0 0.13em 0.13em 0;
+  border-width: 0 0.14em 0.14em 0;
   transform: rotate(45deg);
 }
 
