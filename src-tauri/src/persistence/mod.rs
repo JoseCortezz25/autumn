@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// File name of the database inside the Tauri app-data directory.
 pub const DATABASE_FILE_NAME: &str = "notacion.db";
 
-const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Owns the app's single SQLite connection. Every access takes the lock inside
 /// a blocking task and releases it before returning (never across `.await`).

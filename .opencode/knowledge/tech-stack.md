@@ -23,14 +23,14 @@
 
 See `business-logic.md` §4 for the full rationale.
 
-| Concern                | Choice                                                                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| **SQLite access**      | `rusqlite` (feature `bundled`), WAL, `busy_timeout` 5 s, foreign keys ON, `PRAGMA user_version` migrations                     |
-| **Markdown rendering** | `react-markdown` + `remark-gfm` (no raw HTML)                                                                                  |
-| **Editor**             | Plain textarea, per-note Edit/View toggle, debounced autosave (~600 ms)                                                        |
-| **MCP server runtime** | Separate stdio process: TypeScript + `@modelcontextprotocol/sdk`, `bun build --compile`, `bun:sqlite`, Tauri sidecar (planned) |
-| **Image storage**      | BLOBs in SQLite, served via the `notacion-image://` URI scheme                                                                 |
-| **Identifiers**        | `uuid` v4 strings                                                                                                              |
+| Concern                | Choice                                                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| **SQLite access**      | `rusqlite` (feature `bundled`), WAL, `busy_timeout` 5 s, foreign keys ON, `PRAGMA user_version` migrations                                  |
+| **Markdown rendering** | `react-markdown` + `remark-gfm` (no raw HTML)                                                                                               |
+| **Editor**             | Plain textarea, per-note Edit/View toggle, debounced autosave (~600 ms)                                                                     |
+| **MCP server runtime** | Separate stdio process: TypeScript + `@modelcontextprotocol/sdk`, `bun build --compile`, `bun:sqlite`, Tauri sidecar (`bundle.externalBin`) |
+| **Image storage**      | BLOBs in SQLite, served via the `notacion-image://` URI scheme                                                                              |
+| **Identifiers**        | `uuid` v4 strings                                                                                                                           |
 
 Persistence stays behind the Rust repository port: components never issue SQL. `tauri-plugin-sql` is not used.
 
@@ -80,5 +80,9 @@ pnpm run rust:fmt:check   # Rust format check (rust:fmt to auto-format)
 pnpm run rust:clippy      # Clippy, warnings denied
 pnpm run rust:test        # Rust unit, repository, and contract tests
 pnpm run check:pr         # Branch & PR conventions
-pnpm run check            # All deterministic checks (Frontend + Rust)
+pnpm run mcp:typecheck    # MCP server typecheck (Bun; installs mcp/ deps first)
+pnpm run mcp:test         # MCP server tests (bun test)
+pnpm run mcp:build        # Compile src-tauri/binaries/notacion-mcp-<triple> (needed by any cargo build)
+pnpm run mcp:smoke        # Build + drive the binary over stdio with the MCP client
+pnpm run check            # All deterministic checks (Frontend + MCP + Rust)
 ```

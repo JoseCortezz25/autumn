@@ -1,0 +1,129 @@
+import { AppError } from '../../shared/app-error';
+import {
+  DEFAULT_NOTE_TITLE,
+  MAX_NOTE_CONTENT_BYTES,
+  MAX_NOTE_TITLE_CHARS,
+  MAX_SEARCH_QUERY_CHARS
+} from '../../shared/contract';
+import {
+  countCharacters,
+  hasControlCharacters,
+  isWellFormedText,
+  parseUuid,
+  trimWhiteSpace,
+  utf8ByteLength
+} from '../../shared/text-rules';
+import type { GroupId } from '../groups/group-domain';
+
+/** Canonical lowercase hyphenated UUID of a note. */
+export type NoteId = string & { readonly brand: 'NoteId' };
+/** Trimmed, bounded note title. */
+export type NoteTitle = string & { readonly brand: 'NoteTitle' };
+/** Note body as Markdown. Untrusted when rendered. */
+export type MarkdownContent = string & { readonly brand: 'MarkdownContent' };
+/** Trimmed, bounded search text; empty means "no filter". */
+export type SearchQuery = string & { readonly brand: 'SearchQuery' };
+
+export interface Note {
+  id: NoteId;
+  title: string;
+  content: string;
+  groupId: GroupId | null;
+  /** Optimistic-concurrency revision; bumped on every title/content change. */
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NoteSummary {
+  id: NoteId;
+  title: string;
+  groupId: GroupId | null;
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function parseNoteId(raw: string): NoteId {
+  const id = parseUuid(raw);
+  if (id === null) {
+    throw AppError.validation('The note id is not valid.');
+  }
+  return id as NoteId;
+}
+
+export function parseNoteTitle(raw: string): NoteTitle {
+  if (!isWellFormedText(raw)) {
+    throw AppError.validation('The note title is not valid text.');
+  }
+  const trimmed = trimWhiteSpace(raw);
+  const length = countCharacters(trimmed);
+  if (length === 0) {
+    throw AppError.validation('The note title cannot be empty.');
+  }
+  if (length > MAX_NOTE_TITLE_CHARS) {
+    throw AppError.validation(
+      `The note title cannot exceed ${MAX_NOTE_TITLE_CHARS} characters.`
+    );
+  }
+  if (hasControlCharacters(trimmed)) {
+    throw AppError.validation(
+      'The note title cannot contain control characters.'
+    );
+  }
+  return trimmed as NoteTitle;
+}
+
+/** Title used on create: `Untitled` when missing or blank. */
+export function parseNoteTitleOrDefault(raw: string | undefined): NoteTitle {
+  if (raw === undefined || trimWhiteSpace(raw) === '') {
+    return DEFAULT_NOTE_TITLE as NoteTitle;
+  }
+  return parseNoteTitle(raw);
+}
+
+export function parseMarkdownContent(raw: string): MarkdownContent {
+  if (!isWellFormedText(raw)) {
+    throw AppError.validation('The note content is not valid text.');
+  }
+  if (utf8ByteLength(raw) > MAX_NOTE_CONTENT_BYTES) {
+    throw AppError.validation(
+      `The note content cannot exceed ${MAX_NOTE_CONTENT_BYTES} bytes.`
+    );
+  }
+  if (raw.includes('\0')) {
+    throw AppError.validation(
+      'The note content cannot contain NUL characters.'
+    );
+  }
+  return raw as MarkdownContent;
+}
+
+export function parseSearchQuery(raw: string): SearchQuery {
+  if (!isWellFormedText(raw)) {
+    throw AppError.validation('The search text is not valid text.');
+  }
+  const trimmed = trimWhiteSpace(raw);
+  if (countCharacters(trimmed) > MAX_SEARCH_QUERY_CHARS) {
+    throw AppError.validation(
+      `The search text cannot exceed ${MAX_SEARCH_QUERY_CHARS} characters.`
+    );
+  }
+  return trimmed as SearchQuery;
+}
+
+/** `LIKE` pattern with `%`, `_` and `\` escaped (use with `ESCAPE '\'`). */
+export function toLikePattern(query: SearchQuery): string {
+  return `%${query.replace(/[%_\\]/g, character => `\\${character}`)}%`;
+}
+
+/**
+ * Text appended by `append_to_note`: on a new line unless the note is empty or
+ * already ends with a line break.
+ */
+export function appendText(content: string, text: string): string {
+  if (content === '' || content.endsWith('\n')) {
+    return content + text;
+  }
+  return `${content}\n${text}`;
+}

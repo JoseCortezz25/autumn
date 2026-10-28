@@ -2,10 +2,14 @@
 
 Shared validation contract for every writer of `notacion.db`: the Tauri app
 (Rust core, authoritative implementation in `src-tauri/src/features/*/domain.rs`)
-and the planned MCP server (`mcp/`, TypeScript + `bun:sqlite`). **Both sides must
+and the MCP server (`mcp/`, TypeScript + `bun:sqlite`). **Both sides must
 enforce every rule below before writing.** The SQLite `CHECK` constraints in
 `src-tauri/src/persistence/migrations/v001_initial.sql` are a backstop, not a
 substitute.
+
+The numeric limits below are mirrored in `notes-contract.json`; tests on both
+sides (`src-tauri/src/contract_tests.rs`, `mcp/test/contract.test.ts`) fail
+when either implementation drifts from it. Update all three together.
 
 ## 1. Database
 

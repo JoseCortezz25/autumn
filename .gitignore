@@ -25,3 +25,6 @@ dist-ssr
 
 # Agent tooling (skill registry cache)
 .atl/
+
+# MCP sidecar binaries (built by `pnpm mcp:build`)
+src-tauri/binaries/notacion-mcp-*

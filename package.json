@@ -10,17 +10,22 @@
     "tauri": "tauri",
     "prepare": "husky",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src",
-    "lint:fix": "eslint src --fix",
+    "lint": "eslint src mcp",
+    "lint:fix": "eslint src mcp --fix",
     "test": "vitest run",
     "format": "prettier --write --ignore-unknown .",
     "format:check": "prettier --check --ignore-unknown .",
     "rust:fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml --all",
     "rust:fmt:check": "cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check",
-    "rust:clippy": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
-    "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "rust:clippy": "pnpm mcp:build && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "rust:test": "pnpm mcp:build && cargo test --manifest-path src-tauri/Cargo.toml",
+    "mcp:install": "bun install --cwd mcp --frozen-lockfile",
+    "mcp:typecheck": "pnpm mcp:install && bun run --cwd mcp typecheck",
+    "mcp:test": "pnpm mcp:install && bun run --cwd mcp test",
+    "mcp:build": "pnpm mcp:install && bun run --cwd mcp build",
+    "mcp:smoke": "pnpm mcp:build && bun run --cwd mcp smoke",
     "check:pr": "node scripts/verify-pr-conventions.mjs --pr",
-    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run rust:fmt:check && pnpm run rust:clippy"
+    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run mcp:typecheck && pnpm run mcp:test && pnpm run rust:fmt:check && pnpm run rust:clippy"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
@@ -55,6 +60,10 @@
     ],
     "*.{json,md,css,mjs}": [
       "prettier --write --ignore-unknown"
+    ],
+    "mcp/**/*.ts": [
+      "prettier --write",
+      "eslint --fix"
     ]
   }
 }

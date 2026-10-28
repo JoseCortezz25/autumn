@@ -1,0 +1,122 @@
+# notacion MCP server
+
+A [Model Context Protocol](https://modelcontextprotocol.io) server that lets AI
+agents (Claude Code, Claude Desktop, opencode, ...) read and edit your notacion
+notes. It is a separate stdio process (TypeScript, compiled with
+`bun build --compile`) that opens the **same SQLite file** as the desktop app and
+enforces the same rules (`docs/contracts/notes-contract.md`). The app notices
+its writes within about a second and refreshes.
+
+- It never creates or migrates the database: open the notacion app once first.
+- At startup it checks `PRAGMA user_version` and refuses to run on a mismatch
+  (update the server to the version bundled with your app).
+- It logs to stderr only (tool names and error codes, never note content).
+
+## Tools
+
+| Tool                 | Kind        | What it does                                                                                     |
+| -------------------- | ----------- | ------------------------------------------------------------------------------------------------ |
+| `list_groups`        | read        | Groups in sidebar order.                                                                         |
+| `list_notes`         | read        | Note summaries (no content), newest first; optional `groupId` or `ungrouped` filter.             |
+| `get_note`           | read        | Full Markdown content plus `version`.                                                            |
+| `search_notes`       | read        | Title/content substring search (same semantics as the app); returns snippets, not content.       |
+| `create_note`        | write       | New note; `title` defaults to `Untitled`; optional `groupId`.                                    |
+| `update_note`        | write       | Replace title and/or content. Requires `expectedVersion`; a stale version fails with `conflict`. |
+| `append_to_note`     | write       | Append text on a new line, read and write in one transaction.                                    |
+| `move_note_to_group` | write       | Move to a group or to Ungrouped (`groupId: null`). Does not change `version`.                    |
+| `create_group`       | write       | New group at the end of the sidebar.                                                             |
+| `rename_group`       | write       | Rename a group (names are unique ignoring case).                                                 |
+| `delete_note`        | destructive | Permanently delete a note.                                                                       |
+| `delete_group`       | destructive | Permanently delete a group; its notes become Ungrouped.                                          |
+
+Images cannot be uploaded through MCP. Note content may contain
+`![alt](notacion-image://<id>)` references to images stored in the app; agents
+should keep them intact.
+
+Failed calls return `isError: true` with
+`{ "error": { "code", "message", "retryable" } }`, where `code` is one of the
+app's error codes: `validation_failed`, `not_found`, `conflict`,
+`storage_error`, `internal_error`. Malformed arguments (wrong JSON types) are
+rejected by the MCP SDK before reaching the server.
+
+## Build
+
+```bash
+pnpm mcp:build   # -> src-tauri/binaries/notacion-mcp-<target-triple>
+```
+
+The Tauri build runs this automatically (`beforeBuildCommand`) and ships the
+binary as a sidecar (`bundle.externalBin`). The app itself never spawns it;
+MCP clients do.
+
+## Register it
+
+Use the built binary path (or the sidecar installed next to the app, e.g.
+`/Applications/notacion.app/Contents/MacOS/notacion-mcp` on macOS).
+
+**Claude Code**
+
+```bash
+claude mcp add notacion -- /path/to/notacion-mcp-aarch64-apple-darwin
+```
+
+**Claude Desktop** (`claude_desktop_config.json`)
+
+```json
+{
+  "mcpServers": {
+    "notacion": {
+      "command": "/path/to/notacion-mcp-aarch64-apple-darwin"
+    }
+  }
+}
+```
+
+**opencode** (`opencode.json`)
+
+```json
+{
+  "mcp": {
+    "notacion": {
+      "type": "local",
+      "command": ["/path/to/notacion-mcp-aarch64-apple-darwin"],
+      "enabled": true
+    }
+  }
+}
+```
+
+### Database location
+
+By default the server uses the app's database:
+
+| OS      | Path                                                                                |
+| ------- | ----------------------------------------------------------------------------------- |
+| macOS   | `~/Library/Application Support/com.alfonsochavarro.notacion/notacion.db`            |
+| Windows | `%APPDATA%\com.alfonsochavarro.notacion\notacion.db`                                |
+| Linux   | `$XDG_DATA_HOME/com.alfonsochavarro.notacion/notacion.db` (or `~/.local/share/...`) |
+
+Set `NOTACION_DB_PATH` to point it elsewhere, e.g.
+`claude mcp add notacion -e NOTACION_DB_PATH=/path/to/notacion.db -- /path/to/binary`.
+
+## Safety notes
+
+- `delete_note` and `delete_group` are permanent and annotated
+  `destructiveHint: true`; `update_note` overwrites content and is annotated
+  destructive too. Keep your client's confirmation prompts on for them.
+- `update_note` uses optimistic concurrency, so an agent cannot silently
+  overwrite edits you made in the app after it read the note.
+- Note content written by agents is untrusted: the app renders Markdown without
+  raw HTML and blocks remote images.
+
+## Development
+
+```bash
+pnpm mcp:typecheck   # tsc --noEmit
+pnpm mcp:test        # bun test (temp DBs built from the Rust migrations)
+pnpm mcp:smoke       # build, then drive the binary over stdio with the MCP client
+```
+
+Layout: `src/db` (connection, pragmas, version check, path), `src/features/*`
+(contract validation, repositories, services), `src/tools` (MCP tool adapters),
+`src/index.ts` (entry).

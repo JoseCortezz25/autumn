@@ -1,4 +1,6 @@
 mod app_state;
+#[cfg(test)]
+mod contract_tests;
 mod features;
 mod ipc;
 mod persistence;

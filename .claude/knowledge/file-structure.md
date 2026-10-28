@@ -6,7 +6,7 @@
 
 ## 1. Project Directory Tree (Target Incremental Layout)
 
-Create folders only as features are implemented—never pre-create empty directory trees. The `mcp/` process is decided but not implemented yet.
+Create folders only as features are implemented—never pre-create empty directory trees.
 
 ```text
 notacion/
@@ -95,8 +95,18 @@ notacion/
 │   │       └── theme/                    # Theme preference (settings table)
 │   └── tests/                            # Rust integration, repository & contract tests
 │
-├── mcp/                                  # (planned) MCP stdio server: TypeScript + bun:sqlite, Tauri sidecar
-└── docs/contracts/notes-contract.md      # Shared limits/invariants for the app and MCP
+├── mcp/                                  # MCP stdio server (Bun + TypeScript + bun:sqlite), own package
+│   ├── src/
+│   │   ├── index.ts                      # Entry: resolve DB path, open, check user_version, serve stdio
+│   │   ├── db/                           # connection.ts (pragmas, version check), database-path.ts
+│   │   ├── shared/                       # contract.ts (limits), app-error.ts, text-rules.ts, logger.ts
+│   │   ├── features/{notes,groups}/      # *-domain.ts (contract validation), *-repository.ts, *-service.ts
+│   │   └── tools/                        # MCP tool registration (thin adapters over services)
+│   ├── test/                             # bun test; temp DBs built from the Rust migration .sql files
+│   └── scripts/                          # build.ts (sidecar binary), smoke.ts (stdio end-to-end)
+├── src-tauri/binaries/                   # notacion-mcp-<target-triple> sidecar (built, gitignored)
+├── docs/contracts/notes-contract.md      # Shared limits/invariants for the app and MCP
+└── docs/contracts/notes-contract.json    # Machine-readable limits asserted by Rust and MCP tests
 ```
 
 ---
