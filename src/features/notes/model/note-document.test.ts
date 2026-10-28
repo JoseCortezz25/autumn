@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   INITIAL_NOTE_DOCUMENT,
+  hasUncommittedTitle,
+  hasUnsavedChanges,
   isDirty,
   normalizeTitle,
-  reduceNoteDocument
+  reduceNoteDocument,
+  saveRequestOf
 } from './note-document';
 import type { NoteDocumentAction, NoteDocumentState } from './note-document';
 import type { NoteDto } from '../api/note.contracts';
@@ -48,7 +51,8 @@ describe('reduceNoteDocument', () => {
   it('loads into a clean ready state', () => {
     const state = ready(run({ type: 'loaded', note: note() }));
     expect(state.saveStatus).toBe('idle');
-    expect(isDirty(state, UNTITLED)).toBe(false);
+    expect(isDirty(state)).toBe(false);
+    expect(hasUnsavedChanges(state, UNTITLED)).toBe(false);
   });
 
   it('marks edits pending and whitespace-only title changes as clean', () => {
@@ -59,9 +63,11 @@ describe('reduceNoteDocument', () => {
     expect(ready(edited).saveStatus).toBe('pending');
     const trailing = run(
       { type: 'loaded', note: note() },
-      { type: 'edited', title: 'Title  ' }
+      { type: 'edited', title: 'Title  ' },
+      { type: 'titleCommitted' }
     );
-    expect(isDirty(trailing, UNTITLED)).toBe(false);
+    expect(isDirty(trailing)).toBe(false);
+    expect(hasUnsavedChanges(trailing, UNTITLED)).toBe(false);
   });
 
   it('stays pending when edits arrive during a save', () => {
@@ -150,5 +156,138 @@ describe('reduceNoteDocument', () => {
   it('ignores edits before the note is loaded', () => {
     expect(run({ type: 'edited', content: 'x' }).kind).toBe('loading');
     expect(run({ type: 'missing' }).kind).toBe('missing');
+  });
+});
+
+describe('title commit', () => {
+  function typeTitle(...titles: string[]): NoteDocumentAction[] {
+    return titles.map(title => ({ type: 'edited', title }));
+  }
+
+  it('keeps typed titles out of saves until committed', () => {
+    const state = ready(
+      run({ type: 'loaded', note: note() }, ...typeTitle('N', 'Ne', 'New'))
+    );
+    expect(state.draftTitle).toBe('New');
+    expect(state.committedTitle).toBe('Title');
+    expect(hasUncommittedTitle(state, UNTITLED)).toBe(true);
+    // Nothing to send: the autosave must not run for a title-only edit.
+    expect(isDirty(state)).toBe(false);
+    // Still shown as unsaved, and still protected from external reloads.
+    expect(state.saveStatus).toBe('pending');
+    expect(hasUnsavedChanges(state, UNTITLED)).toBe(true);
+  });
+
+  it('content autosaves carry the last committed title, not the draft', () => {
+    const state = ready(
+      run({ type: 'loaded', note: note() }, ...typeTitle('Old'), {
+        type: 'edited',
+        content: 'Body 2'
+      })
+    );
+    expect(isDirty(state)).toBe(true);
+    expect(saveRequestOf(state)).toEqual({
+      title: 'Title',
+      content: 'Body 2',
+      expectedVersion: 1
+    });
+  });
+
+  it('a commit sends only the final, normalized title', () => {
+    const state = ready(
+      run(
+        { type: 'loaded', note: note() },
+        ...typeTitle('O', 'Ol', 'Old', 'Old note  '),
+        { type: 'titleCommitted' }
+      )
+    );
+    expect(hasUncommittedTitle(state, UNTITLED)).toBe(false);
+    expect(isDirty(state)).toBe(true);
+    expect(saveRequestOf(state).title).toBe('Old note');
+  });
+
+  it('commits an emptied title as untitled', () => {
+    const state = ready(
+      run({ type: 'loaded', note: note() }, ...typeTitle(''), {
+        type: 'titleCommitted'
+      })
+    );
+    expect(saveRequestOf(state).title).toBe(UNTITLED);
+  });
+
+  it('is a no-op when the title did not change', () => {
+    const loaded = run({ type: 'loaded', note: note() });
+    expect(
+      reduceNoteDocument(loaded, { type: 'titleCommitted' }, UNTITLED)
+    ).toBe(loaded);
+  });
+
+  it('becomes saved once the committed title is stored', () => {
+    const state = ready(
+      run(
+        { type: 'loaded', note: note() },
+        ...typeTitle('Renamed'),
+        { type: 'titleCommitted' },
+        { type: 'saveStarted' },
+        {
+          type: 'saveSucceeded',
+          note: note({ title: 'Renamed', version: 2 })
+        }
+      )
+    );
+    expect(state.saveStatus).toBe('saved');
+    expect(hasUnsavedChanges(state, UNTITLED)).toBe(false);
+  });
+
+  it('keeps typing during a save pending, without committing it', () => {
+    const state = ready(
+      run(
+        { type: 'loaded', note: note() },
+        { type: 'edited', content: 'v2' },
+        { type: 'saveStarted' },
+        ...typeTitle('Typing'),
+        { type: 'saveSucceeded', note: note({ content: 'v2', version: 2 }) }
+      )
+    );
+    expect(state.saveStatus).toBe('pending');
+    expect(isDirty(state)).toBe(false);
+    expect(state.committedTitle).toBe('Title');
+  });
+
+  it('a commit while saving stays saving and saves next', () => {
+    const state = ready(
+      run(
+        { type: 'loaded', note: note() },
+        { type: 'edited', content: 'v2' },
+        { type: 'saveStarted' },
+        ...typeTitle('Final'),
+        { type: 'titleCommitted' }
+      )
+    );
+    expect(state.saveStatus).toBe('saving');
+    const after = ready(
+      reduceNoteDocument(
+        state,
+        { type: 'saveSucceeded', note: note({ content: 'v2', version: 2 }) },
+        UNTITLED
+      )
+    );
+    expect(after.saveStatus).toBe('pending');
+    expect(saveRequestOf(after)).toEqual({
+      title: 'Final',
+      content: 'v2',
+      expectedVersion: 2
+    });
+  });
+
+  it('never applies an external update over an uncommitted title', () => {
+    const state = ready(
+      run({ type: 'loaded', note: note() }, ...typeTitle('Mine'), {
+        type: 'externalUpdate',
+        note: note({ content: 'x', version: 4 })
+      })
+    );
+    expect(state.draftTitle).toBe('Mine');
+    expect(state.saved.version).toBe(1);
   });
 });

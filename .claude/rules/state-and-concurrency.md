@@ -25,7 +25,7 @@ Each piece of state in `notacion` has exactly **one authoritative owner**.
 2. **Stale Response Rejection**: Tag async requests with the originating `noteId`/request token and discard responses that arrive after the selection changed.
 3. **Idempotent Listener Cleanup**: Every `listen()` subscription must have a clear owner and call `unlisten()` on unmount. If the component unmounts before `listen()` resolves, call the returned `unlisten` immediately upon resolution.
 4. **Minimal `useEffect`**: Trigger IPC actions from event handlers (`handle*`). Reserve `useEffect` for external subscriptions and cleanup; compute derived values during render.
-5. **Unsaved Edits**: Autosave is debounced (~600 ms) and flushed on blur, mode switch, and note switch/unmount; never drop an unsent edit buffer silently.
+5. **Unsaved Edits**: Autosave is debounced (~600 ms) and flushed on blur, mode switch, note switch/unmount, and window close/hide; the title is saved only on commit (blur, Enter, switch, close). Never drop an unsent edit buffer silently.
 
 ---
 

@@ -1,24 +1,15 @@
 import { useEffect, useRef } from 'react';
+import { isMacPlatform, matchShortcut } from './app-shortcuts';
+import type { ShortcutId } from './app-shortcuts';
 
-export interface AppShortcutHandlers {
-  onNewNote: () => void;
-  onToggleEditorMode: () => void;
-  onFocusSearch: () => void;
-  onToggleSidebar: () => void;
-  onOpenSettings: () => void;
-  onToggleGraph: () => void;
-}
-
-export function isMacPlatform(): boolean {
-  return (
-    typeof navigator !== 'undefined' &&
-    /Mac|iPhone|iPad/.test(navigator.userAgent)
-  );
-}
+export type AppShortcutHandlers = Record<ShortcutId, () => void>;
 
 /**
- * Global shortcuts: Cmd/Ctrl+N new note, Cmd/Ctrl+E edit/view, Cmd/Ctrl+F
- * search, Cmd/Ctrl+\ sidebar, Cmd/Ctrl+, settings, Cmd/Ctrl+G graph.
+ * Global shortcuts from `APP_SHORTCUTS`. The listener runs in the capture
+ * phase so focused widgets (the CodeMirror editor, the title input) can never
+ * swallow it, and a matched chord is stopped there: it never reaches the
+ * editor, so it cannot insert text or trigger WebKit's rich-text commands
+ * (Cmd+B would otherwise ask the contenteditable for bold).
  */
 export function useAppShortcuts(handlers: AppShortcutHandlers): void {
   const handlersRef = useRef(handlers);
@@ -28,33 +19,18 @@ export function useAppShortcuts(handlers: AppShortcutHandlers): void {
   });
 
   useEffect(() => {
+    const isMac = isMacPlatform();
     function handleKeyDown(event: KeyboardEvent) {
-      const hasModifier = isMacPlatform() ? event.metaKey : event.ctrlKey;
-      if (!hasModifier || event.altKey || event.shiftKey || event.isComposing) {
+      const shortcutId = matchShortcut(event, isMac);
+      if (!shortcutId) {
         return;
       }
-      const key = event.key.toLowerCase();
-      if (key === 'n') {
-        event.preventDefault();
-        handlersRef.current.onNewNote();
-      } else if (key === 'e') {
-        event.preventDefault();
-        handlersRef.current.onToggleEditorMode();
-      } else if (key === 'f') {
-        event.preventDefault();
-        handlersRef.current.onFocusSearch();
-      } else if (key === '\\' || event.code === 'Backslash') {
-        event.preventDefault();
-        handlersRef.current.onToggleSidebar();
-      } else if (key === 'g') {
-        event.preventDefault();
-        handlersRef.current.onToggleGraph();
-      } else if (key === ',') {
-        event.preventDefault();
-        handlersRef.current.onOpenSettings();
-      }
+      event.preventDefault();
+      event.stopPropagation();
+      handlersRef.current[shortcutId]();
     }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    return () =>
+      window.removeEventListener('keydown', handleKeyDown, { capture: true });
   }, []);
 }

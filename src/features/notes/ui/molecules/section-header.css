@@ -54,12 +54,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+.section-header__add,
 .section-header__menu {
   opacity: 0;
 }
 
+/* Revealed on hover; any keyboard focus inside the header shows them too. */
+.section-header:hover .section-header__add,
 .section-header:hover .section-header__menu,
+.section-header:focus-within .section-header__add,
 .section-header:focus-within .section-header__menu,
+.section-header__add:focus-visible,
 .section-header__menu[aria-expanded='true'] {
   opacity: 1;
 }

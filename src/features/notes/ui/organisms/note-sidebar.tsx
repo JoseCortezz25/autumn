@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, ReactNode, Ref } from 'react';
 import type { NoteSummaryDto } from '../../api/note.contracts';
 import type { NoteListStatus } from '../../hooks/use-note-list';
 import {
+  UNGROUPED_SECTION_KEY,
   buildNoteSections,
+  sectionKeyOfNote,
   sortGroupsByPosition
 } from '../../model/note-sections';
 import type { NoteSection, SectionGroup } from '../../model/note-sections';
@@ -19,7 +21,6 @@ import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
 import { sharedMessages } from '@/shared/i18n/messages';
 import './note-sidebar.css';
 
-const UNGROUPED_KEY = 'ungrouped';
 const messages = noteMessages.sidebar;
 
 export interface NoteSidebarProps {
@@ -33,14 +34,27 @@ export interface NoteSidebarProps {
   footer?: ReactNode;
   /** Accessible name (and tooltip) of the collapse button. */
   collapseLabel: string;
+  /** `aria-keyshortcuts` of the collapse button. */
+  collapseKeyShortcuts: string;
   /** Accessible name (and tooltip) of the graph view button. */
   graphLabel: string;
+  graphKeyShortcuts: string;
+  /** Accessible name (and tooltip) of the header "New note" button. */
+  newNoteLabel: string;
+  /**
+   * A note to reveal once it is listed: its group is expanded and it is
+   * scrolled into view (set after creating a note).
+   */
+  revealNoteId: string | null;
   isGraphOpen: boolean;
   onCollapse: () => void;
   onToggleGraph: () => void;
   onQueryChange: (query: string) => void;
   onRetry: () => void;
   onSelectNote: (noteId: string) => void;
+  /** Header "New note": the shell picks the group (the open note's). */
+  onNewNote: () => void;
+  /** New note in a specific group (`null`: ungrouped). */
   onCreateNote: (groupId: string | null) => void;
   onCreateGroup: () => void;
   onRenameGroup: (groupId: string) => void;
@@ -65,13 +79,18 @@ export function NoteSidebar({
   searchInputRef,
   footer,
   collapseLabel,
+  collapseKeyShortcuts,
   graphLabel,
+  graphKeyShortcuts,
+  newNoteLabel,
+  revealNoteId,
   isGraphOpen,
   onCollapse,
   onToggleGraph,
   onQueryChange,
   onRetry,
   onSelectNote,
+  onNewNote,
   onCreateNote,
   onCreateGroup,
   onRenameGroup,
@@ -85,8 +104,43 @@ export function NoteSidebar({
     () => new Set()
   );
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const revealedNoteIdRef = useRef<string | null>(null);
   const now = Date.now();
   const orderedGroups = sortGroupsByPosition(groups);
+  const revealNote = revealNoteId
+    ? notes.find(note => note.id === revealNoteId)
+    : undefined;
+  const revealSectionKey = revealNote
+    ? sectionKeyOfNote(revealNote, groups)
+    : null;
+
+  // Reveal a just-created note once it shows up in the list: expand its group
+  // (if collapsed) and scroll it into view. Runs once per note.
+  useEffect(() => {
+    if (
+      !revealNoteId ||
+      revealSectionKey === null ||
+      revealedNoteIdRef.current === revealNoteId
+    ) {
+      return;
+    }
+    revealedNoteIdRef.current = revealNoteId;
+    setCollapsedKeys(previous => {
+      if (!previous.has(revealSectionKey)) {
+        return previous;
+      }
+      const next = new Set(previous);
+      next.delete(revealSectionKey);
+      return next;
+    });
+    const frame = requestAnimationFrame(() => {
+      contentRef.current
+        ?.querySelector(`[data-note-id="${CSS.escape(revealNoteId)}"]`)
+        ?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealNoteId, revealSectionKey]);
 
   function toggleSection(key: string) {
     setCollapsedKeys(previous => {
@@ -213,7 +267,7 @@ export function NoteSidebar({
   }
 
   function renderSection(section: NoteSection) {
-    const key = section.kind === 'group' ? section.key : UNGROUPED_KEY;
+    const key = section.kind === 'group' ? section.key : UNGROUPED_SECTION_KEY;
     const title =
       section.kind === 'group' ? section.group.name : messages.ungrouped;
     const isCollapsed = collapsedKeys.has(key);
@@ -238,6 +292,16 @@ export function NoteSidebar({
           menuEntries={
             section.kind === 'group'
               ? groupMenuEntries(section.group)
+              : undefined
+          }
+          addLabel={
+            section.kind === 'group'
+              ? messages.newNoteInGroupButton(title)
+              : undefined
+          }
+          onAdd={
+            section.kind === 'group'
+              ? () => onCreateNote(section.group.id)
               : undefined
           }
           onToggle={() => toggleSection(key)}
@@ -287,7 +351,7 @@ export function NoteSidebar({
           <IconButton
             icon="sidebar"
             label={collapseLabel}
-            aria-keyshortcuts="Meta+Backslash Control+Backslash"
+            aria-keyshortcuts={collapseKeyShortcuts}
             onClick={onCollapse}
           />
           <span className="sidebar__brand">{sharedMessages.appName}</span>
@@ -297,7 +361,7 @@ export function NoteSidebar({
             icon="graph"
             label={graphLabel}
             aria-pressed={isGraphOpen}
-            aria-keyshortcuts="Meta+G Control+G"
+            aria-keyshortcuts={graphKeyShortcuts}
             className={isGraphOpen ? 'sidebar__graph--active' : undefined}
             onClick={onToggleGraph}
           />
@@ -306,11 +370,7 @@ export function NoteSidebar({
             label={messages.newGroup}
             onClick={onCreateGroup}
           />
-          <IconButton
-            icon="plus"
-            label={messages.newNote}
-            onClick={() => onCreateNote(null)}
-          />
+          <IconButton icon="plus" label={newNoteLabel} onClick={onNewNote} />
         </div>
       </header>
       <div className="sidebar__search">
@@ -331,7 +391,9 @@ export function NoteSidebar({
           }}
         />
       </div>
-      <div className="sidebar__content">{renderContent()}</div>
+      <div ref={contentRef} className="sidebar__content">
+        {renderContent()}
+      </div>
       {footer ? <footer className="sidebar__footer">{footer}</footer> : null}
     </nav>
   );

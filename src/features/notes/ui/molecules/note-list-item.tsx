@@ -32,6 +32,7 @@ export function NoteListItem({
   return (
     <div
       className={isSelected ? 'note-item note-item--selected' : 'note-item'}
+      data-note-id={noteId}
       draggable
       onDragStart={handleDragStart}
     >

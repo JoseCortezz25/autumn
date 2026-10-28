@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildNoteSections, sortNotesByRecency } from './note-sections';
+import {
+  buildNoteSections,
+  resolveNewNoteGroupId,
+  sectionKeyOfNote,
+  sortNotesByRecency
+} from './note-sections';
 import type { NoteSummaryDto } from '../api/note.contracts';
 
 function note(
@@ -51,5 +56,29 @@ describe('sortNotesByRecency', () => {
     const input = [note('b', 1), note('a', 1), note('c', 2)];
     expect(sortNotesByRecency(input).map(n => n.id)).toEqual(['c', 'a', 'b']);
     expect(input.map(n => n.id)).toEqual(['b', 'a', 'c']);
+  });
+});
+
+describe('resolveNewNoteGroupId', () => {
+  const notes = [note('a', 1, 'g1'), note('b', 1), note('c', 1, 'gone')];
+
+  it('uses the open note group', () => {
+    expect(resolveNewNoteGroupId('a', notes, groups)).toBe('g1');
+  });
+
+  it('falls back to ungrouped without an open grouped note', () => {
+    expect(resolveNewNoteGroupId(null, notes, groups)).toBeNull();
+    expect(resolveNewNoteGroupId('b', notes, groups)).toBeNull();
+    expect(resolveNewNoteGroupId('missing', notes, groups)).toBeNull();
+    // Its group was deleted a moment ago.
+    expect(resolveNewNoteGroupId('c', notes, groups)).toBeNull();
+  });
+});
+
+describe('sectionKeyOfNote', () => {
+  it('matches the section buildNoteSections lists the note in', () => {
+    expect(sectionKeyOfNote({ groupId: 'g2' }, groups)).toBe('g2');
+    expect(sectionKeyOfNote({ groupId: 'gone' }, groups)).toBe('ungrouped');
+    expect(sectionKeyOfNote({ groupId: null }, groups)).toBe('ungrouped');
   });
 });

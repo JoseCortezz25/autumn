@@ -12,6 +12,8 @@ import {
 } from '../../model/graph-data';
 import type { GraphNode } from '../../model/graph-data';
 import { graphMessages } from '../../messages';
+import { GRAPH_SCOPES } from '../../model/graph-scope';
+import type { GraphScope } from '../../model/graph-scope';
 import { GraphCanvas } from '../molecules/graph-canvas';
 import { ToggleChip } from '../atoms/toggle-chip';
 import { SegmentedControl } from '@/shared/ui/molecules/segmented-control';
@@ -19,9 +21,6 @@ import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import { TextInput } from '@/shared/ui/atoms/text-input';
 import './graph-view.css';
-
-export const GRAPH_SCOPES = { global: 'global', local: 'local' } as const;
-export type GraphScope = (typeof GRAPH_SCOPES)[keyof typeof GRAPH_SCOPES];
 
 type DepthOption = '1' | '2';
 

@@ -18,6 +18,18 @@ export const sharedMessages = {
     showSidebar: (shortcut: string) => `Show sidebar (${shortcut})`,
     openGraph: (shortcut: string) => `Graph view (${shortcut})`
   },
+  shortcuts: {
+    title: 'Keyboard shortcuts',
+    alternativeSeparator: 'or',
+    actions: {
+      newNote: 'New note (in the open note’s group)',
+      toggleEditorMode: 'Switch raw / live editing',
+      focusSearch: 'Search notes',
+      toggleSidebar: 'Show or hide the sidebar',
+      toggleGraph: 'Graph view',
+      openSettings: 'Settings'
+    }
+  },
   errors: {
     validation_failed: 'The request contains invalid data.',
     not_found: 'The requested item no longer exists.',

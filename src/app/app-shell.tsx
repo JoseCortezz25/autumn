@@ -2,11 +2,9 @@ import { useRef, useState } from 'react';
 import { useNoteList } from '@/features/notes/hooks/use-note-list';
 import { useNotesChanged } from '@/features/notes/hooks/use-notes-changed';
 import { useWikilinkNavigation } from '@/features/notes/hooks/use-wikilink-navigation';
-import {
-  GRAPH_SCOPES,
-  GraphView
-} from '@/features/graph/ui/organisms/graph-view';
-import type { GraphScope } from '@/features/graph/ui/organisms/graph-view';
+import { GraphViewLoader } from '@/features/graph/ui/organisms/graph-view-loader';
+import { GRAPH_SCOPES } from '@/features/graph/model/graph-scope';
+import type { GraphScope } from '@/features/graph/model/graph-scope';
 import { NoteSidebar } from '@/features/notes/ui/organisms/note-sidebar';
 import { NoteWorkspace } from '@/features/notes/ui/organisms/note-workspace';
 import { EmptyState } from '@/features/notes/ui/molecules/empty-state';
@@ -35,7 +33,17 @@ import { Icon } from '@/shared/ui/atoms/icon';
 import { toAppError } from '@/shared/ipc/app-error';
 import { ERROR_CODES } from '@/shared/ipc/contracts';
 import { getSharedErrorMessage, sharedMessages } from '@/shared/i18n/messages';
-import { isMacPlatform, useAppShortcuts } from './use-app-shortcuts';
+import { resolveNewNoteGroupId } from '@/features/notes/model/note-sections';
+import { useAppShortcuts } from './use-app-shortcuts';
+import {
+  SHORTCUT_IDS,
+  ariaKeyShortcuts,
+  describeShortcuts,
+  isMacPlatform,
+  modifierLabel as formatModifier,
+  shortcutLabel
+} from './app-shortcuts';
+import { useFlushPendingEdits } from './use-flush-pending-edits';
 import { useSidebarCollapse } from './use-sidebar-collapse';
 import { usePreventFileNavigation } from './use-prevent-file-navigation';
 import './app-shell.css';
@@ -65,9 +73,12 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sidebar = useSidebarCollapse();
   usePreventFileNavigation();
+  useFlushPendingEdits();
 
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [createdNoteId, setCreatedNoteId] = useState<string | null>(null);
+  /** Last note created from the sidebar/shortcut: the sidebar reveals it. */
+  const [revealNoteId, setRevealNoteId] = useState<string | null>(null);
   /** Mode chosen with the toggle; every note opens in live preview. */
   const [requestedMode, setRequestedMode] =
     useState<EditorMode>(DEFAULT_EDITOR_MODE);
@@ -86,9 +97,14 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   /** Bumped whenever notes may have changed, so the graph re-queries. */
   const [graphRevision, setGraphRevision] = useState(0);
 
-  const modifierLabel = isMacPlatform() ? '⌘' : 'Ctrl+';
-  const sidebarShortcut = `${modifierLabel}\\`;
-  const graphShortcut = `${modifierLabel}G`;
+  const isMac = isMacPlatform();
+  const modifierLabel = formatModifier(isMac);
+  const sidebarShortcut = shortcutLabel(SHORTCUT_IDS.toggleSidebar, isMac);
+  const sidebarKeyShortcuts = ariaKeyShortcuts(
+    SHORTCUT_IDS.toggleSidebar,
+    isMac
+  );
+  const graphShortcut = shortcutLabel(SHORTCUT_IDS.toggleGraph, isMac);
   const isGraphOpen = mainView.kind === 'graph';
   const isLiveOnly =
     editorModeSetting.setting === EDITOR_MODE_SETTINGS.liveOnly;
@@ -142,6 +158,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       const note = await noteList.create(groupId ? { groupId } : {});
       setRequestedMode(DEFAULT_EDITOR_MODE);
       setCreatedNoteId(note.id);
+      setRevealNoteId(note.id);
       setSelectedNoteId(note.id);
       setMainView({ kind: 'editor' });
       if (noteList.isSearching) {
@@ -150,6 +167,13 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     } catch (error: unknown) {
       setErrorMessage(userFacingError(error));
     }
+  }
+
+  /** "New note" without a target: lands in the open note's group. */
+  function handleNewNote() {
+    void handleCreateNote(
+      resolveNewNoteGroupId(selectedNoteId, noteList.notes, groupList.groups)
+    );
   }
 
   async function handleMoveNote(noteId: string, groupId: string | null) {
@@ -228,24 +252,22 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   }
 
   useAppShortcuts({
-    onNewNote: () => {
-      void handleCreateNote(null);
-    },
-    onToggleEditorMode: () => {
+    [SHORTCUT_IDS.newNote]: handleNewNote,
+    [SHORTCUT_IDS.toggleEditorMode]: () => {
       if (selectedNoteId && !isLiveOnly) {
         setRequestedMode(toggleEditorMode(selectedMode));
       }
     },
-    onFocusSearch: () => {
+    [SHORTCUT_IDS.focusSearch]: () => {
       sidebar.setCollapsed(false);
       requestAnimationFrame(() => {
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
       });
     },
-    onToggleSidebar: sidebar.toggle,
-    onOpenSettings: () => setIsSettingsOpen(true),
-    onToggleGraph: () => toggleGraph()
+    [SHORTCUT_IDS.toggleSidebar]: sidebar.toggle,
+    [SHORTCUT_IDS.openSettings]: () => setIsSettingsOpen(true),
+    [SHORTCUT_IDS.toggleGraph]: () => toggleGraph()
   });
 
   const noteTitlePendingDelete =
@@ -281,20 +303,33 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
               <ThemeToggle mode={theme.mode} onChange={theme.changeMode} />
               <IconButton
                 icon="settings"
-                label={themeMessages.settings.open(`${modifierLabel},`)}
+                label={themeMessages.settings.open(
+                  shortcutLabel(SHORTCUT_IDS.openSettings, isMac)
+                )}
+                aria-keyshortcuts={ariaKeyShortcuts(
+                  SHORTCUT_IDS.openSettings,
+                  isMac
+                )}
                 aria-haspopup="dialog"
                 onClick={() => setIsSettingsOpen(true)}
               />
             </>
           }
           collapseLabel={sharedMessages.chrome.hideSidebar(sidebarShortcut)}
+          collapseKeyShortcuts={sidebarKeyShortcuts}
           graphLabel={sharedMessages.chrome.openGraph(graphShortcut)}
+          graphKeyShortcuts={ariaKeyShortcuts(SHORTCUT_IDS.toggleGraph, isMac)}
+          newNoteLabel={noteMessages.sidebar.newNoteWithShortcut(
+            shortcutLabel(SHORTCUT_IDS.newNote, isMac)
+          )}
+          revealNoteId={revealNoteId}
           isGraphOpen={isGraphOpen}
           onCollapse={() => sidebar.setCollapsed(true)}
           onToggleGraph={() => toggleGraph()}
           onQueryChange={noteList.setQuery}
           onRetry={refreshAll}
           onSelectNote={openNote}
+          onNewNote={handleNewNote}
           onCreateNote={groupId => void handleCreateNote(groupId)}
           onCreateGroup={() => {
             setGroupDialogError(null);
@@ -321,12 +356,13 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
             <IconButton
               icon="sidebar"
               label={sharedMessages.chrome.showSidebar(sidebarShortcut)}
+              aria-keyshortcuts={sidebarKeyShortcuts}
               onClick={() => sidebar.setCollapsed(false)}
             />
           </div>
         ) : null}
         {mainView.kind === 'graph' ? (
-          <GraphView
+          <GraphViewLoader
             key={`${mainView.scope}-${selectedNoteId ?? 'none'}`}
             centerNoteId={selectedNoteId}
             initialScope={mainView.scope}
@@ -370,7 +406,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
               description={noteMessages.workspace.emptyDescription}
               hint={noteMessages.workspace.emptyShortcut(modifierLabel)}
               actionLabel={noteMessages.sidebar.newNote}
-              onAction={() => void handleCreateNote(null)}
+              onAction={handleNewNote}
             />
           </div>
         )}
@@ -426,6 +462,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         onEditorModeChange={editorModeSetting.changeSetting}
         isExporting={notesExport.isExporting}
         onExportAll={notesExport.exportAll}
+        shortcuts={describeShortcuts(isMac)}
         onClose={() => setIsSettingsOpen(false)}
       />
 

@@ -7,6 +7,8 @@ export interface SectionGroup {
   position: number;
 }
 
+export const UNGROUPED_SECTION_KEY = 'ungrouped';
+
 export type NoteSection =
   | {
       kind: 'group';
@@ -61,6 +63,42 @@ export function buildNoteSections(
     group,
     notes: byGroup.get(group.id) ?? []
   }));
-  sections.push({ kind: 'ungrouped', key: 'ungrouped', notes: ungrouped });
+  sections.push({
+    kind: 'ungrouped',
+    key: UNGROUPED_SECTION_KEY,
+    notes: ungrouped
+  });
   return sections;
+}
+
+/** Key of the sidebar section a note is listed in (see `buildNoteSections`). */
+export function sectionKeyOfNote(
+  note: Pick<NoteSummaryDto, 'groupId'>,
+  groups: ReadonlyArray<SectionGroup>
+): string {
+  const { groupId } = note;
+  return groupId && groups.some(group => group.id === groupId)
+    ? groupId
+    : UNGROUPED_SECTION_KEY;
+}
+
+/**
+ * Group a "new note" lands in (Obsidian's "current folder" rule): the group of
+ * the open note, or ungrouped when no note is open, the open note is
+ * ungrouped, or its group no longer exists.
+ */
+export function resolveNewNoteGroupId(
+  openNoteId: string | null,
+  notes: ReadonlyArray<NoteSummaryDto>,
+  groups: ReadonlyArray<SectionGroup>
+): string | null {
+  if (!openNoteId) {
+    return null;
+  }
+  const openNote = notes.find(note => note.id === openNoteId);
+  if (!openNote) {
+    return null;
+  }
+  const key = sectionKeyOfNote(openNote, groups);
+  return key === UNGROUPED_SECTION_KEY ? null : key;
 }
