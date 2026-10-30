@@ -3,18 +3,24 @@ import { StateEffect, StateField } from '@codemirror/state';
 import type { EditorState, Extension, Range } from '@codemirror/state';
 import { Decoration, EditorView } from '@codemirror/view';
 import type { DecorationSet } from '@codemirror/view';
-import { IMAGE_PLACEMENTS, planLivePreview } from './live-preview-plan';
-import type { LivePreviewItem } from './live-preview-plan';
+import {
+  IMAGE_PLACEMENTS,
+  planLivePreview,
+  planRawHighlights
+} from './live-preview-plan';
+import type { ImagePlacement, LivePreviewItem } from './live-preview-plan';
 import {
   BulletWidget,
+  IMAGE_LAYOUTS,
   ImageWidget,
   RuleWidget,
+  TableOfContentsWidget,
   TableWidget,
   TaskCheckboxWidget,
   WikilinkWidget
 } from './live-preview-widgets';
 import { linkIndexField, setLinkIndex } from './wikilink-extension';
-import type { LivePreviewRuntime } from './live-preview-widgets';
+import type { ImageLayout, LivePreviewRuntime } from './live-preview-widgets';
 
 const setFocused = StateEffect.define<boolean>();
 
@@ -45,6 +51,18 @@ export const focusTracking: Extension = [
 ];
 
 const bulletWidget = new BulletWidget();
+
+function imageLayoutOf(placement: ImagePlacement): ImageLayout {
+  switch (placement) {
+    case IMAGE_PLACEMENTS.inline:
+      return IMAGE_LAYOUTS.inline;
+    case IMAGE_PLACEMENTS.listItem:
+      return IMAGE_LAYOUTS.listItem;
+    case IMAGE_PLACEMENTS.replaceLine:
+    case IMAGE_PLACEMENTS.afterLine:
+      return IMAGE_LAYOUTS.block;
+  }
+}
 const ruleWidget = new RuleWidget();
 
 function toDecoration(
@@ -79,8 +97,14 @@ function toDecoration(
         item.to
       );
     case 'image': {
-      const isBlock = item.placement !== IMAGE_PLACEMENTS.inline;
-      const widget = new ImageWidget(item.src, item.alt, isBlock, runtime);
+      const widget = new ImageWidget(
+        item.src,
+        item.alt,
+        item.width,
+        imageLayoutOf(item.placement),
+        item.indent,
+        runtime
+      );
       if (item.placement === IMAGE_PLACEMENTS.afterLine) {
         return Decoration.widget({ widget, block: true, side: 1 }).range(
           item.to
@@ -93,6 +117,15 @@ function toDecoration(
     case 'table':
       return Decoration.replace({
         widget: new TableWidget(item.table),
+        block: true
+      }).range(item.from, item.to);
+    case 'toc':
+      return Decoration.replace({
+        widget: new TableOfContentsWidget(
+          item.entries,
+          runtime.tocTitle,
+          runtime.tocEmptyLabel
+        ),
         block: true
       }).range(item.from, item.to);
     case 'wikilink':
@@ -153,3 +186,25 @@ export function livePreview(runtime: LivePreviewRuntime): Extension {
   });
   return decorations;
 }
+
+function buildRawHighlights(state: EditorState): DecorationSet {
+  return Decoration.set(
+    planRawHighlights(state).flatMap(item =>
+      item.kind === 'mark'
+        ? [Decoration.mark({ class: item.className }).range(item.from, item.to)]
+        : []
+    ),
+    true
+  );
+}
+
+/** Raw mode: highlighted text keeps its marker-pen background. */
+export const rawTextHighlight: Extension = StateField.define<DecorationSet>({
+  create: buildRawHighlights,
+  update: (value, transaction) =>
+    transaction.docChanged ||
+    syntaxTree(transaction.state) !== syntaxTree(transaction.startState)
+      ? buildRawHighlights(transaction.state)
+      : value,
+  provide: field => EditorView.decorations.from(field)
+});

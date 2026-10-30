@@ -21,8 +21,15 @@ import { documentReplacement } from '../../editor/live-preview-plan';
 import { readStyleNonce } from '../../editor/style-nonce';
 import {
   FORMATTING_ACTIONS,
-  formattingCommand
+  formattingCommand,
+  highlightCommand,
+  removeHighlightCommand
 } from '../../editor/formatting-commands';
+import {
+  HIGHLIGHT_COLOR_ORDER,
+  isHighlightColor
+} from '../../editor/highlight-syntax';
+import type { HighlightColor } from '../../editor/highlight-syntax';
 import type { FormattingAction } from '../../editor/formatting-commands';
 import {
   ariaShortcutKey,
@@ -33,9 +40,13 @@ import {
 import type { FormattingShortcutId } from '../../editor/formatting-shortcuts';
 import type { FormatState } from '../../editor/formatting-transforms';
 import type { SlashCommandId } from '../../editor/slash-commands';
+import type { ImageSizeChoice } from '../../editor/image-size';
 import { setToolbarFocus } from '../../editor/selection-toolbar-extension';
 import { SelectionToolbar } from './selection-toolbar';
-import type { SelectionToolbarButton } from './selection-toolbar';
+import type {
+  SelectionToolbarButton,
+  SelectionToolbarMenu
+} from './selection-toolbar';
 import './markdown-editor.css';
 
 export interface TextSelection {
@@ -58,6 +69,12 @@ export interface MarkdownEditorFormattingLabels {
   toolbarLabel: string;
   withShortcut: (label: string, shortcut: string) => string;
   actions: Record<ToolbarAction, string>;
+  highlightColors: {
+    label: string;
+    colors: Record<HighlightColor, string>;
+    remove: string;
+    back: string;
+  };
   slashCommands: Record<SlashCommandId, string>;
   tableHeader: (column: number) => string;
   linkUrlPlaceholder: string;
@@ -67,6 +84,15 @@ export interface MarkdownEditorLabels {
   blockedImage: (alt: string) => string;
   brokenImage: (alt: string) => string;
   taskCheckbox: string;
+  tocTitle: string;
+  tocEmpty: string;
+  imageResize: string;
+  imageWidth: (width: number) => string;
+  imageSize: {
+    toolbar: string;
+    choices: Record<ImageSizeChoice, string>;
+    titles: Record<ImageSizeChoice, string>;
+  };
   wikilinkTitle: (target: string, resolution: LinkResolution) => string;
   formatting: MarkdownEditorFormattingLabels;
 }
@@ -75,6 +101,39 @@ interface ToolbarButtonSpec {
   action: ToolbarAction;
   icon: IconName;
   isActive: (formats: FormatState) => boolean;
+  /** Opens the highlight color swatches instead of acting directly. */
+  hasColorMenu?: boolean;
+}
+
+/** Toolbar ids of the highlight menu choices. */
+const HIGHLIGHT_OPTION_PREFIX = 'highlight-color:';
+const HIGHLIGHT_REMOVE_ID = 'highlight-remove';
+
+function highlightMenu(
+  labels: MarkdownEditorFormattingLabels['highlightColors'],
+  active: HighlightColor | null
+): SelectionToolbarMenu {
+  const swatches = HIGHLIGHT_COLOR_ORDER.map(color => ({
+    id: `${HIGHLIGHT_OPTION_PREFIX}${color}`,
+    label: labels.colors[color],
+    isActive: active === color,
+    swatch: color
+  }));
+  return {
+    label: labels.label,
+    backLabel: labels.back,
+    options: active
+      ? [
+          ...swatches,
+          {
+            id: HIGHLIGHT_REMOVE_ID,
+            label: labels.remove,
+            isActive: false,
+            icon: 'close'
+          }
+        ]
+      : swatches
+  };
 }
 
 const TOOLBAR_LAYOUT: ReadonlyArray<ReadonlyArray<ToolbarButtonSpec>> = [
@@ -91,6 +150,12 @@ const TOOLBAR_LAYOUT: ReadonlyArray<ReadonlyArray<ToolbarButtonSpec>> = [
       isActive: f => f.strike
     },
     { action: FORMATTING_ACTIONS.code, icon: 'code', isActive: f => f.code },
+    {
+      action: FORMATTING_ACTIONS.highlight,
+      icon: 'highlighter',
+      isActive: f => f.highlight !== null,
+      hasColorMenu: true
+    },
     { action: FORMATTING_ACTIONS.link, icon: 'link', isActive: f => f.link }
   ],
   [
@@ -218,6 +283,23 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       get taskCheckboxLabel() {
         return propsRef.current.labels.taskCheckbox;
       },
+      get tocTitle() {
+        return propsRef.current.labels.tocTitle;
+      },
+      get tocEmptyLabel() {
+        return propsRef.current.labels.tocEmpty;
+      },
+      get imageResizeLabel() {
+        return propsRef.current.labels.imageResize;
+      },
+      imageWidthLabel: width => propsRef.current.labels.imageWidth(width),
+      get imageSizeToolbarLabel() {
+        return propsRef.current.labels.imageSize.toolbar;
+      },
+      imageSizeChoiceLabel: choice =>
+        propsRef.current.labels.imageSize.choices[choice],
+      imageSizeChoiceTitle: choice =>
+        propsRef.current.labels.imageSize.titles[choice],
       get formattingLabels() {
         const labels = propsRef.current.labels.formatting;
         return {
@@ -324,13 +406,27 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   function handleToolbarAction(id: string) {
     const view = viewRef.current;
     const bridge = bridgeRef.current;
-    if (!view || !bridge || !isToolbarAction(id)) {
+    if (!view || !bridge) {
+      return;
+    }
+    const color = id.startsWith(HIGHLIGHT_OPTION_PREFIX)
+      ? id.slice(HIGHLIGHT_OPTION_PREFIX.length)
+      : null;
+    const command =
+      color !== null && isHighlightColor(color)
+        ? highlightCommand(color)
+        : id === HIGHLIGHT_REMOVE_ID
+          ? removeHighlightCommand
+          : isToolbarAction(id)
+            ? formattingCommand(id, bridge)
+            : null;
+    if (!command) {
       return;
     }
     const hadToolbarFocus = Boolean(
       toolbar?.host.contains(document.activeElement)
     );
-    formattingCommand(id, bridge)(view);
+    command(view);
     if (hadToolbarFocus) {
       view.focus();
     }
@@ -357,7 +453,13 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
             shortcut: key ? formatShortcutKey(key, isMac) : '',
             ariaKeyShortcuts: key ? ariaShortcutKey(key, isMac) : '',
             icon: spec.icon,
-            isActive: spec.isActive(toolbar.formats)
+            isActive: spec.isActive(toolbar.formats),
+            menu: spec.hasColorMenu
+              ? highlightMenu(
+                  formattingLabels.highlightColors,
+                  toolbar.formats.highlight
+                )
+              : undefined
           };
         })
       )

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useNoteList } from '@/features/notes/hooks/use-note-list';
+import { useNoteCatalog } from '@/features/notes/hooks/use-note-catalog';
 import { useNotesChanged } from '@/features/notes/hooks/use-notes-changed';
 import { useWikilinkNavigation } from '@/features/notes/hooks/use-wikilink-navigation';
 import { GraphViewLoader } from '@/features/graph/ui/organisms/graph-view-loader';
@@ -39,6 +40,8 @@ import { toAppError } from '@/shared/ipc/app-error';
 import { ERROR_CODES } from '@/shared/ipc/contracts';
 import { getSharedErrorMessage, sharedMessages } from '@/shared/i18n/messages';
 import { resolveNewNoteGroupId } from '@/features/notes/model/note-sections';
+import { formatNoteTimestamp } from '@/features/notes/model/format-timestamp';
+import { CommandPaletteDialog } from '@/features/command-palette/ui/organisms/command-palette-dialog';
 import { useAppShortcuts } from './use-app-shortcuts';
 import {
   SHORTCUT_IDS,
@@ -50,6 +53,13 @@ import {
   shortcutLabel
 } from './app-shortcuts';
 import { useFlushPendingEdits } from './use-flush-pending-edits';
+import {
+  PALETTE_COMMAND_IDS,
+  PALETTE_THEME_COMMANDS,
+  buildPaletteCommands,
+  isPaletteCommandId,
+  toPaletteNotes
+} from './palette-commands';
 import { useSidebarCollapse } from './use-sidebar-collapse';
 import { usePreventFileNavigation } from './use-prevent-file-navigation';
 import './app-shell.css';
@@ -76,6 +86,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   const groupList = useGroupList();
   const imageUpload = useImageUpload();
   const notesExport = useNotesExport();
+  const noteCatalog = useNoteCatalog();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sidebar = useSidebarCollapse();
   usePreventFileNavigation();
@@ -89,6 +100,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   const [requestedMode, setRequestedMode] =
     useState<EditorMode>(DEFAULT_EDITOR_MODE);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupDialogError, setGroupDialogError] = useState<string | null>(null);
   const [isGroupSubmitting, setIsGroupSubmitting] = useState(false);
@@ -112,6 +124,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   );
   const graphShortcut = shortcutLabel(SHORTCUT_IDS.toggleGraph, isMac);
   const isGraphOpen = mainView.kind === 'graph';
+  const isHome = !isGraphOpen && selectedNoteId === null;
   const isLiveOnly =
     editorModeSetting.setting === EDITOR_MODE_SETTINGS.liveOnly;
   const isFreshNote =
@@ -126,6 +139,44 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     void noteList.refresh();
     void groupList.refresh().catch(() => undefined);
     bumpNotesRevision();
+  }
+
+  /**
+   * Shows Home: clears the open note. Unmounting its workspace flushes the
+   * pending edits (content and uncommitted title), exactly like switching
+   * notes does (see `useNoteDocument`).
+   */
+  function goHome() {
+    setMainView({ kind: 'editor' });
+    setCreatedNoteId(null);
+    setSelectedNoteId(null);
+  }
+
+  function openPalette() {
+    setIsPaletteOpen(true);
+    // The sidebar list holds search results while searching: fetch them all.
+    if (noteList.isSearching) {
+      void noteCatalog.reload();
+    }
+  }
+
+  function togglePalette() {
+    if (isPaletteOpen) {
+      setIsPaletteOpen(false);
+    } else {
+      openPalette();
+    }
+  }
+
+  function toggleSelectedEditorMode() {
+    if (selectedNoteId && !isLiveOnly) {
+      setRequestedMode(toggleEditorMode(selectedMode));
+    }
+  }
+
+  function openCreateGroupDialog() {
+    setGroupDialogError(null);
+    setGroupDialog({ mode: 'create' });
   }
 
   function openNote(noteId: string) {
@@ -267,11 +318,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
 
   useAppShortcuts({
     [SHORTCUT_IDS.newNote]: handleNewNote,
-    [SHORTCUT_IDS.toggleEditorMode]: () => {
-      if (selectedNoteId && !isLiveOnly) {
-        setRequestedMode(toggleEditorMode(selectedMode));
-      }
-    },
+    [SHORTCUT_IDS.toggleEditorMode]: toggleSelectedEditorMode,
     [SHORTCUT_IDS.focusSearch]: () => {
       sidebar.setCollapsed(false);
       requestAnimationFrame(() => {
@@ -281,8 +328,79 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     },
     [SHORTCUT_IDS.toggleSidebar]: sidebar.toggle,
     [SHORTCUT_IDS.openSettings]: () => setIsSettingsOpen(true),
-    [SHORTCUT_IDS.toggleGraph]: () => toggleGraph()
+    [SHORTCUT_IDS.toggleGraph]: () => toggleGraph(),
+    [SHORTCUT_IDS.goHome]: goHome,
+    [SHORTCUT_IDS.commandPalette]: togglePalette
   });
+
+  function handleRunPaletteCommand(commandId: string) {
+    if (!isPaletteCommandId(commandId)) {
+      return;
+    }
+    switch (commandId) {
+      case PALETTE_COMMAND_IDS.home:
+        goHome();
+        break;
+      case PALETTE_COMMAND_IDS.graph:
+        toggleGraph();
+        break;
+      case PALETTE_COMMAND_IDS.settings:
+        setIsSettingsOpen(true);
+        break;
+      case PALETTE_COMMAND_IDS.newNote:
+        void handleCreateNote(null);
+        break;
+      case PALETTE_COMMAND_IDS.newNoteInGroup:
+        handleNewNote();
+        break;
+      case PALETTE_COMMAND_IDS.newGroup:
+        openCreateGroupDialog();
+        break;
+      case PALETTE_COMMAND_IDS.toggleSidebar:
+        sidebar.toggle();
+        break;
+      case PALETTE_COMMAND_IDS.toggleEditorMode:
+        toggleSelectedEditorMode();
+        break;
+      case PALETTE_COMMAND_IDS.themeLight:
+      case PALETTE_COMMAND_IDS.themeDark:
+      case PALETTE_COMMAND_IDS.themeSystem:
+        theme.changeMode(PALETTE_THEME_COMMANDS[commandId]);
+        break;
+      case PALETTE_COMMAND_IDS.exportNote:
+        if (selectedNoteId) {
+          notesExport.exportNote(selectedNoteId);
+        }
+        break;
+    }
+  }
+
+  const newNoteGroupId = resolveNewNoteGroupId(
+    selectedNoteId,
+    noteList.notes,
+    groupList.groups
+  );
+  const paletteNow = Date.now();
+  const paletteSource = {
+    ...buildPaletteCommands({
+      isMac,
+      isHome,
+      isGraphOpen,
+      isSidebarCollapsed: sidebar.isCollapsed,
+      hasOpenNote: selectedNoteId !== null,
+      canToggleEditorMode: selectedNoteId !== null && !isLiveOnly,
+      editorMode: selectedMode,
+      themeMode: theme.mode,
+      newNoteGroupName:
+        groupList.groups.find(group => group.id === newNoteGroupId)?.name ??
+        null
+    }),
+    notes: toPaletteNotes(
+      noteList.isSearching ? noteCatalog.notes : noteList.notes,
+      groupList.groups,
+      updatedAt => formatNoteTimestamp(updatedAt, paletteNow)
+    )
+  };
 
   const noteTitlePendingDelete =
     noteList.notes.find(note => note.id === noteIdPendingDelete)?.title ??
@@ -332,6 +450,15 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           collapseLabel={sharedMessages.chrome.hideSidebar(sidebarShortcut)}
           collapseKeyShortcuts={sidebarKeyShortcuts}
           graphLabel={sharedMessages.chrome.openGraph(graphShortcut)}
+          homeLabel={sharedMessages.chrome.goHome(
+            shortcutLabel(SHORTCUT_IDS.goHome, isMac)
+          )}
+          homeBrandLabel={sharedMessages.chrome.goHomeBrand(
+            sharedMessages.appName
+          )}
+          homeKeyShortcuts={ariaKeyShortcuts(SHORTCUT_IDS.goHome, isMac)}
+          isHome={isHome}
+          onGoHome={goHome}
           graphKeyShortcuts={ariaKeyShortcuts(SHORTCUT_IDS.toggleGraph, isMac)}
           newNoteLabel={noteMessages.sidebar.newNoteWithShortcut(
             shortcutLabel(SHORTCUT_IDS.newNote, isMac)
@@ -345,10 +472,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           onSelectNote={openNote}
           onNewNote={handleNewNote}
           onCreateNote={groupId => void handleCreateNote(groupId)}
-          onCreateGroup={() => {
-            setGroupDialogError(null);
-            setGroupDialog({ mode: 'create' });
-          }}
+          onCreateGroup={openCreateGroupDialog}
           onRenameGroup={groupId => {
             const group = groupList.groups.find(item => item.id === groupId);
             if (group) {
@@ -482,6 +606,15 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         statsPanel={<NoteStatsPanel revision={notesRevision} />}
         mcpPanel={<McpSetupPanel />}
         onClose={() => setIsSettingsOpen(false)}
+      />
+
+      <CommandPaletteDialog
+        isOpen={isPaletteOpen}
+        source={paletteSource}
+        untitledLabel={noteMessages.untitled}
+        onClose={() => setIsPaletteOpen(false)}
+        onRunCommand={handleRunPaletteCommand}
+        onOpenNote={openNote}
       />
 
       {groupDialog ? (

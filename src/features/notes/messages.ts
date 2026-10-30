@@ -55,6 +55,28 @@ export const noteMessages = {
     imageUnavailable: (alt: string) =>
       alt ? `Image unavailable: ${alt}` : 'Image unavailable',
     taskCheckbox: 'Toggle task (⌘/Ctrl+Enter)',
+    tocTitle: 'Contents',
+    tocEmpty: 'Add headings to this note to list them here.',
+    imageResize: 'Drag to resize (double-click to reset)',
+    imageWidth: (width: number) => `${width} px`,
+    imageSize: {
+      toolbar: 'Image size',
+      choices: {
+        small: 'Small',
+        medium: 'Medium',
+        large: 'Large',
+        full: 'Full',
+        original: 'Original'
+      },
+      titles: {
+        small: 'Small: 25% of the column',
+        medium: 'Medium: 50% of the column',
+        large: 'Large: 75% of the column',
+        full: 'Full: the whole column width',
+        original: 'Original size (removes the width)'
+      }
+    },
+    backToTop: 'Back to top',
     localGraph: 'Local graph',
     updatedAt: (formatted: string) => `Edited ${formatted}`
   },
@@ -66,6 +88,7 @@ export const noteMessages = {
       italic: 'Italic',
       strike: 'Strikethrough',
       code: 'Inline code',
+      highlight: 'Highlight',
       link: 'Link',
       heading1: 'Heading 1',
       heading2: 'Heading 2',
@@ -89,8 +112,21 @@ export const noteMessages = {
       codeBlock: 'Code block',
       table: 'Table',
       divider: 'Divider',
+      tableOfContents: 'Table of contents',
       image: 'Image',
       wikilink: 'Link to note'
+    },
+    highlightColors: {
+      label: 'Highlight color',
+      colors: {
+        yellow: 'Yellow highlight',
+        green: 'Green highlight',
+        blue: 'Blue highlight',
+        pink: 'Pink highlight',
+        purple: 'Purple highlight'
+      },
+      remove: 'Remove highlight',
+      back: 'Back to formatting'
     },
     tableHeader: (column: number) => `Column ${column}`,
     linkUrlPlaceholder: 'url'

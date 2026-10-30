@@ -16,13 +16,17 @@ import {
   insertTable,
   insertWikilink,
   parseLine,
+  removeHighlight,
   toggleBlockquote,
   toggleCodeBlock,
   toggleHeading,
+  toggleHighlight,
   toggleInlineFormat,
   toggleList
 } from './formatting-transforms';
 import type { FormattingEdit } from './formatting-transforms';
+import { highlightSyntax } from './highlight-syntax';
+import type { HighlightColor } from './highlight-syntax';
 
 /**
  * Documents are written with `|` for the caret, or `«`…`»` for a selection
@@ -52,7 +56,7 @@ function stateOf(marked: string): EditorState {
     extensions: [
       EditorState.allowMultipleSelections.of(true),
       EditorState.lineSeparator.of('\n'),
-      markdown({ base: markdownLanguage })
+      markdown({ base: markdownLanguage, extensions: [highlightSyntax] })
     ]
   });
 }
@@ -359,6 +363,64 @@ describe('parseLine', () => {
     expect(parseLine('---').list).toBeNull();
     expect(parseLine('**bold**').list).toBeNull();
     expect(parseLine('### h').heading).toBe(3);
+  });
+});
+
+describe('toggleHighlight', () => {
+  const highlight =
+    (color?: HighlightColor) =>
+    (state: EditorState): FormattingEdit =>
+      toggleHighlight(state, color);
+
+  it('wraps a selection, writing no tag for the default color', () => {
+    expect(apply('a «word» b', highlight())).toBe('a ==«word»== b');
+    expect(apply('a «word» b', highlight('yellow'))).toBe('a ==«word»== b');
+    expect(apply('a «word» b', highlight('green'))).toBe(
+      'a =={green}«word»== b'
+    );
+  });
+
+  it('removes a highlight of the same color', () => {
+    expect(apply('a ==«word»== b', highlight())).toBe('a «word» b');
+    expect(apply('a «=={pink}word==» b', highlight('pink'))).toBe('a «word» b');
+    expect(apply('a =={blue}wo|rd== b', highlight('blue'))).toBe('a wo|rd b');
+  });
+
+  it('only rewrites the color tag for a different color', () => {
+    expect(apply('a ==«word»== b', highlight('purple'))).toBe(
+      'a =={purple}«word»== b'
+    );
+    expect(apply('a =={purple}«word»== b', highlight('blue'))).toBe(
+      'a =={blue}«word»== b'
+    );
+    expect(apply('a =={purple}wo|rd== b', highlight())).toBe('a ==wo|rd== b');
+  });
+
+  it('treats an unknown tag as the default color and keeps it', () => {
+    expect(apply('=={orange}te|xt==', highlight('green'))).toBe(
+      '=={green}{orange}te|xt=='
+    );
+    expect(apply('=={orange}te|xt==', highlight())).toBe('{orange}te|xt');
+  });
+
+  it('highlights the word at the caret or inserts an empty pair', () => {
+    expect(apply('a wo|rd b', highlight())).toBe('a ==wo|rd== b');
+    expect(apply('a | b', highlight('pink'))).toBe('a =={pink}|== b');
+  });
+
+  it('wraps each line of a multi-line selection', () => {
+    expect(apply('«one\n- two»', highlight())).toBe('«==one==\n- ==two==»');
+  });
+
+  it('removes the highlight around the selection', () => {
+    expect(apply('a =={green}wo|rd== b', removeHighlight)).toBe('a wo|rd b');
+    expect(apply('a wo|rd b', removeHighlight)).toBe('a wo|rd b');
+  });
+
+  it('reports the highlight color at the selection', () => {
+    expect(activeFormats(stateOf('=={blue}«x»==')).highlight).toBe('blue');
+    expect(activeFormats(stateOf('==a|b==')).highlight).toBe('yellow');
+    expect(activeFormats(stateOf('«plain»')).highlight).toBeNull();
   });
 });
 

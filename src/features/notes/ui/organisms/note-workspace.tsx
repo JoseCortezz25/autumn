@@ -3,6 +3,7 @@ import type { DragEvent, KeyboardEvent } from 'react';
 import { useNoteDocument } from '../../hooks/use-note-document';
 import { useNoteTitles } from '../../hooks/use-note-titles';
 import { useBacklinks } from '../../hooks/use-backlinks';
+import { useBackToTop } from '../../hooks/use-back-to-top';
 import { LINK_STATES } from '../../model/link-resolution';
 import type { LinkResolution } from '../../model/link-resolution';
 import type { NoteDto } from '../../api/note.contracts';
@@ -18,6 +19,7 @@ import {
 import { noteMessages } from '../../messages';
 import { NoteTitleInput } from '../atoms/note-title-input';
 import { SaveStatusLabel } from '../atoms/save-status-label';
+import { BackToTopButton } from '../atoms/back-to-top-button';
 import { MarkdownEditor } from '../molecules/markdown-editor';
 import { BacklinksPanel } from '../molecules/backlinks-panel';
 import type {
@@ -56,6 +58,11 @@ const EDITOR_LABELS: MarkdownEditorLabels = {
   blockedImage: messages.remoteImageBlocked,
   brokenImage: messages.imageUnavailable,
   taskCheckbox: messages.taskCheckbox,
+  tocTitle: messages.tocTitle,
+  tocEmpty: messages.tocEmpty,
+  imageResize: messages.imageResize,
+  imageWidth: messages.imageWidth,
+  imageSize: messages.imageSize,
   wikilinkTitle,
   formatting: noteMessages.formatting
 };
@@ -170,6 +177,16 @@ export function NoteWorkspace({
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   const isReady = state.kind === 'ready';
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const backToTop = useBackToTop(scrollerRef, isReady, noteId);
+
+  function handleBackToTop(isKeyboard: boolean) {
+    backToTop.scrollToTop();
+    if (isKeyboard) {
+      // The button hides at the top: keep keyboard focus on the page.
+      titleRef.current?.focus({ preventScroll: true });
+    }
+  }
 
   useEffect(() => {
     if (state.kind === 'ready') {
@@ -369,7 +386,7 @@ export function NoteWorkspace({
         )}
       </div>
 
-      <div className="workspace__scroller">
+      <div ref={scrollerRef} className="workspace__scroller">
         <article className="workspace__document">
           <div className="workspace__icon" aria-hidden="true">
             <Icon name="note" size={26} />
@@ -467,6 +484,14 @@ export function NoteWorkspace({
             </div>
           ) : null}
         </article>
+      </div>
+
+      <div className="workspace__back-to-top">
+        <BackToTopButton
+          label={messages.backToTop}
+          isVisible={backToTop.isVisible}
+          onActivate={handleBackToTop}
+        />
       </div>
 
       {isDraggingFiles ? (

@@ -2,6 +2,7 @@ import type { SVGProps } from 'react';
 
 const ICON_PATHS = {
   plus: 'M12 5v14M5 12h14',
+  home: 'M3.5 10.5L12 3.5l8.5 7M5.5 9v10.5h4.75V14.5h3.5v5h4.75V9',
   folderPlus:
     'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.5 13.5h5',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
@@ -16,6 +17,7 @@ const ICON_PATHS = {
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   note: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5',
   close: 'M6 6l12 12M18 6L6 18',
+  chevronLeft: 'M15 6l-6 6 6 6',
   sidebar:
     'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16',
   settings:
@@ -23,6 +25,7 @@ const ICON_PATHS = {
   image:
     'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21',
   check: 'M5 12l5 5 9-10',
+  arrowUp: 'M12 19V5M5.5 11.5L12 5l6.5 6.5',
   keyboard:
     'M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM7 10h.01M11 10h.01M15 10h.01M8 14h8',
   chart: 'M4 20h16M7 16v-5M12 16V7M17 16v-8',
@@ -32,6 +35,8 @@ const ICON_PATHS = {
   italic: 'M10 5h8M6 19h8M14 5l-4 14',
   strikethrough:
     'M5 12h14M16.5 7.5C16 6 14.4 5 12.2 5 9.6 5 7.8 6.4 7.8 8.4c0 1.3.7 2.2 2 2.8M8 16.3c.6 1.6 2.2 2.7 4.4 2.7 2.7 0 4.6-1.4 4.6-3.5 0-.9-.3-1.6-.9-2.1',
+  highlighter:
+    'M15.5 4.5l4 4L12 16l-4-4zM8 12l-2 2v2.5L9.5 13M12 16l-1.5 1.5H8M4 20.5h7M14 20.5h6',
   link: 'M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1.2 1.2M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1.2-1.2',
   heading1: 'M4 6v12M12 6v12M4 12h8M17 10.5l2.5-1.5V18',
   heading2:

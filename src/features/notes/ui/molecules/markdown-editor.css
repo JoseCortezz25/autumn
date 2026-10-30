@@ -111,6 +111,77 @@
   letter-spacing: 0.2em;
 }
 
+/*
+ * Fenced-code syntax colors (both modes). Scoped to code body lines
+ * (`cm-code-line`), so Markdown styling elsewhere is untouched; blocks in
+ * an unknown language have no tokens and stay plain monospace.
+ */
+.markdown-editor .cm-mode-raw .cm-code-line {
+  background: var(--color-code-bg);
+}
+
+.markdown-editor
+  .cm-code-line
+  :is(.tok-keyword, .tok-variableName2, .tok-modifier) {
+  color: var(--color-syntax-keyword);
+  font-weight: 400;
+}
+
+.markdown-editor .cm-code-line :is(.tok-string, .tok-string2, .tok-inserted) {
+  color: var(--color-syntax-string);
+}
+
+.markdown-editor
+  .cm-code-line
+  :is(.tok-number, .tok-bool, .tok-atom, .tok-literal) {
+  color: var(--color-syntax-number);
+}
+
+.markdown-editor .cm-code-line .tok-comment {
+  color: var(--color-syntax-comment);
+  font-style: italic;
+}
+
+.markdown-editor .cm-code-line .tok-variableName {
+  color: var(--color-syntax-variable);
+}
+
+.markdown-editor
+  .cm-code-line
+  :is(.tok-function, .tok-definition, .tok-macroName) {
+  color: var(--color-syntax-function);
+}
+
+.markdown-editor
+  .cm-code-line
+  :is(.tok-typeName, .tok-className, .tok-namespace) {
+  color: var(--color-syntax-type);
+}
+
+.markdown-editor .cm-code-line .tok-propertyName {
+  color: var(--color-syntax-property);
+}
+
+.markdown-editor .cm-code-line .tok-operator {
+  color: var(--color-syntax-operator);
+}
+
+.markdown-editor .cm-code-line .tok-punctuation {
+  color: var(--color-syntax-punctuation);
+}
+
+.markdown-editor .cm-code-line :is(.tok-meta, .tok-tagName) {
+  color: var(--color-syntax-tag);
+}
+
+.markdown-editor .cm-code-line .tok-attributeName {
+  color: var(--color-syntax-attribute);
+}
+
+.markdown-editor .cm-code-line :is(.tok-invalid, .tok-deleted) {
+  color: var(--color-danger-text);
+}
+
 /* ---------- Live mode: rendered while typing ---------- */
 .markdown-editor .cm-editor.cm-mode-live {
   font-family: var(--font-sans);
@@ -242,6 +313,40 @@
   text-decoration: line-through;
   text-decoration-color: var(--color-text-subtle);
   text-decoration-thickness: 1px;
+}
+
+/* Text highlights (`==text==`, `=={color}text==`), both modes. */
+.markdown-editor .cm-lp-highlight {
+  color: var(--highlight-text);
+  padding: 0.05em 0.14em;
+  border-radius: 0.22em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.markdown-editor .cm-lp-highlight--yellow {
+  --highlight-text: var(--color-highlight-yellow-text);
+  background: var(--color-highlight-yellow-bg);
+}
+
+.markdown-editor .cm-lp-highlight--green {
+  --highlight-text: var(--color-highlight-green-text);
+  background: var(--color-highlight-green-bg);
+}
+
+.markdown-editor .cm-lp-highlight--blue {
+  --highlight-text: var(--color-highlight-blue-text);
+  background: var(--color-highlight-blue-bg);
+}
+
+.markdown-editor .cm-lp-highlight--pink {
+  --highlight-text: var(--color-highlight-pink-text);
+  background: var(--color-highlight-pink-bg);
+}
+
+.markdown-editor .cm-lp-highlight--purple {
+  --highlight-text: var(--color-highlight-purple-text);
+  background: var(--color-highlight-purple-bg);
 }
 
 .markdown-editor .cm-mode-live .cm-lp-inline-code {
@@ -623,15 +728,267 @@
   padding: 8px 0;
 }
 
+/* Under a revealed list line: aligned with the item's text column. */
+.markdown-editor .cm-editor .cm-lp-image--indented {
+  padding-left: var(--lp-hang, 0px);
+}
+
 .markdown-editor .cm-editor .cm-lp-image--block img {
   display: block;
   max-height: 480px;
   object-fit: contain;
 }
 
-.markdown-editor .cm-editor .cm-lp-image:not(.cm-lp-image--block) img {
+/*
+ * The only content of a list item: full size in the item's text column.
+ * Inline-block so the marker stays on the same row, top-aligned with it; the
+ * list line's negative text-indent must not leak in.
+ */
+.markdown-editor .cm-editor .cm-lp-image--list {
+  display: inline-block;
+  max-width: 100%;
+  padding: 4px 0 6px;
+  text-indent: 0;
+  vertical-align: top;
+}
+
+.markdown-editor .cm-editor .cm-lp-image--list img {
+  display: block;
+  max-height: 480px;
+  object-fit: contain;
+}
+
+/*
+ * Indent guides of a list line holding an image run down its full height:
+ * they overhang downwards and the line clips them vertically only.
+ */
+.markdown-editor .cm-mode-live .cm-lp-list-line:has(.cm-lp-image--list) {
+  clip-path: inset(0 -100vw);
+}
+
+.markdown-editor
+  .cm-mode-live
+  .cm-lp-list-line:has(.cm-lp-image--list)
+  .cm-lp-list-indent {
+  padding-bottom: 100vh;
+  margin-bottom: -100vh;
+}
+
+/* A `|N` width: the width wins, the column still clamps it. */
+.markdown-editor .cm-editor .cm-lp-image--sized img {
+  max-height: none;
+}
+
+.markdown-editor
+  .cm-editor
+  .cm-lp-image:not(.cm-lp-image--block, .cm-lp-image--list)
+  img {
+  width: auto;
   max-height: 1.6em;
   border-radius: 4px;
+}
+
+/*
+ * Resizable images: the frame hugs the image. On hover (or when selected)
+ * it shows pill bars on both side edges, a corner dot and an accent ring;
+ * selected, a size presets toolbar sits over its top edge. Everything stays
+ * inside the frame: list lines clip vertically (indent guides), so nothing
+ * may hang above or below the image.
+ */
+.markdown-editor .cm-editor .cm-lp-image-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  cursor: default;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-resize {
+  position: absolute;
+  z-index: 1;
+  opacity: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 120ms ease;
+}
+
+/* Side bars: a wide transparent hit area around a 6x36 pill. */
+.markdown-editor .cm-editor .cm-lp-image-bar {
+  top: 50%;
+  width: 18px;
+  height: 48px;
+  max-height: calc(100% - 8px);
+  transform: translateY(-50%);
+  cursor: ew-resize;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-bar--left {
+  left: 2px;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-bar--right {
+  right: 2px;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-bar::before {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 6px;
+  height: 36px;
+  max-height: 100%;
+  border: 1px solid color-mix(in srgb, var(--color-text) 60%, transparent);
+  border-radius: 999px;
+  background: var(--color-surface);
+  box-shadow:
+    0 0 0 1px var(--color-surface),
+    var(--shadow-thumb);
+  content: '';
+  transform: translate(-50%, -50%);
+  transition: background-color 120ms ease;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-bar:hover::before,
+.markdown-editor
+  .cm-editor
+  .cm-lp-image-frame--resizing
+  .cm-lp-image-bar::before {
+  border-color: var(--color-accent-strong);
+  background: var(--color-accent);
+}
+
+.markdown-editor .cm-editor .cm-lp-image-handle {
+  right: -5px;
+  bottom: -5px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-surface);
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: var(--shadow-thumb);
+  cursor: nwse-resize;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-frame:hover .cm-lp-image-resize,
+.markdown-editor .cm-editor .cm-lp-image-frame--selected .cm-lp-image-resize,
+.markdown-editor .cm-editor .cm-lp-image-frame--resizing .cm-lp-image-resize {
+  opacity: 1;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-frame:hover img,
+.markdown-editor .cm-editor .cm-lp-image-frame--resizing img {
+  box-shadow: 0 0 0 2px var(--color-accent-soft-border);
+}
+
+.markdown-editor .cm-editor .cm-lp-image-frame--selected img {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.markdown-editor .cm-editor .cm-lp-image-badge {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  right: 8px;
+  display: none;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-text);
+  color: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  text-indent: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-frame--resizing .cm-lp-image-badge {
+  display: block;
+}
+
+/* Size presets: over the image's top-left corner, only while selected. */
+.markdown-editor .cm-editor .cm-lp-image-toolbar {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
+  font-family: var(--font-sans);
+  line-height: 1;
+  text-indent: 0;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease,
+    visibility 0s linear 140ms;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-frame--selected .cm-lp-image-toolbar {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease,
+    visibility 0s;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-frame--resizing .cm-lp-image-toolbar {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-size {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-size:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.markdown-editor .cm-editor .cm-lp-image-size:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-size--active,
+.markdown-editor .cm-editor .cm-lp-image-size--active:hover {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown-editor .cm-editor .cm-lp-image-resize,
+  .markdown-editor .cm-editor .cm-lp-image-bar::before,
+  .markdown-editor .cm-editor .cm-lp-image-toolbar,
+  .markdown-editor
+    .cm-editor
+    .cm-lp-image-frame--selected
+    .cm-lp-image-toolbar {
+    transition: none;
+  }
+
+  .markdown-editor .cm-editor .cm-lp-image-toolbar {
+    transform: none;
+  }
 }
 
 .markdown-editor .cm-editor .cm-lp-image-chip {
@@ -691,6 +1048,106 @@
 
 .markdown-editor .cm-editor .cm-lp-table .cm-lp-align-right {
   text-align: right;
+}
+
+/* Table of contents (`[TOC]` line, rendered widget). */
+.markdown-editor .cm-editor .cm-lp-toc {
+  padding: 8px 0;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-card {
+  padding: 12px 10px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-code-bg);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-title {
+  padding: 0 6px 6px;
+  color: var(--color-text-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-depth-1 {
+  padding-left: 1.25em;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-depth-2 {
+  padding-left: 2.5em;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-depth-3 {
+  padding-left: 3.75em;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-depth-4 {
+  padding-left: 5em;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-depth-5 {
+  padding-left: 6.25em;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-entry {
+  display: flex;
+  gap: 0.5em;
+  width: 100%;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.94em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-depth-0 > .cm-lp-toc-entry {
+  font-weight: 500;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-number {
+  flex: none;
+  color: var(--color-text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-entry:hover {
+  color: var(--color-accent);
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-entry:hover .cm-lp-toc-number {
+  color: var(--color-accent);
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-entry:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.markdown-editor .cm-editor .cm-lp-toc-empty {
+  margin: 0;
+  padding: 2px 6px;
+  color: var(--color-text-subtle);
+  font-size: 0.92em;
+  font-style: italic;
 }
 
 /* Wiki-links: `[[Title]]` (contract §9). Chips in live mode, source styling
@@ -824,4 +1281,28 @@
   .markdown-editor .cm-mode-live .cm-lp-task input {
     transition: none;
   }
+}
+
+/*
+ * Inline formatting, links and wiki-link chips inside a highlight take the
+ * highlight's text color (links keep their underline, in that color), so
+ * the AA contrast against the tint holds. Inline code keeps its own look.
+ */
+.markdown-editor
+  .cm-editor
+  .cm-lp-highlight
+  :is(
+    .cm-lp-strong,
+    .cm-lp-em,
+    .cm-lp-strike,
+    .cm-lp-link,
+    .cm-wikilink,
+    .cm-wikilink-chip,
+    .tok-strong,
+    .tok-emphasis,
+    .tok-strikethrough,
+    .tok-link
+  ) {
+  color: inherit;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
 }

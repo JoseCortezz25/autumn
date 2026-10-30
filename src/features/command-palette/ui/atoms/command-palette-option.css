@@ -1,0 +1,59 @@
+.command-palette-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-size: 13.5px;
+  cursor: default;
+  user-select: none;
+}
+
+.command-palette-option--active {
+  background: var(--color-hover);
+}
+
+.command-palette-option__icon {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.command-palette-option--active .command-palette-option__icon {
+  color: var(--color-text);
+}
+
+.command-palette-option__text {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.command-palette-option__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-palette-option__hint {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--color-text-subtle);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-palette-option__kbd,
+.command-palette-option__meta {
+  flex: none;
+  color: var(--color-text-subtle);
+  font-family: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}

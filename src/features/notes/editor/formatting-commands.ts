@@ -21,9 +21,11 @@ import {
   insertLink,
   insertTable,
   insertWikilink,
+  removeHighlight,
   toggleBlockquote,
   toggleCodeBlock,
   toggleHeading,
+  toggleHighlight,
   toggleInlineFormat,
   toggleList
 } from './formatting-transforms';
@@ -33,6 +35,7 @@ import {
   formatShortcutKey
 } from './formatting-shortcuts';
 import type { FormattingShortcutId } from './formatting-shortcuts';
+import type { HighlightColor } from './highlight-syntax';
 import { taskToggleChange } from './live-preview-plan';
 import type { TextChange } from './live-preview-plan';
 import {
@@ -50,6 +53,7 @@ export const FORMATTING_ACTIONS = {
   italic: 'italic',
   strike: 'strike',
   code: 'code',
+  highlight: 'highlight',
   link: 'link',
   heading1: 'heading1',
   heading2: 'heading2',
@@ -151,6 +155,8 @@ export function formattingCommand(
           view,
           toggleInlineFormat(state, INLINE_FORMATS.code)
         );
+      case FORMATTING_ACTIONS.highlight:
+        return dispatchEdit(view, toggleHighlight(state));
       case FORMATTING_ACTIONS.link:
         return dispatchEdit(
           view,
@@ -196,6 +202,15 @@ export function formattingCommand(
   };
 }
 
+/** Highlights the selection in `color` (toggles it off when it matches). */
+export function highlightCommand(color: HighlightColor): Command {
+  return view => dispatchEdit(view, toggleHighlight(view.state, color));
+}
+
+/** Removes the highlight around the selection. */
+export const removeHighlightCommand: Command = view =>
+  dispatchEdit(view, removeHighlight(view.state));
+
 const SHORTCUT_ACTIONS: Partial<
   Record<FormattingShortcutId, FormattingAction>
 > = {
@@ -203,6 +218,7 @@ const SHORTCUT_ACTIONS: Partial<
   italic: FORMATTING_ACTIONS.italic,
   strike: FORMATTING_ACTIONS.strike,
   code: FORMATTING_ACTIONS.code,
+  highlight: FORMATTING_ACTIONS.highlight,
   link: FORMATTING_ACTIONS.link,
   heading1: FORMATTING_ACTIONS.heading1,
   heading2: FORMATTING_ACTIONS.heading2,

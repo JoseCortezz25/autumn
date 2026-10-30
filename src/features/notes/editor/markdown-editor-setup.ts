@@ -18,7 +18,14 @@ import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight';
 import type { SyntaxNode } from '@lezer/common';
 import { autocompletion } from '@codemirror/autocomplete';
-import { focusTracking, livePreview } from './live-preview-extension';
+import { codeBlockLines } from './code-block-lines';
+import { highlightSyntax } from './highlight-syntax';
+import { resolveCodeLanguage } from './code-languages';
+import {
+  focusTracking,
+  livePreview,
+  rawTextHighlight
+} from './live-preview-extension';
 import type { LivePreviewRuntime } from './live-preview-widgets';
 import {
   linkIndexField,
@@ -72,10 +79,23 @@ const markdownHighlighter = tagHighlighter([
   { tag: tags.processingInstruction, class: 'tok-mark' }
 ]);
 
+/**
+ * Code-token classes `classHighlighter` lacks (function names, HTML tags and
+ * attributes), so fenced code in other languages can color them apart.
+ */
+const codeHighlighter = tagHighlighter([
+  { tag: tags.function(tags.variableName), class: 'tok-function' },
+  { tag: tags.function(tags.propertyName), class: 'tok-function' },
+  { tag: tags.tagName, class: 'tok-tagName' },
+  { tag: tags.attributeName, class: 'tok-attributeName' }
+]);
+
 /** Marks transactions that mirror external state (never echoed as edits). */
 export const externalSync = Annotation.define<boolean>();
 
 const LINK_NODES = new Set(['Link', 'Autolink', 'URL']);
+/** Code blocks: links in a nested grammar (a ```md block) are not links. */
+const CODE_BLOCK_NODES = new Set(['FencedCode', 'CodeBlock']);
 
 function imageFiles(list: FileList | null | undefined): File[] {
   return list
@@ -87,6 +107,9 @@ function imageFiles(list: FileList | null | undefined): File[] {
 export function linkHrefAt(state: EditorState, pos: number): string | null {
   let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
   for (; node; node = node.parent) {
+    if (CODE_BLOCK_NODES.has(node.name)) {
+      return null;
+    }
     if (!LINK_NODES.has(node.name)) {
       continue;
     }
@@ -184,7 +207,8 @@ export function createMarkdownEditorSetup(
         ]
       : [
           EditorView.editorAttributes.of({ class: 'cm-mode-raw' }),
-          rawWikilinkHighlight
+          rawWikilinkHighlight,
+          rawTextHighlight
         ];
 
   const extensions: Extension[] = [
@@ -192,9 +216,16 @@ export function createMarkdownEditorSetup(
     EditorState.lineSeparator.of('\n'),
     history(),
     EditorView.lineWrapping,
-    markdown({ base: markdownLanguage, completeHTMLTags: false }),
+    markdown({
+      base: markdownLanguage,
+      completeHTMLTags: false,
+      codeLanguages: resolveCodeLanguage,
+      extensions: [highlightSyntax]
+    }),
     syntaxHighlighting(classHighlighter),
     syntaxHighlighting(markdownHighlighter),
+    syntaxHighlighting(codeHighlighter),
+    codeBlockLines,
     formattingKeymap(bridge),
     Prec.high(
       keymap.of([
