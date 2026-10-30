@@ -23,6 +23,8 @@ export const SHORTCUT_IDS = {
   focusSearch: 'focusSearch',
   toggleSidebar: 'toggleSidebar',
   toggleGraph: 'toggleGraph',
+  goHome: 'goHome',
+  commandPalette: 'commandPalette',
   openSettings: 'openSettings'
 } as const;
 
@@ -74,6 +76,20 @@ export const APP_SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
   {
     id: SHORTCUT_IDS.toggleGraph,
     bindings: [{ key: 'g', displayKey: 'G', ariaKey: 'G' }]
+  },
+  {
+    id: SHORTCUT_IDS.goHome,
+    // Cmd+H hides the app on macOS and Cmd+Shift+H is the editor highlight
+    // (app chords never take Shift), so Home uses D ("dashboard"): no
+    // editor, CodeMirror or default Tauri menu binding uses Cmd/Ctrl+D.
+    bindings: [{ key: 'd', displayKey: 'D', ariaKey: 'D' }]
+  },
+  {
+    id: SHORTCUT_IDS.commandPalette,
+    // Cmd/Ctrl+K belongs to the editor (insert link), so the palette uses
+    // the "quick open" convention, Cmd/Ctrl+P (it also stops WebView2 from
+    // opening the print dialog).
+    bindings: [{ key: 'p', displayKey: 'P', ariaKey: 'P' }]
   },
   {
     id: SHORTCUT_IDS.openSettings,

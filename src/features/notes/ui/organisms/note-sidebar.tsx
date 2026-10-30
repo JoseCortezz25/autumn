@@ -39,6 +39,14 @@ export interface NoteSidebarProps {
   /** Accessible name (and tooltip) of the graph view button. */
   graphLabel: string;
   graphKeyShortcuts: string;
+  /** Accessible name (and tooltip) of the Home button. */
+  homeLabel: string;
+  /** Accessible name of the app name button (it also goes Home). */
+  homeBrandLabel: string;
+  homeKeyShortcuts: string;
+  /** Home is the current view (no open note, no graph). */
+  isHome: boolean;
+  onGoHome: () => void;
   /** Accessible name (and tooltip) of the header "New note" button. */
   newNoteLabel: string;
   /**
@@ -82,6 +90,11 @@ export function NoteSidebar({
   collapseKeyShortcuts,
   graphLabel,
   graphKeyShortcuts,
+  homeLabel,
+  homeBrandLabel,
+  homeKeyShortcuts,
+  isHome,
+  onGoHome,
   newNoteLabel,
   revealNoteId,
   isGraphOpen,
@@ -354,9 +367,26 @@ export function NoteSidebar({
             aria-keyshortcuts={collapseKeyShortcuts}
             onClick={onCollapse}
           />
-          <span className="sidebar__brand">{sharedMessages.appName}</span>
+          <button
+            type="button"
+            className="sidebar__brand"
+            title={homeLabel}
+            aria-label={homeBrandLabel}
+            aria-keyshortcuts={homeKeyShortcuts}
+            onClick={onGoHome}
+          >
+            {sharedMessages.appName}
+          </button>
         </div>
         <div className="sidebar__actions">
+          <IconButton
+            icon="home"
+            label={homeLabel}
+            aria-current={isHome ? 'page' : undefined}
+            aria-keyshortcuts={homeKeyShortcuts}
+            className={isHome ? 'sidebar__action--active' : undefined}
+            onClick={onGoHome}
+          />
           <IconButton
             icon="graph"
             label={graphLabel}

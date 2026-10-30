@@ -16,7 +16,10 @@ export const sharedMessages = {
   chrome: {
     hideSidebar: (shortcut: string) => `Hide sidebar (${shortcut})`,
     showSidebar: (shortcut: string) => `Show sidebar (${shortcut})`,
-    openGraph: (shortcut: string) => `Graph view (${shortcut})`
+    openGraph: (shortcut: string) => `Graph view (${shortcut})`,
+    goHome: (shortcut: string) => `Home (${shortcut})`,
+    /** Accessible name of the app name in the sidebar (it goes Home). */
+    goHomeBrand: (appName: string) => `${appName}, go to Home`
   },
   shortcuts: {
     title: 'Keyboard shortcuts',
@@ -31,6 +34,8 @@ export const sharedMessages = {
       focusSearch: 'Search notes',
       toggleSidebar: 'Show or hide the sidebar',
       toggleGraph: 'Graph view',
+      goHome: 'Go to Home',
+      commandPalette: 'Command palette',
       openSettings: 'Settings'
     }
   },

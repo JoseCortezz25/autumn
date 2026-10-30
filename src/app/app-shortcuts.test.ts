@@ -92,6 +92,30 @@ describe('matchShortcut', () => {
     );
   });
 
+  it('goes Home with Cmd/Ctrl+D and never with Cmd+H (hides the app)', () => {
+    expect(matchShortcut(keyEvent('d', { metaKey: true }), MAC)).toBe(
+      SHORTCUT_IDS.goHome
+    );
+    expect(matchShortcut(keyEvent('d', { ctrlKey: true }), OTHER)).toBe(
+      SHORTCUT_IDS.goHome
+    );
+    expect(matchShortcut(keyEvent('h', { metaKey: true }), MAC)).toBeNull();
+    // Cmd+Shift+H stays the editor highlight.
+    expect(
+      matchShortcut(keyEvent('h', { metaKey: true, shiftKey: true }), MAC)
+    ).toBeNull();
+  });
+
+  it('opens the command palette with Cmd/Ctrl+P, leaving Cmd+K to links', () => {
+    expect(matchShortcut(keyEvent('p', { metaKey: true }), MAC)).toBe(
+      SHORTCUT_IDS.commandPalette
+    );
+    expect(matchShortcut(keyEvent('P', { ctrlKey: true }), OTHER)).toBe(
+      SHORTCUT_IDS.commandPalette
+    );
+    expect(matchShortcut(keyEvent('k', { metaKey: true }), MAC)).toBeNull();
+  });
+
   it('declares each key only once', () => {
     const keys = APP_SHORTCUTS.flatMap(shortcut =>
       shortcut.bindings.map(binding => binding.key)
@@ -134,11 +158,15 @@ describe('shortcut labels', () => {
       formatting.entries.find(entry => entry.id === id)?.keys;
     expect(keysOf('bold')).toEqual(['⌘B']);
     expect(keysOf('strike')).toEqual(['⇧⌘X']);
+    expect(keysOf('highlight')).toEqual(['⇧⌘H']);
     expect(keysOf('heading2')).toEqual(['⌥⌘2']);
     expect(keysOf('quote')).toEqual(['⇧⌘.']);
     const other = describeShortcuts(OTHER)[1].entries;
     expect(other.find(entry => entry.id === 'orderedList')?.keys).toEqual([
       'Ctrl+Shift+7'
+    ]);
+    expect(other.find(entry => entry.id === 'highlight')?.keys).toEqual([
+      'Ctrl+Shift+H'
     ]);
   });
 
