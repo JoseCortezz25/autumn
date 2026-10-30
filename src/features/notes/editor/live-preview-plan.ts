@@ -1,9 +1,17 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
-import type { SyntaxNode } from '@lezer/common';
+import type { SyntaxNode, Tree } from '@lezer/common';
 import { extractLinks } from '../model/wikilink';
 import { LINK_STATES } from '../model/link-resolution';
 import type { LinkResolution } from '../model/link-resolution';
+import { parseImageAlt } from './image-size';
+import {
+  HIGHLIGHT_NODES,
+  highlightColorNode,
+  highlightColorOf,
+  highlightMarks
+} from './highlight-syntax';
+import type { HighlightColor } from './highlight-syntax';
 
 /**
  * Pure description of how the live preview renders a document: which Markdown
@@ -43,12 +51,36 @@ export const LIVE_PREVIEW_CLASSES = {
   taskDone: 'cm-lp-task-done',
   ruleLine: 'cm-lp-rule-line',
   tableSource: 'cm-lp-table-source',
+  tocSource: 'cm-lp-toc-source',
+  highlight: 'cm-lp-highlight',
   wikilink: 'cm-wikilink'
 } as const;
 
 /** Class of a revealed (or raw-mode) wiki-link target for its resolution state. */
 export function wikilinkClassName(state: LinkResolution['state']): string {
   return `${LIVE_PREVIEW_CLASSES.wikilink} ${LIVE_PREVIEW_CLASSES.wikilink}--${state}`;
+}
+
+/** Class of highlighted text: `cm-lp-highlight cm-lp-highlight--green`. */
+export function highlightClassName(color: HighlightColor): string {
+  return `${LIVE_PREVIEW_CLASSES.highlight} ${LIVE_PREVIEW_CLASSES.highlight}--${color}`;
+}
+
+/**
+ * Highlighted text of a `Highlight` node: the span between the opening
+ * marks (`==` plus any color tag) and the closing `==`, with its color.
+ * The marks stay outside the colored background.
+ */
+export function highlightContent(
+  node: SyntaxNode,
+  slice: (from: number, to: number) => string
+): { from: number; to: number; color: HighlightColor } | null {
+  const marks = highlightMarks(node);
+  if (!marks) {
+    return null;
+  }
+  const from = highlightColorNode(node)?.to ?? marks.open.to;
+  return { from, to: marks.close.from, color: highlightColorOf(node, slice) };
 }
 
 /** Resolves a link target; injected so the plan stays pure. */
@@ -68,13 +100,38 @@ export interface TableData {
   alignments: TableAlignment[];
 }
 
+/** One rendered line of a `[TOC]` block. */
+export interface TocEntry {
+  /** Heading level (1–6). */
+  level: number;
+  /** Nesting depth inside the TOC (0 = outermost). */
+  depth: number;
+  /** Outline number: `1.`, `2.`, `2.1`, `2.1.3`… */
+  number: string;
+  /** Heading text without Markdown syntax. */
+  text: string;
+}
+
+/** An ATX heading as listed by the table of contents. */
+export interface TocHeading {
+  level: number;
+  text: string;
+  /** Start of the heading line (where the caret goes when jumping to it). */
+  from: number;
+}
+
 export const IMAGE_PLACEMENTS = {
   /** Replaces the whole line (the line holds only the image). */
   replaceLine: 'replace-line',
   /** Shown under the revealed source line while it is being edited. */
   afterLine: 'after-line',
   /** Replaces the image syntax inside a line with other text. */
-  inline: 'inline'
+  inline: 'inline',
+  /**
+   * Replaces the image syntax that is the only content of a list item line:
+   * shown at full size in the item's text column, next to its marker.
+   */
+  listItem: 'list-item'
 } as const;
 
 export type ImagePlacement =
@@ -98,10 +155,16 @@ export type LivePreviewItem =
       from: number;
       to: number;
       src: string;
+      /** Alt text without the `|N` size part. */
       alt: string;
+      /** Width from `![alt|N](src)` in CSS pixels, or `null` (natural). */
+      width: number | null;
+      /** Hanging indent (0.75em units) of the list item the image sits in. */
+      indent: number;
       placement: ImagePlacement;
     }
   | { kind: 'table'; from: number; to: number; table: TableData }
+  | { kind: 'toc'; from: number; to: number; entries: TocEntry[] }
   | {
       kind: 'wikilink';
       from: number;
@@ -119,7 +182,8 @@ const REPLACING_KINDS: ReadonlySet<LivePreviewItem['kind']> = new Set([
   'task',
   'rule',
   'image',
-  'table'
+  'table',
+  'toc'
 ]);
 
 export interface SelectionSpan {
@@ -132,6 +196,24 @@ const MAX_HANG_UNITS = 16;
 
 /** Parse budget (ms) before falling back to the partial tree. */
 const PARSE_BUDGET_MS = 50;
+
+/** Leading list marker(s) of a line: indentation, `-`/`*`/`+`/`1.`, task box. */
+const LIST_ITEM_PREFIX =
+  /^([ \t]*)(?:([-*+])|(\d{1,9}[.)]))[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
+/**
+ * Hanging indent (0.75em units, as `cm-lp-hang-N`) of a list line whose
+ * text before an image is only `prefix`, or `null` when it is not a list
+ * marker. Mirrors the marker widths used for list lines.
+ */
+function listItemIndent(prefix: string): number | null {
+  const match = LIST_ITEM_PREFIX.exec(prefix);
+  if (!match) {
+    return null;
+  }
+  const markerUnits = match[3] ? Math.max(2, match[3].length + 1) : 2;
+  return Math.min(MAX_HANG_UNITS, match[1].length + markerUnits);
+}
 
 function rangesTouch(
   spans: ReadonlyArray<SelectionSpan>,
@@ -253,6 +335,29 @@ export function planLivePreview(
     }
   }
 
+  /** `==text==` / `=={color}text==`: same reveal rules as bold/italic. */
+  function planHighlight(node: SyntaxNode) {
+    const content = highlightContent(node, slice);
+    if (!content) {
+      return;
+    }
+    if (content.to > content.from) {
+      items.push({
+        kind: 'mark',
+        from: content.from,
+        to: content.to,
+        className: highlightClassName(content.color)
+      });
+    }
+    const isRevealed = isLineRevealed(node.from, node.to);
+    const tag = highlightColorNode(node);
+    for (const mark of [...childrenOf(node, HIGHLIGHT_NODES.mark), tag]) {
+      if (mark) {
+        hideOrMute(mark, isRevealed);
+      }
+    }
+  }
+
   function planLink(node: SyntaxNode) {
     const url = childrenOf(node, 'URL')[0];
     const marks = childrenOf(node, 'LinkMark');
@@ -297,19 +402,26 @@ export function planLivePreview(
       return;
     }
     const src = slice(url.from, url.to);
-    const alt = slice(marks[0].to, marks[1].from);
+    const { text: alt, width } = parseImageAlt(
+      slice(marks[0].to, marks[1].from)
+    );
     const line = doc.lineAt(node.from);
+    const isSingleLine = doc.lineAt(node.to).number === line.number;
     const isWholeLine =
-      line.text.trim() === slice(node.from, node.to) &&
-      doc.lineAt(node.to).number === line.number;
+      isSingleLine && line.text.trim() === slice(node.from, node.to);
+    const listIndent =
+      isSingleLine && slice(node.to, line.to).trim() === ''
+        ? listItemIndent(slice(line.from, node.from))
+        : null;
     const isRevealed = isLineRevealed(node.from, node.to);
-    if (isWholeLine) {
+    const image = { src, alt, width };
+    if (isWholeLine || (listIndent !== null && isRevealed)) {
       items.push({
         kind: 'image',
         from: isRevealed ? line.to : line.from,
         to: line.to,
-        src,
-        alt,
+        ...image,
+        indent: listIndent ?? 0,
         placement: isRevealed
           ? IMAGE_PLACEMENTS.afterLine
           : IMAGE_PLACEMENTS.replaceLine
@@ -321,9 +433,12 @@ export function planLivePreview(
         kind: 'image',
         from: node.from,
         to: node.to,
-        src,
-        alt,
-        placement: IMAGE_PLACEMENTS.inline
+        ...image,
+        indent: listIndent ?? 0,
+        placement:
+          listIndent === null
+            ? IMAGE_PLACEMENTS.inline
+            : IMAGE_PLACEMENTS.listItem
       });
     }
   }
@@ -560,6 +675,9 @@ export function planLivePreview(
             LIVE_PREVIEW_CLASSES.strike
           );
           return undefined;
+        case HIGHLIGHT_NODES.highlight:
+          planHighlight(node);
+          return undefined;
         case 'InlineCode':
           planInlineDelimited(
             node,
@@ -653,8 +771,241 @@ export function planLivePreview(
       }
     }
   });
+  planTableOfContents(items, state, tree, isLineRevealed);
   planWikilinks(items, doc.toString(), selection, resolveLink);
   return items;
+}
+
+/**
+ * Raw mode: the colored background of every highlight (its `==` and color
+ * tag stay visible, muted by the token highlighter). Code never holds one.
+ */
+export function planRawHighlights(state: EditorState): LivePreviewItem[] {
+  const items: LivePreviewItem[] = [];
+  const tree =
+    ensureSyntaxTree(state, state.doc.length, PARSE_BUDGET_MS) ??
+    syntaxTree(state);
+  const slice = (from: number, to: number) => state.sliceDoc(from, to);
+  tree.iterate({
+    enter: ref => {
+      if (LITERAL_BLOCKS.has(ref.name) || ref.name === 'InlineCode') {
+        return false;
+      }
+      if (ref.name !== HIGHLIGHT_NODES.highlight) {
+        return undefined;
+      }
+      const content = highlightContent(ref.node, slice);
+      if (content && content.to > content.from) {
+        items.push({
+          kind: 'mark',
+          from: content.from,
+          to: content.to,
+          className: highlightClassName(content.color)
+        });
+      }
+      return undefined;
+    }
+  });
+  return items;
+}
+
+/** A line holding only `[TOC]` (any case, surrounding blanks allowed). */
+const TOC_LINE_PATTERN = /^[ \t]*\[toc\][ \t]*$/i;
+
+/** Blocks whose content is literal text: a `[TOC]` inside them stays text. */
+const LITERAL_BLOCKS: ReadonlySet<string> = new Set([
+  'FencedCode',
+  'CodeBlock',
+  'HTMLBlock',
+  'CommentBlock'
+]);
+
+/** Inline syntax left out of a heading's plain text. */
+const HEADING_SYNTAX_NODES: ReadonlySet<string> = new Set([
+  'HeaderMark',
+  'EmphasisMark',
+  'CodeMark',
+  'StrikethroughMark',
+  'HighlightMark',
+  'HighlightColor',
+  'LinkMark',
+  'URL',
+  'LinkTitle',
+  'LinkLabel'
+]);
+
+function isInsideLiteralBlock(tree: Tree, pos: number): boolean {
+  for (
+    let node: SyntaxNode | null = tree.resolveInner(pos, 1);
+    node;
+    node = node.parent
+  ) {
+    if (LITERAL_BLOCKS.has(node.name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** A source range dropped (or swapped for `text`) from a heading's plain text. */
+interface TextSubstitution {
+  from: number;
+  to: number;
+  text: string;
+}
+
+function collectSyntaxRanges(node: SyntaxNode, into: TextSubstitution[]) {
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    if (child.name === 'Escape') {
+      into.push({ from: child.from, to: child.from + 1, text: '' });
+    } else if (HEADING_SYNTAX_NODES.has(child.name)) {
+      into.push({ from: child.from, to: child.to, text: '' });
+    } else {
+      collectSyntaxRanges(child, into);
+    }
+  }
+}
+
+/**
+ * Plain text of a heading: its source minus Markdown syntax marks, with
+ * wiki-links shown as their alias (or target), like the rendered chips.
+ */
+function plainTextOf(state: EditorState, node: SyntaxNode): string {
+  const source = state.sliceDoc(node.from, node.to);
+  const links: TextSubstitution[] = extractLinks(source).map(link => ({
+    from: node.from + link.from,
+    to: node.from + link.to,
+    text: link.alias ?? link.target
+  }));
+  const marks: TextSubstitution[] = [];
+  collectSyntaxRanges(node, marks);
+  const substitutions = [
+    ...links,
+    ...marks.filter(
+      mark => !links.some(link => link.from < mark.to && link.to > mark.from)
+    )
+  ].sort((a, b) => a.from - b.from);
+  let text = '';
+  let pos = node.from;
+  for (const substitution of substitutions) {
+    if (substitution.from < pos) {
+      continue;
+    }
+    text += state.sliceDoc(pos, substitution.from) + substitution.text;
+    pos = substitution.to;
+  }
+  return text + state.sliceDoc(pos, node.to);
+}
+
+/**
+ * The ATX headings (`#`…`######`) of the document in order, with their
+ * inline Markdown stripped. Code and HTML blocks are skipped (including any
+ * nested-language tree mounted inside them); empty headings are skipped.
+ */
+export function collectTocHeadings(
+  state: EditorState,
+  tree: Tree = ensureSyntaxTree(state, state.doc.length, PARSE_BUDGET_MS) ??
+    syntaxTree(state)
+): TocHeading[] {
+  const headings: TocHeading[] = [];
+  tree.iterate({
+    enter: ref => {
+      // Code may hold a nested grammar (a ```md block has its own headings).
+      if (LITERAL_BLOCKS.has(ref.name)) {
+        return false;
+      }
+      const level = /^ATXHeading([1-6])$/.exec(ref.name);
+      if (!level) {
+        return undefined;
+      }
+      const text = plainTextOf(state, ref.node).replace(/\s+/g, ' ').trim();
+      if (text) {
+        headings.push({
+          level: Number(level[1]),
+          text,
+          from: state.doc.lineAt(ref.from).from
+        });
+      }
+      return false;
+    }
+  });
+  return headings;
+}
+
+/**
+ * Outline numbers for a sequence of heading levels, nested by level: a
+ * deeper heading opens a sub-list under the previous one, a shallower one
+ * closes sub-lists. Skipped levels nest one step (`#` then `###` → `1.1`),
+ * and numbering continues across them (`#`, `###`, `##` → `1.`, `1.1`,
+ * `1.2`). Top-level numbers end with a dot.
+ */
+export function numberTocEntries(
+  levels: ReadonlyArray<number>
+): Array<{ depth: number; number: string }> {
+  const stack: Array<{ level: number; count: number }> = [];
+  return levels.map(level => {
+    let carried = 0;
+    while (stack.length > 0 && stack[stack.length - 1].level > level) {
+      carried = stack.pop()?.count ?? 0;
+    }
+    const top = stack[stack.length - 1];
+    if (top && top.level === level) {
+      top.count += 1;
+    } else {
+      stack.push({ level, count: carried + 1 });
+    }
+    const counts = stack.map(entry => entry.count);
+    return {
+      depth: stack.length - 1,
+      number: counts.length === 1 ? `${counts[0]}.` : counts.join('.')
+    };
+  });
+}
+
+/** Builds the rendered entries of a `[TOC]` block from the headings. */
+export function tocEntriesOf(headings: ReadonlyArray<TocHeading>): TocEntry[] {
+  const numbers = numberTocEntries(headings.map(heading => heading.level));
+  return headings.map((heading, index) => ({
+    level: heading.level,
+    depth: numbers[index].depth,
+    number: numbers[index].number,
+    text: heading.text
+  }));
+}
+
+/**
+ * `[TOC]` lines (outside code) render as a table of contents while the
+ * selection is elsewhere, and as muted source while it touches the line.
+ */
+function planTableOfContents(
+  items: LivePreviewItem[],
+  state: EditorState,
+  tree: Tree,
+  isLineRevealed: (from: number, to: number) => boolean
+) {
+  const doc = state.doc;
+  let entries: TocEntry[] | null = null;
+  for (let number = 1; number <= doc.lines; number += 1) {
+    const line = doc.line(number);
+    if (!TOC_LINE_PATTERN.test(line.text)) {
+      continue;
+    }
+    const start = line.from + (line.text.length - line.text.trimStart().length);
+    if (isInsideLiteralBlock(tree, start)) {
+      continue;
+    }
+    if (isLineRevealed(line.from, line.to)) {
+      items.push({
+        kind: 'mark',
+        from: line.from,
+        to: line.to,
+        className: `${LIVE_PREVIEW_CLASSES.syntax} ${LIVE_PREVIEW_CLASSES.tocSource}`
+      });
+      continue;
+    }
+    entries ??= tocEntriesOf(collectTocHeadings(state, tree));
+    items.push({ kind: 'toc', from: line.from, to: line.to, entries });
+  }
 }
 
 /**

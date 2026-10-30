@@ -18,7 +18,10 @@ export const DECLARED_TOOLS: ReadonlyArray<ToolMetadata> = [
 const SERVER_INSTRUCTIONS =
   'Tools for the notacion desktop notes app (local SQLite, shared with the running app). ' +
   'Notes are Markdown with a title and an optional group; `[[Note title]]` in content references ' +
-  'another note (see get_backlinks and get_note_graph). Read before writing: update_note needs ' +
+  'another note (see get_backlinks and get_note_graph). `==text==` highlights text (yellow) and ' +
+  '`=={color}text==` picks a color: yellow, green, blue, pink or purple. ' +
+  '`![alt|300](notacion-image://<image-id>)` shows an image 300px wide (height follows the ' +
+  'aspect ratio). Read before writing: update_note needs ' +
   'the `version` from get_note and fails with `conflict` if the note changed meanwhile. ' +
   'delete_note and delete_group are permanent. Errors carry a stable `code`: validation_failed, ' +
   'not_found, conflict, storage_error, internal_error.';

@@ -8,7 +8,7 @@
  * `Mod-Shift-7` also works on a Spanish ISO layout (where Shift+7 types `/`)
  * and `Mod-Alt-1` works although Option+1 types `¡`/`|` on macOS. No binding
  * needs Option to produce its character. Cmd+E (raw/live), Cmd+S/\ (sidebar),
- * Cmd+N/F/G/, stay app-wide and are never bound here.
+ * Cmd+N/F/G/D/P/, stay app-wide and are never bound here.
  */
 
 export const FORMATTING_SHORTCUT_IDS = {
@@ -16,6 +16,7 @@ export const FORMATTING_SHORTCUT_IDS = {
   italic: 'italic',
   strike: 'strike',
   code: 'code',
+  highlight: 'highlight',
   link: 'link',
   heading1: 'heading1',
   heading2: 'heading2',
@@ -45,6 +46,7 @@ export const FORMATTING_SHORTCUTS: ReadonlyArray<FormattingShortcut> = [
   { id: ids.italic, key: 'Mod-i' },
   { id: ids.strike, key: 'Mod-Shift-x' },
   { id: ids.code, key: 'Mod-Shift-c' },
+  { id: ids.highlight, key: 'Mod-Shift-h' },
   { id: ids.link, key: 'Mod-k' },
   { id: ids.heading1, key: 'Mod-Alt-1' },
   { id: ids.heading2, key: 'Mod-Alt-2' },

@@ -1,21 +1,27 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { ensureSyntaxTree } from '@codemirror/language';
 import {
   IMAGE_PLACEMENTS,
+  collectTocHeadings,
   documentReplacement,
+  numberTocEntries,
   planLivePreview,
+  planRawHighlights,
   taskToggleChange
 } from './live-preview-plan';
 import type { LivePreviewItem, SelectionSpan } from './live-preview-plan';
 import { buildLinkTitleIndex } from '../model/link-resolution';
+import { resolveCodeLanguage } from './code-languages';
+import { highlightSyntax } from './highlight-syntax';
 
 function stateOf(doc: string): EditorState {
   return EditorState.create({
     doc,
     extensions: [
       EditorState.lineSeparator.of('\n'),
-      markdown({ base: markdownLanguage })
+      markdown({ base: markdownLanguage, extensions: [highlightSyntax] })
     ]
   });
 }
@@ -106,6 +112,8 @@ describe('planLivePreview: widgets', () => {
       to: lineTo,
       src: `notacion-image://${IMAGE_ID}`,
       alt: 'a cat',
+      width: null,
+      indent: 0,
       placement: IMAGE_PLACEMENTS.replaceLine
     });
     const editing = plan(doc, [{ from: lineFrom + 1, to: lineFrom + 1 }]);
@@ -113,6 +121,53 @@ describe('planLivePreview: widgets', () => {
       from: lineTo,
       to: lineTo,
       placement: IMAGE_PLACEMENTS.afterLine
+    });
+  });
+
+  it('reads an Obsidian `|N` width and strips it from the alt', () => {
+    const doc = `![a cat|300x200](notacion-image://${IMAGE_ID})`;
+    expect(plan(doc).items.find(item => item.kind === 'image')).toMatchObject({
+      alt: 'a cat',
+      width: 300,
+      placement: IMAGE_PLACEMENTS.replaceLine
+    });
+  });
+
+  it('renders an image that is the only content of a list item at full size', () => {
+    const doc = `- Parent\n  - ![shot|240](notacion-image://${IMAGE_ID})\n  - After`;
+    const imageFrom = doc.indexOf('![');
+    const imageTo = doc.indexOf(')', imageFrom) + 1;
+    const { items } = plan(doc);
+    expect(items.find(item => item.kind === 'image')).toEqual({
+      kind: 'image',
+      from: imageFrom,
+      to: imageTo,
+      src: `notacion-image://${IMAGE_ID}`,
+      alt: 'shot',
+      width: 240,
+      indent: 4,
+      placement: IMAGE_PLACEMENTS.listItem
+    });
+    // The bullet stays: only the image syntax is replaced.
+    expect(items.filter(item => item.kind === 'bullet')).toHaveLength(3);
+  });
+
+  it('shows a list item image under its revealed line, indented to the text', () => {
+    const doc = `1. ![](notacion-image://${IMAGE_ID})`;
+    const { items } = plan(doc, [{ from: 5, to: 5 }]);
+    expect(items.find(item => item.kind === 'image')).toMatchObject({
+      from: doc.length,
+      to: doc.length,
+      indent: 3,
+      placement: IMAGE_PLACEMENTS.afterLine
+    });
+  });
+
+  it('keeps images mixed with list item text inline', () => {
+    const doc = `- see ![icon](notacion-image://${IMAGE_ID}) here`;
+    expect(plan(doc).items.find(item => item.kind === 'image')).toMatchObject({
+      placement: IMAGE_PLACEMENTS.inline,
+      indent: 0
     });
   });
 
@@ -319,5 +374,269 @@ describe('planLivePreview: reveal without reflow', () => {
   it('keeps the code language visible as a label', () => {
     const { items } = plan('```ts\nx\n```');
     expect(marks(items, 'cm-lp-code-lang')).toHaveLength(1);
+  });
+});
+
+describe('planLivePreview: table of contents', () => {
+  const tocItems = (items: LivePreviewItem[]) =>
+    items.filter(item => item.kind === 'toc');
+
+  it('renders a [TOC] line as nested, numbered heading entries', () => {
+    const doc =
+      '# Intro\n\n[TOC]\n\n## Setup **fast**\n### Install `pnpm`\n## Usage\n# Notes';
+    const { items } = plan(doc);
+    const from = doc.indexOf('[TOC]');
+    expect(tocItems(items)).toEqual([
+      {
+        kind: 'toc',
+        from,
+        to: from + 5,
+        entries: [
+          { level: 1, depth: 0, number: '1.', text: 'Intro' },
+          { level: 2, depth: 1, number: '1.1', text: 'Setup fast' },
+          { level: 3, depth: 2, number: '1.1.1', text: 'Install pnpm' },
+          { level: 2, depth: 1, number: '1.2', text: 'Usage' },
+          { level: 1, depth: 0, number: '2.', text: 'Notes' }
+        ]
+      }
+    ]);
+  });
+
+  it('matches the marker case-insensitively with surrounding blanks', () => {
+    const { items } = plan('  [toc] \n# A');
+    expect(tocItems(items)).toHaveLength(1);
+    expect(plan('[TOC] here\n# A').items.some(i => i.kind === 'toc')).toBe(
+      false
+    );
+  });
+
+  it('shows the muted source while the selection is on the line', () => {
+    const doc = '# A\n[TOC]';
+    const { items } = plan(doc, [{ from: 6, to: 6 }]);
+    expect(tocItems(items)).toEqual([]);
+    expect(items).toContainEqual({
+      kind: 'mark',
+      from: 4,
+      to: 9,
+      className: 'cm-lp-syntax cm-lp-toc-source'
+    });
+  });
+
+  it('ignores [TOC] and headings inside code blocks', () => {
+    const doc =
+      '```\n[TOC]\n# not a heading\n```\n\n    [TOC]\n\n[TOC]\n## Real';
+    const { items } = plan(doc);
+    const toc = tocItems(items);
+    expect(toc).toHaveLength(1);
+    expect(toc[0].from).toBe(doc.lastIndexOf('[TOC]'));
+    expect(toc[0].kind === 'toc' && toc[0].entries).toEqual([
+      { level: 2, depth: 0, number: '1.', text: 'Real' }
+    ]);
+  });
+
+  it('plans an empty entry list when the note has no headings', () => {
+    const { items } = plan('Just text\n\n[TOC]\n\nSetext\n===');
+    const toc = tocItems(items);
+    expect(toc).toHaveLength(1);
+    expect(toc[0].kind === 'toc' && toc[0].entries).toEqual([]);
+  });
+
+  it('strips inline Markdown, escapes and wiki-links from heading text', () => {
+    const doc =
+      '# **Bold** _em_ [link](http://x) ~~old~~ \\* ##\n## [[Target|Alias]] and [[Plain]]\n###   \n#### ![pic](u)';
+    expect(collectTocHeadings(stateOf(doc))).toEqual([
+      { level: 1, text: 'Bold em link old *', from: 0 },
+      {
+        level: 2,
+        text: 'Alias and Plain',
+        from: doc.indexOf('## [[')
+      },
+      { level: 4, text: 'pic', from: doc.indexOf('####') }
+    ]);
+  });
+});
+
+describe('numberTocEntries', () => {
+  const numbers = (levels: number[]) =>
+    numberTocEntries(levels).map(entry => entry.number);
+
+  it('numbers siblings and nests deeper levels', () => {
+    expect(numbers([1, 2, 2, 3, 1, 2])).toEqual([
+      '1.',
+      '1.1',
+      '1.2',
+      '1.2.1',
+      '2.',
+      '2.1'
+    ]);
+  });
+
+  it('nests skipped levels one step and keeps counting across them', () => {
+    expect(numbers([1, 3, 2])).toEqual(['1.', '1.1', '1.2']);
+    expect(numbers([3, 1, 2])).toEqual(['1.', '2.', '2.1']);
+    expect(numberTocEntries([2, 4]).map(entry => entry.depth)).toEqual([0, 1]);
+  });
+});
+
+describe('planLivePreview: nested code languages', () => {
+  function nestedState(doc: string): EditorState {
+    return EditorState.create({
+      doc,
+      extensions: [
+        EditorState.lineSeparator.of('\n'),
+        markdown({
+          base: markdownLanguage,
+          codeLanguages: resolveCodeLanguage,
+          extensions: [highlightSyntax]
+        })
+      ]
+    });
+  }
+
+  beforeAll(async () => {
+    await Promise.all(
+      ['py', 'md'].map(name => resolveCodeLanguage(name)?.load())
+    );
+  });
+
+  const doc =
+    '# Real\n\n[TOC]\n\n```py\n# a python comment\nx = 1\n```\n\n```md\n# Inner heading\n[TOC]\n**bold**\n```';
+
+  it('mounts the language grammar inside the fence', () => {
+    const state = nestedState(doc);
+    const comment = doc.indexOf('# a python');
+    const tree = ensureSyntaxTree(state, doc.length, 5000);
+    expect(tree?.resolveInner(comment + 2, 1).name).toBe('Comment');
+  });
+
+  it('never turns code comments or nested Markdown into headings or TOC entries', () => {
+    const state = nestedState(doc);
+    const items = planLivePreview(state, []);
+    const headingLines = items.filter(
+      item => item.kind === 'line' && item.className.startsWith('cm-lp-heading')
+    );
+    expect(headingLines).toEqual([
+      { kind: 'line', from: 0, className: 'cm-lp-heading cm-lp-h1' }
+    ]);
+    const toc = items.filter(item => item.kind === 'toc');
+    expect(toc).toHaveLength(1);
+    expect(toc[0].from).toBe(doc.indexOf('[TOC]'));
+    expect(toc[0].kind === 'toc' && toc[0].entries).toEqual([
+      { level: 1, depth: 0, number: '1.', text: 'Real' }
+    ]);
+    expect(collectTocHeadings(state).map(heading => heading.text)).toEqual([
+      'Real'
+    ]);
+    expect(hiddenText(state, items)).not.toContain('**');
+  });
+});
+
+describe('planLivePreview: highlights', () => {
+  /** Hidden ranges in document order. */
+  function hiddenInOrder(state: EditorState, items: LivePreviewItem[]) {
+    return hiddenText(
+      state,
+      [...items].sort((a, b) => a.from - b.from)
+    );
+  }
+
+  function highlightMarks(state: EditorState, items: LivePreviewItem[]) {
+    return items.flatMap(item =>
+      item.kind === 'mark' && item.className.startsWith('cm-lp-highlight')
+        ? [
+            {
+              text: state.sliceDoc(item.from, item.to),
+              className: item.className
+            }
+          ]
+        : []
+    );
+  }
+
+  it('hides the markers and colors the text when unfocused', () => {
+    const { state, items } = plan('a ==pen== and =={green}go== b');
+    expect(hiddenInOrder(state, items)).toEqual([
+      '==',
+      '==',
+      '==',
+      '{green}',
+      '=='
+    ]);
+    expect(highlightMarks(state, items)).toEqual([
+      { text: 'pen', className: 'cm-lp-highlight cm-lp-highlight--yellow' },
+      { text: 'go', className: 'cm-lp-highlight cm-lp-highlight--green' }
+    ]);
+  });
+
+  it('mutes the markers while the selection touches the line', () => {
+    const doc = '=={blue}sky==\n\n==other==';
+    const { state, items } = plan(doc, [{ from: 9, to: 9 }]);
+    expect(hiddenInOrder(state, items)).toEqual(['==', '==']);
+    const muted = items.flatMap(item =>
+      item.kind === 'mark' && item.className === 'cm-lp-syntax'
+        ? [state.sliceDoc(item.from, item.to)]
+        : []
+    );
+    expect(muted).toEqual(['==', '==', '{blue}']);
+  });
+
+  it('renders every color and falls back to yellow for unknown names', () => {
+    const doc =
+      '=={yellow}a== =={green}b== =={blue}c== =={pink}d== =={purple}e== =={orange}f==';
+    const { state, items } = plan(doc);
+    expect(highlightMarks(state, items).map(mark => mark.className)).toEqual([
+      'cm-lp-highlight cm-lp-highlight--yellow',
+      'cm-lp-highlight cm-lp-highlight--green',
+      'cm-lp-highlight cm-lp-highlight--blue',
+      'cm-lp-highlight cm-lp-highlight--pink',
+      'cm-lp-highlight cm-lp-highlight--purple',
+      'cm-lp-highlight cm-lp-highlight--yellow'
+    ]);
+    // The unknown tag is text, never hidden.
+    expect(highlightMarks(state, items)[5]?.text).toBe('{orange}f');
+  });
+
+  it('ignores highlights inside inline code and fences', () => {
+    const { state, items } = plan('`==a==`\n\n```\n==b==\n```');
+    expect(highlightMarks(state, items)).toEqual([]);
+    expect(hiddenInOrder(state, items)).not.toContain('==');
+  });
+
+  it('nests with bold', () => {
+    const { state, items } = plan('==a **b** c== and **x ==y== z**');
+    expect(hiddenInOrder(state, items)).toEqual([
+      '==',
+      '**',
+      '**',
+      '==',
+      '**',
+      '==',
+      '==',
+      '**'
+    ]);
+    expect(highlightMarks(state, items).map(mark => mark.text)).toEqual([
+      'a **b** c',
+      'y'
+    ]);
+  });
+
+  it('keeps the markers visible in raw mode', () => {
+    const state = stateOf('x =={pink}y== `==z==`');
+    const items = planRawHighlights(state);
+    expect(items).toEqual([
+      {
+        kind: 'mark',
+        from: 10,
+        to: 11,
+        className: 'cm-lp-highlight cm-lp-highlight--pink'
+      }
+    ]);
+  });
+
+  it('leaves highlight syntax out of TOC heading text', () => {
+    const state = stateOf('# A =={green}key== idea');
+    expect(collectTocHeadings(state).map(heading => heading.text)).toEqual([
+      'A key idea'
+    ]);
   });
 });

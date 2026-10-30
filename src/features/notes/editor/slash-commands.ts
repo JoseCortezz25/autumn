@@ -4,6 +4,7 @@ import {
   LIST_KINDS,
   insertHorizontalRule,
   insertTable,
+  insertTableOfContents,
   insertWikilink,
   isInsideCode,
   toggleBlockquote,
@@ -30,6 +31,7 @@ export const SLASH_COMMAND_IDS = {
   codeBlock: 'codeBlock',
   table: 'table',
   divider: 'divider',
+  tableOfContents: 'tableOfContents',
   image: 'image',
   wikilink: 'wikilink'
 } as const;
@@ -103,6 +105,8 @@ function transformFor(
       return insertTable(state, options.tableHeader);
     case SLASH_COMMAND_IDS.divider:
       return insertHorizontalRule(state);
+    case SLASH_COMMAND_IDS.tableOfContents:
+      return insertTableOfContents(state);
     case SLASH_COMMAND_IDS.wikilink:
       return insertWikilink(state);
     case SLASH_COMMAND_IDS.image:

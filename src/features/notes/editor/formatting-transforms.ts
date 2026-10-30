@@ -7,6 +7,15 @@ import type {
   SelectionRange
 } from '@codemirror/state';
 import type { SyntaxNode, Tree } from '@lezer/common';
+import {
+  DEFAULT_HIGHLIGHT_COLOR,
+  HIGHLIGHT_NODES,
+  highlightColorNode,
+  highlightColorOf,
+  highlightMarks,
+  highlightTag
+} from './highlight-syntax';
+import type { HighlightColor } from './highlight-syntax';
 
 /**
  * Pure Markdown formatting transforms: `(state) → changes + selection`.
@@ -350,6 +359,203 @@ export function isInlineFormatActive(
         inlineMatch(state, tree, spec, segment.from, segment.to, false) !== null
     )
   );
+}
+
+/* ------------------------------------------------------------------ */
+/* Highlights                                                          */
+/* ------------------------------------------------------------------ */
+
+const HIGHLIGHT_NODE_SET: ReadonlySet<string> = new Set([
+  HIGHLIGHT_NODES.highlight
+]);
+
+interface HighlightMatch {
+  color: HighlightColor;
+  /** Opening `==` plus any color tag. */
+  open: Span;
+  close: Span;
+}
+
+/** The highlight enclosing `[from, to]` (strictly inside for a caret). */
+function highlightAt(
+  state: EditorState,
+  tree: Tree,
+  from: number,
+  to: number
+): HighlightMatch | null {
+  const node = ancestorNamed(tree, HIGHLIGHT_NODE_SET, from, to, from === to);
+  const marks = node ? highlightMarks(node) : null;
+  if (!node || !marks) {
+    return null;
+  }
+  return {
+    color: highlightColorOf(node, (a, b) => state.sliceDoc(a, b)),
+    open: {
+      from: marks.open.from,
+      to: highlightColorNode(node)?.to ?? marks.open.to
+    },
+    close: { from: marks.close.from, to: marks.close.to }
+  };
+}
+
+/**
+ * Change that applies `color` to an existing highlight: `null` removes it
+ * (both markers and the tag), otherwise only the color tag is rewritten.
+ */
+function recolorChanges(
+  match: HighlightMatch,
+  color: HighlightColor | null
+): ChangeSpec[] {
+  if (color === null) {
+    return [
+      { from: match.open.from, to: match.open.to },
+      { from: match.close.from, to: match.close.to }
+    ];
+  }
+  return [
+    {
+      from: match.open.from + 2,
+      to: match.open.to,
+      insert: highlightTag(color)
+    }
+  ];
+}
+
+/** Selection mapped through `set`, keeping its direction. */
+function mappedRange(
+  set: ChangeSet,
+  range: SelectionRange,
+  isSingle: boolean
+): SelectionRange {
+  if (range.empty) {
+    return EditorSelection.cursor(set.mapPos(range.head, -1));
+  }
+  const from = set.mapPos(range.from, isSingle ? 1 : -1);
+  const to = Math.max(from, set.mapPos(range.to, isSingle ? -1 : 1));
+  return range.anchor <= range.head
+    ? EditorSelection.range(from, to)
+    : EditorSelection.range(to, from);
+}
+
+/**
+ * Toggles a `color` highlight on every selection range. Text already
+ * highlighted in `color` is unwrapped; in another color, only its tag
+ * changes. Otherwise each line segment is wrapped as `==text==` (default
+ * color) or `=={color}text==`. An empty range highlights the word at the
+ * caret, or inserts an empty pair with the caret inside.
+ */
+export function toggleHighlight(
+  state: EditorState,
+  color: HighlightColor = DEFAULT_HIGHLIGHT_COLOR
+): FormattingEdit {
+  const tree = treeOf(state);
+  const opener = `==${highlightTag(color)}`;
+  return state.changeByRange(range => {
+    if (range.empty) {
+      const match = highlightAt(state, tree, range.head, range.head);
+      if (match) {
+        const set = ChangeSet.of(
+          recolorChanges(match, match.color === color ? null : color),
+          state.doc.length
+        );
+        return { changes: set, range: mappedRange(set, range, true) };
+      }
+      const word = wordAt(state, range.head);
+      const at = word ?? { from: range.head, to: range.head };
+      const set = ChangeSet.of(
+        [
+          { from: at.from, insert: opener },
+          { from: at.to, insert: '==' }
+        ],
+        state.doc.length
+      );
+      return {
+        changes: set,
+        range: EditorSelection.cursor(range.head + opener.length)
+      };
+    }
+    const segments = lineSegments(state, range.from, range.to);
+    const matches = segments.map(segment =>
+      highlightAt(state, tree, segment.from, segment.to)
+    );
+    const isActive =
+      segments.length > 0 && matches.every(match => match !== null);
+    const isSameColor =
+      isActive && matches.every(match => match?.color === color);
+    const changes: ChangeSpec[] = isActive
+      ? dedupeChanges(
+          matches.flatMap(match =>
+            match ? recolorChanges(match, isSameColor ? null : color) : []
+          )
+        )
+      : segments.flatMap((segment, index) =>
+          matches[index]
+            ? recolorChanges(matches[index], color)
+            : [
+                { from: segment.from, insert: opener },
+                { from: segment.to, insert: '==' }
+              ]
+        );
+    const set = ChangeSet.of(dedupeChanges(changes), state.doc.length);
+    return {
+      changes: set,
+      range: mappedRange(set, range, segments.length === 1)
+    };
+  });
+}
+
+/** Removes the highlight around every selection range (if any). */
+export function removeHighlight(state: EditorState): FormattingEdit | null {
+  const tree = treeOf(state);
+  let hasChange = false;
+  const edit = state.changeByRange(range => {
+    const segments = range.empty
+      ? [{ from: range.head, to: range.head }]
+      : lineSegments(state, range.from, range.to);
+    const changes = dedupeChanges(
+      segments.flatMap(segment => {
+        const match = highlightAt(state, tree, segment.from, segment.to);
+        return match ? recolorChanges(match, null) : [];
+      })
+    );
+    hasChange ||= changes.length > 0;
+    const set = ChangeSet.of(changes, state.doc.length);
+    return {
+      changes: set,
+      range: mappedRange(set, range, segments.length === 1)
+    };
+  });
+  return hasChange ? edit : null;
+}
+
+/** Color of the highlight at the main selection, or `null`. */
+export function activeHighlightColor(
+  state: EditorState
+): HighlightColor | null {
+  const { main } = state.selection;
+  const tree = treeOf(state);
+  if (main.empty) {
+    return highlightAt(state, tree, main.head, main.head)?.color ?? null;
+  }
+  const segments = lineSegments(state, main.from, main.to);
+  const colors = segments.map(
+    segment => highlightAt(state, tree, segment.from, segment.to)?.color
+  );
+  const [first] = colors;
+  return first && colors.every(color => color === first) ? first : null;
+}
+
+/** Drops repeated changes (two segments inside the same highlight). */
+function dedupeChanges(changes: ChangeSpec[]): ChangeSpec[] {
+  const seen = new Set<string>();
+  return changes.filter(change => {
+    const key = JSON.stringify(change);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -951,6 +1157,11 @@ export function insertHorizontalRule(state: EditorState): FormattingEdit {
   return insertBlock(state, '---');
 }
 
+/** A `[TOC]` line, rendered as a table of contents in live preview. */
+export function insertTableOfContents(state: EditorState): FormattingEdit {
+  return insertBlock(state, '[TOC]');
+}
+
 /**
  * A 3-column table with a header row and two empty body rows; the first
  * header cell is selected so typing replaces it.
@@ -1051,6 +1262,8 @@ export interface FormatState {
   bullet: boolean;
   ordered: boolean;
   task: boolean;
+  /** Color of the highlight at the selection (`null`: not highlighted). */
+  highlight: HighlightColor | null;
 }
 
 /** Formatting that applies at the main selection. */
@@ -1068,7 +1281,8 @@ export function activeFormats(state: EditorState): FormatState {
     quote: anatomy.quoteEnd > anatomy.quoteStart,
     bullet: anatomy.list?.kind === LIST_KINDS.bullet,
     ordered: anatomy.list?.kind === LIST_KINDS.ordered,
-    task: anatomy.list?.kind === LIST_KINDS.task
+    task: anatomy.list?.kind === LIST_KINDS.task,
+    highlight: activeHighlightColor(state)
   };
 }
 

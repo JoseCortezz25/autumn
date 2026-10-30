@@ -69,6 +69,9 @@ describe('applySlashCommand', () => {
       '| H1| | H2 | H3 |\n| --- | --- | --- |\n|   |   |   |\n|   |   |   |\n'
     );
     expect(run('/link|', SLASH_COMMAND_IDS.wikilink)).toBe('[[|]]');
+    expect(run('# A\n/toc|', SLASH_COMMAND_IDS.tableOfContents)).toBe(
+      '# A\n\n[TOC]\n|'
+    );
   });
 
   it('only removes the query for the image picker', () => {
