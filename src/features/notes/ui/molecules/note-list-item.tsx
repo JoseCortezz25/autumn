@@ -1,9 +1,8 @@
 import type { DragEvent } from 'react';
 import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
+import { setNoteDragData } from '@/shared/dnd/note-drag';
 import './note-list-item.css';
-
-export const NOTE_DRAG_MIME = 'application/x-notacion-note';
 
 export interface NoteListItemProps {
   noteId: string;
@@ -29,8 +28,7 @@ export function NoteListItem({
   onSelectInNewTab
 }: NoteListItemProps) {
   function handleDragStart(event: DragEvent<HTMLDivElement>) {
-    event.dataTransfer.setData(NOTE_DRAG_MIME, noteId);
-    event.dataTransfer.effectAllowed = 'move';
+    setNoteDragData(event.dataTransfer, noteId);
   }
 
   return (

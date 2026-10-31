@@ -11,11 +11,12 @@ const LEAF_TOKENS = {
   subtle: '--leaf-subtle',
   accent: '--leaf-accent',
   warm: '--leaf-warm',
+  rust: '--leaf-rust',
   font: '--font-mono'
 } as const;
 
 export interface FallingLeavesOverlayProps {
-  /** Ctrl+L state: on spawns leaves; off lets them fall and fade out. */
+  /** Ctrl+L state: on spawns leaves; off lets the falling ones leave the window. */
   isActive: boolean;
 }
 
@@ -34,7 +35,8 @@ export function FallingLeavesOverlay({ isActive }: FallingLeavesOverlayProps) {
         [LEAF_TONES.muted]: tokens.muted,
         [LEAF_TONES.subtle]: tokens.subtle,
         [LEAF_TONES.accent]: tokens.accent,
-        [LEAF_TONES.warm]: tokens.warm
+        [LEAF_TONES.warm]: tokens.warm,
+        [LEAF_TONES.rust]: tokens.rust
       },
       fontFamily: tokens.font || 'monospace'
     }),

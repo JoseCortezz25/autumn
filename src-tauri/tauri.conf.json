@@ -16,7 +16,7 @@
         "title": "Notacion",
         "width": 1180,
         "height": 760,
-        "minWidth": 760,
+        "minWidth": 620,
         "minHeight": 480,
         "dragDropEnabled": false,
         "titleBarStyle": "Overlay",

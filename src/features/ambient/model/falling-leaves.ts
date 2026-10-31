@@ -1,46 +1,94 @@
 /**
  * Pure simulation of the falling ASCII leaves (Ctrl+L): spawn schedule,
- * physics step, sprite frame selection and the fade-out when turned off.
+ * physics step and sprite frame selection. Turning off stops spawning; the
+ * leaves already falling finish their fall out of the window.
  * The canvas renderer only draws what `stepLeafSimulation` returns.
  */
 
 export type RandomSource = () => number;
 
+/** One frame of a leaf sprite: rows of glyphs, centred on the midrib column. */
+export type LeafFrame = ReadonlyArray<string>;
+
 /**
- * Leaf sprites; each frame is the leaf seen at a further rotation over half
- * a turn (the midrib goes `\` → `|` → `/` → `-`), so swapping frames reads
- * as the leaf turning while it falls.
+ * Multi-line ASCII leaves, one entry per species. Frames walk the leaf
+ * through half a turn around its midrib: face-on, three-quarter, narrow,
+ * edge-on (a thin stroke), then the back (lighter `:` midrib) widening again,
+ * so swapping frames reads as a 3D flutter. Midrib and veins use dense
+ * strokes, the outline lighter ones (see `leafGlyphShade`).
  */
-export const LEAF_SPRITES: ReadonlyArray<ReadonlyArray<string>> = [
-  // Round leaf with its midrib.
-  ['(\\)', '(|)', '(/)', '(-)'],
-  // Round leaf with a little stem flicking out on either side.
-  ["(\\)'", "(|)'", "(/)'", "(-)'"],
-  [',(\\)', ',(|)', ',(/)', ',(-)'],
-  // A small sliver fluttering edge-on.
-  [",'", '-,', ',-', "'-"],
-  // A lone midrib, the leaf seen side-on.
-  ['\\', '|', '/', '-']
+export const LEAF_SPRITES: ReadonlyArray<ReadonlyArray<LeafFrame>> = [
+  // Maple: five lobes, serrated edge, veins fanning from the stem.
+  [
+    ['    ^    ', ' \\_\\|/_/ ', '<__\\|/__>', '  /_|_\\  ', '    |    '],
+    ['   ^   ', ' \\\\|// ', '<_\\|/_>', ' /_|_\\ ', '   |   '],
+    ['  ^  ', ' \\|/ ', '<\\|/>', ' /|\\ ', '  |  '],
+    ['.', '|', '|', '|', "'"],
+    ['  ^  ', ' \\:/ ', '<\\:/>', ' /:\\ ', '  |  '],
+    ['   ^   ', ' \\\\:// ', '<_\\:/_>', ' /_:_\\ ', '   |   ']
+  ],
+  // Oval (beech-like): pointed tip, paired veins.
+  [
+    ['  .^.  ', ' /\\|/\\ ', '(\\\\|//)', ' \\\\|// ', '  \\|/  ', '   |   '],
+    [' .^. ', '/\\|/\\', '(\\|/)', ' \\|/ ', '  |  '],
+    ['.', '|', '|', '|', "'"],
+    [' .^. ', '/ : \\', '( : )', ' \\:/ ', '  |  ']
+  ],
+  // Willow: long and narrow, herringbone veins.
+  [
+    ['  ^  ', ' /|\\ ', ' /|\\ ', ' /|\\ ', ' \\|/ ', '  |  '],
+    [' ^ ', '/|\\', '/|\\', '/|\\', '\\|/', ' | '],
+    ['.', '|', '|', '|', '|', "'"],
+    [' ^ ', '/:\\', '/:\\', '/:\\', '\\:/', ' | ']
+  ],
+  // Small round (aspen-like): wide blade, short stem.
+  [
+    [' .-. ', '(\\|/)', ' \\_/ ', '  |  '],
+    ['.-.', '(|)', '\\_/', ' | '],
+    ['.', '|', '|', "'"],
+    [' .-. ', '( : )', ' \\_/ ', '  |  ']
+  ]
 ];
 
-/** Relative spawn weight of each sprite (same order as `LEAF_SPRITES`). */
-const SPRITE_WEIGHTS = [0.34, 0.2, 0.2, 0.14, 0.12] as const;
+/** Relative spawn weight of each species (same order as `LEAF_SPRITES`). */
+const SPRITE_WEIGHTS = [0.3, 0.26, 0.22, 0.22] as const;
 
-/** Leaf colours: muted text, subtle text, accent, warm amber. */
+/**
+ * Font weight per glyph: the midrib and stem are drawn heaviest, veins and
+ * serrations a little lighter, the back face's dotted midrib lightest. (The
+ * leaf is drawn opaque and faded as a whole, so overlapping strokes never
+ * compound into darker blots.)
+ */
+export function leafGlyphWeight(glyph: string): number {
+  if (glyph === '|') {
+    return 700;
+  }
+  if (glyph === '\\' || glyph === '/') {
+    return 600;
+  }
+  if (glyph === ':' || glyph === '.' || glyph === "'" || glyph === '`') {
+    return 400;
+  }
+  return 500;
+}
+
+/** Leaf colours: muted text, subtle text, accent, warm amber, deep rust. */
 export const LEAF_TONES = {
   muted: 0,
   subtle: 1,
   accent: 2,
-  warm: 3
+  warm: 3,
+  rust: 4
 } as const;
 
 export type LeafTone = (typeof LEAF_TONES)[keyof typeof LEAF_TONES];
 
 const TONE_WEIGHTS: ReadonlyArray<readonly [LeafTone, number]> = [
-  [LEAF_TONES.muted, 0.4],
-  [LEAF_TONES.subtle, 0.2],
+  [LEAF_TONES.muted, 0.3],
+  [LEAF_TONES.subtle, 0.16],
   [LEAF_TONES.accent, 0.18],
-  [LEAF_TONES.warm, 0.22]
+  [LEAF_TONES.warm, 0.22],
+  [LEAF_TONES.rust, 0.14]
 ];
 
 type Range = readonly [number, number];
@@ -70,12 +118,11 @@ export interface LeafConfig {
   fontSize: Range;
   opacity: Range;
   fadeInSeconds: number;
-  fadeOutSeconds: number;
 }
 
 export const LEAF_CONFIG: LeafConfig = {
-  maxLeaves: 28,
-  spawnPerSecond: 0.85,
+  maxLeaves: 22,
+  spawnPerSecond: 0.7,
   rampSeconds: 7,
   initialRateShare: 0.25,
   initialCredit: 0.82,
@@ -86,10 +133,9 @@ export const LEAF_CONFIG: LeafConfig = {
   spin: [0.35, 1.1],
   spinShare: 0.4,
   tilt: 0.42,
-  fontSize: [10, 16],
-  opacity: [0.32, 0.72],
-  fadeInSeconds: 1.2,
-  fadeOutSeconds: 2.4
+  fontSize: [10, 15],
+  opacity: [0.42, 0.8],
+  fadeInSeconds: 1.2
 };
 
 /** `prefers-reduced-motion`: fewer, slower leaves that never sway or spin. */
@@ -130,8 +176,6 @@ export interface LeafSimulation {
   /** Seconds since the leaves were (re)turned on: drives the ramp. */
   activeSeconds: number;
   spawnCredit: number;
-  /** 0–1 global fade: rises while on, falls to 0 after turning off. */
-  presence: number;
   nextId: number;
 }
 
@@ -146,12 +190,14 @@ export function createLeafSimulation(): LeafSimulation {
     isSpawning: false,
     activeSeconds: 0,
     spawnCredit: 0,
-    presence: 0,
     nextId: 1
   };
 }
 
-/** Turning on (re)starts the gentle ramp; turning off stops new leaves. */
+/**
+ * Turning on (re)starts the gentle ramp; turning off only stops new leaves:
+ * the ones in the air keep falling until they leave the window.
+ */
 export function setLeavesActive(
   simulation: LeafSimulation,
   isActive: boolean,
@@ -221,7 +267,8 @@ export function createLeaf(
     tone: pickWeighted(TONE_WEIGHTS, random),
     // A little past both edges: the breeze carries leaves in from the left.
     baseX: -40 + random() * (bounds.width + 60),
-    y: -fontSize * (0.6 + random()),
+    // Fully above the window, so leaves drift in rather than pop in.
+    y: -leafRadius(fontSize) * (1 + random()),
     // Bigger (nearer) leaves fall a bit faster: cheap parallax.
     fallSpeed:
       between(config.fallSpeed, random) *
@@ -249,30 +296,49 @@ export function leafTilt(leaf: Leaf, config: LeafConfig): number {
   return config.tilt * Math.cos(leaf.swayPhase);
 }
 
-/**
- * Horizontal advance between sprite characters, as a share of the font size
- * (tighter than monospace so `(\)` reads as one small shape).
- */
-export const LEAF_CHAR_ADVANCE = 0.4;
+/** Horizontal advance between sprite columns, as a share of the font size. */
+export const LEAF_CHAR_ADVANCE = 0.56;
+/** Vertical advance between sprite rows (tight, so strokes join up). */
+export const LEAF_LINE_ADVANCE = 0.66;
 
-/** Sprite frame for the leaf's current turning angle. */
-export function leafFrame(leaf: Leaf): string {
+const MAX_SPRITE_EXTENT = Math.max(
+  ...LEAF_SPRITES.flat().map(frame =>
+    Math.max(
+      frame.length * LEAF_LINE_ADVANCE,
+      Math.max(...frame.map(row => row.length)) * LEAF_CHAR_ADVANCE
+    )
+  )
+);
+
+/**
+ * Radius (px) of a circle around the leaf centre that holds every frame at
+ * any tilt: a leaf this far past an edge is out of sight.
+ */
+export function leafRadius(fontSize: number): number {
+  return (fontSize * MAX_SPRITE_EXTENT) / 2 + fontSize * 0.5;
+}
+
+/** Sprite frame (rows of glyphs) for the leaf's current turning angle. */
+export function leafFrame(leaf: Leaf): LeafFrame {
   const frames = LEAF_SPRITES[leaf.sprite] ?? LEAF_SPRITES[0];
   const turn = (((leaf.angle % Math.PI) + Math.PI) % Math.PI) / Math.PI;
   return frames[Math.floor(turn * frames.length) % frames.length];
 }
 
-/** Final alpha: own opacity × fade-in × global presence. */
-export function leafAlpha(
-  leaf: Leaf,
-  presence: number,
-  config: LeafConfig
-): number {
+/** Final alpha: own opacity × fade-in (no fade-out: leaves fall out of view). */
+export function leafAlpha(leaf: Leaf, config: LeafConfig): number {
   const fadeIn =
     config.fadeInSeconds > 0
       ? Math.min(1, leaf.ageSeconds / config.fadeInSeconds)
       : 1;
-  return leaf.opacity * fadeIn * presence;
+  return leaf.opacity * fadeIn;
+}
+
+/** The leaf has left the window (below it, or carried past the right edge). */
+export function isLeafOutOfView(leaf: Leaf, bounds: LeafBounds): boolean {
+  const radius = leafRadius(leaf.fontSize);
+  const x = leafX(leaf);
+  return leaf.y - radius > bounds.height || x - radius > bounds.width;
 }
 
 function stepLeaf(leaf: Leaf, dt: number, config: LeafConfig): Leaf {
@@ -309,13 +375,10 @@ export function stepLeafSimulation(
   random: RandomSource = Math.random
 ): LeafSimulation {
   const dt = Math.min(Math.max(0, dtSeconds), MAX_STEP_SECONDS);
-  const presence = simulation.isSpawning
-    ? Math.min(1, simulation.presence + dt / config.fadeInSeconds)
-    : Math.max(0, simulation.presence - dt / config.fadeOutSeconds);
-
+  // Turned off or not, every leaf in the air keeps falling at its speed.
   const leaves = simulation.leaves
     .map(leaf => stepLeaf(leaf, dt, config))
-    .filter(leaf => leaf.y - leaf.fontSize < bounds.height);
+    .filter(leaf => !isLeafOutOfView(leaf, bounds));
 
   let { spawnCredit, nextId } = simulation;
   const activeSeconds = simulation.isSpawning
@@ -333,19 +396,15 @@ export function stepLeafSimulation(
   }
 
   return {
-    leaves: presence > 0 || simulation.isSpawning ? leaves : [],
+    leaves,
     isSpawning: simulation.isSpawning,
     activeSeconds,
     spawnCredit,
-    presence,
     nextId
   };
 }
 
-/** Nothing left to draw: the render loop can stop. */
+/** Off and the last leaf has left the window: the render loop can stop. */
 export function isLeafSimulationIdle(simulation: LeafSimulation): boolean {
-  return (
-    !simulation.isSpawning &&
-    (simulation.leaves.length === 0 || simulation.presence <= 0)
-  );
+  return !simulation.isSpawning && simulation.leaves.length === 0;
 }

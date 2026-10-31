@@ -15,9 +15,9 @@ import { buildAgentSetupPrompt } from '../../model/agent-setup-prompt';
 import { groupToolsByKind } from '../../model/tool-groups';
 import { mcpMessages } from '../../messages';
 import { InlineCodeText } from '../atoms/inline-code-text';
+import { SelectField } from '../atoms/select-field';
+import type { SelectFieldOption } from '../atoms/select-field';
 import { StatusPill } from '../atoms/status-pill';
-import { AgentPicker } from '../molecules/agent-picker';
-import type { AgentPickerOption } from '../molecules/agent-picker';
 import { CodeSnippet } from '../molecules/code-snippet';
 import { CopyButton } from '../molecules/copy-button';
 import { PathRow } from '../molecules/path-row';
@@ -26,22 +26,13 @@ import './mcp-setup-panel.css';
 
 const { copy: copyMessages } = mcpMessages;
 
-const ASK_AGENT = 'askAgent';
-
-/** "Ask your agent" (one prompt for any client) or a specific client. */
-type ConnectOption = typeof ASK_AGENT | AgentClient;
-
-const CONNECT_OPTIONS: ReadonlyArray<AgentPickerOption<ConnectOption>> = [
-  {
-    value: ASK_AGENT,
-    label: mcpMessages.connect.askAgent.label,
-    icon: 'sparkles'
-  },
-  ...AGENT_CLIENTS.map(value => ({
+const AGENT_OPTIONS: ReadonlyArray<SelectFieldOption<AgentClient>> =
+  AGENT_CLIENTS.map(value => ({
     value,
     label: mcpMessages.connect.agents[value].label
-  }))
-];
+  }));
+
+const DEFAULT_AGENT: AgentClient = 'claudeCode';
 
 const COPY_IDS = {
   binary: 'binary',
@@ -51,7 +42,10 @@ const COPY_IDS = {
   prompt: (index: number) => `prompt-${index}`
 } as const;
 
-/** Settings → AI / MCP: status, per-agent setup, tool catalogue, examples. */
+/**
+ * Settings → AI / MCP: status and locations, the "Ask your agent" prompt,
+ * manual per-agent setup, tool catalogue, examples.
+ */
 export function McpSetupPanel() {
   const { setup, status, reload } = useMcpSetup();
 
@@ -79,8 +73,7 @@ interface McpSetupContentProps {
 
 function McpSetupContent({ setup, onReload }: McpSetupContentProps) {
   const ids = useId();
-  const [option, setOption] = useState<ConnectOption>(ASK_AGENT);
-  const agent: AgentClient = option === ASK_AGENT ? 'claudeCode' : option;
+  const [agent, setAgent] = useState<AgentClient>(DEFAULT_AGENT);
   const { copiedId, lastOutcome, copy } = useCopyFeedback();
   const platform = toHostPlatform(setup.platform);
   const { binary, manifest } = setup;
@@ -106,8 +99,7 @@ function McpSetupContent({ setup, onReload }: McpSetupContentProps) {
     [manifest.tools]
   );
 
-  const tabId = (value: ConnectOption) => `${ids}-agent-${value}`;
-  const agentPanelId = `${ids}-agent-panel`;
+  const agentSelectId = `${ids}-agent`;
   const sectionId = (name: string) => `${ids}-${name}`;
 
   const copyButton = (id: string, subject: string, text: string) => (
@@ -189,71 +181,73 @@ function McpSetupContent({ setup, onReload }: McpSetupContentProps) {
 
       <section
         className="mcp-setup__section"
+        aria-labelledby={sectionId('ask-agent')}
+      >
+        <h4 className="mcp-setup__heading" id={sectionId('ask-agent')}>
+          <Icon name="sparkles" size={14} className="mcp-setup__heading-icon" />
+          {mcpMessages.connect.askAgent.title}
+        </h4>
+        <p className="mcp-setup__lead">
+          {mcpMessages.connect.askAgent.description}
+        </p>
+        <CodeSnippet
+          label={mcpMessages.connect.askAgent.promptLabel}
+          caption={mcpMessages.connect.askAgent.caption}
+          captionIcon="sparkles"
+          isCommand={false}
+          isProse
+          code={setupPrompt}
+          action={copyButton(
+            COPY_IDS.setupPrompt,
+            copyMessages.setupPrompt,
+            setupPrompt
+          )}
+        />
+      </section>
+
+      <section
+        className="mcp-setup__section"
         aria-labelledby={sectionId('connect')}
       >
         <h4 className="mcp-setup__heading" id={sectionId('connect')}>
           {mcpMessages.connect.title}
         </h4>
-        <AgentPicker
-          options={CONNECT_OPTIONS}
-          value={option}
-          ariaLabel={mcpMessages.connect.pickerLabel}
-          tabId={tabId}
-          panelId={agentPanelId}
-          onChange={setOption}
-        />
-        <div
-          className="mcp-setup__agent"
-          id={agentPanelId}
-          role="tabpanel"
-          aria-labelledby={tabId(option)}
-        >
-          {option === ASK_AGENT ? (
-            <>
-              <p className="mcp-setup__lead">
-                {mcpMessages.connect.askAgent.description}
-              </p>
-              <CodeSnippet
-                label={mcpMessages.connect.askAgent.promptLabel}
-                caption={mcpMessages.connect.askAgent.caption}
-                captionIcon="sparkles"
-                isCommand={false}
-                isProse
-                code={setupPrompt}
-                action={copyButton(
-                  COPY_IDS.setupPrompt,
-                  copyMessages.setupPrompt,
-                  setupPrompt
-                )}
-              />
-            </>
-          ) : (
-            <>
-              <ol
-                className="mcp-setup__steps"
-                aria-label={mcpMessages.connect.stepsLabel(agentCopy.label)}
-              >
-                {agentCopy.steps(location).map(step => (
-                  <li key={step}>
-                    <InlineCodeText text={step} />
-                  </li>
-                ))}
-              </ol>
-              <CodeSnippet
-                label={mcpMessages.connect.snippetLabel(agentCopy.label)}
-                caption={
-                  location ?? mcpMessages.connect.languages[snippet.language]
-                }
-                isCommand={snippet.language === 'shell'}
-                code={snippet.code}
-                action={copyButton(
-                  COPY_IDS.snippet,
-                  copyMessages.snippet,
-                  snippet.code
-                )}
-              />
-            </>
-          )}
+        <p className="mcp-setup__muted">{mcpMessages.connect.description}</p>
+        <div className="mcp-setup__picker">
+          <label className="mcp-setup__picker-label" htmlFor={agentSelectId}>
+            {mcpMessages.connect.pickerLabel}
+          </label>
+          <SelectField
+            id={agentSelectId}
+            options={AGENT_OPTIONS}
+            value={agent}
+            onChange={setAgent}
+          />
+        </div>
+        <div className="mcp-setup__agent">
+          <ol
+            className="mcp-setup__steps"
+            aria-label={mcpMessages.connect.stepsLabel(agentCopy.label)}
+          >
+            {agentCopy.steps(location).map(step => (
+              <li key={step}>
+                <InlineCodeText text={step} />
+              </li>
+            ))}
+          </ol>
+          <CodeSnippet
+            label={mcpMessages.connect.snippetLabel(agentCopy.label)}
+            caption={
+              location ?? mcpMessages.connect.languages[snippet.language]
+            }
+            isCommand={snippet.language === 'shell'}
+            code={snippet.code}
+            action={copyButton(
+              COPY_IDS.snippet,
+              copyMessages.snippet,
+              snippet.code
+            )}
+          />
         </div>
       </section>
 

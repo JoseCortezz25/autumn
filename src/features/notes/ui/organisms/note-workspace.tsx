@@ -88,6 +88,11 @@ function carriesFiles(event: DragEvent<HTMLElement>): boolean {
   return event.dataTransfer.types.includes('Files');
 }
 
+/** Titles are one line: pasted line breaks become spaces. */
+function singleLineTitle(value: string): string {
+  return value.replace(/\r\n?|\n/g, ' ');
+}
+
 function imageFilesFrom(list: FileList): File[] {
   return Array.from(list).filter(file => file.type.startsWith('image/'));
 }
@@ -167,7 +172,7 @@ export function NoteWorkspace({
     onMissing
   });
   const { state } = noteDocument;
-  const titleRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
   const editorRef = useRef<MarkdownEditorHandle>(null);
   const contentRef = useRef('');
   const hasFocusedTitleRef = useRef(false);
@@ -248,7 +253,7 @@ export function NoteWorkspace({
     }
   }
 
-  function handleTitleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  function handleTitleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== 'Enter' || event.nativeEvent.isComposing) {
       return;
     }
@@ -398,7 +403,9 @@ export function NoteWorkspace({
             placeholder={messages.titlePlaceholder}
             value={state.draftTitle}
             maxLength={200}
-            onChange={event => noteDocument.editTitle(event.target.value)}
+            onChange={event =>
+              noteDocument.editTitle(singleLineTitle(event.target.value))
+            }
             onBlur={noteDocument.flush}
             onKeyDown={handleTitleKeyDown}
           />

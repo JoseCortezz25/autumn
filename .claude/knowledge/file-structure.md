@@ -15,7 +15,8 @@ notacion/
 │   ├── App.tsx                           # Root view / transitional shell
 │   ├── app/
 │   │   ├── app-root.tsx                  # UI composition, theme, i18n context
-│   │   └── app-shell.tsx                 # Window regions: Sidebar, Main
+│   │   ├── app-shell.tsx                 # Window regions: title bar, rail, panel, main
+│   │   └── ui/organisms/                 # app-title-bar (macOS overlay row with tabs), app-rail
 │   ├── features/                         # Modular feature slices
 │   │   ├── notes/
 │   │   │   ├── api/
@@ -48,7 +49,7 @@ notacion/
 │   │       ├── hooks/use-theme.ts
 │   │       └── ui/molecules/theme-cycle-button.tsx
 │   │   └── tabs/                         # Main-area tabs + split view (presentation state)
-│   │       ├── model/tab-layout.ts       # Pure reducer, localStorage shape validation
+│   │       ├── model/tab-layout.ts       # Pure reducer (notes-only tabs, loose note), localStorage validation
 │   │       ├── hooks/use-tab-layout.ts   # useReducer + persistence
 │   │       └── ui/                       # atoms/split-divider, molecules/tab-strip
 │   └── shared/                           # Cross-cutting frontend primitives (2+ features)

@@ -25,6 +25,7 @@
 
 .tab-strip__tab {
   position: relative;
+  container-type: inline-size;
   display: flex;
   flex: 0 1 196px;
   align-items: center;
@@ -98,6 +99,19 @@
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
+}
+
+/* Squeezed tabs (small window, many tabs): the title keeps the room. */
+@container (max-width: 140px) {
+  .tab-strip__kbd {
+    display: none;
+  }
+}
+
+@container (max-width: 240px) {
+  .tab-strip__half .tab-strip__kbd {
+    display: none;
+  }
 }
 
 /* Close (or unsplit) control: shown on hover and on the active tab. */

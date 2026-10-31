@@ -169,14 +169,16 @@ export const mcpMessages = {
       'Agents use this database by default. Set NOTACION_DB_PATH in the agent’s server environment to use another one.'
   },
   connect: {
-    title: 'Connect your agent',
+    title: 'Set up manually',
+    description:
+      'Prefer to do it yourself? Choose your coding agent and follow its steps.',
     pickerLabel: 'Coding agent',
     stepsLabel: (agent: string) => `Steps for ${agent}`,
     snippetLabel: (agent: string) => `Configuration for ${agent}`,
     languages: { shell: 'Terminal', json: 'JSON', toml: 'TOML' },
     agents,
     askAgent: {
-      label: 'Ask your agent',
+      title: 'Ask your agent',
       description:
         'Paste this prompt into any supported coding agent. It finds out which client it is running in and adds notacion to its configuration for you.',
       caption: 'Prompt',
