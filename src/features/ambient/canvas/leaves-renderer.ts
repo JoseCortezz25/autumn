@@ -1,24 +1,28 @@
 import {
   LEAF_CHAR_ADVANCE,
   LEAF_CONFIG,
+  LEAF_LINE_ADVANCE,
   REDUCED_LEAF_CONFIG,
   createLeafSimulation,
   isLeafSimulationIdle,
   leafAlpha,
   leafFrame,
+  leafGlyphWeight,
+  leafRadius,
   leafTilt,
   leafX,
   setLeavesActive,
   stepLeafSimulation
 } from '../model/falling-leaves';
 import type {
+  Leaf,
   LeafConfig,
   LeafSimulation,
   LeafTone
 } from '../model/falling-leaves';
 
 export interface LeafPalette {
-  /** Colours by `LeafTone` (muted, subtle, accent, warm). */
+  /** Colours by `LeafTone` (muted, subtle, accent, warm, rust). */
   tones: Readonly<Record<LeafTone, string>>;
   fontFamily: string;
 }
@@ -35,8 +39,9 @@ export interface LeavesRenderer {
 
 /**
  * Canvas 2D renderer for the falling leaves: one rAF loop that steps the
- * pure simulation and draws each leaf as a rotated glyph sprite. The loop
- * runs only while there is something to draw and the window is visible.
+ * pure simulation and draws each leaf as a rotated multi-line glyph sprite.
+ * The loop runs only while there is something to draw and the window is
+ * visible; after turning off it stops once the last leaf has fallen out.
  */
 export function createLeavesRenderer(
   canvas: HTMLCanvasElement
@@ -61,42 +66,81 @@ export function createLeavesRenderer(
     ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
 
+  // Each leaf is drawn opaque here, then composited with its alpha.
+  const scratch = canvas.ownerDocument.createElement('canvas');
+  const scratchContext = scratch.getContext('2d');
+
+  /** Draws one leaf, rotated, centred in `target` (a square `size` px). */
+  function drawLeafSprite(
+    target: CanvasRenderingContext2D,
+    leaf: Leaf,
+    size: number,
+    fontFamily: string
+  ) {
+    const tilt = leafTilt(leaf, config);
+    const cos = Math.cos(tilt) * pixelRatio;
+    const sin = Math.sin(tilt) * pixelRatio;
+    target.setTransform(cos, sin, -sin, cos, size / 2, size / 2);
+    const rows = leafFrame(leaf);
+    const columns = Math.max(...rows.map(row => row.length));
+    const advance = leaf.fontSize * LEAF_CHAR_ADVANCE;
+    const lineAdvance = leaf.fontSize * LEAF_LINE_ADVANCE;
+    const fontSize = Math.round(leaf.fontSize * 100) / 100;
+    let currentWeight = 0;
+    rows.forEach((row, rowIndex) => {
+      const y = (rowIndex - (rows.length - 1) / 2) * lineAdvance;
+      for (let column = 0; column < row.length; column += 1) {
+        const glyph = row[column];
+        if (glyph === ' ') {
+          continue;
+        }
+        const weight = leafGlyphWeight(glyph);
+        if (weight !== currentWeight) {
+          target.font = `${weight} ${fontSize}px ${fontFamily}`;
+          currentWeight = weight;
+        }
+        target.fillText(glyph, (column - (columns - 1) / 2) * advance, y);
+      }
+    });
+  }
+
   function draw() {
     clear();
-    if (!palette) {
+    if (!palette || !scratchContext) {
       return;
     }
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    let currentFont = '';
+    const sprite = scratchContext;
+    sprite.textAlign = 'center';
+    sprite.textBaseline = 'middle';
     for (const leaf of simulation.leaves) {
-      const alpha = leafAlpha(leaf, simulation.presence, config);
+      const alpha = leafAlpha(leaf, config);
       if (alpha <= 0.01) {
         continue;
       }
-      const font = `${Math.round(leaf.fontSize * pixelRatio)}px ${palette.fontFamily}`;
-      if (font !== currentFont) {
-        ctx.font = font;
-        currentFont = font;
+      // Whole device pixels keep the strokes crisp on HiDPI screens.
+      const size = Math.ceil(leafRadius(leaf.fontSize) * 2 * pixelRatio);
+      if (scratch.width < size || scratch.height < size) {
+        scratch.width = Math.max(scratch.width, size);
+        scratch.height = Math.max(scratch.height, size);
+        sprite.textAlign = 'center';
+        sprite.textBaseline = 'middle';
       }
-      const tilt = leafTilt(leaf, config);
-      const cos = Math.cos(tilt) * pixelRatio;
-      const sin = Math.sin(tilt) * pixelRatio;
-      ctx.setTransform(
-        cos,
-        sin,
-        -sin,
-        cos,
-        leafX(leaf) * pixelRatio,
-        leaf.y * pixelRatio
-      );
+      sprite.setTransform(1, 0, 0, 1, 0, 0);
+      sprite.clearRect(0, 0, size, size);
+      sprite.fillStyle = palette.tones[leaf.tone];
+      drawLeafSprite(sprite, leaf, size, palette.fontFamily);
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = palette.tones[leaf.tone];
-      const frame = leafFrame(leaf);
-      const advance = leaf.fontSize * LEAF_CHAR_ADVANCE;
-      for (let i = 0; i < frame.length; i += 1) {
-        ctx.fillText(frame[i], (i - (frame.length - 1) / 2) * advance, 0);
-      }
+      ctx.drawImage(
+        scratch,
+        0,
+        0,
+        size,
+        size,
+        Math.round(leafX(leaf) * pixelRatio - size / 2),
+        Math.round(leaf.y * pixelRatio - size / 2),
+        size,
+        size
+      );
     }
     ctx.globalAlpha = 1;
   }

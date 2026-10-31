@@ -11,7 +11,7 @@ import {
 import type { NoteSection, SectionGroup } from '../../model/note-sections';
 import { formatNoteTimestamp } from '../../model/format-timestamp';
 import { noteMessages } from '../../messages';
-import { NOTE_DRAG_MIME, NoteListItem } from '../molecules/note-list-item';
+import { NoteListItem } from '../molecules/note-list-item';
 import { SectionHeader } from '../molecules/section-header';
 import { SidebarAction } from '../molecules/sidebar-action';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
@@ -20,6 +20,7 @@ import { TextInput } from '@/shared/ui/atoms/text-input';
 import { Button } from '@/shared/ui/atoms/button';
 import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
 import { sharedMessages } from '@/shared/i18n/messages';
+import { carriesNoteDrag, readNoteDragData } from '@/shared/dnd/note-drag';
 import './note-sidebar.css';
 
 const messages = noteMessages.sidebar;
@@ -288,7 +289,7 @@ export function NoteSidebar({
   function dropHandlers(key: string, groupId: string | null) {
     return {
       onDragOver: (event: DragEvent<HTMLElement>) => {
-        if (event.dataTransfer.types.includes(NOTE_DRAG_MIME)) {
+        if (carriesNoteDrag(Array.from(event.dataTransfer.types))) {
           event.preventDefault();
           event.dataTransfer.dropEffect = 'move';
           setDropTargetKey(key);
@@ -300,7 +301,7 @@ export function NoteSidebar({
         }
       },
       onDrop: (event: DragEvent<HTMLElement>) => {
-        const noteId = event.dataTransfer.getData(NOTE_DRAG_MIME);
+        const noteId = readNoteDragData(event.dataTransfer);
         setDropTargetKey(null);
         if (noteId) {
           event.preventDefault();

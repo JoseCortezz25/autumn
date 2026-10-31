@@ -1,7 +1,9 @@
 .note-title-input {
+  display: block;
   width: 100%;
   min-width: 0;
   padding: 2px 0;
+  overflow: hidden;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -10,6 +12,11 @@
   font-size: 22px;
   font-weight: 650;
   letter-spacing: -0.015em;
+  resize: none;
+  field-sizing: content;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 .note-title-input::placeholder {

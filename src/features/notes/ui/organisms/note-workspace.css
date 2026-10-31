@@ -1,5 +1,6 @@
 .workspace {
   position: relative;
+  container: workspace / inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -193,5 +194,29 @@
   .workspace__scroller {
     padding-right: 24px;
     padding-left: 24px;
+  }
+}
+
+/* Narrow panes (small window, split view): tighter page, compact toolbar. */
+@container workspace (max-width: 520px) {
+  .workspace__scroller {
+    padding: 60px 18px 88px;
+  }
+
+  .workspace__toolbar {
+    right: 8px;
+    gap: 6px;
+    max-width: calc(100% - 16px);
+  }
+}
+
+/* Very narrow: the "Edited …" time yields to the controls (errors stay). */
+@container workspace (max-width: 340px) {
+  .workspace__toolbar .save-status:not(.save-status--error) {
+    display: none;
+  }
+
+  .workspace__toolbar {
+    padding-left: 2px;
   }
 }

@@ -3,6 +3,7 @@ import {
   DEFAULT_SPLIT_RATIO,
   MAX_SPLIT_RATIO,
   MIN_SPLIT_RATIO,
+  PANE_SIDES,
   TAB_LAYOUT_STORAGE_KEY,
   activeNoteId,
   canSplit,
@@ -614,5 +615,214 @@ describe('persistence', () => {
     writeTabLayout(storage, layout);
     expect(memory.has(TAB_LAYOUT_STORAGE_KEY)).toBe(true);
     expect(readTabLayout(storage).tabs).toEqual(layout.tabs);
+  });
+});
+
+describe('dropping a dragged note', () => {
+  const tabbed = (...noteIds: string[]): TabLayoutAction[] =>
+    noteIds.map(noteId => ({ type: 'openNoteInNewTab', noteId }));
+  const activeNote = (layout: TabLayout) => activeNoteId(layout);
+
+  it('onto the right half splits with the dragged note on the right, focused', () => {
+    const layout = run(...tabbed('a'), {
+      type: 'dropNoteToSide',
+      noteId: 'b',
+      side: PANE_SIDES.end
+    });
+    expect(paneNotesOf(layout)).toEqual(['a', 'b']);
+    expect(noteIdsOf(layout)).toEqual(['a', 'b']);
+    expect(isSplitVisible(layout)).toBe(true);
+    expect(activeNote(layout)).toBe('b');
+    expect(stripItems(layout)).toHaveLength(1);
+  });
+
+  it('onto the left half puts the dragged note on the left', () => {
+    const layout = run(...tabbed('a'), {
+      type: 'dropNoteToSide',
+      noteId: 'b',
+      side: PANE_SIDES.start
+    });
+    expect(paneNotesOf(layout)).toEqual(['b', 'a']);
+    expect(noteIdsOf(layout)).toEqual(['b', 'a']);
+    expect(activeNote(layout)).toBe('b');
+  });
+
+  it('promotes a loose note so the pair is made of two tabs', () => {
+    const layout = run(
+      { type: 'openNote', noteId: 'a' },
+      { type: 'dropNoteToSide', noteId: 'b', side: PANE_SIDES.end }
+    );
+    expect(noteIdsOf(layout)).toEqual(['a', 'b']);
+    expect(layout.looseNoteId).toBeNull();
+    expect(paneNotesOf(layout)).toEqual(['a', 'b']);
+    expect(visiblePanes(layout).every(pane => pane.tabId !== null)).toBe(true);
+  });
+
+  it('reuses the tab a dragged note already has (never opens it twice)', () => {
+    const layout = run(
+      ...tabbed('a', 'b', 'c'),
+      {
+        type: 'activateTab',
+        tabId: 'tab-1'
+      },
+      { type: 'dropNoteToSide', noteId: 'c', side: PANE_SIDES.end }
+    );
+    expect(noteIdsOf(layout)).toEqual(['a', 'c', 'b']);
+    expect(paneNotesOf(layout)).toEqual(['a', 'c']);
+    expect(layout.tabs).toHaveLength(3);
+  });
+
+  it('dropping the shown note onto its own pane changes nothing', () => {
+    const before = run(...tabbed('a', 'b'));
+    const after = reduceTabLayout(before, {
+      type: 'dropNoteToSide',
+      noteId: 'b',
+      side: PANE_SIDES.end
+    });
+    expect(after).toBe(before);
+  });
+
+  it('at Home it opens the note in a tab without splitting', () => {
+    const layout = run(
+      ...tabbed('a'),
+      { type: 'showHome' },
+      {
+        type: 'dropNoteToSide',
+        noteId: 'b',
+        side: PANE_SIDES.start
+      }
+    );
+    expect(paneNotesOf(layout)).toEqual(['b']);
+    expect(layout.split).toBeNull();
+    expect(noteIdsOf(layout)).toEqual(['a', 'b']);
+  });
+
+  it('a new side drop replaces a hidden pair', () => {
+    const layout = run(
+      ...tabbed('a', 'b', 'c'),
+      { type: 'toggleSplit' },
+      { type: 'activateTab', tabId: 'tab-1' },
+      { type: 'dropNoteToSide', noteId: 'd', side: PANE_SIDES.end }
+    );
+    expect(paneNotesOf(layout)).toEqual(['a', 'd']);
+    expect(layout.split?.primaryTabId).toBe('tab-1');
+  });
+
+  it('keeps the current split ratio', () => {
+    const layout = run(
+      ...tabbed('a', 'b'),
+      { type: 'toggleSplit' },
+      { type: 'setSplitRatio', ratio: 0.3 },
+      { type: 'unsplit' },
+      { type: 'dropNoteToSide', noteId: 'c', side: PANE_SIDES.end }
+    );
+    expect(layout.split?.ratio).toBe(DEFAULT_SPLIT_RATIO);
+    const kept = run(
+      ...tabbed('a', 'b', 'c'),
+      { type: 'toggleSplit' },
+      { type: 'setSplitRatio', ratio: 0.3 },
+      { type: 'activateTab', tabId: 'tab-1' },
+      { type: 'dropNoteToSide', noteId: 'd', side: PANE_SIDES.end }
+    );
+    expect(kept.split?.ratio).toBe(0.3);
+  });
+
+  it('is ignored while the split is visible (pane drops handle it)', () => {
+    const before = run(...tabbed('a', 'b'), { type: 'toggleSplit' });
+    expect(
+      reduceTabLayout(before, {
+        type: 'dropNoteToSide',
+        noteId: 'c',
+        side: PANE_SIDES.end
+      })
+    ).toBe(before);
+  });
+
+  describe('onto a pane of the split', () => {
+    // Panes: b (tab-2, left) | a (tab-1, right), b focused.
+    const splitAB = () => run(...tabbed('a', 'b'), { type: 'toggleSplit' });
+
+    it('a new note takes the pane; the replaced note keeps its tab', () => {
+      const before = splitAB();
+      expect(paneNotesOf(before)).toEqual(['b', 'a']);
+      const layout = reduceTabLayout(before, {
+        type: 'dropNoteOnPane',
+        noteId: 'c',
+        tabId: 'tab-1'
+      });
+      expect(paneNotesOf(layout)).toEqual(['b', 'c']);
+      expect(noteIdsOf(layout).sort()).toEqual(['a', 'b', 'c']);
+      expect(activeNote(layout)).toBe('c');
+      expect(stripItems(layout)).toHaveLength(2);
+    });
+
+    it('replacing the left pane keeps the right one in place', () => {
+      const layout = reduceTabLayout(splitAB(), {
+        type: 'dropNoteOnPane',
+        noteId: 'c',
+        tabId: 'tab-2'
+      });
+      expect(paneNotesOf(layout)).toEqual(['c', 'a']);
+      expect(activeNote(layout)).toBe('c');
+    });
+
+    it('a note with a tab elsewhere moves into the pane (no duplicate)', () => {
+      const before = applyTo(
+        run(...tabbed('a', 'b', 'c'), { type: 'activateTab', tabId: 'tab-1' }),
+        { type: 'toggleSplit' }
+      );
+      const panesBefore = paneNotesOf(before);
+      const layout = reduceTabLayout(before, {
+        type: 'dropNoteOnPane',
+        noteId: 'b',
+        tabId: visiblePanes(before)[1].tabId ?? ''
+      });
+      expect(paneNotesOf(layout)).toEqual([panesBefore[0], 'b']);
+      expect(layout.tabs).toHaveLength(3);
+    });
+
+    it('the note of the other pane swaps sides', () => {
+      const before = applyTo(splitAB(), {
+        type: 'setSplitRatio',
+        ratio: 0.3
+      });
+      const layout = reduceTabLayout(before, {
+        type: 'dropNoteOnPane',
+        noteId: 'b',
+        tabId: 'tab-1'
+      });
+      expect(paneNotesOf(layout)).toEqual(['a', 'b']);
+      expect(layout.tabs).toHaveLength(2);
+      expect(activeNote(layout)).toBe('b');
+      expect(layout.split?.ratio).toBe(0.3);
+    });
+
+    it('the note already in that pane is only focused', () => {
+      const before = splitAB();
+      const layout = reduceTabLayout(before, {
+        type: 'dropNoteOnPane',
+        noteId: 'a',
+        tabId: 'tab-1'
+      });
+      expect(paneNotesOf(layout)).toEqual(['b', 'a']);
+      expect(activeNote(layout)).toBe('a');
+      expect(layout.tabs).toEqual(before.tabs);
+    });
+
+    it('is ignored for a tab outside the visible split', () => {
+      const before = applyTo(run(...tabbed('a', 'b', 'c')), {
+        type: 'toggleSplit'
+      });
+      const outside = before.tabs.find(
+        tab => !visiblePanes(before).some(pane => pane.tabId === tab.id)
+      );
+      expect(
+        reduceTabLayout(before, {
+          type: 'dropNoteOnPane',
+          noteId: 'd',
+          tabId: outside?.id ?? ''
+        })
+      ).toBe(before);
+    });
   });
 });

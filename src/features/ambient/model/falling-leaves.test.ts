@@ -5,9 +5,12 @@ import {
   REDUCED_LEAF_CONFIG,
   createLeaf,
   createLeafSimulation,
+  isLeafOutOfView,
   isLeafSimulationIdle,
   leafAlpha,
   leafFrame,
+  leafGlyphWeight,
+  leafRadius,
   leafX,
   setLeavesActive,
   spawnRate,
@@ -81,20 +84,19 @@ describe('physics', () => {
   it('falls slowly, sways side to side and turns through its frames', () => {
     const random = seeded(3);
     const leaf = createLeaf(1, BOUNDS, LEAF_CONFIG, random);
+    // Spawning on but with no credit: only this leaf exists.
     let simulation: LeafSimulation = {
       ...createLeafSimulation(),
       leaves: [leaf],
-      presence: 1,
-      isSpawning: false
+      isSpawning: true,
+      spawnCredit: -1e9
     };
-    // Keep it alive: presence would otherwise fade.
-    simulation = { ...simulation, isSpawning: true, spawnCredit: -1e9 };
     const xs: number[] = [];
     const frames = new Set<string>();
     for (let i = 0; i < 600; i += 1) {
       simulation = stepLeafSimulation(simulation, FRAME, BOUNDS);
       xs.push(leafX(simulation.leaves[0]));
-      frames.add(leafFrame(simulation.leaves[0]));
+      frames.add(leafFrame(simulation.leaves[0]).join('\n'));
     }
     const moved = simulation.leaves[0].y - leaf.y;
     expect(moved).toBeGreaterThan(LEAF_CONFIG.fallSpeed[0] * 10 * 0.5);
@@ -104,16 +106,25 @@ describe('physics', () => {
   });
 
   it('removes leaves once they leave the bottom edge', () => {
-    const leaf = {
-      ...createLeaf(1, BOUNDS, LEAF_CONFIG, seeded(1)),
-      y: BOUNDS.height + 40
-    };
+    const base = createLeaf(1, BOUNDS, LEAF_CONFIG, seeded(1));
+    const radius = leafRadius(base.fontSize);
+    const visible = { ...base, y: BOUNDS.height + radius - 20 };
+    const gone = { ...base, y: BOUNDS.height + radius + 1 };
+    expect(isLeafOutOfView(visible, BOUNDS)).toBe(false);
     const next = stepLeafSimulation(
-      { ...createLeafSimulation(), leaves: [leaf], presence: 1 },
+      { ...createLeafSimulation(), leaves: [gone] },
       FRAME,
       BOUNDS
     );
     expect(next.leaves).toHaveLength(0);
+  });
+
+  it('spawns above the window, fully out of sight', () => {
+    const random = seeded(5);
+    for (let i = 0; i < 50; i += 1) {
+      const leaf = createLeaf(i, BOUNDS, LEAF_CONFIG, random);
+      expect(leaf.y + leafRadius(leaf.fontSize)).toBeLessThanOrEqual(0);
+    }
   });
 
   it('reduced motion: no sway, no spin, fewer and slower leaves', () => {
@@ -151,47 +162,95 @@ describe('sprite frames', () => {
     });
   });
 
-  it('every sprite has 2–4 frames of small multi-character art', () => {
+  it('has a few species of detailed multi-line leaves', () => {
+    expect(LEAF_SPRITES.length).toBeGreaterThanOrEqual(4);
     for (const frames of LEAF_SPRITES) {
-      expect(frames.length).toBeGreaterThanOrEqual(2);
-      expect(frames.length).toBeLessThanOrEqual(4);
-      expect(frames.every(frame => frame.length <= 4)).toBe(true);
+      expect(frames.length).toBeGreaterThanOrEqual(4);
+      expect(frames.length).toBeLessThanOrEqual(6);
+      const [faceOn] = frames;
+      expect(faceOn.length).toBeGreaterThanOrEqual(3);
+      expect(faceOn.length).toBeLessThanOrEqual(6);
+      const width = Math.max(...faceOn.map(row => row.length));
+      expect(width).toBeGreaterThanOrEqual(5);
+      expect(width).toBeLessThanOrEqual(9);
+      // Every leaf has a stem/midrib.
+      expect(faceOn.some(row => row.includes('|'))).toBe(true);
     }
+  });
+
+  it('rows of a frame share one width centred on the midrib', () => {
+    for (const frame of LEAF_SPRITES.flat()) {
+      const width = frame[0].length;
+      expect(frame.every(row => row.length === width)).toBe(true);
+      expect(width % 2).toBe(1);
+    }
+  });
+
+  it('each species turns through a thin edge-on frame', () => {
+    for (const frames of LEAF_SPRITES) {
+      expect(
+        frames.some(frame => frame.every(row => row.trim().length <= 1))
+      ).toBe(true);
+    }
+  });
+
+  it('draws the midrib heaviest and the dotted back lightest', () => {
+    expect(leafGlyphWeight('|')).toBeGreaterThan(leafGlyphWeight('/'));
+    expect(leafGlyphWeight('/')).toBeGreaterThan(leafGlyphWeight('<'));
+    expect(leafGlyphWeight('<')).toBeGreaterThan(leafGlyphWeight(':'));
   });
 });
 
 describe('turning off', () => {
-  it('stops spawning, fades existing leaves out, then goes idle', () => {
+  it('stops spawning; falling leaves keep their speed and opacity', () => {
     const on = run(setLeavesActive(createLeafSimulation(), true), 30);
     expect(on.leaves.length).toBeGreaterThan(0);
-    expect(isLeafSimulationIdle(on)).toBe(false);
     const off = setLeavesActive(on, false);
-    const half = run(off, LEAF_CONFIG.fadeOutSeconds / 2);
-    expect(half.leaves.length).toBeGreaterThan(0);
-    expect(half.leaves.length).toBeLessThanOrEqual(on.leaves.length);
-    expect(half.presence).toBeGreaterThan(0.3);
-    expect(half.presence).toBeLessThan(0.7);
-    expect(isLeafSimulationIdle(half)).toBe(false);
-    const leaf = half.leaves[0];
-    expect(leafAlpha(leaf, half.presence, LEAF_CONFIG)).toBeLessThan(
-      leafAlpha(leaf, 1, LEAF_CONFIG)
+    const random = seeded(11);
+    const later = stepLeafSimulation(off, FRAME, BOUNDS, LEAF_CONFIG, random);
+    const twin = stepLeafSimulation(on, FRAME, BOUNDS, LEAF_CONFIG, random);
+    for (const leaf of later.leaves) {
+      const same = twin.leaves.find(other => other.id === leaf.id);
+      expect(same?.y).toBe(leaf.y);
+      expect(leafAlpha(leaf, LEAF_CONFIG)).toBe(
+        same && leafAlpha(same, LEAF_CONFIG)
+      );
+    }
+    const afterAWhile = run(off, 3);
+    expect(Math.max(0, ...afterAWhile.leaves.map(l => l.id))).toBeLessThan(
+      on.nextId
     );
-    const done = run(half, LEAF_CONFIG.fadeOutSeconds);
-    expect(done.presence).toBe(0);
-    expect(done.leaves).toHaveLength(0);
-    expect(isLeafSimulationIdle(done)).toBe(true);
+    expect(afterAWhile.leaves.length).toBeGreaterThan(0);
+    expect(isLeafSimulationIdle(afterAWhile)).toBe(false);
   });
 
-  it('turning on again mid-fade resumes spawning and keeps the leaves', () => {
+  it('goes idle only once the last leaf has left the window', () => {
     const on = run(setLeavesActive(createLeafSimulation(), true), 30);
-    const fading = run(setLeavesActive(on, false), 1);
-    const again = setLeavesActive(fading, true);
+    let simulation = setLeavesActive(on, false);
+    let seconds = 0;
+    while (!isLeafSimulationIdle(simulation) && seconds < 120) {
+      expect(simulation.leaves.length).toBeGreaterThan(0);
+      simulation = stepLeafSimulation(simulation, FRAME, BOUNDS);
+      seconds += FRAME;
+    }
+    expect(simulation.leaves).toHaveLength(0);
+    expect(isLeafSimulationIdle(simulation)).toBe(true);
+    // Slowest leaf: the window height plus its size at the slowest speed.
+    expect(seconds).toBeGreaterThan(1);
+    expect(seconds).toBeLessThan(
+      (BOUNDS.height + 200) / (LEAF_CONFIG.fallSpeed[0] * 0.8 * 0.7) + 1
+    );
+  });
+
+  it('turning on again while leaves fall out resumes spawning', () => {
+    const on = run(setLeavesActive(createLeafSimulation(), true), 30);
+    const falling = run(setLeavesActive(on, false), 1);
+    const again = setLeavesActive(falling, true);
     expect(again.isSpawning).toBe(true);
-    expect(again.leaves).toBe(fading.leaves);
-    const later = run(again, 2);
-    expect(later.presence).toBe(1);
+    expect(again.leaves).toBe(falling.leaves);
+    const later = run(again, 3);
     expect(Math.max(...later.leaves.map(l => l.id))).toBeGreaterThan(
-      Math.max(...fading.leaves.map(l => l.id))
+      Math.max(...falling.leaves.map(l => l.id))
     );
   });
 

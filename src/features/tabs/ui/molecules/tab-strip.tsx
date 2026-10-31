@@ -1,10 +1,13 @@
 import { useEffect, useRef } from 'react';
-import type { KeyboardEvent, MouseEvent } from 'react';
+import type { DragEvent, KeyboardEvent, MouseEvent } from 'react';
 import { Icon } from '@/shared/ui/atoms/icon';
+import { setNoteDragData } from '@/shared/dnd/note-drag';
 import './tab-strip.css';
 
 export interface TabStripTab {
   tabId: string;
+  /** Dragging the tab carries this note (drop it on the main area to split). */
+  noteId: string;
   title: string;
   /** The focused tab (or pane). */
   isActive: boolean;
@@ -59,7 +62,8 @@ const ROVING_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
  * Browser-like horizontal tabs (notes only). A split pair is one chip with two
  * halves (each half is a tab: clicking it focuses that pane). Arrow keys move
  * focus between tabs (roving tabindex); Enter/Space activate; Delete closes.
- * When no tab is active (Home), the first tab takes the tab stop.
+ * When no tab is active (Home), the first tab takes the tab stop. Tabs can be
+ * dragged onto the main area to open their note in a split pane.
  */
 export function TabStrip({
   label,
@@ -150,6 +154,10 @@ export function TabStrip({
         onClick={() => onActivate(tab.tabId)}
         onKeyDown={handleKeyDown}
         onAuxClick={event => handleAuxClick(event, tab.tabId)}
+        draggable
+        onDragStart={(event: DragEvent<HTMLButtonElement>) =>
+          setNoteDragData(event.dataTransfer, tab.noteId)
+        }
       >
         <span className="tab-strip__title">{tab.title}</span>
         {hint ? <kbd className="tab-strip__kbd">{hint}</kbd> : null}

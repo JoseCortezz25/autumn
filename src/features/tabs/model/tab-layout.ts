@@ -64,6 +64,10 @@ export interface ViewPane {
   tabId: string | null;
 }
 
+/** Which half of the single pane a dragged note was dropped on. */
+export const PANE_SIDES = { start: 'start', end: 'end' } as const;
+export type PaneSide = (typeof PANE_SIDES)[keyof typeof PANE_SIDES];
+
 export type TabLayoutAction =
   /** Single click (sidebar, palette, wikilink, graph): navigate, no new tab. */
   | { type: 'openNote'; noteId: string }
@@ -80,6 +84,14 @@ export type TabLayoutAction =
   | { type: 'toggleSplit' }
   | { type: 'unsplit' }
   | { type: 'setSplitRatio'; ratio: number }
+  /**
+   * A note dragged onto one half of the single pane: the shown note and the
+   * dragged one become a split pair, the dragged note on `side` (focused).
+   * At Home it simply opens in a tab.
+   */
+  | { type: 'dropNoteToSide'; noteId: string; side: PaneSide }
+  /** A note dragged onto a pane of the visible split: it takes that pane. */
+  | { type: 'dropNoteOnPane'; noteId: string; tabId: string }
   /** Notes that were deleted: their tabs (and panes) close. */
   | { type: 'removeNotes'; noteIds: ReadonlyArray<string> }
   /** Every existing note id: tabs of notes that no longer exist close. */
@@ -449,6 +461,125 @@ function split(layout: TabLayout): TabLayout {
   };
 }
 
+/** The note's tab, or a new tab for it (inserted after the active item). */
+function ensureTab(
+  layout: TabLayout,
+  noteId: string
+): { layout: TabLayout; tabId: string } {
+  const existing = tabOfNote(layout, noteId);
+  return existing ? { layout, tabId: existing.id } : insertTab(layout, noteId);
+}
+
+/** Pairs two tabs (left `primaryTabId`), focusing `focusTabId`. */
+function pairTabs(
+  layout: TabLayout,
+  primaryTabId: string,
+  secondaryTabId: string,
+  focusTabId: string,
+  ratio: number
+): TabLayout {
+  const otherId = focusTabId === primaryTabId ? secondaryTabId : primaryTabId;
+  return {
+    ...layout,
+    tabs: moveAfter(layout.tabs, secondaryTabId, primaryTabId),
+    split: { primaryTabId, secondaryTabId, ratio },
+    activeTabId: focusTabId,
+    looseNoteId: null,
+    recentTabIds: [
+      focusTabId,
+      otherId,
+      ...layout.recentTabIds.filter(id => id !== focusTabId && id !== otherId)
+    ]
+  };
+}
+
+/**
+ * Drop on a half of the single pane. Both notes end up as tabs (a loose
+ * note is promoted; a note that already has a tab reuses it, so it never
+ * opens twice). Dropping the shown note onto itself changes nothing.
+ */
+function dropNoteToSide(
+  layout: TabLayout,
+  noteId: string,
+  side: PaneSide
+): TabLayout {
+  if (isSplitVisible(layout)) {
+    return layout;
+  }
+  const shownNoteId = activeNoteId(layout);
+  if (shownNoteId === null) {
+    return openNoteInNewTab(layout, noteId);
+  }
+  if (shownNoteId === noteId) {
+    return layout;
+  }
+  // Pairing anew replaces a hidden pair (one split pair at most).
+  let base: TabLayout = { ...layout, split: null };
+  if (base.activeTabId === null) {
+    const promoted = ensureTab(base, shownNoteId);
+    base = activate(promoted.layout, promoted.tabId);
+  }
+  const shownTabId = base.activeTabId;
+  if (shownTabId === null) {
+    return layout;
+  }
+  const dropped = ensureTab(base, noteId);
+  const ratio = layout.split?.ratio ?? DEFAULT_SPLIT_RATIO;
+  return side === PANE_SIDES.end
+    ? pairTabs(dropped.layout, shownTabId, dropped.tabId, dropped.tabId, ratio)
+    : pairTabs(dropped.layout, dropped.tabId, shownTabId, dropped.tabId, ratio);
+}
+
+/**
+ * Drop on a pane of the visible split. The pane's previous tab stays in the
+ * strip. The note already shown in that pane is just focused; the note of
+ * the other pane swaps sides (never two editors on one note).
+ */
+function dropNoteOnPane(
+  layout: TabLayout,
+  noteId: string,
+  tabId: string
+): TabLayout {
+  const split = layout.split;
+  if (!split || !isSplitVisible(layout) || !isInSplit(layout, tabId)) {
+    return layout;
+  }
+  const target = findTab(layout, tabId);
+  if (!target) {
+    return layout;
+  }
+  if (target.noteId === noteId) {
+    return layout.activeTabId === tabId ? layout : activate(layout, tabId);
+  }
+  const partnerId = partnerOf(split, tabId);
+  const isPrimary = split.primaryTabId === tabId;
+  if (findTab(layout, partnerId)?.noteId === noteId) {
+    return pairTabs(
+      layout,
+      split.secondaryTabId,
+      split.primaryTabId,
+      partnerId,
+      split.ratio
+    );
+  }
+  const dropped = ensureTab({ ...layout, split: null }, noteId);
+  return isPrimary
+    ? pairTabs(
+        dropped.layout,
+        dropped.tabId,
+        partnerId,
+        dropped.tabId,
+        split.ratio
+      )
+    : pairTabs(
+        dropped.layout,
+        partnerId,
+        dropped.tabId,
+        dropped.tabId,
+        split.ratio
+      );
+}
+
 function reduce(layout: TabLayout, action: TabLayoutAction): TabLayout {
   switch (action.type) {
     case 'openNote':
@@ -498,6 +629,10 @@ function reduce(layout: TabLayout, action: TabLayoutAction): TabLayout {
             split: { ...layout.split, ratio: clampSplitRatio(action.ratio) }
           }
         : layout;
+    case 'dropNoteToSide':
+      return dropNoteToSide(layout, action.noteId, action.side);
+    case 'dropNoteOnPane':
+      return dropNoteOnPane(layout, action.noteId, action.tabId);
     case 'removeNotes': {
       const removed = new Set(action.noteIds);
       return closeTabsOfNotes(layout, noteId => removed.has(noteId));

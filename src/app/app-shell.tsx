@@ -52,6 +52,7 @@ import { CommandPaletteDialog } from '@/features/command-palette/ui/organisms/co
 import { useTabLayout } from '@/features/tabs/hooks/use-tab-layout';
 import {
   DEFAULT_SPLIT_RATIO,
+  PANE_SIDES,
   activeNoteId,
   canSplit,
   isSplitVisible,
@@ -69,6 +70,12 @@ import type {
   TabStripTab
 } from '@/features/tabs/ui/molecules/tab-strip';
 import { SplitDivider } from '@/features/tabs/ui/atoms/split-divider';
+import { PaneDropHint } from '@/features/tabs/ui/molecules/pane-drop-hint';
+import {
+  DROP_PANE_ATTRIBUTE,
+  useNoteDrop
+} from '@/features/tabs/hooks/use-note-drop';
+import type { PaneDropZone } from '@/features/tabs/model/pane-drop';
 import { tabMessages } from '@/features/tabs/messages';
 import { AppRail } from './ui/organisms/app-rail';
 import { AppTitleBar } from './ui/organisms/app-title-bar';
@@ -293,6 +300,27 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     }
   }
 
+  /** A note dragged from the sidebar or a tab was dropped on the main area. */
+  function handleDropNote(noteId: string, zone: PaneDropZone) {
+    if (zone.kind === 'open') {
+      openNoteInNewTab(noteId);
+      return;
+    }
+    setMainView({ kind: 'editor' });
+    if (noteId !== selectedNoteId) {
+      setCreatedNoteId(null);
+    }
+    resetNoteModeUnlessOpen(noteId);
+    if (zone.kind === 'side') {
+      tabs.dispatch({ type: 'dropNoteToSide', noteId, side: zone.side });
+      return;
+    }
+    const tabId = panes[zone.index]?.tabId;
+    if (tabId) {
+      tabs.dispatch({ type: 'dropNoteOnPane', noteId, tabId });
+    }
+  }
+
   function handleQueryChange(query: string) {
     // Tab titles of notes outside the search results come from the catalog.
     if (query.trim() && !noteList.isSearching) {
@@ -380,6 +408,12 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   }
 
   useNotesChanged(refreshAll);
+
+  const noteDrop = useNoteDrop({
+    isSplit: isSplitShown,
+    isEnabled: !isGraphOpen,
+    onDropNote: handleDropNote
+  });
 
   /** Opens a just-created note with its title focused. */
   function openCreatedNote(note: NoteSummaryDto) {
@@ -656,6 +690,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   function toStripTab(tab: Tab): TabStripTab {
     return {
       tabId: tab.id,
+      noteId: tab.noteId,
       title: tabTitle(tab),
       isActive: tab.id === layout.activeTabId,
       isShown: panes.some(pane => pane.tabId === tab.id)
@@ -690,6 +725,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
 
   function renderHome(): ReactNode {
     return (
+      // Not a drop pane: a note dropped on Home opens in a tab.
       <section key="home" className="app-shell__pane">
         <HomeView>
           <HomeHero
@@ -702,8 +738,38 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
             onAction={() => void handleHomeNewNote()}
           />
         </HomeView>
+        {noteDrop.zone?.kind === 'open'
+          ? renderDropHint('app-shell__drop', tabMessages.drop.open)
+          : null}
       </section>
     );
+  }
+
+  function renderDropHint(className: string, label: string): ReactNode {
+    return (
+      <div className={className}>
+        <PaneDropHint label={label} icon="splitView" />
+      </div>
+    );
+  }
+
+  /** The drop highlight inside the pane at `index`, if a note is dragged over it. */
+  function renderPaneDropHint(index: number): ReactNode {
+    const zone = noteDrop.zone;
+    if (zone === null) {
+      return null;
+    }
+    if (zone.kind === 'side') {
+      return renderDropHint(
+        zone.side === PANE_SIDES.start
+          ? 'app-shell__drop app-shell__drop--start'
+          : 'app-shell__drop app-shell__drop--end',
+        tabMessages.drop.toSide
+      );
+    }
+    return zone.kind === 'pane' && zone.index === index
+      ? renderDropHint('app-shell__drop', tabMessages.drop.onPane)
+      : null;
   }
 
   function renderNote(noteId: string): ReactNode {
@@ -767,6 +833,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         <section
           key={noteId}
           {...tabPanel}
+          {...{ [DROP_PANE_ATTRIBUTE]: '' }}
           className={classes.join(' ')}
           style={style}
           onPointerDownCapture={
@@ -775,6 +842,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           onFocusCapture={tabId === null ? undefined : () => focusPane(tabId)}
         >
           {renderNote(noteId)}
+          {renderPaneDropHint(index)}
         </section>
       );
       return index === 1
@@ -943,6 +1011,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
               : 'app-shell__panes'
           }
           inert={isGraphOpen}
+          {...noteDrop.handlers}
         >
           {renderPanes()}
         </div>

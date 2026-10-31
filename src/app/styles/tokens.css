@@ -118,6 +118,7 @@
   --leaf-subtle: var(--color-text-subtle);
   --leaf-accent: var(--color-accent);
   --leaf-warm: var(--home-ripple-drift);
+  --leaf-rust: color-mix(in srgb, var(--color-accent) 62%, var(--color-text));
   --heatmap-level-0: color-mix(in srgb, var(--color-text) 7%, var(--color-bg));
   --heatmap-level-1: color-mix(
     in srgb,
