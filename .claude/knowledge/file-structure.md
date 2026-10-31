@@ -46,7 +46,11 @@ notacion/
 │   │   └── theme/
 │   │       ├── api/theme-client.ts
 │   │       ├── hooks/use-theme.ts
-│   │       └── ui/molecules/theme-toggle.tsx
+│   │       └── ui/molecules/theme-cycle-button.tsx
+│   │   └── tabs/                         # Main-area tabs + split view (presentation state)
+│   │       ├── model/tab-layout.ts       # Pure reducer, localStorage shape validation
+│   │       ├── hooks/use-tab-layout.ts   # useReducer + persistence
+│   │       └── ui/                       # atoms/split-divider, molecules/tab-strip
 │   └── shared/                           # Cross-cutting frontend primitives (2+ features)
 │       ├── ipc/
 │       │   ├── client.ts                 # Thin invoke/listen wrapper & error normalizer
@@ -70,6 +74,7 @@ notacion/
 │   │   ├── main.rs                       # Minimal binary entry
 │   │   ├── lib.rs                        # Composition, state registration, generate_handler!
 │   │   ├── app_state.rs                  # Long-lived managed services container
+│   │   ├── app_menu.rs                   # macOS menu without the Cmd+W close accelerator
 │   │   ├── ipc/
 │   │   │   ├── mod.rs
 │   │   │   └── error.rs                  # AppErrorDto and error mapping

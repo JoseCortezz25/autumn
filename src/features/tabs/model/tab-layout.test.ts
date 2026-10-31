@@ -1,0 +1,618 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_SPLIT_RATIO,
+  MAX_SPLIT_RATIO,
+  MIN_SPLIT_RATIO,
+  TAB_LAYOUT_STORAGE_KEY,
+  activeNoteId,
+  canSplit,
+  createTabLayout,
+  isSplitVisible,
+  parseTabLayout,
+  readTabLayout,
+  reduceTabLayout,
+  serializeTabLayout,
+  splitRatioBounds,
+  stripIndexOfTab,
+  stripItems,
+  visiblePanes,
+  writeTabLayout
+} from './tab-layout';
+import type { TabLayout, TabLayoutAction } from './tab-layout';
+
+function applyTo(layout: TabLayout, ...actions: TabLayoutAction[]): TabLayout {
+  return actions.reduce(reduceTabLayout, layout);
+}
+
+function run(...actions: TabLayoutAction[]): TabLayout {
+  return applyTo(createTabLayout(), ...actions);
+}
+
+const noteIdsOf = (layout: TabLayout) => layout.tabs.map(tab => tab.noteId);
+const paneNotesOf = (layout: TabLayout) =>
+  visiblePanes(layout).map(pane => pane.noteId);
+
+/** A single click followed by the double click it belongs to. */
+const doubleClick = (noteId: string): TabLayoutAction[] => [
+  { type: 'openNote', noteId },
+  { type: 'openNote', noteId },
+  { type: 'openNoteInNewTab', noteId }
+];
+
+describe('opening notes', () => {
+  it('starts with no tabs, showing Home', () => {
+    const layout = createTabLayout();
+    expect(layout.tabs).toHaveLength(0);
+    expect(activeNoteId(layout)).toBeNull();
+    expect(visiblePanes(layout)).toEqual([]);
+  });
+
+  it('a single click without an active tab shows the note untabbed', () => {
+    const layout = run(
+      { type: 'openNote', noteId: 'a' },
+      { type: 'openNote', noteId: 'b' }
+    );
+    expect(layout.tabs).toHaveLength(0);
+    expect(activeNoteId(layout)).toBe('b');
+    expect(visiblePanes(layout)).toEqual([{ noteId: 'b', tabId: null }]);
+  });
+
+  it('a single click replaces the active tab note', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNote', noteId: 'b' }
+    );
+    expect(noteIdsOf(layout)).toEqual(['b']);
+    expect(activeNoteId(layout)).toBe('b');
+  });
+
+  it('a double click promotes the loose note to its own tab', () => {
+    const layout = run(...doubleClick('a'));
+    expect(noteIdsOf(layout)).toEqual(['a']);
+    expect(layout.activeTabId).toBe(layout.tabs[0].id);
+    expect(layout.looseNoteId).toBeNull();
+  });
+
+  it('a double click with an active tab keeps that tab and adds a new one', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      ...doubleClick('b')
+    );
+    expect(noteIdsOf(layout)).toEqual(['a', 'b']);
+    expect(activeNoteId(layout)).toBe('b');
+    expect(layout.lastNavigation).toBeNull();
+  });
+
+  it('only the double click right after a navigation undoes it', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNote', noteId: 'b' },
+      { type: 'setSplitRatio', ratio: 0.3 },
+      { type: 'showHome' },
+      { type: 'activateIndex', index: 0 },
+      { type: 'openNoteInNewTab', noteId: 'b' }
+    );
+    // "b" already had a tab (it replaced "a"), so it is just focused.
+    expect(noteIdsOf(layout)).toEqual(['b']);
+  });
+
+  it('opens new tabs right after the active one', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'activateIndex', index: 0 },
+      { type: 'openNoteInNewTab', noteId: 'c' }
+    );
+    expect(noteIdsOf(layout)).toEqual(['a', 'c', 'b']);
+    expect(activeNoteId(layout)).toBe('c');
+  });
+
+  it('appends a new tab at the end when no tab is active', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'showHome' },
+      { type: 'openNoteInNewTab', noteId: 'c' }
+    );
+    expect(noteIdsOf(layout)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('focuses the tab that already shows the note instead of opening it twice', () => {
+    const start = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' }
+    );
+    const viaClick = reduceTabLayout(start, { type: 'openNote', noteId: 'a' });
+    expect(noteIdsOf(viaClick)).toEqual(['a', 'b']);
+    expect(activeNoteId(viaClick)).toBe('a');
+    const viaNewTab = reduceTabLayout(start, {
+      type: 'openNoteInNewTab',
+      noteId: 'a'
+    });
+    expect(noteIdsOf(viaNewTab)).toEqual(['a', 'b']);
+    expect(activeNoteId(viaNewTab)).toBe('a');
+    // From Home too: the tab is focused rather than a loose copy shown.
+    const fromHome = applyTo(
+      start,
+      { type: 'showHome' },
+      { type: 'openNote', noteId: 'b' }
+    );
+    expect(fromHome.looseNoteId).toBeNull();
+    expect(activeNoteId(fromHome)).toBe('b');
+  });
+
+  it('Home deactivates every tab without closing any', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'showHome' }
+    );
+    expect(noteIdsOf(layout)).toEqual(['a', 'b']);
+    expect(layout.activeTabId).toBeNull();
+    expect(activeNoteId(layout)).toBeNull();
+    expect(visiblePanes(layout)).toEqual([]);
+  });
+
+  it('activating a tab drops the loose note', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'showHome' },
+      { type: 'openNote', noteId: 'b' },
+      { type: 'activateIndex', index: 0 }
+    );
+    expect(layout.looseNoteId).toBeNull();
+    expect(activeNoteId(layout)).toBe('a');
+  });
+});
+
+describe('close and switch', () => {
+  it('closing the active tab returns to the most recently used one', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'openNoteInNewTab', noteId: 'c' },
+      { type: 'activateIndex', index: 0 },
+      { type: 'activateIndex', index: 2 },
+      { type: 'closeActiveTab' }
+    );
+    expect(noteIdsOf(layout)).toEqual(['a', 'b']);
+    expect(activeNoteId(layout)).toBe('a');
+  });
+
+  it('closing a background tab keeps the active one', () => {
+    const start = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' }
+    );
+    const layout = reduceTabLayout(start, {
+      type: 'closeTab',
+      tabId: start.tabs[0].id
+    });
+    expect(noteIdsOf(layout)).toEqual(['b']);
+    expect(activeNoteId(layout)).toBe('b');
+  });
+
+  it('closing the last tab keeps its note in view untabbed', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'closeActiveTab' }
+    );
+    expect(layout.tabs).toHaveLength(0);
+    expect(layout.activeTabId).toBeNull();
+    expect(visiblePanes(layout)).toEqual([{ noteId: 'a', tabId: null }]);
+  });
+
+  it('closing the last tab from Home stays on Home', () => {
+    const start = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'showHome' }
+    );
+    const layout = reduceTabLayout(start, {
+      type: 'closeTab',
+      tabId: start.tabs[0].id
+    });
+    expect(layout.tabs).toHaveLength(0);
+    expect(activeNoteId(layout)).toBeNull();
+  });
+
+  it('closing the active tab is a no-op when no tab is active', () => {
+    const start = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'showHome' },
+      { type: 'openNote', noteId: 'b' }
+    );
+    expect(reduceTabLayout(start, { type: 'closeActiveTab' })).toBe(start);
+    expect(
+      reduceTabLayout(createTabLayout(), { type: 'closeActiveTab' })
+    ).toEqual(createTabLayout());
+  });
+
+  it('switches by strip index and ignores indexes past the end', () => {
+    const start = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' }
+    );
+    expect(
+      activeNoteId(reduceTabLayout(start, { type: 'activateIndex', index: 0 }))
+    ).toBe('a');
+    expect(reduceTabLayout(start, { type: 'activateIndex', index: 5 })).toBe(
+      start
+    );
+  });
+
+  it('never reuses a tab id', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'closeActiveTab' },
+      { type: 'openNoteInNewTab', noteId: 'c' }
+    );
+    const ids = layout.tabs.map(tab => tab.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual(['tab-1', 'tab-3']);
+  });
+});
+
+describe('split view', () => {
+  const twoTabs = (): TabLayout =>
+    run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' }
+    );
+
+  it('pairs the active tab with the most recently used other tab', () => {
+    const layout = applyTo(
+      run(
+        { type: 'openNoteInNewTab', noteId: 'a' },
+        { type: 'openNoteInNewTab', noteId: 'b' },
+        { type: 'openNoteInNewTab', noteId: 'c' },
+        { type: 'activateIndex', index: 0 }
+      ),
+      { type: 'toggleSplit' }
+    );
+    expect(isSplitVisible(layout)).toBe(true);
+    expect(paneNotesOf(layout)).toEqual(['a', 'c']);
+    // The secondary tab moves next to the primary one; one chip in the strip.
+    expect(noteIdsOf(layout)).toEqual(['a', 'c', 'b']);
+    expect(stripItems(layout).map(item => item.kind)).toEqual(['pair', 'tab']);
+    expect(layout.split?.ratio).toBe(DEFAULT_SPLIT_RATIO);
+  });
+
+  it('cannot split with fewer than two open notes', () => {
+    const single = run({ type: 'openNoteInNewTab', noteId: 'a' });
+    expect(canSplit(single)).toBe(false);
+    expect(reduceTabLayout(single, { type: 'toggleSplit' })).toBe(single);
+    const loose = run({ type: 'openNote', noteId: 'a' });
+    expect(canSplit(loose)).toBe(false);
+    expect(canSplit(createTabLayout())).toBe(false);
+    // Home with tabs: nothing is shown to pair.
+    const home = applyTo(twoTabs(), { type: 'showHome' });
+    expect(canSplit(home)).toBe(false);
+    expect(reduceTabLayout(home, { type: 'toggleSplit' })).toBe(home);
+  });
+
+  it('a loose note becomes a tab and pairs with the last used tab', () => {
+    const start = applyTo(
+      twoTabs(),
+      { type: 'showHome' },
+      { type: 'openNote', noteId: 'c' }
+    );
+    expect(canSplit(start)).toBe(true);
+    const layout = reduceTabLayout(start, { type: 'toggleSplit' });
+    expect(paneNotesOf(layout)).toEqual(['c', 'b']);
+    expect(layout.looseNoteId).toBeNull();
+    expect(noteIdsOf(layout)).toEqual(['a', 'c', 'b']);
+  });
+
+  it('routes opens to the focused pane', () => {
+    const layout = applyTo(
+      twoTabs(),
+      { type: 'toggleSplit' },
+      { type: 'openNote', noteId: 'c' }
+    );
+    // "b" was focused (the primary pane), so it is the one replaced.
+    expect(paneNotesOf(layout)).toEqual(['c', 'a']);
+    expect(activeNoteId(layout)).toBe('c');
+  });
+
+  it('focuses the other pane when its note is opened again', () => {
+    const layout = applyTo(
+      twoTabs(),
+      { type: 'toggleSplit' },
+      { type: 'openNote', noteId: 'a' }
+    );
+    expect(paneNotesOf(layout)).toEqual(['b', 'a']);
+    expect(activeNoteId(layout)).toBe('a');
+  });
+
+  it('unsplits into two normal tabs, keeping the focused note in view', () => {
+    const layout = applyTo(
+      twoTabs(),
+      { type: 'toggleSplit' },
+      { type: 'toggleSplit' }
+    );
+    expect(layout.split).toBeNull();
+    expect(noteIdsOf(layout)).toHaveLength(2);
+    expect(paneNotesOf(layout)).toEqual(['b']);
+  });
+
+  it('keeps the pair while another tab is shown, and the chip restores the last pane', () => {
+    const layout = applyTo(
+      twoTabs(),
+      { type: 'toggleSplit' },
+      { type: 'openNoteInNewTab', noteId: 'c' }
+    );
+    expect(isSplitVisible(layout)).toBe(false);
+    expect(paneNotesOf(layout)).toEqual(['c']);
+    const back = reduceTabLayout(layout, { type: 'activateIndex', index: 0 });
+    expect(paneNotesOf(back)).toEqual(['b', 'a']);
+    expect(activeNoteId(back)).toBe('b');
+  });
+
+  it('re-pairs when split is toggled from a tab outside the pair', () => {
+    const layout = applyTo(
+      twoTabs(),
+      { type: 'toggleSplit' },
+      { type: 'openNoteInNewTab', noteId: 'c' },
+      { type: 'toggleSplit' }
+    );
+    expect(paneNotesOf(layout)).toEqual(['c', 'b']);
+    expect(
+      stripItems(layout).filter(item => item.kind === 'pair')
+    ).toHaveLength(1);
+  });
+
+  it('clamps the divider ratio', () => {
+    const split = applyTo(twoTabs(), { type: 'toggleSplit' });
+    expect(
+      reduceTabLayout(split, { type: 'setSplitRatio', ratio: 0.01 }).split
+        ?.ratio
+    ).toBe(MIN_SPLIT_RATIO);
+    expect(
+      reduceTabLayout(split, { type: 'setSplitRatio', ratio: 2 }).split?.ratio
+    ).toBe(MAX_SPLIT_RATIO);
+    expect(
+      reduceTabLayout(split, { type: 'setSplitRatio', ratio: Number.NaN }).split
+        ?.ratio
+    ).toBe(DEFAULT_SPLIT_RATIO);
+    const unsplit = twoTabs();
+    expect(
+      reduceTabLayout(unsplit, { type: 'setSplitRatio', ratio: 0.3 })
+    ).toBe(unsplit);
+  });
+
+  it('closing a pane falls back to its partner as a single tab', () => {
+    const split = applyTo(twoTabs(), { type: 'toggleSplit' });
+    const layout = reduceTabLayout(split, { type: 'closeActiveTab' });
+    expect(layout.split).toBeNull();
+    expect(paneNotesOf(layout)).toEqual(['a']);
+  });
+
+  it('a double click in a pane keeps the pane note and opens a new tab', () => {
+    const layout = applyTo(
+      twoTabs(),
+      { type: 'toggleSplit' },
+      ...doubleClick('c')
+    );
+    expect(noteIdsOf(layout)).toEqual(['b', 'a', 'c']);
+    expect(layout.split).not.toBeNull();
+    expect(paneNotesOf(layout)).toEqual(['c']);
+  });
+
+  it('numbers strip items with the pair counted once', () => {
+    const layout = applyTo(
+      twoTabs(),
+      { type: 'openNoteInNewTab', noteId: 'c' },
+      { type: 'activateIndex', index: 0 },
+      { type: 'toggleSplit' }
+    );
+    expect(stripItems(layout)).toHaveLength(2);
+    const [, last] = layout.tabs;
+    expect(stripIndexOfTab(layout, last.id)).toBe(0);
+    expect(stripIndexOfTab(layout, 'missing')).toBe(-1);
+  });
+});
+
+describe('splitRatioBounds', () => {
+  it('keeps both panes at least the minimum width', () => {
+    const wide = splitRatioBounds(1000, 320);
+    expect(wide.min).toBeCloseTo(0.32);
+    expect(wide.max).toBeCloseTo(0.68);
+    expect(splitRatioBounds(600, 320)).toEqual({ min: 0.5, max: 0.5 });
+    expect(splitRatioBounds(10000, 320)).toEqual({ min: 0.1, max: 0.9 });
+  });
+});
+
+describe('deleted notes', () => {
+  it('closes the tabs of deleted notes', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'removeNotes', noteIds: ['b'] }
+    );
+    expect(noteIdsOf(layout)).toEqual(['a']);
+    expect(activeNoteId(layout)).toBe('a');
+  });
+
+  it('a pair falls back to a single tab when one of its notes is deleted', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'toggleSplit' },
+      { type: 'removeNotes', noteIds: ['a'] }
+    );
+    expect(layout.split).toBeNull();
+    expect(noteIdsOf(layout)).toEqual(['b']);
+  });
+
+  it('keeps only notes that still exist, the loose note included', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'gone' },
+      { type: 'showHome' },
+      { type: 'openNote', noteId: 'also-gone' },
+      { type: 'keepNotes', noteIds: ['a'] }
+    );
+    expect(noteIdsOf(layout)).toEqual(['a']);
+    expect(layout.looseNoteId).toBeNull();
+  });
+
+  it('deleting the only open note leaves Home, never a loose copy', () => {
+    const tabbed = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'removeNotes', noteIds: ['a'] }
+    );
+    expect(tabbed.tabs).toHaveLength(0);
+    expect(activeNoteId(tabbed)).toBeNull();
+    const loose = run(
+      { type: 'openNote', noteId: 'a' },
+      { type: 'removeNotes', noteIds: ['a'] }
+    );
+    expect(activeNoteId(loose)).toBeNull();
+  });
+});
+
+describe('persistence', () => {
+  it('round-trips tabs, the active tab, the split pair and its ratio', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'toggleSplit' },
+      { type: 'setSplitRatio', ratio: 0.35 },
+      { type: 'openNoteInNewTab', noteId: 'c' }
+    );
+    const restored = parseTabLayout(serializeTabLayout(layout));
+    expect(restored.tabs).toEqual(layout.tabs);
+    expect(restored.activeTabId).toBe(layout.activeTabId);
+    expect(restored.split).toEqual(layout.split);
+    // New tabs get fresh ids after a restore.
+    const next = reduceTabLayout(restored, {
+      type: 'openNoteInNewTab',
+      noteId: 'd'
+    });
+    const ids = next.tabs.map(tab => tab.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('round-trips Home and the loose note', () => {
+    const home = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'showHome' }
+    );
+    const restoredHome = parseTabLayout(serializeTabLayout(home));
+    expect(restoredHome.activeTabId).toBeNull();
+    expect(activeNoteId(restoredHome)).toBeNull();
+    const loose = applyTo(home, { type: 'openNote', noteId: 'b' });
+    expect(activeNoteId(parseTabLayout(serializeTabLayout(loose)))).toBe('b');
+  });
+
+  it('falls back to no tabs on missing, malformed or foreign data', () => {
+    for (const raw of [
+      null,
+      '',
+      'not json',
+      '[]',
+      '{"version":3,"tabs":[{"id":"t","noteId":"a"}]}',
+      '{"version":2,"tabs":"nope"}',
+      '{"version":2,"tabs":[{"noteId":"a"}]}',
+      '{"version":2,"tabs":[{"id":"t","noteId":null}]}'
+    ]) {
+      expect(parseTabLayout(raw)).toEqual(createTabLayout());
+    }
+  });
+
+  it('drops empty tabs, duplicate ids and notes, a stale active tab and a broken split', () => {
+    const restored = parseTabLayout(
+      JSON.stringify({
+        version: 2,
+        tabs: [
+          { id: 'tab-1', noteId: 'a' },
+          { id: 'tab-1', noteId: 'b' },
+          { id: 'tab-2', noteId: 'a' },
+          { id: 'tab-3', noteId: 42 },
+          { id: 'tab-5', noteId: null },
+          { id: 'tab-4', noteId: 'c' }
+        ],
+        activeTabId: 'tab-9',
+        looseNoteId: 'a',
+        split: { primaryTabId: 'tab-1', secondaryTabId: 'tab-9', ratio: 0.5 },
+        recentTabIds: ['tab-4', 'nope', 7]
+      })
+    );
+    expect(restored.tabs).toEqual([
+      { id: 'tab-1', noteId: 'a' },
+      { id: 'tab-4', noteId: 'c' }
+    ]);
+    expect(restored.activeTabId).toBeNull();
+    // "a" already has a tab, so it is not restored as a loose copy too.
+    expect(restored.looseNoteId).toBeNull();
+    expect(restored.split).toBeNull();
+    expect(restored.recentTabIds).toEqual(['tab-4']);
+    expect(restored.nextTabNumber).toBe(5);
+  });
+
+  it('migrates version 1 layouts, dropping their empty Home tabs', () => {
+    const restored = parseTabLayout(
+      JSON.stringify({
+        version: 1,
+        tabs: [
+          { id: 'tab-1', noteId: 'a' },
+          { id: 'tab-2', noteId: null }
+        ],
+        activeTabId: 'tab-2',
+        split: { primaryTabId: 'tab-1', secondaryTabId: 'tab-2', ratio: 0.5 },
+        recentTabIds: ['tab-2', 'tab-1']
+      })
+    );
+    expect(restored.tabs).toEqual([{ id: 'tab-1', noteId: 'a' }]);
+    expect(restored.activeTabId).toBeNull();
+    expect(activeNoteId(restored)).toBeNull();
+    expect(restored.split).toBeNull();
+  });
+
+  it('clamps a restored ratio and puts the pair back next to each other', () => {
+    const restored = parseTabLayout(
+      JSON.stringify({
+        version: 2,
+        tabs: [
+          { id: 'tab-1', noteId: 'a' },
+          { id: 'tab-2', noteId: 'b' },
+          { id: 'tab-3', noteId: 'c' }
+        ],
+        activeTabId: 'tab-1',
+        looseNoteId: null,
+        split: { primaryTabId: 'tab-1', secondaryTabId: 'tab-3', ratio: 5 },
+        recentTabIds: []
+      })
+    );
+    expect(restored.tabs.map(tab => tab.id)).toEqual([
+      'tab-1',
+      'tab-3',
+      'tab-2'
+    ]);
+    expect(restored.split?.ratio).toBe(MAX_SPLIT_RATIO);
+    expect(restored.recentTabIds).toEqual(['tab-1']);
+  });
+
+  it('survives storage that throws', () => {
+    const throwing = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('quota');
+      }
+    };
+    expect(readTabLayout(throwing)).toEqual(createTabLayout());
+    expect(() => writeTabLayout(throwing, createTabLayout())).not.toThrow();
+    const memory = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => void memory.set(key, value)
+    };
+    const layout = run({ type: 'openNoteInNewTab', noteId: 'a' });
+    writeTabLayout(storage, layout);
+    expect(memory.has(TAB_LAYOUT_STORAGE_KEY)).toBe(true);
+    expect(readTabLayout(storage).tabs).toEqual(layout.tabs);
+  });
+});

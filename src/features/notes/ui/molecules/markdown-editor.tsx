@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ChangeEvent, Ref } from 'react';
 import { createPortal } from 'react-dom';
-import { EditorSelection } from '@codemirror/state';
+import { EditorSelection, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { IconName } from '@/shared/ui/atoms/icon';
 import {
@@ -352,12 +352,18 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     if (!view || value === syncedValueRef.current) {
       return;
     }
-    // External refresh (load, conflict reload, MCP edit): apply the minimal
-    // change so the caret stays put, without echoing it back as an edit.
+    // External refresh (conflict reload, MCP edit, "Reload notes"): replace
+    // only the changed span, so the selection maps through it (clamped to the
+    // new length) and the text above it, hence the scroll position, stays put.
+    // `externalSync` keeps it from being echoed back as an edit (no autosave)
+    // and it stays out of the undo history: Cmd+Z never reverts an agent edit.
     const change = documentReplacement(view.state.doc.toString(), value);
     syncedValueRef.current = value;
     if (change) {
-      view.dispatch({ changes: change, annotations: externalSync.of(true) });
+      view.dispatch({
+        changes: change,
+        annotations: [externalSync.of(true), Transaction.addToHistory.of(false)]
+      });
     }
   }, [value]);
 

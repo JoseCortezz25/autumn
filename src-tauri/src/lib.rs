@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod app_menu;
 mod app_state;
 #[cfg(test)]
 mod contract_tests;
@@ -19,7 +21,14 @@ fn status_response(status: StatusCode) -> Response<Vec<u8>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Replaces the default macOS menu, whose Cmd+W "Close Window" would
+    // swallow the close-tab shortcut (see `app_menu`).
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(app_menu::build)
+        .on_menu_event(app_menu::handle_event);
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(IMAGE_URI_SCHEME, |ctx, request, responder| {

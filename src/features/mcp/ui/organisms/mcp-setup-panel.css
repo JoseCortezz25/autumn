@@ -126,6 +126,13 @@
   line-height: 1.5;
 }
 
+.mcp-setup__lead {
+  margin: 2px 0 0;
+  color: var(--color-text);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
 .mcp-setup__agent {
   display: flex;
   flex-direction: column;

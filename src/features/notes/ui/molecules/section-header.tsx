@@ -29,7 +29,13 @@ export function SectionHeader({
   onToggle
 }: SectionHeaderProps) {
   return (
-    <div className="section-header">
+    <div
+      className={
+        isCollapsed
+          ? 'section-header section-header--collapsed'
+          : 'section-header'
+      }
+    >
       <button
         type="button"
         className="section-header__toggle"
@@ -37,6 +43,7 @@ export function SectionHeader({
         aria-label={toggleLabel}
         onClick={onToggle}
       >
+        <span className="section-header__title">{title}</span>
         <Icon
           name="chevronRight"
           size={12}
@@ -46,7 +53,6 @@ export function SectionHeader({
               : 'section-header__chevron section-header__chevron--open'
           }
         />
-        <span className="section-header__title">{title}</span>
         <span className="section-header__count">{countLabel}</span>
       </button>
       {addLabel && onAdd ? (

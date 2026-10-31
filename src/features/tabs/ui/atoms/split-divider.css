@@ -1,0 +1,38 @@
+/* A wide invisible hit area around a hairline. */
+.split-divider {
+  position: relative;
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.split-divider__line {
+  width: 1px;
+  height: 100%;
+  background: var(--color-border);
+  transition: background-color 140ms ease;
+}
+
+/* Hover, drag and keyboard focus only tint the hairline with a soft accent. */
+.split-divider:hover .split-divider__line,
+.split-divider:active .split-divider__line {
+  background: var(--color-accent-soft-border);
+}
+
+.split-divider:focus {
+  outline: none;
+}
+
+.split-divider:focus-visible .split-divider__line {
+  background: var(--color-accent-soft-border);
+  box-shadow: 0 0 0 1px var(--color-accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .split-divider__line {
+    transition: none;
+  }
+}

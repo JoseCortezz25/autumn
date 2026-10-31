@@ -8,7 +8,11 @@
 }
 
 .agent-picker__tab {
+  display: inline-flex;
   flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: 28px;
   padding: 0 12px;
   border: 0;
@@ -23,6 +27,11 @@
   transition:
     background-color 120ms ease,
     color 120ms ease;
+}
+
+.agent-picker__tab > svg {
+  flex: none;
+  color: var(--color-accent);
 }
 
 .agent-picker__tab:hover {

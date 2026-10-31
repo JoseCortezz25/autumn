@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react';
 import { isMacPlatform, matchShortcut } from './app-shortcuts';
 import type { ShortcutId } from './app-shortcuts';
 
-export type AppShortcutHandlers = Record<ShortcutId, () => void>;
+/** Each handler receives the pressed `KeyboardEvent.key` (`switchTab` reads the digit). */
+export type AppShortcutHandlers = Record<ShortcutId, (key: string) => void>;
 
 /**
  * Global shortcuts from `APP_SHORTCUTS`. The listener runs in the capture
@@ -27,7 +28,7 @@ export function useAppShortcuts(handlers: AppShortcutHandlers): void {
       }
       event.preventDefault();
       event.stopPropagation();
-      handlersRef.current[shortcutId]();
+      handlersRef.current[shortcutId](event.key);
     }
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () =>

@@ -1,7 +1,14 @@
 export const noteMessages = {
+  /** Toast after "Reload notes" (Cmd/Ctrl+R). */
+  reloadedNotice: 'Notes reloaded',
   sidebar: {
     searchLabel: 'Search notes',
     searchPlaceholder: 'Search',
+    clearSearch: 'Clear search',
+    /** Panel header magnifier: reveals or hides the filter input. */
+    toggleSearch: (shortcut: string) => `Search notes (${shortcut})`,
+    /** Hover tooltip of a note row (its last update). */
+    updatedTooltip: (timestamp: string) => `Updated ${timestamp}`,
     newNote: 'New note',
     newNoteWithShortcut: (shortcut: string) => `New note (${shortcut})`,
     newGroup: 'New group',

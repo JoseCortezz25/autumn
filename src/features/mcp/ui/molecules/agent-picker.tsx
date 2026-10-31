@@ -1,9 +1,13 @@
 import type { KeyboardEvent } from 'react';
+import { Icon } from '@/shared/ui/atoms/icon';
+import type { IconName } from '@/shared/ui/atoms/icon';
 import './agent-picker.css';
 
 export interface AgentPickerOption<TValue extends string> {
   value: TValue;
   label: string;
+  /** Optional leading icon (decorative). */
+  icon?: IconName;
 }
 
 export interface AgentPickerProps<TValue extends string> {
@@ -67,6 +71,7 @@ export function AgentPicker<TValue extends string>({
             className="agent-picker__tab"
             onClick={() => onChange(option.value)}
           >
+            {option.icon ? <Icon name={option.icon} size={13} /> : null}
             {option.label}
           </button>
         );

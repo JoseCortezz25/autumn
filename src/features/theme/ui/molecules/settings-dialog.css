@@ -136,7 +136,14 @@
   outline-offset: -2px;
 }
 
+/*
+ * The panel is the scroll container, and `position: relative` makes it the
+ * containing block of the visually hidden (absolute) labels inside it;
+ * otherwise they resolve against the <dialog>, and their static position
+ * deep in a long tab stretches the whole dialog's scroll area.
+ */
 .settings-dialog__panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 16px;

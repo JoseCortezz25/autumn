@@ -66,4 +66,57 @@ mod tests {
         assert!(detector.observe(4));
         assert!(!detector.observe(4));
     }
+
+    /// The watcher reports a commit made by another connection to the same
+    /// file (the MCP process in production) after the app connection served
+    /// its usual reads, and the app connection then reads the new content.
+    #[test]
+    fn watcher_reports_commits_from_another_connection() {
+        use crate::features::notes::adapters::sqlite::SqliteNoteRepository;
+        use crate::features::notes::domain::{MarkdownContent, NoteTitle};
+        use crate::features::notes::ports::{CreateNoteOutcome, NewNote, NoteRepository};
+        use crate::persistence::test_support::TempDbPath;
+        use rusqlite::{Connection, params};
+        use std::sync::mpsc;
+
+        let path = TempDbPath::new();
+        let database = Arc::new(Database::open(&path.0).expect("open"));
+        let repository = SqliteNoteRepository::new(database.clone());
+        let CreateNoteOutcome::Created(note) = repository
+            .create(NewNote {
+                title: NoteTitle::parse("Watched").expect("title"),
+                content: MarkdownContent::parse("before".into()).expect("content"),
+                group_id: None,
+                now: 1,
+            })
+            .expect("create")
+        else {
+            panic!("the note has no group, so it must be created");
+        };
+        repository.list().expect("list");
+        repository.get(&note.id).expect("get");
+
+        let (sender, receiver) = mpsc::channel();
+        spawn_change_watcher(database.clone(), move || {
+            let _ = sender.send(());
+        });
+        // Let the first poll establish the baseline.
+        thread::sleep(POLL_INTERVAL + Duration::from_millis(200));
+
+        let other = Connection::open(&path.0).expect("open other");
+        other
+            .execute(
+                "UPDATE notes SET content = 'after', version = version + 1 WHERE id = ?1",
+                params![note.id.as_str()],
+            )
+            .expect("external write");
+
+        assert!(
+            receiver.recv_timeout(POLL_INTERVAL * 3).is_ok(),
+            "the watcher must report the external commit"
+        );
+        let seen = repository.get(&note.id).expect("get").expect("note");
+        assert_eq!(seen.content, "after");
+        assert_eq!(seen.version, 2);
+    }
 }
