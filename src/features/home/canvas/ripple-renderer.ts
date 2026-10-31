@@ -26,11 +26,14 @@ import {
 } from '../model/ripple-palette';
 import type { Rgb, RipplePalette } from '../model/ripple-palette';
 
-/** ASCII cell pitch and glyph size (CSS px); one simulation cell each. */
-const CELL_WIDTH = 9;
-const CELL_HEIGHT = 15;
+/**
+ * ASCII cell pitch and glyph size (CSS px); one simulation cell each. The
+ * Home → New note tide uses the same grid so both read as one surface.
+ */
+export const CELL_WIDTH = 9;
+export const CELL_HEIGHT = 15;
 const CELL_ASPECT = CELL_HEIGHT / CELL_WIDTH;
-const FONT_SIZE = 12;
+export const FONT_SIZE = 12;
 const FALLBACK_COLOR: Rgb = { r: 128, g: 128, b: 128 };
 /** |height| below which a cell cannot reach the visible intensity. */
 const MIN_VISIBLE_HEIGHT =

@@ -1,4 +1,5 @@
 import type { AgentClient } from './model/agent-snippets';
+import type { AgentSetupPromptCopy } from './model/agent-setup-prompt';
 import type { ToolKind } from './model/tool-groups';
 
 interface AgentGuideCopy {
@@ -58,6 +59,68 @@ const agents: Record<AgentClient, AgentGuideCopy> = {
   }
 };
 
+const setupPrompt: AgentSetupPromptCopy = {
+  goal: 'Connect the notacion MCP server (local notes app) to the coding agent you are running in.',
+  identify: clientNames =>
+    `First, identify which of these clients you are running in: ${clientNames}. If you are none of them, say so and stop without changing anything.`,
+  rulesTitle: 'Rules:',
+  rules: [
+    'Preserve all existing configuration and every other MCP server. Only add or update the `notacion` entry.',
+    'Create the configuration file (and its folder) if it does not exist.',
+    'Keep the file valid JSON or TOML after your edit.',
+    'Never print, copy or change secrets (API keys, tokens, environment values) you find in the file.',
+    'Use the server command exactly as written below.'
+  ],
+  clientsTitle: 'Follow only the section for your client:',
+  verifyLabel: 'Verify:',
+  report:
+    'When you are done, report exactly what you changed (the command you ran, or the file and the entry you added or updated) and tell me how to verify it.',
+  clients: {
+    claudeCode: {
+      name: 'Claude Code',
+      action: () =>
+        'Run this command (user scope, so notacion works in every project). If it reports that notacion already exists, remove that entry with `claude mcp remove` (same name and scope) and run it again.',
+      verify:
+        'ask me to start a new Claude Code session and run `/mcp`; notacion should be listed as connected.'
+    },
+    claudeDesktop: {
+      name: 'Claude Desktop',
+      action: location =>
+        `Edit \`${location ?? ''}\` and merge this into it, keeping every other entry inside \`"mcpServers"\`:`,
+      verify:
+        'ask me to quit Claude Desktop completely and open it again; the notacion tools appear in the tools menu of a new chat.'
+    },
+    cursor: {
+      name: 'Cursor',
+      action: location =>
+        `Edit \`${location ?? ''}\` and merge this into it, keeping every other entry inside \`"mcpServers"\`:`,
+      verify:
+        'ask me to open Cursor Settings → MCP and check that notacion is enabled.'
+    },
+    vscode: {
+      name: 'VS Code (GitHub Copilot)',
+      action: location =>
+        `Edit \`${location ?? ''}\` in the workspace (or the user configuration from “MCP: Open User Configuration”) and merge this into it, keeping every other entry inside \`"servers"\`:`,
+      verify:
+        'ask me to open Copilot Chat in Agent mode, start the server if asked, and turn on the notacion tools in the tools picker.'
+    },
+    opencode: {
+      name: 'opencode',
+      action: location =>
+        `Edit \`${location ?? ''}\` and merge this into it, keeping every other entry inside \`"mcp"\` (keep an existing \`$schema\`):`,
+      verify:
+        'ask me to restart opencode; the notacion tools are offered automatically.'
+    },
+    codex: {
+      name: 'Codex (CLI or IDE extension)',
+      action: location =>
+        `Edit \`${location ?? ''}\` and add or replace this table, leaving every other table untouched:`,
+      verify:
+        'ask me to start a new Codex session and run `/mcp` to see the notacion tools.'
+    }
+  }
+};
+
 const toolKinds: Record<
   ToolKind,
   { title: string; badge: string; description: string }
@@ -111,7 +174,15 @@ export const mcpMessages = {
     stepsLabel: (agent: string) => `Steps for ${agent}`,
     snippetLabel: (agent: string) => `Configuration for ${agent}`,
     languages: { shell: 'Terminal', json: 'JSON', toml: 'TOML' },
-    agents
+    agents,
+    askAgent: {
+      label: 'Ask your agent',
+      description:
+        'Paste this prompt into any supported coding agent. It finds out which client it is running in and adds notacion to its configuration for you.',
+      caption: 'Prompt',
+      promptLabel: 'Setup prompt for your coding agent',
+      prompt: setupPrompt
+    }
   },
   tools: {
     title: 'Tools',
@@ -157,6 +228,7 @@ export const mcpMessages = {
     binaryPath: 'server path',
     databasePath: 'database path',
     snippet: 'configuration',
+    setupPrompt: 'setup prompt',
     prompt: 'prompt'
   }
 } as const;

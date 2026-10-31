@@ -16,7 +16,10 @@ const base: PaletteCommandState = {
   canToggleEditorMode: false,
   editorMode: 'live',
   themeMode: 'system',
-  newNoteGroupName: null
+  newNoteGroupName: null,
+  isSplitView: false,
+  canToggleSplit: false,
+  isLeavesOn: false
 };
 
 const idsOf = (commands: ReadonlyArray<{ id: string }>) =>
@@ -49,6 +52,8 @@ describe('buildPaletteCommands', () => {
       'newNote',
       'newGroup',
       'toggleSidebar',
+      'reloadNotes',
+      'toggleLeaves',
       'themeLight',
       'themeDark',
       'themeSystem'
@@ -121,6 +126,50 @@ describe('buildPaletteCommands', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.every(isPaletteCommandId)).toBe(true);
     expect(isPaletteCommandId('execute')).toBe(false);
+  });
+});
+
+describe('tab, split and reload commands', () => {
+  it('offers reload with Cmd+R and the split toggle only when it applies', () => {
+    const { actions } = buildPaletteCommands(base);
+    const byId = (id: string) => actions.find(command => command.id === id);
+    expect(byId(PALETTE_COMMAND_IDS.reloadNotes)?.shortcut).toBe('⌘R');
+    expect(byId(PALETTE_COMMAND_IDS.toggleSplit)).toBeUndefined();
+    expect(byId('newTab')).toBeUndefined();
+    const canSplit = buildPaletteCommands({ ...base, canToggleSplit: true });
+    expect(
+      canSplit.actions.find(
+        command => command.id === PALETTE_COMMAND_IDS.toggleSplit
+      )?.label
+    ).toBe('Split view');
+    const split = buildPaletteCommands({
+      ...base,
+      isSplitView: true,
+      canToggleSplit: true
+    });
+    expect(
+      split.actions.find(
+        command => command.id === PALETTE_COMMAND_IDS.toggleSplit
+      )?.label
+    ).toBe('Close split view');
+  });
+});
+
+describe('falling leaves command', () => {
+  it('turns the leaves on or off with Ctrl+L on every platform', () => {
+    const find = (state: PaletteCommandState) =>
+      buildPaletteCommands(state).actions.find(
+        command => command.id === PALETTE_COMMAND_IDS.toggleLeaves
+      );
+    expect(find(base)).toMatchObject({
+      label: 'Falling leaves: turn on',
+      shortcut: 'Ctrl+L',
+      icon: 'leaf'
+    });
+    expect(find({ ...base, isLeavesOn: true, isMac: false })).toMatchObject({
+      label: 'Falling leaves: turn off',
+      shortcut: 'Ctrl+L'
+    });
   });
 });
 

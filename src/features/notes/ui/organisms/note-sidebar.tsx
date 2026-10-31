@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { DragEvent, ReactNode, Ref } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { DragEvent, RefObject } from 'react';
 import type { NoteSummaryDto } from '../../api/note.contracts';
 import type { NoteListStatus } from '../../hooks/use-note-list';
 import {
@@ -13,6 +13,7 @@ import { formatNoteTimestamp } from '../../model/format-timestamp';
 import { noteMessages } from '../../messages';
 import { NOTE_DRAG_MIME, NoteListItem } from '../molecules/note-list-item';
 import { SectionHeader } from '../molecules/section-header';
+import { SidebarAction } from '../molecules/sidebar-action';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import { TextInput } from '@/shared/ui/atoms/text-input';
@@ -30,36 +31,38 @@ export interface NoteSidebarProps {
   isSearching: boolean;
   status: NoteListStatus;
   selectedNoteId: string | null;
-  searchInputRef?: Ref<HTMLInputElement>;
-  footer?: ReactNode;
-  /** Accessible name (and tooltip) of the collapse button. */
-  collapseLabel: string;
-  /** `aria-keyshortcuts` of the collapse button. */
-  collapseKeyShortcuts: string;
-  /** Accessible name (and tooltip) of the graph view button. */
-  graphLabel: string;
-  graphKeyShortcuts: string;
-  /** Accessible name (and tooltip) of the Home button. */
+  searchInputRef?: RefObject<HTMLInputElement | null>;
+  /**
+   * The filter input is revealed (⌘F). It also stays visible while a query is
+   * set; Escape on an empty query or leaving it empty hides it again.
+   */
+  isSearchOpen: boolean;
+  /** Tooltip of the header magnifier that reveals/hides the filter. */
+  searchToggleLabel: string;
+  /** `aria-keyshortcuts` of the magnifier (Cmd/Ctrl+F). */
+  searchKeyShortcuts: string;
+  /** Tooltip of the app name button (it goes Home). */
   homeLabel: string;
-  /** Accessible name of the app name button (it also goes Home). */
+  /** Accessible name of the app name button. */
   homeBrandLabel: string;
   homeKeyShortcuts: string;
-  /** Home is the current view (no open note, no graph). */
-  isHome: boolean;
   onGoHome: () => void;
-  /** Accessible name (and tooltip) of the header "New note" button. */
+  /** Tooltip of the "New note" row (with its shortcut). */
   newNoteLabel: string;
+  /** Formatted "New note" shortcut shown on hover (`⌘N`). */
+  newNoteShortcut: string;
+  newNoteKeyShortcuts: string;
   /**
    * A note to reveal once it is listed: its group is expanded and it is
    * scrolled into view (set after creating a note).
    */
   revealNoteId: string | null;
-  isGraphOpen: boolean;
-  onCollapse: () => void;
-  onToggleGraph: () => void;
+  onSearchOpenChange: (isOpen: boolean) => void;
   onQueryChange: (query: string) => void;
   onRetry: () => void;
   onSelectNote: (noteId: string) => void;
+  /** Double click or Cmd/Ctrl+click on a note: open it in its own tab. */
+  onOpenNoteInNewTab: (noteId: string) => void;
   /** Header "New note": the shell picks the group (the open note's). */
   onNewNote: () => void;
   /** New note in a specific group (`null`: ungrouped). */
@@ -85,24 +88,22 @@ export function NoteSidebar({
   status,
   selectedNoteId,
   searchInputRef,
-  footer,
-  collapseLabel,
-  collapseKeyShortcuts,
-  graphLabel,
-  graphKeyShortcuts,
+  isSearchOpen,
+  searchToggleLabel,
+  searchKeyShortcuts,
   homeLabel,
   homeBrandLabel,
   homeKeyShortcuts,
-  isHome,
   onGoHome,
   newNoteLabel,
+  newNoteShortcut,
+  newNoteKeyShortcuts,
   revealNoteId,
-  isGraphOpen,
-  onCollapse,
-  onToggleGraph,
+  onSearchOpenChange,
   onQueryChange,
   onRetry,
   onSelectNote,
+  onOpenNoteInNewTab,
   onNewNote,
   onCreateNote,
   onCreateGroup,
@@ -119,6 +120,10 @@ export function NoteSidebar({
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const revealedNoteIdRef = useRef<string | null>(null);
+  /** Where focus was before the filter took it (restored when it hides). */
+  const focusBeforeSearchRef = useRef<HTMLElement | null>(null);
+  const isSearchVisible = isSearchOpen || query !== '';
+  const searchId = useId();
   const now = Date.now();
   const orderedGroups = sortGroupsByPosition(groups);
   const revealNote = revealNoteId
@@ -165,6 +170,32 @@ export function NoteSidebar({
       }
       return next;
     });
+  }
+
+  function hideSearch() {
+    onSearchOpenChange(false);
+    const previous = focusBeforeSearchRef.current;
+    focusBeforeSearchRef.current = null;
+    if (previous?.isConnected) {
+      previous.focus({ preventScroll: true });
+    }
+  }
+
+  /** Header magnifier: reveal (focused) or hide (clearing the query). */
+  function toggleSearch() {
+    if (!isSearchVisible) {
+      onSearchOpenChange(true);
+      return;
+    }
+    if (query) {
+      onQueryChange('');
+    }
+    hideSearch();
+  }
+
+  function clearSearch() {
+    onQueryChange('');
+    searchInputRef?.current?.focus();
   }
 
   function noteMenuEntries(note: NoteSummaryDto): MenuEntry[] {
@@ -241,11 +272,14 @@ export function NoteSidebar({
         <NoteListItem
           noteId={note.id}
           title={note.title}
-          timestampLabel={formatNoteTimestamp(note.updatedAt, now)}
+          tooltip={messages.updatedTooltip(
+            formatNoteTimestamp(note.updatedAt, now)
+          )}
           isSelected={note.id === selectedNoteId}
           menuLabel={messages.noteActions(note.title)}
           menuEntries={noteMenuEntries(note)}
           onSelect={onSelectNote}
+          onSelectInNewTab={onOpenNoteInNewTab}
         />
       </li>
     );
@@ -360,71 +394,110 @@ export function NoteSidebar({
   return (
     <nav className="sidebar" aria-label={sharedMessages.appName}>
       <header className="sidebar__header">
-        <div className="sidebar__title">
-          <IconButton
-            icon="sidebar"
-            label={collapseLabel}
-            aria-keyshortcuts={collapseKeyShortcuts}
-            onClick={onCollapse}
-          />
-          <button
-            type="button"
-            className="sidebar__brand"
-            title={homeLabel}
-            aria-label={homeBrandLabel}
-            aria-keyshortcuts={homeKeyShortcuts}
-            onClick={onGoHome}
-          >
-            {sharedMessages.appName}
-          </button>
-        </div>
-        <div className="sidebar__actions">
-          <IconButton
-            icon="home"
-            label={homeLabel}
-            aria-current={isHome ? 'page' : undefined}
-            aria-keyshortcuts={homeKeyShortcuts}
-            className={isHome ? 'sidebar__action--active' : undefined}
-            onClick={onGoHome}
-          />
-          <IconButton
-            icon="graph"
-            label={graphLabel}
-            aria-pressed={isGraphOpen}
-            aria-keyshortcuts={graphKeyShortcuts}
-            className={isGraphOpen ? 'sidebar__graph--active' : undefined}
-            onClick={onToggleGraph}
-          />
-          <IconButton
-            icon="folderPlus"
-            label={messages.newGroup}
-            onClick={onCreateGroup}
-          />
-          <IconButton icon="plus" label={newNoteLabel} onClick={onNewNote} />
-        </div>
+        <button
+          type="button"
+          className="sidebar__brand"
+          title={homeLabel}
+          aria-label={homeBrandLabel}
+          aria-keyshortcuts={homeKeyShortcuts}
+          onClick={onGoHome}
+        >
+          {sharedMessages.appName}
+        </button>
+        <IconButton
+          icon="search"
+          label={searchToggleLabel}
+          aria-keyshortcuts={searchKeyShortcuts}
+          aria-expanded={isSearchVisible}
+          aria-controls={isSearchVisible ? searchId : undefined}
+          className={
+            isSearchVisible
+              ? 'sidebar__search-toggle sidebar__search-toggle--active'
+              : 'sidebar__search-toggle'
+          }
+          // Keeps focus in the filter, so its blur never hides it before
+          // this click toggles it.
+          onMouseDown={event => event.preventDefault()}
+          onClick={toggleSearch}
+        />
       </header>
-      <div className="sidebar__search">
-        <Icon name="search" size={14} className="sidebar__search-icon" />
-        <TextInput
-          ref={searchInputRef}
-          type="search"
-          value={query}
-          aria-label={messages.searchLabel}
-          placeholder={messages.searchPlaceholder}
-          className="sidebar__search-input"
-          onChange={event => onQueryChange(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Escape' && query) {
-              event.preventDefault();
-              onQueryChange('');
+      {isSearchVisible ? (
+        <div id={searchId} className="sidebar__search">
+          <Icon name="search" size={14} className="sidebar__search-icon" />
+          <TextInput
+            ref={searchInputRef}
+            type="search"
+            value={query}
+            aria-label={messages.searchLabel}
+            placeholder={messages.searchPlaceholder}
+            className={
+              query
+                ? 'sidebar__search-input sidebar__search-input--clearable'
+                : 'sidebar__search-input'
             }
-          }}
+            // Mounted only when someone opens the filter, so focus follows.
+            autoFocus
+            onFocus={event => {
+              if (
+                focusBeforeSearchRef.current === null &&
+                event.relatedTarget instanceof HTMLElement
+              ) {
+                focusBeforeSearchRef.current = event.relatedTarget;
+              }
+            }}
+            onBlur={event => {
+              // An empty filter left behind folds away; a query keeps it.
+              const isInsideSearch =
+                event.currentTarget.parentElement?.contains(
+                  event.relatedTarget as Node | null
+                );
+              if (!query && !isInsideSearch) {
+                focusBeforeSearchRef.current = null;
+                onSearchOpenChange(false);
+              }
+            }}
+            onChange={event => onQueryChange(event.target.value)}
+            onKeyDown={event => {
+              if (event.key !== 'Escape') {
+                return;
+              }
+              event.preventDefault();
+              if (query) {
+                onQueryChange('');
+              } else {
+                hideSearch();
+              }
+            }}
+          />
+          {query ? (
+            <IconButton
+              icon="close"
+              size="sm"
+              label={messages.clearSearch}
+              className="sidebar__search-clear"
+              onClick={clearSearch}
+            />
+          ) : null}
+        </div>
+      ) : null}
+      <div className="sidebar__actions">
+        <SidebarAction
+          icon="pencil"
+          label={messages.newNote}
+          tooltip={newNoteLabel}
+          shortcutHint={newNoteShortcut}
+          keyShortcuts={newNoteKeyShortcuts}
+          onClick={onNewNote}
+        />
+        <SidebarAction
+          icon="folderPlus"
+          label={messages.newGroup}
+          onClick={onCreateGroup}
         />
       </div>
       <div ref={contentRef} className="sidebar__content">
         {renderContent()}
       </div>
-      {footer ? <footer className="sidebar__footer">{footer}</footer> : null}
     </nav>
   );
 }

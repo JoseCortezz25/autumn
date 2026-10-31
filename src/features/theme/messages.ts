@@ -3,6 +3,9 @@ export const themeMessages = {
   light: 'Light',
   dark: 'Dark',
   system: 'System',
+  /** Tooltip and accessible name of the one-button theme switch. */
+  cycle: (current: string, next: string) =>
+    `Theme: ${current}. Switch to ${next}`,
   settings: {
     open: (shortcut: string) => `Settings (${shortcut})`,
     title: 'Settings',

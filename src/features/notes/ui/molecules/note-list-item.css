@@ -18,12 +18,15 @@
 }
 
 .note-item__main {
+  /* Double click opens a tab; it must not select the title. */
+  user-select: none;
+  -webkit-user-select: none;
   display: flex;
   flex: 1;
   align-items: baseline;
   gap: 8px;
   min-width: 0;
-  padding: 6px 4px 6px 26px;
+  padding: 6px 4px 6px 10px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -44,13 +47,6 @@
 
 .note-item--selected .note-item__title {
   font-weight: 550;
-}
-
-.note-item__meta {
-  flex: none;
-  color: var(--color-text-subtle);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
 }
 
 .note-item__menu {

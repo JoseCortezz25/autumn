@@ -18,6 +18,8 @@ export const sharedMessages = {
     showSidebar: (shortcut: string) => `Show sidebar (${shortcut})`,
     openGraph: (shortcut: string) => `Graph view (${shortcut})`,
     goHome: (shortcut: string) => `Home (${shortcut})`,
+    /** Accessible name of the always-visible icon rail. */
+    railLabel: 'App navigation',
     /** Accessible name of the app name in the sidebar (it goes Home). */
     goHomeBrand: (appName: string) => `${appName}, go to Home`
   },
@@ -36,7 +38,11 @@ export const sharedMessages = {
       toggleGraph: 'Graph view',
       goHome: 'Go to Home',
       commandPalette: 'Command palette',
-      openSettings: 'Settings'
+      openSettings: 'Settings',
+      reloadNotes: 'Reload notes',
+      closeTab: 'Close tab',
+      switchTab: 'Switch to tab 1–9',
+      toggleLeaves: 'Falling leaves on / off'
     }
   },
   errors: {

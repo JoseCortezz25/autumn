@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   APP_SHORTCUTS,
   SHORTCUT_IDS,
+  SHORTCUT_MODIFIERS,
   ariaKeyShortcuts,
   describeShortcuts,
   matchShortcut,
   shortcutKeyCaps,
-  shortcutLabel
+  shortcutLabel,
+  tabIndexOfKey
 } from './app-shortcuts';
 import type { ShortcutKeyEvent } from './app-shortcuts';
 import { FORMATTING_SHORTCUTS } from '@/features/notes/editor/formatting-shortcuts';
@@ -172,7 +174,10 @@ describe('shortcut labels', () => {
 
   it('never gives an app shortcut the same chord as a formatting one', () => {
     const appChords = APP_SHORTCUTS.flatMap(shortcut =>
-      shortcut.bindings.map(binding => `mod-${binding.key}`)
+      shortcut.bindings.map(
+        binding =>
+          `${binding.modifier === SHORTCUT_MODIFIERS.control ? 'ctrl' : 'mod'}-${binding.key}`
+      )
     );
     for (const shortcut of FORMATTING_SHORTCUTS) {
       expect(appChords).not.toContain(shortcut.key.toLowerCase());
@@ -180,9 +185,102 @@ describe('shortcut labels', () => {
   });
 });
 
+describe('tab and reload shortcuts', () => {
+  it('closes tabs and reloads with Cmd/Ctrl+W and R; Cmd/Ctrl+T is free', () => {
+    // Tabs only hold notes (double-click opens one), so there is no "new tab".
+    expect(matchShortcut(keyEvent('t', { metaKey: true }), MAC)).toBeNull();
+    expect(matchShortcut(keyEvent('t', { ctrlKey: true }), OTHER)).toBeNull();
+    expect(matchShortcut(keyEvent('w', { ctrlKey: true }), OTHER)).toBe(
+      SHORTCUT_IDS.closeTab
+    );
+    expect(matchShortcut(keyEvent('r', { metaKey: true }), MAC)).toBe(
+      SHORTCUT_IDS.reloadNotes
+    );
+    // Shift chords stay free.
+    expect(
+      matchShortcut(keyEvent('w', { metaKey: true, shiftKey: true }), MAC)
+    ).toBeNull();
+  });
+
+  it('switches tabs with Cmd/Ctrl+1…9 but leaves Cmd+Alt+digit to headings', () => {
+    for (let digit = 1; digit <= 9; digit += 1) {
+      expect(
+        matchShortcut(keyEvent(String(digit), { metaKey: true }), MAC)
+      ).toBe(SHORTCUT_IDS.switchTab);
+      expect(tabIndexOfKey(String(digit))).toBe(digit - 1);
+    }
+    expect(matchShortcut(keyEvent('0', { metaKey: true }), MAC)).toBeNull();
+    expect(tabIndexOfKey('0')).toBeNull();
+    expect(
+      matchShortcut(keyEvent('2', { metaKey: true, altKey: true }), MAC)
+    ).toBeNull();
+  });
+
+  it('describes the tab digits as one help row', () => {
+    const [app] = describeShortcuts(MAC);
+    expect(
+      app.entries.find(entry => entry.id === SHORTCUT_IDS.switchTab)?.keys
+    ).toEqual(['⌘1–9']);
+    expect(
+      app.entries.find(entry => entry.id === SHORTCUT_IDS.closeTab)?.keys
+    ).toEqual(['⌘W']);
+  });
+});
+
 describe('shortcutKeyCaps', () => {
   it('splits the primary binding into key caps per platform', () => {
     expect(shortcutKeyCaps(SHORTCUT_IDS.newNote, MAC)).toEqual(['⌘', 'N']);
     expect(shortcutKeyCaps(SHORTCUT_IDS.newNote, OTHER)).toEqual(['Ctrl', 'N']);
+  });
+});
+
+describe('falling leaves (physical Control on every OS)', () => {
+  it('matches Ctrl+L on macOS, Windows and Linux', () => {
+    expect(matchShortcut(keyEvent('l', { ctrlKey: true }), MAC)).toBe(
+      SHORTCUT_IDS.toggleLeaves
+    );
+    expect(matchShortcut(keyEvent('L', { ctrlKey: true }), MAC)).toBe(
+      SHORTCUT_IDS.toggleLeaves
+    );
+    expect(matchShortcut(keyEvent('l', { ctrlKey: true }), OTHER)).toBe(
+      SHORTCUT_IDS.toggleLeaves
+    );
+  });
+
+  it('never matches Cmd+L, Ctrl+Cmd+L, Shift or Alt variants', () => {
+    expect(matchShortcut(keyEvent('l', { metaKey: true }), MAC)).toBeNull();
+    expect(
+      matchShortcut(keyEvent('l', { metaKey: true, ctrlKey: true }), MAC)
+    ).toBeNull();
+    expect(
+      matchShortcut(keyEvent('l', { ctrlKey: true, shiftKey: true }), MAC)
+    ).toBeNull();
+    expect(
+      matchShortcut(keyEvent('l', { ctrlKey: true, altKey: true }), OTHER)
+    ).toBeNull();
+    expect(matchShortcut(keyEvent('l', { metaKey: true }), OTHER)).toBeNull();
+  });
+
+  it('keeps ⌘ for primary bindings on macOS (Ctrl+N is not New note)', () => {
+    expect(matchShortcut(keyEvent('n', { ctrlKey: true }), MAC)).toBeNull();
+  });
+
+  it('is labelled Ctrl+L everywhere', () => {
+    expect(shortcutLabel(SHORTCUT_IDS.toggleLeaves, MAC)).toBe('Ctrl+L');
+    expect(shortcutLabel(SHORTCUT_IDS.toggleLeaves, OTHER)).toBe('Ctrl+L');
+    expect(shortcutKeyCaps(SHORTCUT_IDS.toggleLeaves, MAC)).toEqual([
+      'Ctrl',
+      'L'
+    ]);
+    expect(ariaKeyShortcuts(SHORTCUT_IDS.toggleLeaves, MAC)).toBe('Control+L');
+    expect(ariaKeyShortcuts(SHORTCUT_IDS.toggleLeaves, OTHER)).toBe(
+      'Control+L'
+    );
+    for (const isMac of [MAC, OTHER]) {
+      const [app] = describeShortcuts(isMac);
+      expect(
+        app.entries.find(entry => entry.id === SHORTCUT_IDS.toggleLeaves)?.keys
+      ).toEqual(['Ctrl+L']);
+    }
   });
 });

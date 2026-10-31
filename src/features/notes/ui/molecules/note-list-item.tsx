@@ -8,21 +8,25 @@ export const NOTE_DRAG_MIME = 'application/x-notacion-note';
 export interface NoteListItemProps {
   noteId: string;
   title: string;
-  timestampLabel: string;
+  /** Hover tooltip (the note's last update); not shown inline. */
+  tooltip: string;
   isSelected: boolean;
   menuLabel: string;
   menuEntries: ReadonlyArray<MenuEntry>;
   onSelect: (noteId: string) => void;
+  /** Double click or Cmd/Ctrl+click: open the note in its own tab. */
+  onSelectInNewTab?: (noteId: string) => void;
 }
 
 export function NoteListItem({
   noteId,
   title,
-  timestampLabel,
+  tooltip,
   isSelected,
   menuLabel,
   menuEntries,
-  onSelect
+  onSelect,
+  onSelectInNewTab
 }: NoteListItemProps) {
   function handleDragStart(event: DragEvent<HTMLDivElement>) {
     event.dataTransfer.setData(NOTE_DRAG_MIME, noteId);
@@ -40,10 +44,17 @@ export function NoteListItem({
         type="button"
         className="note-item__main"
         aria-current={isSelected ? 'page' : undefined}
-        onClick={() => onSelect(noteId)}
+        title={tooltip}
+        onClick={event => {
+          if (onSelectInNewTab && (event.metaKey || event.ctrlKey)) {
+            onSelectInNewTab(noteId);
+          } else {
+            onSelect(noteId);
+          }
+        }}
+        onDoubleClick={() => onSelectInNewTab?.(noteId)}
       >
         <span className="note-item__title">{title}</span>
-        <span className="note-item__meta">{timestampLabel}</span>
       </button>
       <MenuPopover
         triggerLabel={menuLabel}

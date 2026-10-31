@@ -1,0 +1,54 @@
+/*
+ * The window's top row. Same background as the app (seamless). On macOS the
+ * native title bar is an overlay: its traffic lights sit in the reserved gap
+ * on the left, vertically centred by `trafficLightPosition` in
+ * `tauri.conf.json` (keep `--title-bar-height` in sync with it). In fullscreen
+ * the lights hide and the gap simply stays empty.
+ */
+.title-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: var(--title-bar-height);
+  padding: 0 10px 0 12px;
+  background: var(--color-bg);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.title-bar--overlay {
+  padding-left: 0;
+}
+
+.title-bar__traffic-lights {
+  flex: none;
+  width: var(--traffic-lights-width);
+  height: 100%;
+}
+
+.title-bar__spacer {
+  flex: 1;
+  height: 100%;
+}
+
+.title-bar .title-bar__panel-toggle[aria-expanded='true']:not(:hover) {
+  background: transparent;
+  color: var(--color-text-muted);
+}
+
+.title-bar__split {
+  margin-left: 4px;
+}
+
+.title-bar .title-bar__split--active {
+  background: var(--color-selected);
+  color: var(--color-text);
+}
+
+.title-bar .title-bar__split[aria-disabled='true'] {
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: default;
+  opacity: 0.4;
+}

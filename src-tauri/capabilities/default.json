@@ -1,12 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window: app data commands, event listening, destroying the window after pending edits are flushed on close, opening external links, exporting notes (the folder picker runs in Rust; no dialog or fs permission is granted to the webview), and reading the AI / MCP setup (sidecar location and embedded tool manifest; the app never spawns the sidecar, so no shell permission is granted).",
+  "description": "Capability for the main window: app data commands, event listening, destroying the window after pending edits are flushed on close, dragging and zooming the window from the custom title bar on macOS (start dragging + toggle maximize on double click, used by Tauri's data-tauri-drag-region handler; no other window control is granted), opening external links, exporting notes (the folder picker runs in Rust; no dialog or fs permission is granted to the webview), and reading the AI / MCP setup (sidecar location and embedded tool manifest; the app never spawns the sidecar, so no shell permission is granted).",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-destroy",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
     "opener:allow-open-url",
     "opener:allow-default-urls",
     "allow-list-notes",

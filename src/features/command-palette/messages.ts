@@ -25,7 +25,12 @@ export const commandPaletteMessages = {
     themeLight: 'Light theme',
     themeDark: 'Dark theme',
     themeSystem: 'System theme',
-    exportNote: 'Export note as Markdown…'
+    exportNote: 'Export note as Markdown…',
+    reloadNotes: 'Reload notes',
+    splitView: 'Split view',
+    closeSplit: 'Close split view',
+    leavesOn: 'Falling leaves: turn on',
+    leavesOff: 'Falling leaves: turn off'
   },
   /** Extra words the query may match, per command. */
   keywords: {
@@ -37,6 +42,9 @@ export const commandPaletteMessages = {
     sidebar: ['panel', 'toggle'],
     editorMode: ['raw', 'live', 'markdown', 'mode', 'toggle'],
     theme: ['appearance', 'mode', 'color'],
-    exportNote: ['download', 'md', 'save']
+    exportNote: ['download', 'md', 'save'],
+    reloadNotes: ['refresh', 'sync', 'update'],
+    splitView: ['pane', 'side by side', 'columns', 'tab group'],
+    leaves: ['autumn', 'ambient', 'animation', 'ascii', 'falling', 'fall']
   }
 } as const;

@@ -25,10 +25,26 @@ export const SHORTCUT_IDS = {
   toggleGraph: 'toggleGraph',
   goHome: 'goHome',
   commandPalette: 'commandPalette',
-  openSettings: 'openSettings'
+  openSettings: 'openSettings',
+  reloadNotes: 'reloadNotes',
+  closeTab: 'closeTab',
+  switchTab: 'switchTab',
+  toggleLeaves: 'toggleLeaves'
 } as const;
 
 export type ShortcutId = (typeof SHORTCUT_IDS)[keyof typeof SHORTCUT_IDS];
+
+/**
+ * Which modifier a binding needs: `primary` is ⌘ on macOS and Ctrl elsewhere;
+ * `control` is the physical Control key on every OS (also on macOS).
+ */
+export const SHORTCUT_MODIFIERS = {
+  primary: 'primary',
+  control: 'control'
+} as const;
+
+export type ShortcutModifier =
+  (typeof SHORTCUT_MODIFIERS)[keyof typeof SHORTCUT_MODIFIERS];
 
 export interface ShortcutBinding {
   /** Lower-case `KeyboardEvent.key` produced together with Cmd/Ctrl. */
@@ -42,12 +58,34 @@ export interface ShortcutBinding {
    * Option+º), so a held Alt key must not block the match.
    */
   allowsAlt?: boolean;
+  /** Defaults to `primary`. */
+  modifier?: ShortcutModifier;
 }
 
 export interface ShortcutDefinition {
   id: ShortcutId;
   /** First binding is the primary one (tooltips); the rest are alternatives. */
   bindings: ReadonlyArray<ShortcutBinding>;
+  /**
+   * One help row for a range of bindings (`1–9`) instead of listing each
+   * binding in Settings → Shortcuts.
+   */
+  helpDisplayKey?: string;
+}
+
+/** `⌘1`…`⌘9` select the first nine tabs (`KeyboardEvent.key` is the digit). */
+const TAB_DIGIT_BINDINGS: ReadonlyArray<ShortcutBinding> = Array.from(
+  { length: 9 },
+  (_, index) => {
+    const digit = String(index + 1);
+    return { key: digit, displayKey: digit, ariaKey: digit };
+  }
+);
+
+/** Tab index (0-based) a `switchTab` keydown selects, or `null`. */
+export function tabIndexOfKey(key: string): number | null {
+  const index = TAB_DIGIT_BINDINGS.findIndex(binding => binding.key === key);
+  return index >= 0 ? index : null;
 }
 
 export const APP_SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
@@ -94,6 +132,36 @@ export const APP_SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
   {
     id: SHORTCUT_IDS.openSettings,
     bindings: [{ key: ',', displayKey: ',', ariaKey: 'Comma' }]
+  },
+  {
+    id: SHORTCUT_IDS.reloadNotes,
+    // Cmd/Ctrl+R would reload the webview; the capture listener prevents it.
+    bindings: [{ key: 'r', displayKey: 'R', ariaKey: 'R' }]
+  },
+  {
+    id: SHORTCUT_IDS.closeTab,
+    // The macOS menu drops its Cmd+W "Close Window" key equivalent so the
+    // webview receives it (`src-tauri/src/app_menu.rs`). With no active tab
+    // it does nothing: it never closes the window.
+    bindings: [{ key: 'w', displayKey: 'W', ariaKey: 'W' }]
+  },
+  {
+    id: SHORTCUT_IDS.switchTab,
+    bindings: TAB_DIGIT_BINDINGS,
+    helpDisplayKey: '1–9'
+  },
+  {
+    id: SHORTCUT_IDS.toggleLeaves,
+    // Physical Control on every OS. On macOS CodeMirror binds Ctrl-L to
+    // `selectLine`; the capture listener stops the event before it.
+    bindings: [
+      {
+        key: 'l',
+        displayKey: 'L',
+        ariaKey: 'L',
+        modifier: SHORTCUT_MODIFIERS.control
+      }
+    ]
   }
 ];
 
@@ -119,15 +187,31 @@ export function modifierLabel(isMac: boolean): string {
   return isMac ? '⌘' : 'Ctrl+';
 }
 
+/** The binding's modifier as shown to people (`⌘`, `Ctrl+`). */
+function bindingModifierLabel(
+  binding: ShortcutBinding,
+  isMac: boolean
+): string {
+  return binding.modifier === SHORTCUT_MODIFIERS.control
+    ? 'Ctrl+'
+    : modifierLabel(isMac);
+}
+
+/** Whether the binding's modifier is Control on this platform. */
+function usesControl(binding: ShortcutBinding, isMac: boolean): boolean {
+  return binding.modifier === SHORTCUT_MODIFIERS.control || !isMac;
+}
+
 function matchesBinding(
   event: ShortcutKeyEvent,
   binding: ShortcutBinding,
   isMac: boolean
 ): boolean {
-  const hasPrimary = isMac ? event.metaKey : event.ctrlKey;
-  // On macOS a held Control means a different chord (e.g. Ctrl+Cmd+…).
-  const hasForeignModifier = isMac ? event.ctrlKey : event.metaKey;
-  if (!hasPrimary || hasForeignModifier || event.shiftKey) {
+  const isControl = usesControl(binding, isMac);
+  const hasModifier = isControl ? event.ctrlKey : event.metaKey;
+  // A held foreign modifier means a different chord (e.g. Ctrl+Cmd+…).
+  const hasForeignModifier = isControl ? event.metaKey : event.ctrlKey;
+  if (!hasModifier || hasForeignModifier || event.shiftKey) {
     return false;
   }
   if (event.altKey && !binding.allowsAlt) {
@@ -163,14 +247,17 @@ export function formatBinding(
   binding: ShortcutBinding,
   isMac: boolean
 ): string {
-  return `${modifierLabel(isMac)}${binding.displayKey}`;
+  return `${bindingModifierLabel(binding, isMac)}${binding.displayKey}`;
 }
 
 /** Primary binding as separate key caps (`['⌘', 'N']`, `['Ctrl', 'N']`). */
 export function shortcutKeyCaps(id: ShortcutId, isMac: boolean): string[] {
   const [primary] = definitionOf(id).bindings;
   return primary
-    ? [modifierLabel(isMac).replace(/\+$/, ''), primary.displayKey]
+    ? [
+        bindingModifierLabel(primary, isMac).replace(/\+$/, ''),
+        primary.displayKey
+      ]
     : [];
 }
 
@@ -182,9 +269,11 @@ export function shortcutLabel(id: ShortcutId, isMac: boolean): string {
 
 /** Every binding as an `aria-keyshortcuts` value (`Meta+B Meta+Backslash`). */
 export function ariaKeyShortcuts(id: ShortcutId, isMac: boolean): string {
-  const modifier = isMac ? 'Meta' : 'Control';
   return definitionOf(id)
-    .bindings.map(binding => `${modifier}+${binding.ariaKey}`)
+    .bindings.map(
+      binding =>
+        `${usesControl(binding, isMac) ? 'Control' : 'Meta'}+${binding.ariaKey}`
+    )
     .join(' ');
 }
 
@@ -211,7 +300,9 @@ export function describeShortcuts(isMac: boolean): ShortcutHelpGroup[] {
       entries: APP_SHORTCUTS.map(shortcut => ({
         id: shortcut.id,
         label: sharedMessages.shortcuts.actions[shortcut.id],
-        keys: shortcut.bindings.map(binding => formatBinding(binding, isMac))
+        keys: shortcut.helpDisplayKey
+          ? [`${modifierLabel(isMac)}${shortcut.helpDisplayKey}`]
+          : shortcut.bindings.map(binding => formatBinding(binding, isMac))
       }))
     },
     {

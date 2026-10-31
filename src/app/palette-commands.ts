@@ -29,7 +29,10 @@ export const PALETTE_COMMAND_IDS = {
   themeLight: 'themeLight',
   themeDark: 'themeDark',
   themeSystem: 'themeSystem',
-  exportNote: 'exportNote'
+  exportNote: 'exportNote',
+  reloadNotes: 'reloadNotes',
+  toggleSplit: 'toggleSplit',
+  toggleLeaves: 'toggleLeaves'
 } as const;
 
 export type PaletteCommandId =
@@ -65,6 +68,12 @@ export interface PaletteCommandState {
   themeMode: ThemeMode;
   /** Group a "New note" (Cmd+N) lands in, when it is not Ungrouped. */
   newNoteGroupName: string | null;
+  /** The main area shows a split pair (the toggle offers to close it). */
+  isSplitView: boolean;
+  /** The split toggle applies (two open notes, or a split to close). */
+  canToggleSplit: boolean;
+  /** The falling-leaves ambience is on. */
+  isLeavesOn: boolean;
 }
 
 export function buildPaletteCommands(
@@ -168,6 +177,18 @@ export function buildPaletteCommands(
     keywords: keywords.theme
   }));
 
+  // Tabs only hold notes: the split toggle shows only when it can apply.
+  const splitCommand: PaletteCommand[] = state.canToggleSplit
+    ? [
+        {
+          id: PALETTE_COMMAND_IDS.toggleSplit,
+          label: state.isSplitView ? labels.closeSplit : labels.splitView,
+          icon: state.isSplitView ? 'unsplit' : 'splitView',
+          keywords: keywords.splitView
+        }
+      ]
+    : [];
+
   const exportCommand: PaletteCommand[] = state.hasOpenNote
     ? [
         {
@@ -194,7 +215,22 @@ export function buildPaletteCommands(
       shortcut: shortcut(SHORTCUT_IDS.toggleSidebar),
       keywords: keywords.sidebar
     },
+    ...splitCommand,
+    {
+      id: PALETTE_COMMAND_IDS.reloadNotes,
+      label: labels.reloadNotes,
+      icon: 'refresh',
+      shortcut: shortcut(SHORTCUT_IDS.reloadNotes),
+      keywords: keywords.reloadNotes
+    },
     ...editorModeCommand,
+    {
+      id: PALETTE_COMMAND_IDS.toggleLeaves,
+      label: state.isLeavesOn ? labels.leavesOff : labels.leavesOn,
+      icon: 'leaf',
+      shortcut: shortcut(SHORTCUT_IDS.toggleLeaves),
+      keywords: keywords.leaves
+    },
     ...themeCommands,
     ...exportCommand
   ];

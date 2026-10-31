@@ -1,7 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useNoteList } from '@/features/notes/hooks/use-note-list';
 import { useNoteCatalog } from '@/features/notes/hooks/use-note-catalog';
-import { useNotesChanged } from '@/features/notes/hooks/use-notes-changed';
+import {
+  requestNotesReload,
+  useNotesChanged
+} from '@/features/notes/hooks/use-notes-changed';
 import { useWikilinkNavigation } from '@/features/notes/hooks/use-wikilink-navigation';
 import { GraphViewLoader } from '@/features/graph/ui/organisms/graph-view-loader';
 import { GRAPH_SCOPES } from '@/features/graph/model/graph-scope';
@@ -12,6 +16,10 @@ import { HomeView } from '@/features/home/ui/organisms/home-view';
 import { HomeHero } from '@/features/home/ui/molecules/home-hero';
 import { homeMessages } from '@/features/home/messages';
 import { formatToday } from '@/features/home/model/format-today';
+import { TideTransition } from '@/features/home/ui/organisms/tide-transition';
+import { useTideTransition } from '@/features/home/hooks/use-tide-transition';
+import { FallingLeavesOverlay } from '@/features/ambient/ui/organisms/falling-leaves-overlay';
+import type { NoteSummaryDto } from '@/features/notes/api/note.contracts';
 import { McpSetupPanel } from '@/features/mcp/ui/organisms/mcp-setup-panel';
 import { NoteStatsPanel } from '@/features/stats/ui/organisms/note-stats-panel';
 import {
@@ -25,7 +33,6 @@ import { GroupNameDialog } from '@/features/groups/ui/organisms/group-name-dialo
 import { groupMessages } from '@/features/groups/messages';
 import { useImageUpload } from '@/features/images/hooks/use-image-upload';
 import { resolveEditorMode } from '@/features/notes/model/note-composition';
-import { ThemeToggle } from '@/features/theme/ui/molecules/theme-toggle';
 import { SettingsDialog } from '@/features/theme/ui/molecules/settings-dialog';
 import type { ThemeControl } from '@/features/theme/hooks/use-theme';
 import type { EditorModeSettingControl } from '@/features/theme/hooks/use-editor-mode-setting';
@@ -42,6 +49,29 @@ import { getSharedErrorMessage, sharedMessages } from '@/shared/i18n/messages';
 import { resolveNewNoteGroupId } from '@/features/notes/model/note-sections';
 import { formatNoteTimestamp } from '@/features/notes/model/format-timestamp';
 import { CommandPaletteDialog } from '@/features/command-palette/ui/organisms/command-palette-dialog';
+import { useTabLayout } from '@/features/tabs/hooks/use-tab-layout';
+import {
+  DEFAULT_SPLIT_RATIO,
+  activeNoteId,
+  canSplit,
+  isSplitVisible,
+  stripItems,
+  visiblePanes
+} from '@/features/tabs/model/tab-layout';
+import type { Tab, ViewPane } from '@/features/tabs/model/tab-layout';
+import {
+  TabStrip,
+  panelElementId,
+  tabElementId
+} from '@/features/tabs/ui/molecules/tab-strip';
+import type {
+  TabStripEntry,
+  TabStripTab
+} from '@/features/tabs/ui/molecules/tab-strip';
+import { SplitDivider } from '@/features/tabs/ui/atoms/split-divider';
+import { tabMessages } from '@/features/tabs/messages';
+import { AppRail } from './ui/organisms/app-rail';
+import { AppTitleBar } from './ui/organisms/app-title-bar';
 import { useAppShortcuts } from './use-app-shortcuts';
 import {
   SHORTCUT_IDS,
@@ -50,7 +80,8 @@ import {
   isMacPlatform,
   modifierLabel as formatModifier,
   shortcutKeyCaps,
-  shortcutLabel
+  shortcutLabel,
+  tabIndexOfKey
 } from './app-shortcuts';
 import { useFlushPendingEdits } from './use-flush-pending-edits';
 import {
@@ -65,6 +96,11 @@ import { usePreventFileNavigation } from './use-prevent-file-navigation';
 import './app-shell.css';
 
 type MainView = { kind: 'editor' } | { kind: 'graph'; scope: GraphScope };
+
+/** Narrowest a split pane may get while dragging the divider. */
+const MIN_PANE_WIDTH = 320;
+/** How long the "Notes reloaded" notice stays up. */
+const INFO_NOTICE_MS = 2400;
 
 type GroupDialogState =
   { mode: 'create' } | { mode: 'rename'; groupId: string; name: string };
@@ -89,16 +125,30 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   const noteCatalog = useNoteCatalog();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sidebar = useSidebarCollapse();
+  const panelId = useId();
+  /** The sidebar filter input is revealed (⌘F). */
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   usePreventFileNavigation();
   useFlushPendingEdits();
 
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const tabs = useTabLayout();
+  const { layout } = tabs;
+  const tabsId = useId();
+  /** Note of the focused tab or pane: the sidebar highlights it, commands act on it. */
+  const selectedNoteId = activeNoteId(layout);
+  /** Notes on screen, left to right (empty: Home). */
+  const panes = visiblePanes(layout);
+  const isSplitShown = isSplitVisible(layout);
+  const isSplitPossible = canSplit(layout);
   const [createdNoteId, setCreatedNoteId] = useState<string | null>(null);
   /** Last note created from the sidebar/shortcut: the sidebar reveals it. */
   const [revealNoteId, setRevealNoteId] = useState<string | null>(null);
-  /** Mode chosen with the toggle; every note opens in live preview. */
-  const [requestedMode, setRequestedMode] =
-    useState<EditorMode>(DEFAULT_EDITOR_MODE);
+  /** Raw/Live chosen per open note; a note opened anew starts in live preview. */
+  const [requestedModes, setRequestedModes] = useState<
+    Readonly<Record<string, EditorMode>>
+  >({});
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const infoTimerRef = useRef<number | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
@@ -114,6 +164,9 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   const [mainView, setMainView] = useState<MainView>({ kind: 'editor' });
   /** Bumped whenever notes or groups may have changed (graph, home stats). */
   const [notesRevision, setNotesRevision] = useState(0);
+  /** Falling ASCII leaves (Ctrl+L); not persisted across restarts. */
+  const [isLeavesOn, setIsLeavesOn] = useState(false);
+  const tide = useTideTransition();
 
   const isMac = isMacPlatform();
   const modifierLabel = formatModifier(isMac);
@@ -127,9 +180,70 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   const isHome = !isGraphOpen && selectedNoteId === null;
   const isLiveOnly =
     editorModeSetting.setting === EDITOR_MODE_SETTINGS.liveOnly;
-  const isFreshNote =
-    selectedNoteId !== null && createdNoteId === selectedNoteId;
-  const selectedMode = resolveEditorMode({ isLiveOnly, requestedMode });
+
+  function modeOf(noteId: string | null): EditorMode {
+    return resolveEditorMode({
+      isLiveOnly,
+      requestedMode:
+        (noteId ? requestedModes[noteId] : undefined) ?? DEFAULT_EDITOR_MODE
+    });
+  }
+
+  const selectedMode = modeOf(selectedNoteId);
+
+  function setNoteMode(noteId: string, mode: EditorMode) {
+    setRequestedModes(current => ({ ...current, [noteId]: mode }));
+  }
+
+  /** A note opened anew (not already in a tab or on screen) starts in live preview. */
+  function resetNoteModeUnlessOpen(noteId: string) {
+    if (
+      layout.looseNoteId === noteId ||
+      layout.tabs.some(tab => tab.noteId === noteId)
+    ) {
+      return;
+    }
+    setRequestedModes(current => {
+      if (!(noteId in current)) {
+        return current;
+      }
+      const next = { ...current };
+      delete next[noteId];
+      return next;
+    });
+  }
+
+  function showInfo(message: string) {
+    if (infoTimerRef.current !== null) {
+      window.clearTimeout(infoTimerRef.current);
+    }
+    setInfoMessage(message);
+    infoTimerRef.current = window.setTimeout(() => {
+      infoTimerRef.current = null;
+      setInfoMessage(null);
+    }, INFO_NOTICE_MS);
+  }
+
+  useEffect(
+    () => () => {
+      if (infoTimerRef.current !== null) {
+        window.clearTimeout(infoTimerRef.current);
+      }
+    },
+    []
+  );
+
+  // Tabs restored from a previous session (or left open while another
+  // process deleted notes) close once the full note list shows they are gone.
+  const { dispatch: dispatchTabs } = tabs;
+  useEffect(() => {
+    if (noteList.status === 'ready' && !noteList.isSearching) {
+      dispatchTabs({
+        type: 'keepNotes',
+        noteIds: noteList.notes.map(note => note.id)
+      });
+    }
+  }, [noteList.notes, noteList.status, noteList.isSearching, dispatchTabs]);
 
   function bumpNotesRevision() {
     setNotesRevision(revision => revision + 1);
@@ -149,7 +263,42 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   function goHome() {
     setMainView({ kind: 'editor' });
     setCreatedNoteId(null);
-    setSelectedNoteId(null);
+    tabs.dispatch({ type: 'showHome' });
+  }
+
+  /**
+   * Re-fetches the note list, groups, titles, backlinks, the graph and every
+   * open note (unsaved local edits are kept), then confirms it.
+   */
+  function reloadNotes() {
+    requestNotesReload();
+    if (noteList.isSearching) {
+      void noteCatalog.reload();
+    }
+    showInfo(noteMessages.reloadedNotice);
+  }
+
+  /** Pairs the shown note with the last used tab, or closes the split. */
+  function toggleSplit() {
+    if (!isSplitPossible) {
+      return;
+    }
+    setMainView({ kind: 'editor' });
+    tabs.dispatch({ type: 'toggleSplit' });
+  }
+
+  function focusPane(tabId: string) {
+    if (tabId !== layout.activeTabId) {
+      tabs.dispatch({ type: 'activateTab', tabId });
+    }
+  }
+
+  function handleQueryChange(query: string) {
+    // Tab titles of notes outside the search results come from the catalog.
+    if (query.trim() && !noteList.isSearching) {
+      void noteCatalog.reload();
+    }
+    noteList.setQuery(query);
   }
 
   function openPalette() {
@@ -170,7 +319,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
 
   function toggleSelectedEditorMode() {
     if (selectedNoteId && !isLiveOnly) {
-      setRequestedMode(toggleEditorMode(selectedMode));
+      setNoteMode(selectedNoteId, toggleEditorMode(selectedMode));
     }
   }
 
@@ -179,17 +328,35 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     setGroupDialog({ mode: 'create' });
   }
 
+  /**
+   * Single click: shows a note without creating a tab (it replaces the focused
+   * tab's note, or focuses the tab that already shows it).
+   */
   function openNote(noteId: string) {
     setMainView({ kind: 'editor' });
     handleSelectNote(noteId);
   }
 
+  /**
+   * Double click (or Cmd/Ctrl+click): the note gets its own tab. Its pane is
+   * keyed by note id, so promoting the note that the first click already
+   * showed never remounts its workspace.
+   */
+  function openNoteInNewTab(noteId: string) {
+    setMainView({ kind: 'editor' });
+    if (noteId !== selectedNoteId) {
+      setCreatedNoteId(null);
+    }
+    resetNoteModeUnlessOpen(noteId);
+    tabs.dispatch({ type: 'openNoteInNewTab', noteId });
+  }
+
   async function handleCreateNoteTitled(title: string) {
     try {
       const note = await noteList.create({ title });
-      setRequestedMode(DEFAULT_EDITOR_MODE);
+      resetNoteModeUnlessOpen(note.id);
       setCreatedNoteId(null);
-      setSelectedNoteId(note.id);
+      tabs.dispatch({ type: 'openNote', noteId: note.id });
       setMainView({ kind: 'editor' });
       bumpNotesRevision();
       if (noteList.isSearching) {
@@ -214,20 +381,54 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
 
   useNotesChanged(refreshAll);
 
+  /** Opens a just-created note with its title focused. */
+  function openCreatedNote(note: NoteSummaryDto) {
+    resetNoteModeUnlessOpen(note.id);
+    setCreatedNoteId(note.id);
+    setRevealNoteId(note.id);
+    tabs.dispatch({ type: 'openNote', noteId: note.id });
+    setMainView({ kind: 'editor' });
+    bumpNotesRevision();
+    if (noteList.isSearching) {
+      noteList.setQuery('');
+    }
+  }
+
+  // The tide reveals the note later than the click: use the latest state.
+  const openCreatedNoteRef = useRef(openCreatedNote);
+  useEffect(() => {
+    openCreatedNoteRef.current = openCreatedNote;
+  });
+
   async function handleCreateNote(groupId: string | null) {
     try {
       const note = await noteList.create(groupId ? { groupId } : {});
-      setRequestedMode(DEFAULT_EDITOR_MODE);
-      setCreatedNoteId(note.id);
-      setRevealNoteId(note.id);
-      setSelectedNoteId(note.id);
-      setMainView({ kind: 'editor' });
-      bumpNotesRevision();
-      if (noteList.isSearching) {
-        noteList.setQuery('');
-      }
+      openCreatedNote(note);
     } catch (error: unknown) {
       setErrorMessage(userFacingError(error));
+    }
+  }
+
+  /**
+   * Home's central "New note": the note is created while the tide rises and
+   * swaps in once the area is covered (the tide never adds waiting).
+   */
+  async function handleHomeNewNote() {
+    if (tide.run !== null) {
+      return;
+    }
+    const groupId = resolveNewNoteGroupId(
+      selectedNoteId,
+      noteList.notes,
+      groupList.groups
+    );
+    const runId = tide.start();
+    try {
+      const note = await noteList.create(groupId ? { groupId } : {});
+      tide.settle(runId, () => openCreatedNoteRef.current(note));
+    } catch (error: unknown) {
+      const message = userFacingError(error);
+      tide.settle(runId, () => setErrorMessage(message));
     }
   }
 
@@ -253,9 +454,8 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     if (!noteId) {
       return;
     }
-    if (selectedNoteId === noteId) {
-      setSelectedNoteId(null);
-    }
+    // Its tab (or pane) closes; a split pair falls back to a single tab.
+    tabs.dispatch({ type: 'removeNotes', noteIds: [noteId] });
     try {
       await noteList.remove(noteId);
       bumpNotesRevision();
@@ -307,12 +507,13 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       return;
     }
     setCreatedNoteId(null);
-    setRequestedMode(DEFAULT_EDITOR_MODE);
-    setSelectedNoteId(noteId);
+    resetNoteModeUnlessOpen(noteId);
+    tabs.dispatch({ type: 'openNote', noteId });
   }
 
+  /** The note was deleted elsewhere (MCP): close its tab or pane. */
   function handleNoteMissing(noteId: string) {
-    setSelectedNoteId(current => (current === noteId ? null : current));
+    tabs.dispatch({ type: 'removeNotes', noteIds: [noteId] });
     void noteList.refresh();
   }
 
@@ -321,6 +522,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     [SHORTCUT_IDS.toggleEditorMode]: toggleSelectedEditorMode,
     [SHORTCUT_IDS.focusSearch]: () => {
       sidebar.setCollapsed(false);
+      setIsSearchOpen(true);
       requestAnimationFrame(() => {
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
@@ -330,7 +532,25 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     [SHORTCUT_IDS.openSettings]: () => setIsSettingsOpen(true),
     [SHORTCUT_IDS.toggleGraph]: () => toggleGraph(),
     [SHORTCUT_IDS.goHome]: goHome,
-    [SHORTCUT_IDS.commandPalette]: togglePalette
+    [SHORTCUT_IDS.commandPalette]: togglePalette,
+    [SHORTCUT_IDS.reloadNotes]: reloadNotes,
+    [SHORTCUT_IDS.closeTab]: () => {
+      // Over the graph, Cmd+W closes the graph rather than a hidden tab; with
+      // no active tab it does nothing (it never closes the window).
+      if (isGraphOpen) {
+        setMainView({ kind: 'editor' });
+      } else if (layout.activeTabId !== null) {
+        tabs.dispatch({ type: 'closeActiveTab' });
+      }
+    },
+    [SHORTCUT_IDS.toggleLeaves]: () => setIsLeavesOn(isOn => !isOn),
+    [SHORTCUT_IDS.switchTab]: key => {
+      const index = tabIndexOfKey(key);
+      if (index !== null) {
+        setMainView({ kind: 'editor' });
+        tabs.dispatch({ type: 'activateIndex', index });
+      }
+    }
   });
 
   function handleRunPaletteCommand(commandId: string) {
@@ -372,6 +592,15 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           notesExport.exportNote(selectedNoteId);
         }
         break;
+      case PALETTE_COMMAND_IDS.reloadNotes:
+        reloadNotes();
+        break;
+      case PALETTE_COMMAND_IDS.toggleSplit:
+        toggleSplit();
+        break;
+      case PALETTE_COMMAND_IDS.toggleLeaves:
+        setIsLeavesOn(isOn => !isOn);
+        break;
     }
   }
 
@@ -393,7 +622,10 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       themeMode: theme.mode,
       newNoteGroupName:
         groupList.groups.find(group => group.id === newNoteGroupId)?.name ??
-        null
+        null,
+      isSplitView: isSplitShown,
+      canToggleSplit: isSplitPossible,
+      isLeavesOn
     }),
     notes: toPaletteNotes(
       noteList.isSearching ? noteCatalog.notes : noteList.notes,
@@ -409,6 +641,166 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     groupList.groups.find(group => group.id === groupIdPendingDelete)?.name ??
     '';
 
+  // Tab titles: the sidebar list is the freshest source; while it holds
+  // search results, the catalog covers notes outside them.
+  const titlesById = new Map<string, string>();
+  for (const note of noteCatalog.notes) {
+    titlesById.set(note.id, note.title);
+  }
+  for (const note of noteList.notes) {
+    titlesById.set(note.id, note.title);
+  }
+  function tabTitle(tab: Tab): string {
+    return titlesById.get(tab.noteId) ?? noteMessages.untitled;
+  }
+  function toStripTab(tab: Tab): TabStripTab {
+    return {
+      tabId: tab.id,
+      title: tabTitle(tab),
+      isActive: tab.id === layout.activeTabId,
+      isShown: panes.some(pane => pane.tabId === tab.id)
+    };
+  }
+  const stripEntries: TabStripEntry[] = stripItems(layout).map(
+    (item, index) => {
+      const shortcutHint = index < 9 ? `${modifierLabel}${index + 1}` : null;
+      return item.kind === 'tab'
+        ? {
+            kind: 'tab',
+            tab: toStripTab(item.tab),
+            shortcutHint,
+            closeLabel: tabMessages.closeTab(tabTitle(item.tab))
+          }
+        : {
+            kind: 'pair',
+            primary: toStripTab(item.primary),
+            secondary: toStripTab(item.secondary),
+            shortcutHint,
+            label: tabMessages.pairLabel(
+              tabTitle(item.primary),
+              tabTitle(item.secondary)
+            )
+          };
+    }
+  );
+  const splitRatio = layout.split?.ratio ?? DEFAULT_SPLIT_RATIO;
+  const noteTitles = (
+    noteList.isSearching ? noteCatalog.notes : noteList.notes
+  ).map(note => note.title);
+
+  function renderHome(): ReactNode {
+    return (
+      <section key="home" className="app-shell__pane">
+        <HomeView>
+          <HomeHero
+            eyebrow={formatToday(new Date())}
+            title={homeMessages.title}
+            description={homeMessages.description}
+            actionLabel={noteMessages.sidebar.newNote}
+            shortcutPrefix={homeMessages.shortcutPrefix}
+            shortcutKeys={shortcutKeyCaps(SHORTCUT_IDS.newNote, isMac)}
+            onAction={() => void handleHomeNewNote()}
+          />
+        </HomeView>
+      </section>
+    );
+  }
+
+  function renderNote(noteId: string): ReactNode {
+    return (
+      <NoteWorkspace
+        key={noteId}
+        noteId={noteId}
+        mode={modeOf(noteId)}
+        modifierLabel={modifierLabel}
+        isModeToggleHidden={isLiveOnly}
+        isFreshNote={createdNoteId === noteId}
+        isExporting={notesExport.isExporting}
+        onExport={() => notesExport.exportNote(noteId)}
+        onModeChange={mode => setNoteMode(noteId, mode)}
+        onSaved={() => {
+          void noteList.refresh();
+          bumpNotesRevision();
+        }}
+        onOpenWikilink={target => void wikilinkNavigation.openWikilink(target)}
+        onOpenNote={openNote}
+        onOpenLocalGraph={() =>
+          setMainView({ kind: 'graph', scope: GRAPH_SCOPES.local })
+        }
+        onMissing={() => handleNoteMissing(noteId)}
+        onUploadImages={files => imageUpload.uploadImages(files, noteId)}
+      />
+    );
+  }
+
+  /**
+   * One pane per visible note, keyed by note id: focusing a pane, toggling
+   * the sidebar, (un)splitting or promoting the shown note to a tab never
+   * remounts a pane that stays visible. A tabbed pane is a `tabpanel`; the
+   * loose note (no tab) is a plain region.
+   */
+  function renderPanes(): ReactNode[] {
+    if (panes.length === 0) {
+      return [renderHome()];
+    }
+    const panelIds = panes.flatMap(pane =>
+      pane.tabId === null ? [] : [panelElementId(tabsId, pane.tabId)]
+    );
+    return panes.flatMap((viewPane: ViewPane, index) => {
+      const { tabId, noteId } = viewPane;
+      const classes = ['app-shell__pane'];
+      if (isSplitShown && tabId === layout.activeTabId) {
+        classes.push('app-shell__pane--focused');
+      }
+      const style: CSSProperties | undefined = isSplitShown
+        ? { flexGrow: index === 0 ? splitRatio : 1 - splitRatio }
+        : undefined;
+      const tabPanel =
+        tabId === null
+          ? {}
+          : {
+              id: panelElementId(tabsId, tabId),
+              role: 'tabpanel',
+              'aria-labelledby': tabElementId(tabsId, tabId)
+            };
+      const pane = (
+        <section
+          key={noteId}
+          {...tabPanel}
+          className={classes.join(' ')}
+          style={style}
+          onPointerDownCapture={
+            tabId === null ? undefined : () => focusPane(tabId)
+          }
+          onFocusCapture={tabId === null ? undefined : () => focusPane(tabId)}
+        >
+          {renderNote(noteId)}
+        </section>
+      );
+      return index === 1
+        ? [
+            <SplitDivider
+              key="divider"
+              label={tabMessages.divider}
+              ratio={splitRatio}
+              minPaneWidth={MIN_PANE_WIDTH}
+              controls={panelIds.join(' ')}
+              onRatioChange={ratio =>
+                tabs.dispatch({ type: 'setSplitRatio', ratio })
+              }
+              onReset={() =>
+                tabs.dispatch({
+                  type: 'setSplitRatio',
+                  ratio: DEFAULT_SPLIT_RATIO
+                })
+              }
+            />,
+            pane
+          ]
+        : [pane];
+    });
+  }
+
   return (
     <div
       className={
@@ -417,7 +809,78 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           : 'app-shell'
       }
     >
+      <AppTitleBar
+        isOverlay={isMac}
+        panelToggle={{
+          panelId,
+          isPanelCollapsed: sidebar.isCollapsed,
+          label: sidebar.isCollapsed
+            ? sharedMessages.chrome.showSidebar(sidebarShortcut)
+            : sharedMessages.chrome.hideSidebar(sidebarShortcut),
+          keyShortcuts: sidebarKeyShortcuts,
+          onToggle: sidebar.toggle
+        }}
+        tabStrip={
+          stripEntries.length > 0 ? (
+            <TabStrip
+              label={tabMessages.stripLabel}
+              entries={stripEntries}
+              idPrefix={tabsId}
+              closeSplitLabel={tabMessages.closeSplit}
+              isDragRegion={isMac}
+              onActivate={tabId => {
+                setMainView({ kind: 'editor' });
+                tabs.dispatch({ type: 'activateTab', tabId });
+              }}
+              onClose={tabId => tabs.dispatch({ type: 'closeTab', tabId })}
+              onUnsplit={() => tabs.dispatch({ type: 'unsplit' })}
+            />
+          ) : null
+        }
+        splitToggle={
+          stripEntries.length > 0
+            ? {
+                isActive: isSplitShown,
+                isEnabled: isSplitPossible,
+                label: isSplitShown
+                  ? tabMessages.closeSplit
+                  : isSplitPossible
+                    ? tabMessages.splitView
+                    : tabMessages.splitUnavailable,
+                onToggle: toggleSplit
+              }
+            : null
+        }
+      />
+
+      <AppRail
+        isHome={isHome}
+        isGraphOpen={isGraphOpen}
+        themeMode={theme.mode}
+        home={{
+          label: sharedMessages.chrome.goHome(
+            shortcutLabel(SHORTCUT_IDS.goHome, isMac)
+          ),
+          keyShortcuts: ariaKeyShortcuts(SHORTCUT_IDS.goHome, isMac)
+        }}
+        graph={{
+          label: sharedMessages.chrome.openGraph(graphShortcut),
+          keyShortcuts: ariaKeyShortcuts(SHORTCUT_IDS.toggleGraph, isMac)
+        }}
+        settings={{
+          label: themeMessages.settings.open(
+            shortcutLabel(SHORTCUT_IDS.openSettings, isMac)
+          ),
+          keyShortcuts: ariaKeyShortcuts(SHORTCUT_IDS.openSettings, isMac)
+        }}
+        onGoHome={goHome}
+        onToggleGraph={() => toggleGraph()}
+        onThemeChange={theme.changeMode}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+      />
+
       <aside
+        id={panelId}
         className="app-shell__sidebar"
         inert={sidebar.isCollapsed}
         aria-hidden={sidebar.isCollapsed}
@@ -430,26 +893,11 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           status={noteList.status}
           selectedNoteId={selectedNoteId}
           searchInputRef={searchInputRef}
-          footer={
-            <>
-              <ThemeToggle mode={theme.mode} onChange={theme.changeMode} />
-              <IconButton
-                icon="settings"
-                label={themeMessages.settings.open(
-                  shortcutLabel(SHORTCUT_IDS.openSettings, isMac)
-                )}
-                aria-keyshortcuts={ariaKeyShortcuts(
-                  SHORTCUT_IDS.openSettings,
-                  isMac
-                )}
-                aria-haspopup="dialog"
-                onClick={() => setIsSettingsOpen(true)}
-              />
-            </>
-          }
-          collapseLabel={sharedMessages.chrome.hideSidebar(sidebarShortcut)}
-          collapseKeyShortcuts={sidebarKeyShortcuts}
-          graphLabel={sharedMessages.chrome.openGraph(graphShortcut)}
+          isSearchOpen={isSearchOpen}
+          searchToggleLabel={noteMessages.sidebar.toggleSearch(
+            shortcutLabel(SHORTCUT_IDS.focusSearch, isMac)
+          )}
+          searchKeyShortcuts={ariaKeyShortcuts(SHORTCUT_IDS.focusSearch, isMac)}
           homeLabel={sharedMessages.chrome.goHome(
             shortcutLabel(SHORTCUT_IDS.goHome, isMac)
           )}
@@ -457,19 +905,18 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
             sharedMessages.appName
           )}
           homeKeyShortcuts={ariaKeyShortcuts(SHORTCUT_IDS.goHome, isMac)}
-          isHome={isHome}
           onGoHome={goHome}
-          graphKeyShortcuts={ariaKeyShortcuts(SHORTCUT_IDS.toggleGraph, isMac)}
           newNoteLabel={noteMessages.sidebar.newNoteWithShortcut(
             shortcutLabel(SHORTCUT_IDS.newNote, isMac)
           )}
+          newNoteShortcut={shortcutLabel(SHORTCUT_IDS.newNote, isMac)}
+          newNoteKeyShortcuts={ariaKeyShortcuts(SHORTCUT_IDS.newNote, isMac)}
           revealNoteId={revealNoteId}
-          isGraphOpen={isGraphOpen}
-          onCollapse={() => sidebar.setCollapsed(true)}
-          onToggleGraph={() => toggleGraph()}
-          onQueryChange={noteList.setQuery}
+          onSearchOpenChange={setIsSearchOpen}
+          onQueryChange={handleQueryChange}
           onRetry={refreshAll}
           onSelectNote={openNote}
+          onOpenNoteInNewTab={openNoteInNewTab}
           onNewNote={handleNewNote}
           onCreateNote={groupId => void handleCreateNote(groupId)}
           onCreateGroup={openCreateGroupDialog}
@@ -489,67 +936,55 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       </aside>
 
       <main className="app-shell__main">
-        {sidebar.isCollapsed ? (
-          <div className="app-shell__reveal">
-            <IconButton
-              icon="sidebar"
-              label={sharedMessages.chrome.showSidebar(sidebarShortcut)}
-              aria-keyshortcuts={sidebarKeyShortcuts}
-              onClick={() => sidebar.setCollapsed(false)}
+        <div
+          className={
+            isSplitShown
+              ? 'app-shell__panes app-shell__panes--split'
+              : 'app-shell__panes'
+          }
+          inert={isGraphOpen}
+        >
+          {renderPanes()}
+        </div>
+
+        {mainView.kind === 'graph' ? (
+          <div className="app-shell__overlay">
+            <GraphViewLoader
+              key={`${mainView.scope}-${selectedNoteId ?? 'none'}`}
+              centerNoteId={selectedNoteId}
+              initialScope={mainView.scope}
+              revision={notesRevision}
+              closeShortcut={graphShortcut}
+              onOpenNote={openNote}
+              onCreateNote={title => void handleCreateNoteTitled(title)}
+              onClose={() => setMainView({ kind: 'editor' })}
             />
           </div>
         ) : null}
-        {mainView.kind === 'graph' ? (
-          <GraphViewLoader
-            key={`${mainView.scope}-${selectedNoteId ?? 'none'}`}
-            centerNoteId={selectedNoteId}
-            initialScope={mainView.scope}
-            revision={notesRevision}
-            closeShortcut={graphShortcut}
-            onOpenNote={openNote}
-            onCreateNote={title => void handleCreateNoteTitled(title)}
-            onClose={() => setMainView({ kind: 'editor' })}
-          />
-        ) : selectedNoteId ? (
-          <NoteWorkspace
-            key={selectedNoteId}
-            noteId={selectedNoteId}
-            mode={selectedMode}
-            modifierLabel={modifierLabel}
-            isModeToggleHidden={isLiveOnly}
-            isFreshNote={isFreshNote}
-            isExporting={notesExport.isExporting}
-            onExport={() => notesExport.exportNote(selectedNoteId)}
-            onModeChange={setRequestedMode}
-            onSaved={() => {
-              void noteList.refresh();
-              bumpNotesRevision();
-            }}
-            onOpenWikilink={target =>
-              void wikilinkNavigation.openWikilink(target)
-            }
-            onOpenNote={openNote}
-            onOpenLocalGraph={() =>
-              setMainView({ kind: 'graph', scope: GRAPH_SCOPES.local })
-            }
-            onMissing={() => handleNoteMissing(selectedNoteId)}
-            onUploadImages={files =>
-              imageUpload.uploadImages(files, selectedNoteId)
-            }
-          />
-        ) : (
-          <HomeView>
-            <HomeHero
-              eyebrow={formatToday(new Date())}
-              title={homeMessages.title}
-              description={homeMessages.description}
-              actionLabel={noteMessages.sidebar.newNote}
-              shortcutPrefix={homeMessages.shortcutPrefix}
-              shortcutKeys={shortcutKeyCaps(SHORTCUT_IDS.newNote, isMac)}
-              onAction={handleNewNote}
+
+        <TideTransition
+          runId={tide.run?.id ?? null}
+          isSettled={tide.run?.isSettled ?? false}
+          titles={noteTitles}
+          onCovered={tide.handleCovered}
+          onFinished={tide.handleFinished}
+        />
+
+        {infoMessage ? (
+          <div
+            className="app-shell__toast app-shell__toast--info"
+            role="status"
+          >
+            <Icon name="check" size={14} />
+            <span>{infoMessage}</span>
+            <IconButton
+              icon="close"
+              size="sm"
+              label={sharedMessages.actions.dismiss}
+              onClick={() => setInfoMessage(null)}
             />
-          </HomeView>
-        )}
+          </div>
+        ) : null}
 
         {notesExport.notice ? (
           <div
@@ -616,6 +1051,8 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         onRunCommand={handleRunPaletteCommand}
         onOpenNote={openNote}
       />
+
+      <FallingLeavesOverlay isActive={isLeavesOn} />
 
       {groupDialog ? (
         <GroupNameDialog

@@ -75,6 +75,8 @@
   --shadow-overlay:
     0 12px 32px rgb(20 18 15 / 14%), 0 2px 6px rgb(20 18 15 / 8%);
   --shadow-thumb: 0 1px 2px rgb(20 18 15 / 14%);
+  --shadow-panel:
+    0 1px 2px rgb(20 18 15 / 5%), 0 4px 12px -2px rgb(20 18 15 / 8%);
 
   /* Graph view (canvas reads these; group colours are picked by id hash). */
   --graph-group-1: #c4592e;
@@ -106,6 +108,16 @@
 :root {
   --home-ripple-front: var(--color-accent);
   --home-ripple-trail: var(--color-text-subtle);
+  /* Home → New note tide and the falling leaves (canvases read these). */
+  --tide-crest: var(--color-accent);
+  --tide-swell: var(--home-ripple-drift);
+  --tide-deep: var(--color-text-muted);
+  --tide-water: var(--color-bg);
+  --tide-knowledge: var(--color-text);
+  --leaf-muted: var(--color-text-muted);
+  --leaf-subtle: var(--color-text-subtle);
+  --leaf-accent: var(--color-accent);
+  --leaf-warm: var(--home-ripple-drift);
   --heatmap-level-0: color-mix(in srgb, var(--color-text) 7%, var(--color-bg));
   --heatmap-level-1: color-mix(
     in srgb,
@@ -180,6 +192,7 @@
   --color-backdrop: rgb(0 0 0 / 50%);
   --shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%), 0 2px 6px rgb(0 0 0 / 30%);
   --shadow-thumb: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-panel: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px -2px rgb(0 0 0 / 40%);
   --graph-group-1: #ef9469;
   --graph-group-2: #67b8c8;
   --graph-group-3: #a98ee0;
@@ -256,6 +269,8 @@
     --color-backdrop: rgb(0 0 0 / 50%);
     --shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%), 0 2px 6px rgb(0 0 0 / 30%);
     --shadow-thumb: 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-panel:
+      0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px -2px rgb(0 0 0 / 40%);
     --graph-group-1: #ef9469;
     --graph-group-2: #67b8c8;
     --graph-group-3: #a98ee0;

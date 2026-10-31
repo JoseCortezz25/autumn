@@ -1,3 +1,4 @@
+/* A quiet section label ("Recents"-style): controls appear on hover/focus. */
 .section-header {
   display: flex;
   align-items: center;
@@ -10,17 +11,17 @@
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   height: 28px;
-  padding: 0 4px 0 8px;
+  padding: 0 4px 0 10px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-muted);
   font: inherit;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
   cursor: default;
 }
@@ -29,48 +30,62 @@
   color: var(--color-text);
 }
 
-.section-header__chevron {
-  flex: none;
-  transition: transform 150ms ease;
-}
-
-.section-header__chevron--open {
-  transform: rotate(90deg);
-}
-
 .section-header__title {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.section-header__chevron {
+  flex: none;
+  color: var(--color-text-subtle);
+  opacity: 0;
+  transition:
+    transform 150ms ease,
+    opacity 120ms ease;
+}
+
+.section-header__chevron--open {
+  transform: rotate(90deg);
+}
+
 .section-header__count {
   flex: none;
+  margin-left: auto;
   color: var(--color-text-subtle);
   font-size: 11px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
 
 .section-header__add,
 .section-header__menu {
   opacity: 0;
+  transition: opacity 120ms ease;
 }
 
-/* Revealed on hover; any keyboard focus inside the header shows them too. */
+/* A collapsed section keeps its chevron so the state stays visible. */
+.section-header--collapsed .section-header__chevron,
+.section-header:hover .section-header__chevron,
+.section-header:hover .section-header__count,
 .section-header:hover .section-header__add,
 .section-header:hover .section-header__menu,
+.section-header:focus-within .section-header__chevron,
+.section-header:focus-within .section-header__count,
 .section-header:focus-within .section-header__add,
 .section-header:focus-within .section-header__menu,
-.section-header__add:focus-visible,
 .section-header__menu[aria-expanded='true'] {
   opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .section-header__chevron {
+  .section-header__chevron,
+  .section-header__count,
+  .section-header__add,
+  .section-header__menu {
     transition: none;
   }
 }
