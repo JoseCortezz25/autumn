@@ -11,6 +11,7 @@ import {
 import type { ImagePlacement, LivePreviewItem } from './live-preview-plan';
 import {
   BulletWidget,
+  DatabaseWidget,
   IMAGE_LAYOUTS,
   ImageWidget,
   RuleWidget,
@@ -116,7 +117,16 @@ function toDecoration(
     }
     case 'table':
       return Decoration.replace({
-        widget: new TableWidget(item.table),
+        widget: new TableWidget(item.table, item.source),
+        block: true
+      }).range(item.from, item.to);
+    case 'database':
+      return Decoration.replace({
+        widget: new DatabaseWidget(
+          item.databaseId,
+          item.siblingDatabaseIds,
+          runtime
+        ),
         block: true
       }).range(item.from, item.to);
     case 'toc':

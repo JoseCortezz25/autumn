@@ -4,8 +4,10 @@ use super::domain::{
     Backlink, DailyNoteCount, Note, NoteGraph, NoteGraphLink, NoteStats, NoteSummary,
     NoteTitleEntry,
 };
+use crate::features::databases::domain::DatabaseId;
 use crate::features::groups::domain::GroupId;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -19,6 +21,8 @@ pub struct CreateNoteRequest {
     pub title: Option<String>,
     pub content: Option<String>,
     pub group_id: Option<String>,
+    /// Existing note to create the page under; `null` creates a top-level note.
+    pub parent_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -46,6 +50,15 @@ pub struct MoveNoteToGroupRequest {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveNoteToParentRequest {
+    pub note_id: String,
+    pub expected_version: i64,
+    /// `null` makes the note top-level.
+    pub parent_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SearchNotesRequest {
     pub query: String,
 }
@@ -60,6 +73,12 @@ pub struct NoteDto {
     pub version: i64,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Additive: host note id, or `null` for a top-level note.
+    pub parent_id: Option<String>,
+    /// Additive: database id when this note is a row, otherwise `null`.
+    pub database_id: Option<String>,
+    /// Additive: row values keyed by column id (always a JSON object).
+    pub properties: Map<String, Value>,
 }
 
 impl From<Note> for NoteDto {
@@ -75,6 +94,12 @@ impl From<Note> for NoteDto {
             version: note.version,
             created_at: note.created_at,
             updated_at: note.updated_at,
+            parent_id: note.parent_id.as_ref().map(|id| id.as_str().to_owned()),
+            database_id: note
+                .database_id
+                .as_ref()
+                .map(|id| DatabaseId::as_str(id).to_owned()),
+            properties: note.properties,
         }
     }
 }
@@ -88,6 +113,8 @@ pub struct NoteSummaryDto {
     pub version: i64,
     pub created_at: i64,
     pub updated_at: i64,
+    pub parent_id: Option<String>,
+    pub database_id: Option<String>,
 }
 
 impl From<NoteSummary> for NoteSummaryDto {
@@ -102,6 +129,8 @@ impl From<NoteSummary> for NoteSummaryDto {
             version: note.version,
             created_at: note.created_at,
             updated_at: note.updated_at,
+            parent_id: note.parent_id.as_ref().map(|id| id.as_str().to_owned()),
+            database_id: note.database_id.as_ref().map(|id| id.as_str().to_owned()),
         }
     }
 }
@@ -264,6 +293,8 @@ pub struct NotesChangedPayload {
 pub enum NotesChangeSource {
     /// Committed by another connection/process (e.g. the MCP server).
     External,
+    /// Created by the quick-note overlay (same process, so no `data_version` change).
+    QuickNote,
 }
 
 #[cfg(test)]
@@ -282,9 +313,15 @@ mod tests {
             version: 4,
             created_at: 10,
             updated_at: 20,
+            parent_id: None,
+            database_id: None,
+            properties: Map::new(),
         });
         let value = serde_json::to_value(&dto).expect("serialize");
         assert_eq!(value["groupId"], serde_json::Value::Null);
+        assert_eq!(value["parentId"], serde_json::Value::Null);
+        assert_eq!(value["databaseId"], serde_json::Value::Null);
+        assert_eq!(value["properties"], json!({}));
         assert_eq!(value["version"], 4);
         assert_eq!(value["createdAt"], 10);
         assert_eq!(value["updatedAt"], 20);

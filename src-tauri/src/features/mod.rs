@@ -1,8 +1,10 @@
+pub mod databases;
 pub mod export;
 pub mod groups;
 pub mod images;
 pub mod mcp;
 pub mod notes;
+pub mod quick_note;
 pub mod theme;
 
 /// Shared text validation used by several feature domains.

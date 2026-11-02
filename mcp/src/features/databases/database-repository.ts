@@ -1,0 +1,506 @@
+import type { Database as Storage } from 'bun:sqlite';
+import { AppError } from '../../shared/app-error';
+import { MAX_DATABASES_PER_HOST } from '../../shared/contract';
+import { normalizeLinkKey } from '../notes/note-links';
+import type { Note, NoteId } from '../notes/note-domain';
+import type { NoteRow } from '../notes/note-repository';
+import {
+  NOTE_COLUMNS,
+  isSelfOrDescendant,
+  toNote
+} from '../notes/note-repository';
+import type {
+  Column,
+  ColumnId,
+  ColumnType,
+  Database as DatabaseRecord,
+  DatabaseId,
+  SchemaChange
+} from './database-domain';
+import { COLUMN_TYPES, applySchemaChange } from './database-domain';
+
+/** Persistence row of `databases`; never leaves this module. */
+interface DatabaseRow {
+  id: string;
+  host_note_id: string;
+  name: string;
+  schema: string;
+  schema_version: number;
+  created_at: number;
+  updated_at: number;
+}
+
+const DATABASE_COLUMNS =
+  'id, host_note_id, name, schema, schema_version, created_at, updated_at';
+
+/** On-disk shape of one column inside `databases.schema` (matches the Rust core). */
+interface StoredColumn {
+  id: string;
+  name: string;
+  type: string;
+  options?: string[];
+}
+
+export interface NewDatabase {
+  id: DatabaseId;
+  hostNoteId: string;
+  name: string;
+  columns: Column[];
+  now: number;
+}
+
+export interface NewRow {
+  id: NoteId;
+  databaseId: DatabaseId;
+  title: string;
+  now: number;
+}
+
+/** A database as listed across the workspace (no columns). */
+export interface DatabaseSummary {
+  id: DatabaseId;
+  name: string;
+  hostNoteId: string;
+  hostTitle: string;
+  schemaVersion: number;
+  columnCount: number;
+}
+
+interface DatabaseSummaryRow extends DatabaseRow {
+  host_title: string;
+}
+
+export interface DatabaseWithRows {
+  database: DatabaseRecord;
+  rows: Note[];
+}
+
+export type CreateDatabaseOutcome =
+  | { kind: 'created'; database: DatabaseRecord }
+  | { kind: 'host_not_found' }
+  | { kind: 'limit_reached' };
+
+export type CreateRowOutcome =
+  { kind: 'created'; note: Note } | { kind: 'database_not_found' };
+
+export type RowWriteOutcome =
+  | { kind: 'updated'; note: Note }
+  | { kind: 'note_not_found' }
+  | { kind: 'version_mismatch' };
+
+export type MoveRowOutcome =
+  | { kind: 'moved'; note: Note }
+  | { kind: 'note_not_found' }
+  | { kind: 'version_mismatch' }
+  | { kind: 'database_not_found' }
+  | { kind: 'into_own_descendant' };
+
+export type UnlinkRowOutcome =
+  | { kind: 'unlinked'; note: Note }
+  | { kind: 'note_not_found' }
+  | { kind: 'version_mismatch' }
+  | { kind: 'not_a_row' };
+
+export type SchemaWriteOutcome =
+  | { kind: 'updated'; database: DatabaseRecord }
+  | { kind: 'not_found' }
+  | { kind: 'version_mismatch' };
+
+function isColumnType(raw: string): raw is ColumnType {
+  return (COLUMN_TYPES as readonly string[]).includes(raw);
+}
+
+function corruptSchema(): AppError {
+  return AppError.storage('A stored database schema is invalid.');
+}
+
+function encodeSchema(columns: Column[]): string {
+  const stored: StoredColumn[] = columns.map(column => {
+    const entry: StoredColumn = {
+      id: column.id,
+      name: column.name,
+      type: column.type
+    };
+    if (column.options.length > 0) {
+      entry.options = column.options;
+    }
+    return entry;
+  });
+  return JSON.stringify(stored);
+}
+
+function decodeSchema(raw: string): Column[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw corruptSchema();
+  }
+  if (!Array.isArray(parsed)) {
+    throw corruptSchema();
+  }
+  return parsed.map((entry: unknown): Column => {
+    if (typeof entry !== 'object' || entry === null) {
+      throw corruptSchema();
+    }
+    const stored = entry as Partial<StoredColumn>;
+    if (
+      typeof stored.id !== 'string' ||
+      typeof stored.name !== 'string' ||
+      typeof stored.type !== 'string' ||
+      !isColumnType(stored.type)
+    ) {
+      throw corruptSchema();
+    }
+    return {
+      id: stored.id as ColumnId,
+      name: stored.name,
+      type: stored.type,
+      options: stored.options ?? []
+    };
+  });
+}
+
+function toDatabase(row: DatabaseRow): DatabaseRecord {
+  return {
+    id: row.id as DatabaseId,
+    hostNoteId: row.host_note_id,
+    name: row.name,
+    columns: decodeSchema(row.schema),
+    schemaVersion: row.schema_version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+/**
+ * SQLite adapter for databases. Mirrors `SqliteDatabaseRepository` in the Rust
+ * core: every mutation is one `BEGIN IMMEDIATE` transaction that checks its
+ * invariants and guards on the stored version.
+ */
+export class DatabaseRepository {
+  readonly #database: Storage;
+
+  constructor(database: Storage) {
+    this.#database = database;
+  }
+
+  create(input: NewDatabase): CreateDatabaseOutcome {
+    const run = this.#database.transaction((): CreateDatabaseOutcome => {
+      if (!this.#noteExists(input.hostNoteId)) {
+        return { kind: 'host_not_found' };
+      }
+      const existing = this.#database
+        .query<{ count: number }, [string]>(
+          'SELECT COUNT(*) AS count FROM databases WHERE host_note_id = ?'
+        )
+        .get(input.hostNoteId);
+      if ((existing?.count ?? 0) >= MAX_DATABASES_PER_HOST) {
+        return { kind: 'limit_reached' };
+      }
+      this.#database
+        .query(
+          'INSERT INTO databases (id, host_note_id, name, schema, created_at, updated_at) ' +
+            'VALUES (?1, ?2, ?3, ?4, ?5, ?5)'
+        )
+        .run(
+          input.id,
+          input.hostNoteId,
+          input.name,
+          encodeSchema(input.columns),
+          input.now
+        );
+      return { kind: 'created', database: this.#loadDatabaseOrThrow(input.id) };
+    });
+    return run.immediate();
+  }
+
+  /** Every database in the workspace, ordered by name (case-insensitive) then id. */
+  list(): DatabaseSummary[] {
+    return this.#database
+      .query<DatabaseSummaryRow, []>(
+        'SELECT d.id, d.host_note_id, d.name, d.schema, d.schema_version, ' +
+          'd.created_at, d.updated_at, n.title AS host_title ' +
+          'FROM databases d JOIN notes n ON n.id = d.host_note_id ' +
+          'ORDER BY d.name COLLATE NOCASE ASC, d.id ASC'
+      )
+      .all()
+      .map(row => ({
+        id: row.id as DatabaseId,
+        name: row.name,
+        hostNoteId: row.host_note_id,
+        hostTitle: row.host_title,
+        schemaVersion: row.schema_version,
+        columnCount: decodeSchema(row.schema).length
+      }));
+  }
+
+  get(id: DatabaseId): DatabaseRecord | null {
+    return this.#loadDatabase(id);
+  }
+
+  /** The database and its rows, read in one snapshot. */
+  getWithRows(id: DatabaseId): DatabaseWithRows | null {
+    const run = this.#database.transaction((): DatabaseWithRows | null => {
+      const database = this.#loadDatabase(id);
+      if (database === null) {
+        return null;
+      }
+      const rows = this.#database
+        .query<NoteRow, [string]>(
+          `SELECT ${NOTE_COLUMNS} FROM notes WHERE database_id = ? ORDER BY updated_at DESC, id ASC`
+        )
+        .all(id)
+        .map(toNote);
+      return { database, rows };
+    });
+    return run.deferred();
+  }
+
+  createRow(row: NewRow): CreateRowOutcome {
+    const run = this.#database.transaction((): CreateRowOutcome => {
+      const host = this.#hostOf(row.databaseId);
+      if (host === null) {
+        return { kind: 'database_not_found' };
+      }
+      this.#database
+        .query(
+          'INSERT INTO notes (id, title, title_key, content, parent_id, database_id, properties, ' +
+            'version, created_at, updated_at) ' +
+            "VALUES (?1, ?2, ?3, '', ?4, ?5, '{}', 1, ?6, ?6)"
+        )
+        .run(
+          row.id,
+          row.title,
+          normalizeLinkKey(row.title),
+          host,
+          row.databaseId,
+          row.now
+        );
+      return { kind: 'created', note: this.#loadNoteOrThrow(row.id) };
+    });
+    return run.immediate();
+  }
+
+  /** Writes the full `properties` object guarded by `expectedVersion`. */
+  updateRowProperties(
+    id: NoteId,
+    expectedVersion: number,
+    databaseId: DatabaseId,
+    properties: Record<string, unknown>,
+    now: number
+  ): RowWriteOutcome {
+    const run = this.#database.transaction((): RowWriteOutcome => {
+      const current = this.#loadNote(id);
+      if (current === null) {
+        return { kind: 'note_not_found' };
+      }
+      if (
+        current.version !== expectedVersion ||
+        current.databaseId !== databaseId
+      ) {
+        return { kind: 'version_mismatch' };
+      }
+      const changed = this.#database
+        .query(
+          'UPDATE notes SET properties = ?2, version = version + 1, updated_at = ?3 ' +
+            'WHERE id = ?1 AND version = ?4 AND database_id = ?5'
+        )
+        .run(
+          id,
+          JSON.stringify(properties),
+          now,
+          expectedVersion,
+          databaseId
+        ).changes;
+      if (changed === 0) {
+        return { kind: 'version_mismatch' };
+      }
+      return { kind: 'updated', note: this.#loadNoteOrThrow(id) };
+    });
+    return run.immediate();
+  }
+
+  moveRow(
+    id: NoteId,
+    expectedVersion: number,
+    target: DatabaseId,
+    now: number
+  ): MoveRowOutcome {
+    const run = this.#database.transaction((): MoveRowOutcome => {
+      const current = this.#loadNote(id);
+      if (current === null) {
+        return { kind: 'note_not_found' };
+      }
+      if (current.version !== expectedVersion) {
+        return { kind: 'version_mismatch' };
+      }
+      const host = this.#hostOf(target);
+      if (host === null) {
+        return { kind: 'database_not_found' };
+      }
+      if (isSelfOrDescendant(this.#database, host, id)) {
+        return { kind: 'into_own_descendant' };
+      }
+      this.#reparentOrdinaryChildren(id, current.parentId);
+      const changed = this.#database
+        .query(
+          'UPDATE notes SET parent_id = ?2, database_id = ?3, version = version + 1, ' +
+            'updated_at = ?4 WHERE id = ?1 AND version = ?5'
+        )
+        .run(id, host, target, now, expectedVersion).changes;
+      if (changed === 0) {
+        return { kind: 'version_mismatch' };
+      }
+      return { kind: 'moved', note: this.#loadNoteOrThrow(id) };
+    });
+    return run.immediate();
+  }
+
+  unlinkRow(
+    id: NoteId,
+    expectedVersion: number,
+    now: number
+  ): UnlinkRowOutcome {
+    const run = this.#database.transaction((): UnlinkRowOutcome => {
+      const current = this.#loadNote(id);
+      if (current === null) {
+        return { kind: 'note_not_found' };
+      }
+      if (current.version !== expectedVersion) {
+        return { kind: 'version_mismatch' };
+      }
+      if (current.databaseId === null) {
+        return { kind: 'not_a_row' };
+      }
+      this.#reparentOrdinaryChildren(id, current.parentId);
+      const changed = this.#database
+        .query(
+          'UPDATE notes SET database_id = NULL, version = version + 1, updated_at = ?2 ' +
+            'WHERE id = ?1 AND version = ?3 AND database_id IS NOT NULL'
+        )
+        .run(id, now, expectedVersion).changes;
+      if (changed === 0) {
+        return { kind: 'version_mismatch' };
+      }
+      return { kind: 'unlinked', note: this.#loadNoteOrThrow(id) };
+    });
+    return run.immediate();
+  }
+
+  /** Rows survive: `ON DELETE SET NULL` turns them into ordinary pages. */
+  delete(id: DatabaseId): boolean {
+    const run = this.#database.transaction(
+      (): boolean =>
+        this.#database.query('DELETE FROM databases WHERE id = ?').run(id)
+          .changes > 0
+    );
+    return run.immediate();
+  }
+
+  /**
+   * Applies one schema change guarded by `expectedSchemaVersion`. A change that
+   * throws rolls the whole transaction back.
+   */
+  changeSchema(
+    id: DatabaseId,
+    expectedSchemaVersion: number,
+    change: SchemaChange,
+    now: number
+  ): SchemaWriteOutcome {
+    const run = this.#database.transaction((): SchemaWriteOutcome => {
+      const current = this.#loadDatabase(id);
+      if (current === null) {
+        return { kind: 'not_found' };
+      }
+      if (current.schemaVersion !== expectedSchemaVersion) {
+        return { kind: 'version_mismatch' };
+      }
+      const next = applySchemaChange(current, change);
+      const changed = this.#database
+        .query(
+          'UPDATE databases SET name = ?2, schema = ?3, schema_version = ?4, updated_at = ?5 ' +
+            'WHERE id = ?1 AND schema_version = ?6'
+        )
+        .run(
+          id,
+          next.name,
+          encodeSchema(next.columns),
+          next.schemaVersion,
+          now,
+          expectedSchemaVersion
+        ).changes;
+      if (changed === 0) {
+        return { kind: 'version_mismatch' };
+      }
+      return { kind: 'updated', database: this.#loadDatabaseOrThrow(id) };
+    });
+    return run.immediate();
+  }
+
+  /** Moves ordinary child pages (not rows) of `rowId` under `newParent`. */
+  #reparentOrdinaryChildren(rowId: NoteId, newParent: NoteId | null): void {
+    this.#database
+      .query(
+        'UPDATE notes SET parent_id = ?2 WHERE parent_id = ?1 AND database_id IS NULL'
+      )
+      .run(rowId, newParent);
+  }
+
+  #hostOf(databaseId: string): NoteId | null {
+    const row = this.#database
+      .query<{ host_note_id: string }, [string]>(
+        'SELECT host_note_id FROM databases WHERE id = ?'
+      )
+      .get(databaseId);
+    return row === null ? null : (row.host_note_id as NoteId);
+  }
+
+  #noteExists(noteId: string): boolean {
+    return (
+      this.#database
+        .query<{ found: number }, [string]>(
+          'SELECT 1 AS found FROM notes WHERE id = ?'
+        )
+        .get(noteId) !== null
+    );
+  }
+
+  #loadDatabase(id: string): DatabaseRecord | null {
+    const row = this.#database
+      .query<DatabaseRow, [string]>(
+        `SELECT ${DATABASE_COLUMNS} FROM databases WHERE id = ?`
+      )
+      .get(id);
+    return row === null ? null : toDatabase(row);
+  }
+
+  #loadDatabaseOrThrow(id: string): DatabaseRecord {
+    const database = this.#loadDatabase(id);
+    if (database === null) {
+      throw new Error(
+        'A database written in this transaction could not be read back.'
+      );
+    }
+    return database;
+  }
+
+  #loadNote(id: string): Note | null {
+    const row = this.#database
+      .query<NoteRow, [string]>(
+        `SELECT ${NOTE_COLUMNS} FROM notes WHERE id = ?`
+      )
+      .get(id);
+    return row === null ? null : toNote(row);
+  }
+
+  #loadNoteOrThrow(id: string): Note {
+    const note = this.#loadNote(id);
+    if (note === null) {
+      throw new Error(
+        'A note written in this transaction could not be read back.'
+      );
+    }
+    return note;
+  }
+}

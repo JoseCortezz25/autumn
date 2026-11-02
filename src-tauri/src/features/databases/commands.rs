@@ -1,0 +1,292 @@
+//! Tauri input adapter for databases.
+
+use super::dto::{
+    AddDatabaseColumnRequest, ChangeDatabaseColumnTypeRequest, CreateDatabaseRequest,
+    CreateDatabaseRowRequest, DatabaseDto, DatabaseRowDto, DatabaseRowsDto, DatabaseSummaryDto,
+    DeleteDatabaseColumnRequest, DeleteDatabaseRequest, GetDatabaseRequest,
+    MoveRowToDatabaseRequest, RenameDatabaseColumnRequest, RenameDatabaseRequest,
+    ReorderDatabaseColumnsRequest, UnlinkRowRequest, UpdateDatabaseColumnOptionsRequest,
+    UpdateRowPropertiesRequest,
+};
+use super::service::{self, ColumnDefinition};
+use crate::app_state::AppState;
+use crate::features::notes::dto::NoteDto;
+use crate::ipc::error::AppErrorDto;
+use crate::ipc::run_blocking;
+use tauri::State;
+
+#[tauri::command]
+pub async fn create_database(
+    state: State<'_, AppState>,
+    request: CreateDatabaseRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        let columns = request
+            .columns
+            .into_iter()
+            .map(|column| ColumnDefinition {
+                name: column.name,
+                column_type: column.column_type,
+                options: column.options,
+            })
+            .collect();
+        service::create_database(&repository, &request.host_note_id, &request.name, columns)
+            .map(DatabaseDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn list_databases(
+    state: State<'_, AppState>,
+) -> Result<Vec<DatabaseSummaryDto>, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::list_databases(&repository).map(|summaries| {
+            summaries
+                .into_iter()
+                .map(DatabaseSummaryDto::from)
+                .collect()
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_database(
+    state: State<'_, AppState>,
+    request: GetDatabaseRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::get_database(&repository, &request.database_id).map(DatabaseDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn list_database_rows(
+    state: State<'_, AppState>,
+    request: GetDatabaseRequest,
+) -> Result<DatabaseRowsDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::list_database_rows(&repository, &request.database_id).map(|snapshot| {
+            DatabaseRowsDto {
+                database: DatabaseDto::from(snapshot.database),
+                rows: snapshot
+                    .rows
+                    .into_iter()
+                    .map(DatabaseRowDto::from)
+                    .collect(),
+            }
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn create_database_row(
+    state: State<'_, AppState>,
+    request: CreateDatabaseRowRequest,
+) -> Result<NoteDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::create_database_row(&repository, &request.database_id, request.title.as_deref())
+            .map(NoteDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn update_row_properties(
+    state: State<'_, AppState>,
+    request: UpdateRowPropertiesRequest,
+) -> Result<NoteDto, AppErrorDto> {
+    let notes = state.note_repository();
+    let databases = state.database_repository();
+    run_blocking(move || {
+        service::update_row_properties(
+            &notes,
+            &databases,
+            &request.note_id,
+            request.properties,
+            request.expected_version,
+        )
+        .map(NoteDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn move_row_to_database(
+    state: State<'_, AppState>,
+    request: MoveRowToDatabaseRequest,
+) -> Result<NoteDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::move_row_to_database(
+            &repository,
+            &request.note_id,
+            &request.target_database_id,
+            request.expected_version,
+        )
+        .map(NoteDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn unlink_row(
+    state: State<'_, AppState>,
+    request: UnlinkRowRequest,
+) -> Result<NoteDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::unlink_row(&repository, &request.note_id, request.expected_version)
+            .map(NoteDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_database(
+    state: State<'_, AppState>,
+    request: DeleteDatabaseRequest,
+) -> Result<(), AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || service::delete_database(&repository, &request.database_id)).await
+}
+
+#[tauri::command]
+pub async fn add_database_column(
+    state: State<'_, AppState>,
+    request: AddDatabaseColumnRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::add_database_column(
+            &repository,
+            &request.database_id,
+            request.expected_schema_version,
+            &request.name,
+            &request.column_type,
+            request.options.as_deref(),
+        )
+        .map(DatabaseDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn rename_database_column(
+    state: State<'_, AppState>,
+    request: RenameDatabaseColumnRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::rename_database_column(
+            &repository,
+            &request.database_id,
+            request.expected_schema_version,
+            &request.column_id,
+            &request.name,
+        )
+        .map(DatabaseDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn change_database_column_type(
+    state: State<'_, AppState>,
+    request: ChangeDatabaseColumnTypeRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::change_database_column_type(
+            &repository,
+            &request.database_id,
+            request.expected_schema_version,
+            &request.column_id,
+            &request.column_type,
+            request.options.as_deref(),
+        )
+        .map(DatabaseDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn update_database_column_options(
+    state: State<'_, AppState>,
+    request: UpdateDatabaseColumnOptionsRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::update_database_column_options(
+            &repository,
+            &request.database_id,
+            request.expected_schema_version,
+            &request.column_id,
+            &request.options,
+        )
+        .map(DatabaseDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_database_column(
+    state: State<'_, AppState>,
+    request: DeleteDatabaseColumnRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::delete_database_column(
+            &repository,
+            &request.database_id,
+            request.expected_schema_version,
+            &request.column_id,
+        )
+        .map(DatabaseDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn reorder_database_columns(
+    state: State<'_, AppState>,
+    request: ReorderDatabaseColumnsRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::reorder_database_columns(
+            &repository,
+            &request.database_id,
+            request.expected_schema_version,
+            &request.column_ids,
+        )
+        .map(DatabaseDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn rename_database(
+    state: State<'_, AppState>,
+    request: RenameDatabaseRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::rename_database(
+            &repository,
+            &request.database_id,
+            request.expected_schema_version,
+            &request.name,
+        )
+        .map(DatabaseDto::from)
+    })
+    .await
+}

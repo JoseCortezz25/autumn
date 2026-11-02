@@ -1,0 +1,127 @@
+//! Persistence port for databases and their rows.
+//!
+//! Every mutating method runs in one transaction and checks its invariants
+//! atomically. Row writes are guarded by `notes.version` like note updates.
+
+use super::domain::{BoundedName, Column, Database, DatabaseId, SchemaChange};
+use crate::features::notes::domain::{Note, NoteId, NoteTitle};
+use crate::ipc::error::AppError;
+use serde_json::{Map, Value};
+
+pub struct NewDatabase {
+    pub id: DatabaseId,
+    pub host_note_id: NoteId,
+    pub name: BoundedName,
+    pub columns: Vec<Column>,
+    pub now: i64,
+}
+
+pub enum CreateDatabaseOutcome {
+    Created(Database),
+    HostNotFound,
+    LimitReached,
+}
+
+pub struct NewRow {
+    pub id: NoteId,
+    pub database_id: DatabaseId,
+    pub title: NoteTitle,
+    pub now: i64,
+}
+
+pub enum CreateRowOutcome {
+    Created(Note),
+    DatabaseNotFound,
+}
+
+/// A database as listed across the workspace, with its host title and column count.
+pub struct DatabaseSummary {
+    pub id: DatabaseId,
+    pub name: BoundedName,
+    pub host_note_id: NoteId,
+    pub host_title: String,
+    pub schema_version: i64,
+    pub column_count: usize,
+}
+
+/// A database with its rows, read in one snapshot.
+pub struct DatabaseWithRows {
+    pub database: Database,
+    pub rows: Vec<Note>,
+}
+
+pub enum RowWriteOutcome {
+    Updated(Note),
+    NotFound,
+    VersionMismatch,
+}
+
+pub enum SchemaWriteOutcome {
+    Updated(Database),
+    NotFound,
+    /// The stored `schema_version` differs from the caller's expected version.
+    VersionMismatch,
+}
+
+pub enum MoveRowOutcome {
+    Moved(Note),
+    NotFound,
+    VersionMismatch,
+    DatabaseNotFound,
+    /// The target host is the note itself or one of its descendants.
+    IntoOwnDescendant,
+}
+
+pub enum UnlinkRowOutcome {
+    Unlinked(Note),
+    NotFound,
+    VersionMismatch,
+    NotARow,
+}
+
+pub trait DatabaseRepository {
+    fn create(&self, database: NewDatabase) -> Result<CreateDatabaseOutcome, AppError>;
+    fn get(&self, id: &DatabaseId) -> Result<Option<Database>, AppError>;
+    /// Every database in the workspace, ordered by name (case-insensitive) then id.
+    fn list(&self) -> Result<Vec<DatabaseSummary>, AppError>;
+    fn get_with_rows(&self, id: &DatabaseId) -> Result<Option<DatabaseWithRows>, AppError>;
+    fn create_row(&self, row: NewRow) -> Result<CreateRowOutcome, AppError>;
+    /// Replaces the row's property object. Writes only when the stored version is
+    /// `expected_version` and the row still belongs to `database_id`.
+    fn update_row_properties(
+        &self,
+        id: &NoteId,
+        expected_version: i64,
+        database_id: &DatabaseId,
+        properties: Map<String, Value>,
+        now: i64,
+    ) -> Result<RowWriteOutcome, AppError>;
+    /// Reparents the row under the target's host and keeps its properties. Ordinary
+    /// child pages move to the old parent; database rows hosted by the row stay.
+    fn move_row(
+        &self,
+        id: &NoteId,
+        expected_version: i64,
+        target: &DatabaseId,
+        now: i64,
+    ) -> Result<MoveRowOutcome, AppError>;
+    /// Clears the membership; the row stays a page under its host.
+    fn unlink_row(
+        &self,
+        id: &NoteId,
+        expected_version: i64,
+        now: i64,
+    ) -> Result<UnlinkRowOutcome, AppError>;
+    /// Removes the database; its rows become ordinary pages. Returns `false` when missing.
+    fn delete(&self, id: &DatabaseId) -> Result<bool, AppError>;
+    /// Applies one schema change in a single transaction. Writes only when the stored
+    /// `schema_version` equals `expected_schema_version`; the change is validated
+    /// against the stored schema inside that transaction.
+    fn change_schema(
+        &self,
+        id: &DatabaseId,
+        expected_schema_version: i64,
+        change: SchemaChange,
+        now: i64,
+    ) -> Result<SchemaWriteOutcome, AppError>;
+}

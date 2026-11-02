@@ -84,6 +84,8 @@ export interface FormattingRuntime {
   readonly formattingLabels: FormattingLabels;
   /** Opens the image file picker; files come back through the image flow. */
   onRequestImage: () => void;
+  /** Creates a database for this note and inserts its block at the caret. */
+  onRequestDatabase: () => void;
 }
 
 function dispatchEdit(view: EditorView, edit: FormattingEdit | null): boolean {
@@ -335,6 +337,8 @@ export function slashCompletionSource(
         });
         if (id === SLASH_COMMAND_IDS.image) {
           runtime.onRequestImage();
+        } else if (id === SLASH_COMMAND_IDS.database) {
+          runtime.onRequestDatabase();
         } else if (id === SLASH_COMMAND_IDS.wikilink) {
           startCompletion(view);
         }

@@ -1,5 +1,6 @@
 //! Long-lived managed state and startup bootstrap.
 
+use crate::features::databases::adapters::sqlite::SqliteDatabaseRepository;
 use crate::features::groups::adapters::sqlite::SqliteGroupRepository;
 use crate::features::images::adapters::sqlite::SqliteImageStore;
 use crate::features::notes::NOTES_CHANGED_EVENT;
@@ -24,6 +25,10 @@ impl AppState {
 
     pub fn note_repository(&self) -> SqliteNoteRepository {
         SqliteNoteRepository::new(self.database.clone())
+    }
+
+    pub fn database_repository(&self) -> SqliteDatabaseRepository {
+        SqliteDatabaseRepository::new(self.database.clone())
     }
 
     pub fn group_repository(&self) -> SqliteGroupRepository {

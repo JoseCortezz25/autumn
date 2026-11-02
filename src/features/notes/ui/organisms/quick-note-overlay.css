@@ -1,0 +1,33 @@
+/* The overlay window is transparent; only the pill and text are drawn. */
+html[data-window='quick-note'],
+html[data-window='quick-note'] body,
+html[data-window='quick-note'] #root {
+  background: transparent;
+}
+
+.quick-note-overlay {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  height: 100%;
+  padding: 8px 12px 6px;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}
+
+.quick-note-hint,
+.quick-note-error {
+  padding: 0 20px;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.quick-note-hint {
+  color: var(--color-text-subtle);
+}
+
+.quick-note-error {
+  color: var(--color-danger-text);
+}

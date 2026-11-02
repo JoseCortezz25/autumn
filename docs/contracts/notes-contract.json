@@ -3,7 +3,7 @@
   "database": {
     "appIdentifier": "com.alfonsochavarro.notacion",
     "fileName": "notacion.db",
-    "schemaVersion": 2,
+    "schemaVersion": 4,
     "busyTimeoutMs": 5000
   },
   "note": {
@@ -52,5 +52,15 @@
     "snippetCharsBefore": 60,
     "snippetCharsAfter": 80,
     "vectorsFile": "wikilink-vectors.json"
+  },
+  "databases": {
+    "maxNameChars": 80,
+    "maxColumnNameChars": 80,
+    "maxColumns": 50,
+    "maxSelectOptions": 50,
+    "maxSelectOptionChars": 80,
+    "maxTextPropertyChars": 1000,
+    "maxPerHost": 20,
+    "columnTypes": ["text", "number", "select", "checkbox", "date"]
   }
 }

@@ -3,7 +3,7 @@ import { nowMillis } from '../../shared/clock';
 import { MAX_GRAPH_DEPTH, MAX_SEARCH_RESULTS } from '../../shared/contract';
 import type { GroupId } from '../groups/group-domain';
 import { parseGroupId } from '../groups/group-domain';
-import type { Backlink, Note, NoteSummary } from './note-domain';
+import type { Backlink, Note, NoteId, NoteSummary } from './note-domain';
 import type { NoteGraph } from './note-graph';
 import { buildNoteGraph, neighborhood } from './note-graph';
 import {
@@ -26,6 +26,8 @@ export interface CreateNoteInput {
   title?: string;
   content?: string;
   groupId?: string | null;
+  /** Existing note to create the page under; omitted or null is top-level. */
+  parentId?: string | null;
 }
 
 export interface UpdateNoteInput {
@@ -46,6 +48,14 @@ function noteNotFound(): AppError {
 
 function groupNotFound(): AppError {
   return AppError.notFound('The group does not exist.');
+}
+
+function parentNotFound(): AppError {
+  return AppError.notFound('The parent note does not exist.');
+}
+
+function parseOptionalNoteId(raw: string | null | undefined): NoteId | null {
+  return raw === undefined || raw === null ? null : parseNoteId(raw);
 }
 
 function parseOptionalGroupId(raw: string | null | undefined): GroupId | null {
@@ -124,6 +134,7 @@ export function createNote(
     title: parseNoteTitleOrDefault(input.title),
     content: parseMarkdownContent(input.content ?? ''),
     groupId: parseOptionalGroupId(input.groupId),
+    parentId: parseOptionalNoteId(input.parentId),
     now: nowMillis()
   });
   switch (outcome.kind) {
@@ -131,6 +142,48 @@ export function createNote(
       return outcome.note;
     case 'group_not_found':
       throw groupNotFound();
+    case 'parent_not_found':
+      throw parentNotFound();
+  }
+}
+
+/**
+ * Reparents an ordinary page (`parentId: null` makes it top-level). Bumps
+ * `version`. Database rows are refused: use move_row_to_database or unlink_row.
+ */
+export function moveNoteToParent(
+  repository: NoteRepository,
+  noteId: string,
+  expectedVersion: number,
+  parentId: string | null
+): Note {
+  const id = parseNoteId(noteId);
+  assertExpectedVersion(expectedVersion);
+  const outcome = repository.moveToParent(
+    id,
+    expectedVersion,
+    parseOptionalNoteId(parentId),
+    nowMillis()
+  );
+  switch (outcome.kind) {
+    case 'moved':
+      return outcome.note;
+    case 'note_not_found':
+      throw noteNotFound();
+    case 'version_mismatch':
+      throw AppError.conflict(
+        'The note was changed elsewhere. Reload it before saving again.'
+      );
+    case 'parent_not_found':
+      throw parentNotFound();
+    case 'is_database_row':
+      throw AppError.validation(
+        'A database row moves with move_row_to_database or unlink_row.'
+      );
+    case 'into_own_descendant':
+      throw AppError.validation(
+        'A note cannot be moved into itself or into one of its descendants.'
+      );
   }
 }
 

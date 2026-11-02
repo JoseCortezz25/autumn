@@ -18,6 +18,7 @@ import type {
   MarkdownEditorSetup
 } from '../../editor/markdown-editor-setup';
 import { documentReplacement } from '../../editor/live-preview-plan';
+import { buildDatabaseBlock, mountDatabaseBlock } from '@/features/databases';
 import { readStyleNonce } from '../../editor/style-nonce';
 import {
   FORMATTING_ACTIONS,
@@ -223,6 +224,10 @@ export interface MarkdownEditorProps {
   onImageFiles: (files: File[], selection: TextSelection) => void;
   /** Cmd/Ctrl+click on a link. */
   onOpenLink: (href: string) => void;
+  /** Opens a note (from an embedded database row). */
+  onOpenNote: (noteId: string) => void;
+  /** Creates the database a `/database` command inserts; rejects when it cannot. */
+  onCreateDatabase: () => Promise<string>;
   /** Click on a `[[wiki-link]]` chip, or Cmd/Ctrl+click on its source. */
   onOpenWikilink: (target: string) => void;
 }
@@ -309,6 +314,33 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         };
       },
       onRequestImage: () => fileInputRef.current?.click(),
+      mountDatabaseBlock: (host, databaseId) =>
+        mountDatabaseBlock(host, databaseId, {
+          onOpenNote: noteId => propsRef.current.onOpenNote(noteId)
+        }),
+      onRequestDatabase: () => {
+        propsRef.current
+          .onCreateDatabase()
+          .then(databaseId => {
+            const view = viewRef.current;
+            if (!view) {
+              return;
+            }
+            // The `/query` line was just emptied: the block takes its place.
+            const { from } = view.state.doc.lineAt(
+              view.state.selection.main.head
+            );
+            const block = `${buildDatabaseBlock(databaseId)}\n`;
+            view.dispatch({
+              changes: { from, insert: block },
+              selection: EditorSelection.cursor(from + block.length),
+              scrollIntoView: true,
+              userEvent: 'input'
+            });
+          })
+          // The workspace reports the failure; nothing is inserted.
+          .catch(() => undefined);
+      },
       onSelectionToolbarChange: ({ host, formats }) => {
         setToolbar(current => {
           if (formats) {

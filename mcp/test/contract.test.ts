@@ -29,6 +29,16 @@ const contractJsonSchema = z.object({
     maxTargetChars: z.number(),
     snippetCharsBefore: z.number(),
     snippetCharsAfter: z.number()
+  }),
+  databases: z.object({
+    maxNameChars: z.number(),
+    maxColumnNameChars: z.number(),
+    maxColumns: z.number(),
+    maxSelectOptions: z.number(),
+    maxSelectOptionChars: z.number(),
+    maxTextPropertyChars: z.number(),
+    maxPerHost: z.number(),
+    columnTypes: z.array(z.string())
   })
 });
 
@@ -78,6 +88,29 @@ describe('shared notes contract', () => {
       snippetCharsBefore: contract.SNIPPET_CHARS_BEFORE,
       snippetCharsAfter: contract.SNIPPET_CHARS_AFTER
     }).toEqual(sharedContract.links);
+  });
+
+  test('database limits match the contract', () => {
+    expect({
+      maxNameChars: contract.MAX_DATABASE_NAME_CHARS,
+      maxColumnNameChars: contract.MAX_COLUMN_NAME_CHARS,
+      maxColumns: contract.MAX_COLUMNS,
+      maxSelectOptions: contract.MAX_SELECT_OPTIONS,
+      maxSelectOptionChars: contract.MAX_SELECT_OPTION_CHARS,
+      maxTextPropertyChars: contract.MAX_TEXT_PROPERTY_CHARS,
+      maxPerHost: contract.MAX_DATABASES_PER_HOST,
+      columnTypes: sharedContract.databases.columnTypes
+    }).toEqual({
+      ...sharedContract.databases,
+      columnTypes: sharedContract.databases.columnTypes
+    });
+    expect([...sharedContract.databases.columnTypes].sort()).toEqual([
+      'checkbox',
+      'date',
+      'number',
+      'select',
+      'text'
+    ]);
   });
 
   test('error codes match the contract', () => {

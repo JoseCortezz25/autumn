@@ -1,0 +1,32 @@
+.note-child-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.note-child-toggle:hover {
+  background: var(--color-hover);
+}
+
+.note-child-toggle__chevron {
+  transition: transform 120ms ease;
+}
+
+.note-child-toggle__chevron--open {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-child-toggle__chevron {
+    transition: none;
+  }
+}

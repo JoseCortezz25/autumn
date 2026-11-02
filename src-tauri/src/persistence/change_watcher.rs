@@ -87,6 +87,7 @@ mod tests {
                 title: NoteTitle::parse("Watched").expect("title"),
                 content: MarkdownContent::parse("before".into()).expect("content"),
                 group_id: None,
+                parent_id: None,
                 now: 1,
             })
             .expect("create")

@@ -1,4 +1,4 @@
-# Notes Data Contract (v2)
+# Notes Data Contract (v4)
 
 Shared validation contract for every writer of `notacion.db`: the Tauri app
 (Rust core, authoritative implementation in `src-tauri/src/features/*/domain.rs`)
@@ -16,20 +16,23 @@ when either implementation drifts from it. Update all three together.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | File              | `notacion.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 2`                                                |
+| Schema version    | `PRAGMA user_version = 4`                                                |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for (a v1 database is refused; the app
-migrates v1 → v2 on its next start).
+it differs from the version it was built for (a v1, v2 or v3 database is refused; the
+app migrates it to v4 on its next start).
 
 Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
 (`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
 Rust core then backfills both for every existing note **in the same
-transaction** that sets `user_version = 2`.
+transaction** that sets `user_version = 2`. v3 (`v003_databases.sql`) adds the
+`databases` table and the `notes.parent_id`, `notes.database_id` and
+`notes.properties` columns (§10). v4 (`v004_database_schema_version.sql`) adds
+`databases.schema_version` (§10.4).
 
 ## 2. Identifiers & timestamps
 
@@ -44,9 +47,12 @@ transaction** that sets `user_version = 2`.
 | `title`      | Trimmed; 1–200 Unicode characters; no control characters. Create defaults to `Untitled` when missing/blank. Update rejects blank titles. |
 | `content`    | Markdown text; at most 1 048 576 bytes (UTF-8); no NUL characters. Untrusted when rendered. |
 | `group_id`   | `NULL` (Ungrouped) or the id of an existing group.                                     |
-| `version`    | Starts at `1`. Every title/content update MUST be `version = version + 1` guarded by `WHERE id = ? AND version = <expectedVersion>`. A mismatch is a `conflict`. Moving a note between groups does **not** change `version`. |
+| `version`    | Starts at `1`. Every title/content update MUST be `version = version + 1` guarded by `WHERE id = ? AND version = <expectedVersion>`. A mismatch is a `conflict`. Moving a note between groups does **not** change `version`. Database row moves, unlinks and property updates DO bump it (§10). |
 | `updated_at` | Set to "now" on every update and move. Lists are ordered by `updated_at DESC`.        |
 | `title_key`  | Always `normalize(title)` (§9.2). Every writer sets it on create and on every title change. |
+| `parent_id`  | `NULL` (top-level) or the id of the host note. Self-reference, `ON DELETE CASCADE`. |
+| `database_id`| `NULL` (ordinary page) or the id of the database this note is a row of. `ON DELETE SET NULL`. Set together with `parent_id` (§10). |
+| `properties` | JSON object keyed by column id (§10.3). Always an object; `'{}'` by default. |
 
 Search: case-insensitive substring match on title or content (`LIKE` with `%`,
 `_`, `\` escaped, `ESCAPE '\'`); query trimmed, at most 200 characters; at most
@@ -205,3 +211,71 @@ and rewrites nothing.
 - **Graph**: every note is a node; every distinct (source, key) pair is an edge
   to the resolved note, or to a ghost node (one per unresolved key, labelled by
   the first target text seen) when unresolved. Self-links are ignored.
+
+## 10. Databases (inside notes)
+
+A database is hosted by a note and its rows are child notes of that host.
+
+### 10.1 Hierarchy and membership
+
+- `notes.parent_id` is the host of the hierarchy. Deleting a parent deletes its children.
+- A `databases` row (`host_note_id`, `ON DELETE CASCADE`) is hosted by one note.
+- A row is a note with `database_id` set **and** `parent_id` equal to the database's
+  host. Both columns are written in one transaction.
+- Unlink: `database_id = NULL`; the note stays a child of the host as an ordinary page
+  and keeps its `properties`.
+- Delete database: its rows become ordinary pages (`ON DELETE SET NULL`); rows are not deleted.
+- Move row to another database: reparented to the target's host, `properties` kept.
+  Moving a note into itself or one of its descendants is `validation_failed`.
+- Ordinary child pages of a row (`database_id IS NULL`) are reparented to the row's
+  previous parent on move and on unlink. Database rows hosted by the row stay under it.
+- Move ordinary page to parent (`move_note_to_parent`): sets `parent_id` to an existing
+  note or to `null` (top level). A database row is refused (rows move through §10.1
+  commands). A parent that would create a cycle, including the note itself, is refused.
+  The call is guarded by `expectedVersion`, bumps `version`, and sets `updated_at`.
+  Creating a page with `parentId` (`create_note`) follows the same parent rules.
+
+### 10.2 Database and column rules
+
+| Item               | Rule                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| Database `name`    | Trimmed; 1–80 characters; no control characters.                                      |
+| Databases per host | At most 20.                                                                           |
+| Columns            | At most 50 per database. Each column has an `id` (UUID), `name` (trimmed, 1–80 characters, no control characters), `type`, and `options` (select only). |
+| Column `type`      | Closed set: `text`, `number`, `select`, `checkbox`, `date`.                           |
+| Select `options`   | At most 50 per column; each trimmed, non-empty, at most 80 characters, unique within the column. Only `select` columns carry options. |
+| `schema` (storage) | JSON array of columns in `databases.schema`.                                          |
+| Column identity    | The stable column `id`. Renaming a column never touches its values.                   |
+| Schema changes     | Add, rename, change type or options, delete, reorder (permutation of all ids), and rename the database. Each is one transaction and never refused because of existing row values. Deleting a column or removing a select option never deletes stored values. Non-select columns carry no options. |
+
+### 10.3 Row property values
+
+`notes.properties` maps column id to value. A patch sets a column (validated against
+the column's type) or clears it with `null`. Keys that are not columns of the row's
+current database are rejected in a patch. Stored keys of columns that no longer exist
+are never deleted and reappear if the row returns to a database that has the column.
+
+A stored value that does not fit the column's current type (or a select value that is
+not an option) is **not matching**: it is kept raw in `properties`, reported as
+`invalidColumnIds` on the row, and shown as an empty cell. It becomes visible again
+when it fits again. No schema change rewrites or deletes it.
+
+| Type       | Value                                                  |
+| ---------- | ------------------------------------------------------ |
+| `text`     | JSON string, at most 1000 characters.                  |
+| `number`   | Finite JSON number.                                    |
+| `checkbox` | JSON boolean.                                          |
+| `select`   | One of the column's `options`.                         |
+| `date`     | `YYYY-MM-DD` that is a real calendar date.             |
+
+### 10.4 Versioning
+
+Every schema change (§10.2) is guarded by `expectedSchemaVersion`
+(`WHERE id = ? AND schema_version = ?`), and bumps `databases.schema_version` by
+exactly one, starting at `1` for a new database. A stale value is `conflict`.
+
+Row creation starts at `version = 1`. Row property updates, moves and unlinks are
+guarded by `expectedVersion` (`WHERE id = ? AND version = ?`), bump `version`, and
+set `updated_at`. Reparenting ordinary children changes neither their `version` nor
+their `updated_at`.
+

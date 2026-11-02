@@ -1,7 +1,9 @@
 import type { Database } from 'bun:sqlite';
 import { randomUUID } from 'node:crypto';
+import { AppError } from '../../shared/app-error';
 import { MAX_NOTE_CONTENT_BYTES } from '../../shared/contract';
 import { utf8ByteLength } from '../../shared/text-rules';
+import type { DatabaseId } from '../databases/database-domain';
 import type { GroupId } from '../groups/group-domain';
 import type {
   Backlink,
@@ -25,7 +27,7 @@ import {
 } from './note-links';
 
 /** Persistence rows; never leave this module. */
-interface NoteRow {
+export interface NoteRow {
   id: string;
   title: string;
   content: string;
@@ -33,11 +35,14 @@ interface NoteRow {
   version: number;
   created_at: number;
   updated_at: number;
+  parent_id: string | null;
+  database_id: string | null;
+  properties: string;
 }
 
-type NoteSummaryRow = Omit<NoteRow, 'content'>;
+type NoteSummaryRow = Omit<NoteRow, 'content' | 'properties'>;
 
-interface BacklinkRow extends NoteRow {
+interface BacklinkRow extends Omit<NoteRow, 'properties'> {
   link_count: number;
 }
 
@@ -54,9 +59,10 @@ export interface NoteTitleEntry {
   createdAt: number;
 }
 
-const NOTE_COLUMNS =
-  'id, title, content, group_id, version, created_at, updated_at';
-const SUMMARY_COLUMNS = 'id, title, group_id, version, created_at, updated_at';
+export const NOTE_COLUMNS =
+  'id, title, content, group_id, version, created_at, updated_at, parent_id, database_id, properties';
+const SUMMARY_COLUMNS =
+  'id, title, group_id, version, created_at, updated_at, parent_id, database_id';
 const LIST_ORDER = 'ORDER BY updated_at DESC, id ASC';
 
 export type NoteListFilter =
@@ -66,6 +72,8 @@ export interface NewNote {
   title: NoteTitle;
   content: MarkdownContent;
   groupId: GroupId | null;
+  /** Host of the new ordinary page; `null` for a top-level note. */
+  parentId: NoteId | null;
   now: number;
 }
 
@@ -84,7 +92,17 @@ export interface SearchMatch {
 }
 
 export type CreateNoteOutcome =
-  { kind: 'created'; note: Note } | { kind: 'group_not_found' };
+  | { kind: 'created'; note: Note }
+  | { kind: 'group_not_found' }
+  | { kind: 'parent_not_found' };
+
+export type MoveNoteToParentOutcome =
+  | { kind: 'moved'; note: Note }
+  | { kind: 'note_not_found' }
+  | { kind: 'version_mismatch' }
+  | { kind: 'parent_not_found' }
+  | { kind: 'is_database_row' }
+  | { kind: 'into_own_descendant' };
 
 export type UpdateNoteOutcome =
   | { kind: 'updated'; note: Note }
@@ -99,7 +117,16 @@ export type MoveNoteOutcome =
   | { kind: 'note_not_found' }
   | { kind: 'group_not_found' };
 
-function toNote(row: NoteRow): Note {
+/** Stored `properties` must be a JSON object; anything else is corruption. */
+function parseProperties(raw: string): Record<string, unknown> {
+  const value: unknown = JSON.parse(raw);
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  throw AppError.storage('A stored note has invalid properties.');
+}
+
+export function toNote(row: NoteRow): Note {
   return {
     id: row.id as NoteId,
     title: row.title,
@@ -107,8 +134,33 @@ function toNote(row: NoteRow): Note {
     groupId: row.group_id as GroupId | null,
     version: row.version,
     createdAt: row.created_at,
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
+    parentId: row.parent_id as NoteId | null,
+    databaseId: row.database_id as DatabaseId | null,
+    properties: parseProperties(row.properties)
   };
+}
+
+/**
+ * True when `candidate` is `ancestor` itself or lies below it in the hierarchy.
+ * Mirrors `is_self_or_descendant` in the Rust core.
+ */
+export function isSelfOrDescendant(
+  database: Database,
+  candidate: string,
+  ancestor: string
+): boolean {
+  const found = database
+    .query<{ found: number }, [string, string]>(
+      'WITH RECURSIVE chain(id) AS ( ' +
+        'SELECT ?1 ' +
+        'UNION ' +
+        'SELECT n.parent_id FROM notes n JOIN chain c ON n.id = c.id ' +
+        'WHERE n.parent_id IS NOT NULL ' +
+        ') SELECT 1 AS found FROM chain WHERE id = ?2 LIMIT 1'
+    )
+    .get(candidate, ancestor);
+  return found !== null;
 }
 
 function toSummary(row: NoteSummaryRow): NoteSummary {
@@ -118,7 +170,9 @@ function toSummary(row: NoteSummaryRow): NoteSummary {
     groupId: row.group_id as GroupId | null,
     version: row.version,
     createdAt: row.created_at,
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
+    parentId: row.parent_id as NoteId | null,
+    databaseId: row.database_id as DatabaseId | null
   };
 }
 
@@ -190,11 +244,15 @@ export class NoteRepository {
       if (note.groupId !== null && !this.#groupExists(note.groupId)) {
         return { kind: 'group_not_found' };
       }
+      if (note.parentId !== null && !this.#exists(note.parentId)) {
+        return { kind: 'parent_not_found' };
+      }
       const id = randomUUID() as NoteId;
+      // A new note has no children, so it cannot create a cycle.
       this.#database
         .query(
-          'INSERT INTO notes (id, title, title_key, content, group_id, version, created_at, updated_at) ' +
-            'VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?6)'
+          'INSERT INTO notes (id, title, title_key, content, group_id, parent_id, version, created_at, updated_at) ' +
+            'VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7)'
         )
         .run(
           id,
@@ -202,6 +260,7 @@ export class NoteRepository {
           normalizeLinkKey(note.title),
           note.content,
           note.groupId,
+          note.parentId,
           note.now
         );
       this.#writeLinkIndex(id, note.content);
@@ -289,6 +348,49 @@ export class NoteRepository {
     return run.immediate();
   }
 
+  /**
+   * Reparents an ordinary page and bumps `version` (guarded by `expectedVersion`).
+   * Database rows are refused: they move through the database use cases.
+   */
+  moveToParent(
+    id: NoteId,
+    expectedVersion: number,
+    parentId: NoteId | null,
+    now: number
+  ): MoveNoteToParentOutcome {
+    const run = this.#database.transaction((): MoveNoteToParentOutcome => {
+      const current = this.#load(id);
+      if (current === null) {
+        return { kind: 'note_not_found' };
+      }
+      if (current.version !== expectedVersion) {
+        return { kind: 'version_mismatch' };
+      }
+      if (current.databaseId !== null) {
+        return { kind: 'is_database_row' };
+      }
+      if (parentId !== null) {
+        if (!this.#exists(parentId)) {
+          return { kind: 'parent_not_found' };
+        }
+        if (isSelfOrDescendant(this.#database, parentId, id)) {
+          return { kind: 'into_own_descendant' };
+        }
+      }
+      const changed = this.#database
+        .query(
+          'UPDATE notes SET parent_id = ?2, version = version + 1, updated_at = ?3 ' +
+            'WHERE id = ?1 AND version = ?4 AND database_id IS NULL'
+        )
+        .run(id, parentId, now, expectedVersion).changes;
+      if (changed === 0) {
+        return { kind: 'version_mismatch' };
+      }
+      return { kind: 'moved', note: this.#loadOrThrow(id) };
+    });
+    return run.immediate();
+  }
+
   /** Moving does not bump `version`: it never conflicts with content edits. */
   moveToGroup(
     id: NoteId,
@@ -346,7 +448,7 @@ export class NoteRepository {
     return this.#database
       .query<BacklinkRow, [string, string]>(
         'SELECT n.id, n.title, n.content, n.group_id, n.version, n.created_at, ' +
-          'n.updated_at, COUNT(*) AS link_count ' +
+          'n.updated_at, n.parent_id, n.database_id, COUNT(*) AS link_count ' +
           'FROM note_links l JOIN notes n ON n.id = l.source_note_id ' +
           'WHERE l.target_key = ?1 AND l.source_note_id <> ?2 ' +
           'GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC'
@@ -468,6 +570,16 @@ export class NoteRepository {
       );
     }
     return note;
+  }
+
+  #exists(noteId: string): boolean {
+    return (
+      this.#database
+        .query<{ found: number }, [string]>(
+          'SELECT 1 AS found FROM notes WHERE id = ?'
+        )
+        .get(noteId) !== null
+    );
   }
 
   #groupExists(groupId: GroupId): boolean {

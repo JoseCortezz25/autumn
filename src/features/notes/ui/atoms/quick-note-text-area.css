@@ -1,0 +1,20 @@
+.quick-note-text-area {
+  flex: 1;
+  min-width: 0;
+  max-height: 84px;
+  padding: 10px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.quick-note-text-area::placeholder {
+  color: var(--color-text-subtle);
+}

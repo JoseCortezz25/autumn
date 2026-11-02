@@ -1,8 +1,10 @@
 //! Note domain: identity, value objects, limits, and entities.
 
+use crate::features::databases::domain::DatabaseId;
 use crate::features::groups::domain::GroupId;
 use crate::features::text_rules;
 use crate::ipc::error::AppError;
+use serde_json::{Map, Value};
 
 pub const MAX_NOTE_TITLE_CHARS: usize = 200;
 pub const MAX_NOTE_CONTENT_BYTES: usize = 1_048_576;
@@ -137,6 +139,12 @@ pub struct Note {
     pub version: i64,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Host note of the hierarchy; `None` for top-level notes.
+    pub parent_id: Option<NoteId>,
+    /// Database this note is a row of; `None` for ordinary pages.
+    pub database_id: Option<DatabaseId>,
+    /// Row values keyed by column id; keys of missing columns are kept.
+    pub properties: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,6 +155,8 @@ pub struct NoteSummary {
     pub version: i64,
     pub created_at: i64,
     pub updated_at: i64,
+    pub parent_id: Option<NoteId>,
+    pub database_id: Option<DatabaseId>,
 }
 
 /// Lightweight title entry for link autocomplete and client-side resolution.

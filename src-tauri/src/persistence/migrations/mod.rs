@@ -24,6 +24,14 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("v002_note_links.sql"),
         after_sql: Some(backfill_link_index),
     },
+    Migration {
+        sql: include_str!("v003_databases.sql"),
+        after_sql: None,
+    },
+    Migration {
+        sql: include_str!("v004_database_schema_version.sql"),
+        after_sql: None,
+    },
 ];
 
 /// Schema version this build expects. The MCP process must refuse to run on mismatch.
@@ -157,6 +165,95 @@ mod tests {
             )
             .expect("note");
         assert_eq!((version, content.as_str()), (3, notes[1].2));
+    }
+
+    fn notes_columns(conn: &Connection) -> Vec<String> {
+        conn.prepare("SELECT name FROM pragma_table_info('notes')")
+            .expect("prepare")
+            .query_map([], |row| row.get(0))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("rows")
+    }
+
+    #[test]
+    fn fresh_database_has_the_databases_schema() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        apply_migrations(&mut conn).expect("migrate");
+        assert_eq!(SCHEMA_VERSION, 4);
+        assert_eq!(current_version(&conn).expect("version"), 4);
+        let columns = notes_columns(&conn);
+        for expected in ["parent_id", "database_id", "properties"] {
+            assert!(
+                columns.iter().any(|column| column == expected),
+                "{expected}"
+            );
+        }
+        let tables: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'databases'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count");
+        assert_eq!(tables, 1);
+    }
+
+    #[test]
+    fn v2_database_is_migrated_and_existing_notes_get_defaults() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 2);
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES ('33333333-3333-4333-8333-333333333333', 'Old', 'old', '', 1, 1, 1)",
+            [],
+        )
+        .expect("insert v2 note");
+
+        apply_migrations(&mut conn).expect("migrate");
+        assert_eq!(current_version(&conn).expect("version"), SCHEMA_VERSION);
+
+        let (parent, database, properties, version): (Option<String>, Option<String>, String, i64) =
+            conn.query_row(
+                "SELECT parent_id, database_id, properties, version FROM notes WHERE id = ?1",
+                ["33333333-3333-4333-8333-333333333333"],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("note");
+        assert_eq!(
+            (parent, database, properties.as_str(), version),
+            (None, None, "{}", 1)
+        );
+    }
+
+    #[test]
+    fn v3_databases_start_at_schema_version_one() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 3);
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES ('44444444-4444-4444-8444-444444444444', 'Host', 'host', '', 1, 1, 1)",
+            [],
+        )
+        .expect("host");
+        conn.execute(
+            "INSERT INTO databases (id, host_note_id, name, schema, created_at, updated_at) \
+             VALUES ('55555555-5555-4555-8555-555555555555', '44444444-4444-4444-8444-444444444444', 'Db', '[]', 1, 1)",
+            [],
+        )
+        .expect("database");
+
+        apply_migrations(&mut conn).expect("migrate");
+        let version: i64 = conn
+            .query_row(
+                "SELECT schema_version FROM databases WHERE id = '55555555-5555-4555-8555-555555555555'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("schema_version");
+        assert_eq!(version, 1);
     }
 
     #[test]

@@ -33,7 +33,8 @@ export const SLASH_COMMAND_IDS = {
   divider: 'divider',
   tableOfContents: 'tableOfContents',
   image: 'image',
-  wikilink: 'wikilink'
+  wikilink: 'wikilink',
+  database: 'database'
 } as const;
 
 export type SlashCommandId =
@@ -111,6 +112,9 @@ function transformFor(
       return insertWikilink(state);
     case SLASH_COMMAND_IDS.image:
       // The image itself arrives later through the file picker.
+      return null;
+    case SLASH_COMMAND_IDS.database:
+      // The database is created asynchronously; the editor inserts its block.
       return null;
   }
 }

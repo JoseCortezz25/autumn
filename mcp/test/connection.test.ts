@@ -47,13 +47,18 @@ describe('openDatabase', () => {
     );
   });
 
-  test('refuses a v1 database (the app migrates it to v2 first)', () => {
-    expect(SCHEMA_VERSION).toBe(2);
-    temp = createTempDatabase({ userVersion: 1 });
-    expect(() => openDatabase(temp?.path ?? '')).toThrow(
-      /expected 2, found 1\. Open the notacion app once so it can migrate/
-    );
-  });
+  test.each([1, 2, 3])(
+    'refuses a v%p database (the app migrates it to v4 first)',
+    userVersion => {
+      expect(SCHEMA_VERSION).toBe(4);
+      temp = createTempDatabase({ userVersion });
+      expect(() => openDatabase(temp?.path ?? '')).toThrow(
+        new RegExp(
+          `expected 4, found ${userVersion}\\. Open the notacion app once so it can migrate`
+        )
+      );
+    }
+  );
 
   test('refuses a missing file and never creates it', () => {
     const directory = mkdtempSync(join(tmpdir(), 'notacion-mcp-missing-'));

@@ -182,7 +182,7 @@ describe('planLivePreview: widgets', () => {
     expect(onMarker.filter(item => item.kind === 'task')).toHaveLength(1);
   });
 
-  it('renders bullets, rules and tables outside the selection', () => {
+  it('renders bullets, rules and tables; selection never reveals a table', () => {
     const doc = '- one\n\n---\n\n| A | B |\n| :-- | --: |\n| 1 | 2 |';
     const { items } = plan(doc);
     expect(items.some(item => item.kind === 'bullet')).toBe(true);
@@ -196,7 +196,19 @@ describe('planLivePreview: widgets', () => {
     });
     const tableCursor = doc.indexOf('| 1');
     const editing = plan(doc, [{ from: tableCursor, to: tableCursor }]).items;
-    expect(editing.some(item => item.kind === 'table')).toBe(false);
+    expect(editing.some(item => item.kind === 'table')).toBe(true);
+  });
+
+  it('keeps the table widget with its exact source lines', () => {
+    const doc = '| A | B |\n| :-- | --: |\n| 1 | 2 |';
+    const table = plan(doc).items.find(item => item.kind === 'table');
+    expect(table).toMatchObject({ from: 0, to: doc.length, source: doc });
+  });
+
+  it('keeps the source of a table that cannot be parsed', () => {
+    const doc = '| A | B |\n| not a delimiter |\n| 1 | 2 |';
+    const items = plan(doc).items;
+    expect(items.some(item => item.kind === 'table')).toBe(false);
   });
 
   it('never renders raw HTML', () => {
@@ -638,5 +650,38 @@ describe('planLivePreview: highlights', () => {
     expect(collectTocHeadings(state).map(heading => heading.text)).toEqual([
       'A key idea'
     ]);
+  });
+});
+
+describe('database blocks', () => {
+  const DATABASE_ID = '0a1b2c3d-0000-4000-8000-000000000001';
+  const OTHER_ID = '0a1b2c3d-0000-4000-8000-000000000002';
+  const fence = (id: string) => `\`\`\`notacion-database\n${id}\n\`\`\``;
+
+  it('replaces a database fence with a database item when the caret is off it', () => {
+    const doc = `Intro\n\n${fence(DATABASE_ID)}\n\n${fence(OTHER_ID)}`;
+    const { items } = plan(doc);
+    const databases = items.filter(item => item.kind === 'database');
+    expect(databases).toEqual([
+      {
+        kind: 'database',
+        from: 7,
+        to: 7 + fence(DATABASE_ID).length,
+        databaseId: DATABASE_ID,
+        siblingDatabaseIds: [DATABASE_ID, OTHER_ID]
+      },
+      expect.objectContaining({ kind: 'database', databaseId: OTHER_ID })
+    ]);
+  });
+
+  it('keeps the table when the selection touches it, so clicks reach the table', () => {
+    const doc = fence(DATABASE_ID);
+    const selected = plan(doc, [{ from: 5, to: 5 }]).items;
+    expect(selected.some(item => item.kind === 'database')).toBe(true);
+  });
+
+  it('keeps the source when the fence is malformed', () => {
+    const broken = plan('```notacion-database\nnope\n```').items;
+    expect(broken.some(item => item.kind === 'database')).toBe(false);
   });
 });

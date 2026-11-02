@@ -294,6 +294,7 @@ mod tests {
                     title: Some(title),
                     content: Some(content.to_owned()),
                     group_id,
+                    parent_id: None,
                 },
             )
             .expect("create note")

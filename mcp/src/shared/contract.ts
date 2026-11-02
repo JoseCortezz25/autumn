@@ -7,7 +7,7 @@
 export const APP_IDENTIFIER = 'com.alfonsochavarro.notacion';
 export const DATABASE_FILE_NAME = 'notacion.db';
 /** `PRAGMA user_version` this build was written for. Never migrate. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 4;
 export const BUSY_TIMEOUT_MS = 5000;
 
 export const MAX_NOTE_TITLE_CHARS = 200;
@@ -25,5 +25,14 @@ export const MAX_LINKS_PER_NOTE = 1000;
 export const MAX_LINK_TARGET_CHARS = MAX_NOTE_TITLE_CHARS;
 export const SNIPPET_CHARS_BEFORE = 60;
 export const SNIPPET_CHARS_AFTER = 80;
+/** Databases inside notes (contract §10). */
+export const MAX_DATABASE_NAME_CHARS = 80;
+export const MAX_COLUMN_NAME_CHARS = 80;
+export const MAX_COLUMNS = 50;
+export const MAX_SELECT_OPTIONS = 50;
+export const MAX_SELECT_OPTION_CHARS = 80;
+export const MAX_TEXT_PROPERTY_CHARS = 1000;
+export const MAX_DATABASES_PER_HOST = 20;
+
 /** Deepest neighbourhood `get_note_graph` returns around a note. */
 export const MAX_GRAPH_DEPTH = 3;

@@ -49,6 +49,7 @@ mod tests {
                 title: None,
                 content: None,
                 group_id: None,
+                parent_id: None,
             },
         )
         .expect("note");

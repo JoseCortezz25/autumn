@@ -47,6 +47,14 @@
   margin: 0 auto;
 }
 
+.workspace__breadcrumb {
+  margin-bottom: 10px;
+}
+
+.workspace__breadcrumb:empty {
+  display: none;
+}
+
 .workspace__icon {
   display: inline-flex;
   align-items: center;

@@ -14,6 +14,7 @@ import {
   utf8ByteLength
 } from '../../shared/text-rules';
 import type { GroupId } from '../groups/group-domain';
+import type { DatabaseId } from '../databases/database-domain';
 
 /** Canonical lowercase hyphenated UUID of a note. */
 export type NoteId = string & { readonly brand: 'NoteId' };
@@ -33,6 +34,12 @@ export interface Note {
   version: number;
   createdAt: number;
   updatedAt: number;
+  /** Host note of the hierarchy; `null` for top-level notes. */
+  parentId: NoteId | null;
+  /** Database this note is a row of; `null` for ordinary pages. */
+  databaseId: DatabaseId | null;
+  /** Row values keyed by column id; keys of missing columns are kept. */
+  properties: Record<string, unknown>;
 }
 
 export interface NoteSummary {
@@ -42,6 +49,8 @@ export interface NoteSummary {
   version: number;
   createdAt: number;
   updatedAt: number;
+  parentId: NoteId | null;
+  databaseId: DatabaseId | null;
 }
 
 /** A note that links to another note (contract §9.5). */

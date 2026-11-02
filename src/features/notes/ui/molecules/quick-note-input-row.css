@@ -1,0 +1,7 @@
+.quick-note-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-height: 56px;
+  padding: 8px 0;
+}
