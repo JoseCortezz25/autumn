@@ -1,0 +1,10 @@
+/* Page header shared by every note; the icon tile comes from note-workspace.css. */
+.note-page-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.note-page-header__extra {
+  margin-top: 12px;
+}

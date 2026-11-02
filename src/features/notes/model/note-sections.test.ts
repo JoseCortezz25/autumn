@@ -13,6 +13,7 @@ function note(
   groupId: string | null = null
 ): NoteSummaryDto {
   return {
+    kind: 'page',
     id,
     title: id,
     groupId,

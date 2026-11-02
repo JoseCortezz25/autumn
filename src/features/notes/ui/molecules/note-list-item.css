@@ -39,6 +39,12 @@
   cursor: default;
 }
 
+/* Baseline alignment drops an icon below the title's centre; centre the meeting icon on the text line. */
+.note-item__icon {
+  flex: none;
+  align-self: center;
+}
+
 .note-item__title {
   flex: 1;
   min-width: 0;

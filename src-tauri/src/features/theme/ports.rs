@@ -7,6 +7,8 @@ use crate::ipc::error::AppError;
 pub enum PreferenceKey {
     Theme,
     EditorMode,
+    /// Last `x,y` position of the meeting popup window (physical pixels).
+    MeetingPopupPosition,
 }
 
 impl PreferenceKey {
@@ -14,6 +16,7 @@ impl PreferenceKey {
         match self {
             Self::Theme => "theme",
             Self::EditorMode => "editor_mode",
+            Self::MeetingPopupPosition => "meeting_popup_position",
         }
     }
 }

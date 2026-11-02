@@ -3,9 +3,12 @@ pub mod export;
 pub mod groups;
 pub mod images;
 pub mod mcp;
+pub mod meeting_popup;
+pub mod meetings;
 pub mod notes;
 pub mod quick_note;
 pub mod theme;
+pub mod transcription;
 
 /// Shared text validation used by several feature domains.
 pub(crate) mod text_rules {

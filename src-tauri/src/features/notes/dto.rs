@@ -69,6 +69,8 @@ pub struct NoteDto {
     pub id: String,
     pub title: String,
     pub content: String,
+    /// Additive: `page` or `meeting`.
+    pub kind: &'static str,
     pub group_id: Option<String>,
     pub version: i64,
     pub created_at: i64,
@@ -87,6 +89,7 @@ impl From<Note> for NoteDto {
             id: note.id.as_str().to_owned(),
             title: note.title,
             content: note.content,
+            kind: note.kind.as_str(),
             group_id: note
                 .group_id
                 .as_ref()
@@ -109,6 +112,8 @@ impl From<Note> for NoteDto {
 pub struct NoteSummaryDto {
     pub id: String,
     pub title: String,
+    /// Additive: `page` or `meeting`.
+    pub kind: &'static str,
     pub group_id: Option<String>,
     pub version: i64,
     pub created_at: i64,
@@ -122,6 +127,7 @@ impl From<NoteSummary> for NoteSummaryDto {
         Self {
             id: note.id.as_str().to_owned(),
             title: note.title,
+            kind: note.kind.as_str(),
             group_id: note
                 .group_id
                 .as_ref()
@@ -300,7 +306,7 @@ pub enum NotesChangeSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::notes::domain::NoteId;
+    use crate::features::notes::domain::{NoteId, NoteKind};
     use serde_json::json;
 
     #[test]
@@ -308,6 +314,7 @@ mod tests {
         let dto = NoteDto::from(Note {
             id: NoteId::generate(),
             title: "T".into(),
+            kind: NoteKind::Page,
             content: "C".into(),
             group_id: None,
             version: 4,

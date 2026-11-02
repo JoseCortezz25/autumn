@@ -3,6 +3,8 @@ import type { CSSProperties } from 'react';
 import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
 import { setNoteDragData } from '@/shared/dnd/note-drag';
+import { Icon } from '@/shared/ui/atoms/icon';
+import type { IconName } from '@/shared/ui/atoms/icon';
 import { NoteChildToggle } from '../atoms/note-child-toggle';
 import './note-list-item.css';
 
@@ -27,6 +29,8 @@ export interface NoteListItemProps {
   depth?: number;
   /** Shows the chevron of a note that has child pages; without it a spacer keeps titles aligned. */
   childToggle?: NoteListItemChildToggle;
+  /** Leading icon that tells the note's kind (a meeting shows a microphone). */
+  icon?: IconName;
 }
 
 export function NoteListItem({
@@ -39,7 +43,8 @@ export function NoteListItem({
   onSelect,
   onSelectInNewTab,
   depth = 0,
-  childToggle
+  childToggle,
+  icon
 }: NoteListItemProps) {
   function handleDragStart(event: DragEvent<HTMLDivElement>) {
     setNoteDragData(event.dataTransfer, noteId);
@@ -78,6 +83,9 @@ export function NoteListItem({
         }}
         onDoubleClick={() => onSelectInNewTab?.(noteId)}
       >
+        {icon ? (
+          <Icon name={icon} size={14} className="note-item__icon" />
+        ) : null}
         <span className="note-item__title">{title}</span>
       </button>
       <MenuPopover

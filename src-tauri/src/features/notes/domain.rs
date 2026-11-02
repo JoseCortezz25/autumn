@@ -129,11 +129,37 @@ impl SearchQuery {
     }
 }
 
+/// What a note is. A meeting note is ordinary note content whose `meetings` row
+/// holds the recording state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteKind {
+    Page,
+    Meeting,
+}
+
+impl NoteKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Page => "page",
+            Self::Meeting => "meeting",
+        }
+    }
+
+    pub fn from_stored(raw: &str) -> Result<Self, AppError> {
+        match raw {
+            "page" => Ok(Self::Page),
+            "meeting" => Ok(Self::Meeting),
+            _ => Err(AppError::storage("A stored note has an invalid kind.")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {
     pub id: NoteId,
     pub title: String,
     pub content: String,
+    pub kind: NoteKind,
     pub group_id: Option<GroupId>,
     /// Optimistic-concurrency revision; bumped on every title/content update.
     pub version: i64,
@@ -151,6 +177,7 @@ pub struct Note {
 pub struct NoteSummary {
     pub id: NoteId,
     pub title: String,
+    pub kind: NoteKind,
     pub group_id: Option<GroupId>,
     pub version: i64,
     pub created_at: i64,

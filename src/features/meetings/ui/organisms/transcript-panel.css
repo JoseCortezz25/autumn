@@ -1,0 +1,12 @@
+.transcript-panel {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.transcript-panel__empty {
+  margin: 0;
+  padding: 24px 0;
+  color: var(--color-text-subtle);
+  font-size: 14px;
+}

@@ -32,6 +32,22 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("v004_database_schema_version.sql"),
         after_sql: None,
     },
+    Migration {
+        sql: include_str!("v005_meetings.sql"),
+        after_sql: None,
+    },
+    Migration {
+        sql: include_str!("v006_meeting_recording.sql"),
+        after_sql: None,
+    },
+    Migration {
+        sql: include_str!("v007_meeting_controls.sql"),
+        after_sql: None,
+    },
+    Migration {
+        sql: include_str!("v008_transcription.sql"),
+        after_sql: None,
+    },
 ];
 
 /// Schema version this build expects. The MCP process must refuse to run on mismatch.
@@ -180,8 +196,8 @@ mod tests {
     fn fresh_database_has_the_databases_schema() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(SCHEMA_VERSION, 4);
-        assert_eq!(current_version(&conn).expect("version"), 4);
+        assert_eq!(SCHEMA_VERSION, 8);
+        assert_eq!(current_version(&conn).expect("version"), 8);
         let columns = notes_columns(&conn);
         for expected in ["parent_id", "database_id", "properties"] {
             assert!(
@@ -197,6 +213,35 @@ mod tests {
             )
             .expect("count");
         assert_eq!(tables, 1);
+    }
+
+    #[test]
+    fn fresh_database_has_the_meetings_schema() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        apply_migrations(&mut conn).expect("migrate");
+        assert_eq!(current_version(&conn).expect("version"), SCHEMA_VERSION);
+        let meeting_columns: Vec<String> = conn
+            .prepare("SELECT name FROM pragma_table_info('meetings')")
+            .expect("prepare")
+            .query_map([], |row| row.get(0))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("rows");
+        assert!(
+            meeting_columns
+                .iter()
+                .any(|column| column == "recording_file")
+        );
+        for table in ["meetings", "meeting_segments"] {
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    [table],
+                    |row| row.get(0),
+                )
+                .expect("count");
+            assert_eq!(count, 1, "{table}");
+        }
     }
 
     #[test]
@@ -254,6 +299,43 @@ mod tests {
             )
             .expect("schema_version");
         assert_eq!(version, 1);
+    }
+
+    #[test]
+    fn v6_meeting_gets_kind_and_running_segment_on_upgrade() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 6);
+        let note_id = "66666666-6666-4666-8666-666666666666";
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES (?1, 'Standup', 'standup', '', 1, 10, 10)",
+            [note_id],
+        )
+        .expect("note");
+        conn.execute(
+            "INSERT INTO meetings (id, title, status, started_at, note_id, created_at, updated_at, version, recording_file) \
+             VALUES ('77777777-7777-4777-8777-777777777777', 'Standup', 'recording', 20, ?1, 10, 20, 2, 'x.wav')",
+            [note_id],
+        )
+        .expect("meeting");
+
+        apply_migrations(&mut conn).expect("migrate");
+
+        let kind: String = conn
+            .query_row("SELECT kind FROM notes WHERE id = ?1", [note_id], |row| {
+                row.get(0)
+            })
+            .expect("kind");
+        assert_eq!(kind, "meeting");
+        let (running_since, active_ms): (Option<i64>, i64) = conn
+            .query_row(
+                "SELECT running_since, active_ms FROM meetings WHERE id = '77777777-7777-4777-8777-777777777777'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("meeting row");
+        assert_eq!((running_since, active_ms), (Some(20), 0));
     }
 
     #[test]

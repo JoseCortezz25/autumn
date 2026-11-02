@@ -18,6 +18,7 @@ import type { NoteTreeNode } from '../../model/note-tree';
 import { formatNoteTimestamp } from '../../model/format-timestamp';
 import { noteMessages } from '../../messages';
 import { NoteListItem } from '../molecules/note-list-item';
+import { NOTE_KINDS } from '../../api/note.contracts';
 import type { NoteListItemChildToggle } from '../molecules/note-list-item';
 import { SectionHeader } from '../molecules/section-header';
 import { SidebarAction } from '../molecules/sidebar-action';
@@ -57,6 +58,7 @@ export interface NoteSidebarProps {
   onGoHome: () => void;
   /** Tooltip of the "New note" row (with its shortcut). */
   newNoteLabel: string;
+  newMeetingLabel: string;
   /** Formatted "New note" shortcut shown on hover (`⌘N`). */
   newNoteShortcut: string;
   newNoteKeyShortcuts: string;
@@ -75,6 +77,7 @@ export interface NoteSidebarProps {
   onCreateSubpage: (parentId: string) => void;
   /** Header "New note": the shell picks the group (the open note's). */
   onNewNote: () => void;
+  onNewMeeting: () => void;
   /** New note in a specific group (`null`: ungrouped). */
   onCreateNote: (groupId: string | null) => void;
   onCreateGroup: () => void;
@@ -123,6 +126,7 @@ export function NoteSidebar({
   homeKeyShortcuts,
   onGoHome,
   newNoteLabel,
+  newMeetingLabel,
   newNoteShortcut,
   newNoteKeyShortcuts,
   revealNoteId,
@@ -133,6 +137,7 @@ export function NoteSidebar({
   onOpenNoteInNewTab,
   onCreateSubpage,
   onNewNote,
+  onNewMeeting,
   onCreateNote,
   onCreateGroup,
   onRenameGroup,
@@ -386,6 +391,7 @@ export function NoteSidebar({
         onSelectInNewTab={onOpenNoteInNewTab}
         depth={depth}
         childToggle={childToggle}
+        icon={note.kind === NOTE_KINDS.meeting ? 'mic' : undefined}
       />
     );
   }
@@ -622,6 +628,11 @@ export function NoteSidebar({
           shortcutHint={newNoteShortcut}
           keyShortcuts={newNoteKeyShortcuts}
           onClick={onNewNote}
+        />
+        <SidebarAction
+          icon="mic"
+          label={newMeetingLabel}
+          onClick={onNewMeeting}
         />
         <SidebarAction
           icon="folderPlus"

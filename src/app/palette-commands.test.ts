@@ -50,6 +50,7 @@ describe('buildPaletteCommands', () => {
     const { actions } = buildPaletteCommands(base);
     expect(idsOf(actions)).toEqual([
       'newNote',
+      'newMeeting',
       'newGroup',
       'toggleSidebar',
       'reloadNotes',
@@ -178,6 +179,7 @@ describe('toPaletteNotes', () => {
     const notes = toPaletteNotes(
       [
         {
+          kind: 'page',
           id: 'a',
           title: 'Plan',
           groupId: 'g1',
@@ -188,6 +190,7 @@ describe('toPaletteNotes', () => {
           databaseId: null
         },
         {
+          kind: 'page',
           id: 'b',
           title: 'Loose',
           groupId: 'gone',

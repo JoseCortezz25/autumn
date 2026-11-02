@@ -1,0 +1,24 @@
+/* The popup window is transparent; only the rounded bar is drawn. */
+html[data-window='meeting-popup'],
+html[data-window='meeting-popup'] body,
+html[data-window='meeting-popup'] #root {
+  background: transparent;
+  overflow: hidden;
+}
+
+.meeting-popup {
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100vh;
+  padding: 4px;
+}
+
+/* Only a failed command shows here; it is announced, not drawn as a banner. */
+.meeting-popup__error {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

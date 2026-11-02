@@ -12,9 +12,17 @@ import { GRAPH_SCOPES } from '@/features/graph/model/graph-scope';
 import type { GraphScope } from '@/features/graph/model/graph-scope';
 import { NoteSidebar } from '@/features/notes/ui/organisms/note-sidebar';
 import { NoteWorkspace } from '@/features/notes/ui/organisms/note-workspace';
+import type { NoteWorkspaceSlots } from '@/features/notes/ui/organisms/note-workspace';
+import type { NoteKind } from '@/features/notes/api/note.contracts';
 import { buildNoteBreadcrumb } from '@/features/notes/model/note-breadcrumb';
 import { useWorkspaceDatabases } from '@/features/databases';
 import { HomeView } from '@/features/home/ui/organisms/home-view';
+import {
+  MeetingNoteView,
+  createMeeting,
+  meetingMessages
+} from '@/features/meetings';
+import { NOTE_KINDS } from '@/features/notes/api/note.contracts';
 import { HomeHero } from '@/features/home/ui/molecules/home-hero';
 import { homeMessages } from '@/features/home/messages';
 import { formatToday } from '@/features/home/model/format-today';
@@ -415,6 +423,27 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     );
   }
 
+  /** Creates a meeting note (draft) and opens it, ready to record. */
+  async function handleCreateMeeting() {
+    try {
+      const meeting = await createMeeting(meetingMessages.defaultTitle);
+      if (meeting.noteId === null) {
+        return;
+      }
+      resetNoteModeUnlessOpen(meeting.noteId);
+      setCreatedNoteId(null);
+      tabs.dispatch({ type: 'openNote', noteId: meeting.noteId });
+      setMainView({ kind: 'editor' });
+      bumpNotesRevision();
+      void noteList.refresh();
+      if (noteList.isSearching) {
+        noteList.setQuery('');
+      }
+    } catch (error: unknown) {
+      setErrorMessage(userFacingError(error));
+    }
+  }
+
   useNotesChanged(refreshAll);
 
   const noteDrop = useNoteDrop({
@@ -637,6 +666,9 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       case PALETTE_COMMAND_IDS.newNoteInGroup:
         handleNewNote();
         break;
+      case PALETTE_COMMAND_IDS.newMeeting:
+        void handleCreateMeeting();
+        break;
       case PALETTE_COMMAND_IDS.newGroup:
         openCreateGroupDialog();
         break;
@@ -802,11 +834,36 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       : null;
   }
 
+  /** A meeting note adds its recording block and tabs to the shared note page. */
   function renderNote(noteId: string): ReactNode {
+    const summary = (
+      noteList.isSearching ? noteCatalog.notes : noteList.notes
+    ).find(note => note.id === noteId);
+    if (summary?.kind !== NOTE_KINDS.meeting) {
+      return renderNoteWorkspace(noteId, NOTE_KINDS.page);
+    }
+    return (
+      <MeetingNoteView
+        key={noteId}
+        noteId={noteId}
+        renderWorkspace={slots =>
+          renderNoteWorkspace(noteId, NOTE_KINDS.meeting, slots)
+        }
+      />
+    );
+  }
+
+  function renderNoteWorkspace(
+    noteId: string,
+    kind: NoteKind,
+    slots?: NoteWorkspaceSlots
+  ): ReactNode {
     return (
       <NoteWorkspace
         key={noteId}
         noteId={noteId}
+        kind={kind}
+        {...slots}
         breadcrumb={buildNoteBreadcrumb(
           noteId,
           noteList.isSearching ? noteCatalog.notes : noteList.notes,
@@ -1022,6 +1079,8 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           onOpenNoteInNewTab={openNoteInNewTab}
           onCreateSubpage={handleCreateSubpage}
           onNewNote={handleNewNote}
+          onNewMeeting={() => void handleCreateMeeting()}
+          newMeetingLabel={meetingMessages.sidebar.newMeeting}
           onCreateNote={groupId => void handleCreateNote(groupId)}
           onCreateGroup={openCreateGroupDialog}
           onRenameGroup={groupId => {
