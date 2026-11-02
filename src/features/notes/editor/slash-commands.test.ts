@@ -25,7 +25,8 @@ function run(marked: string, id: SlashCommandId): string {
     throw new Error('no slash query');
   }
   const edit = applySlashCommand(state, query, id, {
-    tableHeader: column => `H${column}`
+    tableHeader: column => `H${column}`,
+    calloutPlaceholder: 'Body'
   });
   const next = state.update(edit).state;
   const head = next.selection.main.head;
@@ -58,6 +59,9 @@ describe('applySlashCommand', () => {
     expect(run('1. a\n/n|', SLASH_COMMAND_IDS.orderedList)).toBe('1. a\n2. |');
     expect(run('/t|', SLASH_COMMAND_IDS.taskList)).toBe('- [ ] |');
     expect(run('/q|', SLASH_COMMAND_IDS.quote)).toBe('> |');
+    expect(run('intro\n/c|', SLASH_COMMAND_IDS.callout)).toBe(
+      'intro\n\n> [!callout gray info]\n> Body|\n'
+    );
   });
 
   it('inserts blocks in place of the query line', () => {
@@ -84,7 +88,7 @@ describe('applySlashCommand', () => {
       state,
       { from: 0, to: 2 },
       SLASH_COMMAND_IDS.heading2,
-      { tableHeader: String }
+      { tableHeader: String, calloutPlaceholder: 'Body' }
     );
     const next = state.update(edit).state;
     expect(edit.changes.invert(state.doc).apply(next.doc).toString()).toBe(

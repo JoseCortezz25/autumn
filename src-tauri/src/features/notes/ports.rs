@@ -11,12 +11,25 @@ pub struct NewNote {
     pub title: NoteTitle,
     pub content: MarkdownContent,
     pub group_id: Option<GroupId>,
+    /// Host note of the new ordinary page; `None` for a top-level note.
+    pub parent_id: Option<NoteId>,
     pub now: i64,
 }
 
 pub enum CreateNoteOutcome {
     Created(Note),
     GroupNotFound,
+    ParentNotFound,
+}
+
+pub enum MoveNoteToParentOutcome {
+    Moved(Note),
+    NoteNotFound,
+    VersionMismatch,
+    ParentNotFound,
+    /// Database rows move through the database use cases, never through this one.
+    IsDatabaseRow,
+    IntoOwnDescendant,
 }
 
 pub enum UpdateNoteOutcome {
@@ -63,4 +76,12 @@ pub trait NoteRepository {
         group_id: Option<&GroupId>,
         now: i64,
     ) -> Result<MoveNoteOutcome, AppError>;
+    /// Reparents an ordinary page; bumps `version` (guarded by `expected_version`).
+    fn move_to_parent(
+        &self,
+        id: &NoteId,
+        expected_version: i64,
+        parent_id: Option<&NoteId>,
+        now: i64,
+    ) -> Result<MoveNoteToParentOutcome, AppError>;
 }

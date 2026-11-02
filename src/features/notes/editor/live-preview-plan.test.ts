@@ -182,7 +182,7 @@ describe('planLivePreview: widgets', () => {
     expect(onMarker.filter(item => item.kind === 'task')).toHaveLength(1);
   });
 
-  it('renders bullets, rules and tables outside the selection', () => {
+  it('renders bullets, rules and tables; selection never reveals a table', () => {
     const doc = '- one\n\n---\n\n| A | B |\n| :-- | --: |\n| 1 | 2 |';
     const { items } = plan(doc);
     expect(items.some(item => item.kind === 'bullet')).toBe(true);
@@ -196,7 +196,19 @@ describe('planLivePreview: widgets', () => {
     });
     const tableCursor = doc.indexOf('| 1');
     const editing = plan(doc, [{ from: tableCursor, to: tableCursor }]).items;
-    expect(editing.some(item => item.kind === 'table')).toBe(false);
+    expect(editing.some(item => item.kind === 'table')).toBe(true);
+  });
+
+  it('keeps the table widget with its exact source lines', () => {
+    const doc = '| A | B |\n| :-- | --: |\n| 1 | 2 |';
+    const table = plan(doc).items.find(item => item.kind === 'table');
+    expect(table).toMatchObject({ from: 0, to: doc.length, source: doc });
+  });
+
+  it('keeps the source of a table that cannot be parsed', () => {
+    const doc = '| A | B |\n| not a delimiter |\n| 1 | 2 |';
+    const items = plan(doc).items;
+    expect(items.some(item => item.kind === 'table')).toBe(false);
   });
 
   it('never renders raw HTML', () => {
@@ -638,5 +650,143 @@ describe('planLivePreview: highlights', () => {
     expect(collectTocHeadings(state).map(heading => heading.text)).toEqual([
       'A key idea'
     ]);
+  });
+});
+
+describe('database blocks', () => {
+  const DATABASE_ID = '0a1b2c3d-0000-4000-8000-000000000001';
+  const OTHER_ID = '0a1b2c3d-0000-4000-8000-000000000002';
+  const fence = (id: string) => `\`\`\`notacion-database\n${id}\n\`\`\``;
+
+  it('replaces a database fence with a database item when the caret is off it', () => {
+    const doc = `Intro\n\n${fence(DATABASE_ID)}\n\n${fence(OTHER_ID)}`;
+    const { items } = plan(doc);
+    const databases = items.filter(item => item.kind === 'database');
+    expect(databases).toEqual([
+      {
+        kind: 'database',
+        from: 7,
+        to: 7 + fence(DATABASE_ID).length,
+        databaseId: DATABASE_ID,
+        siblingDatabaseIds: [DATABASE_ID, OTHER_ID]
+      },
+      expect.objectContaining({ kind: 'database', databaseId: OTHER_ID })
+    ]);
+  });
+
+  it('keeps the table when the selection touches it, so clicks reach the table', () => {
+    const doc = fence(DATABASE_ID);
+    const selected = plan(doc, [{ from: 5, to: 5 }]).items;
+    expect(selected.some(item => item.kind === 'database')).toBe(true);
+  });
+
+  it('keeps the source when the fence is malformed', () => {
+    const broken = plan('```notacion-database\nnope\n```').items;
+    expect(broken.some(item => item.kind === 'database')).toBe(false);
+  });
+});
+
+describe('planLivePreview: code copy button', () => {
+  function copyItems(doc: string) {
+    return planLivePreview(
+      EditorState.create({
+        doc,
+        extensions: [
+          EditorState.lineSeparator.of('\n'),
+          markdown({
+            base: markdownLanguage,
+            codeLanguages: resolveCodeLanguage
+          })
+        ]
+      }),
+      []
+    ).filter(item => item.kind === 'code-copy');
+  }
+
+  it('anchors one copy item at the end of the opening fence line', () => {
+    const doc = 'Intro\n\n```ts title\nconst a = 1;\nconst b = 2;\n```\n';
+    expect(copyItems(doc)).toEqual([
+      {
+        kind: 'code-copy',
+        from: doc.indexOf('\nconst a'),
+        language: 'ts',
+        code: 'const a = 1;\nconst b = 2;'
+      }
+    ]);
+  });
+
+  it('copies only the body: no fence lines, no info string', () => {
+    const [item] = copyItems('```\nplain\n```');
+    expect(item).toMatchObject({ language: '', code: 'plain' });
+  });
+
+  it('copies an empty block as an empty string', () => {
+    const [item] = copyItems('```rust\n```');
+    expect(item).toMatchObject({ language: 'rust', code: '' });
+  });
+
+  it('gives every fenced block its own copy item', () => {
+    expect(copyItems('```a\n1\n```\n\n```b\n2\n```')).toHaveLength(2);
+  });
+});
+
+describe('planLivePreview: callouts', () => {
+  const doc = '> [!callout blue pin]\n> Body **bold**\n> Second line';
+
+  it('replaces the marker line with a header and keeps the body live', () => {
+    const { state, items } = plan(doc);
+    const header = items.filter(item => item.kind === 'callout-header');
+    expect(header).toEqual([
+      {
+        kind: 'callout-header',
+        from: 0,
+        to: 21,
+        marker: { color: 'blue', icon: 'pin' },
+        source: '> [!callout blue pin]'
+      }
+    ]);
+    // Body quote marks and bold markers are hidden as in any blockquote; the
+    // marker line's `>` is replaced by the header, not hidden on its own.
+    expect(hiddenText(state, items)).toEqual(['> ', '**', '**', '> ']);
+    expect(
+      items.filter(item => item.kind === 'line').map(item => item.className)
+    ).toEqual([
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--first cm-lp-callout--header',
+      'cm-lp-callout cm-lp-callout--blue',
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--last'
+    ]);
+  });
+
+  it('keeps the marker line as source when the caret is on it', () => {
+    const { items } = plan(doc, [{ from: 3, to: 3 }]);
+    expect(items.some(item => item.kind === 'callout-header')).toBe(false);
+    expect(
+      items.filter(item => item.kind === 'line').map(item => item.className)
+    ).toEqual([
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--first',
+      'cm-lp-callout cm-lp-callout--blue',
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--last'
+    ]);
+  });
+
+  it('hides the quote marks of body lines even when the caret is in them', () => {
+    // The caret is on the last body line: its quote mark stays hidden.
+    const { state, items } = plan(doc, [{ from: 40, to: 40 }]);
+    expect(hiddenText(state, items)).toEqual(['> ', '**', '**', '> ']);
+  });
+
+  it('never reveals the body as a whole', () => {
+    const { items } = plan(doc, [{ from: 30, to: 30 }]);
+    expect(items.some(item => item.kind === 'callout-header')).toBe(true);
+  });
+
+  it('keeps an ordinary blockquote as a quote', () => {
+    const { items } = plan('> plain quote');
+    expect(items.some(item => item.kind === 'callout-header')).toBe(false);
+    expect(
+      items.some(
+        item => item.kind === 'line' && item.className === 'cm-lp-quote'
+      )
+    ).toBe(true);
   });
 });

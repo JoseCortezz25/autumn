@@ -1,8 +1,16 @@
 import type { DragEvent } from 'react';
+import type { CSSProperties } from 'react';
 import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
 import { setNoteDragData } from '@/shared/dnd/note-drag';
+import { NoteChildToggle } from '../atoms/note-child-toggle';
 import './note-list-item.css';
+
+export interface NoteListItemChildToggle {
+  isExpanded: boolean;
+  label: string;
+  onToggle: () => void;
+}
 
 export interface NoteListItemProps {
   noteId: string;
@@ -15,6 +23,10 @@ export interface NoteListItemProps {
   onSelect: (noteId: string) => void;
   /** Double click or Cmd/Ctrl+click: open the note in its own tab. */
   onSelectInNewTab?: (noteId: string) => void;
+  /** Nesting level in the page tree (0 for top-level and flat lists). */
+  depth?: number;
+  /** Shows the chevron of a note that has child pages; without it a spacer keeps titles aligned. */
+  childToggle?: NoteListItemChildToggle;
 }
 
 export function NoteListItem({
@@ -25,19 +37,33 @@ export function NoteListItem({
   menuLabel,
   menuEntries,
   onSelect,
-  onSelectInNewTab
+  onSelectInNewTab,
+  depth = 0,
+  childToggle
 }: NoteListItemProps) {
   function handleDragStart(event: DragEvent<HTMLDivElement>) {
     setNoteDragData(event.dataTransfer, noteId);
   }
+
+  const style = { '--note-depth': depth } as CSSProperties;
 
   return (
     <div
       className={isSelected ? 'note-item note-item--selected' : 'note-item'}
       data-note-id={noteId}
       draggable
+      style={style}
       onDragStart={handleDragStart}
     >
+      {childToggle ? (
+        <NoteChildToggle
+          isExpanded={childToggle.isExpanded}
+          label={childToggle.label}
+          onToggle={childToggle.onToggle}
+        />
+      ) : (
+        <span className="note-item__spacer" aria-hidden="true" />
+      )}
       <button
         type="button"
         className="note-item__main"

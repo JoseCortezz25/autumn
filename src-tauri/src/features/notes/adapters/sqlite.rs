@@ -1,5 +1,6 @@
 //! SQLite adapter for `NoteRepository`. Row types stay private to this module.
 
+use crate::features::databases::domain::DatabaseId;
 use crate::features::groups::domain::GroupId;
 use crate::features::notes::domain::{
     Backlink, DailyNoteCount, MAX_NOTE_CONTENT_BYTES, MarkdownContent, Note, NoteGraph,
@@ -11,11 +12,13 @@ use crate::features::notes::links::{
     snippet_around,
 };
 use crate::features::notes::ports::{
-    CreateNoteOutcome, MoveNoteOutcome, NewNote, NoteRepository, UpdateNoteOutcome,
+    CreateNoteOutcome, MoveNoteOutcome, MoveNoteToParentOutcome, NewNote, NoteRepository,
+    UpdateNoteOutcome,
 };
 use crate::ipc::error::AppError;
 use crate::persistence::Database;
 use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::{Map, Value};
 use std::sync::Arc;
 
 pub struct SqliteNoteRepository {
@@ -36,6 +39,9 @@ struct NoteRow {
     version: i64,
     created_at: i64,
     updated_at: i64,
+    parent_id: Option<String>,
+    database_id: Option<String>,
+    properties: String,
 }
 
 impl NoteRow {
@@ -48,11 +54,14 @@ impl NoteRow {
             version: row.get(4)?,
             created_at: row.get(5)?,
             updated_at: row.get(6)?,
+            parent_id: row.get(7)?,
+            database_id: row.get(8)?,
+            properties: row.get(9)?,
         })
     }
 
-    fn into_domain(self) -> Note {
-        Note {
+    fn into_domain(self) -> Result<Note, AppError> {
+        Ok(Note {
             id: NoteId::from_stored(self.id),
             title: self.title,
             content: self.content,
@@ -60,7 +69,18 @@ impl NoteRow {
             version: self.version,
             created_at: self.created_at,
             updated_at: self.updated_at,
-        }
+            parent_id: self.parent_id.map(NoteId::from_stored),
+            database_id: self.database_id.map(DatabaseId::from_stored),
+            properties: parse_properties(&self.properties)?,
+        })
+    }
+}
+
+/// Stored `properties` must be a JSON object; anything else is storage corruption.
+fn parse_properties(raw: &str) -> Result<Map<String, Value>, AppError> {
+    match serde_json::from_str::<Value>(raw) {
+        Ok(Value::Object(map)) => Ok(map),
+        _ => Err(AppError::storage("A stored note has invalid properties.")),
     }
 }
 
@@ -71,7 +91,13 @@ struct NoteSummaryRow {
     version: i64,
     created_at: i64,
     updated_at: i64,
+    parent_id: Option<String>,
+    database_id: Option<String>,
 }
+
+/// Columns read by `NoteSummaryRow::from_row`, in that order.
+const SUMMARY_COLUMNS: &str =
+    "id, title, group_id, version, created_at, updated_at, parent_id, database_id";
 
 impl NoteSummaryRow {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -82,6 +108,8 @@ impl NoteSummaryRow {
             version: row.get(3)?,
             created_at: row.get(4)?,
             updated_at: row.get(5)?,
+            parent_id: row.get(6)?,
+            database_id: row.get(7)?,
         })
     }
 
@@ -93,18 +121,21 @@ impl NoteSummaryRow {
             version: self.version,
             created_at: self.created_at,
             updated_at: self.updated_at,
+            parent_id: self.parent_id.map(NoteId::from_stored),
+            database_id: self.database_id.map(DatabaseId::from_stored),
         }
     }
 }
 
-const SELECT_NOTE: &str =
-    "SELECT id, title, content, group_id, version, created_at, updated_at FROM notes WHERE id = ?1";
+/// Full note projection, shared with the databases adapter.
+pub(crate) const SELECT_NOTE: &str = "SELECT id, title, content, group_id, version, created_at, \
+     updated_at, parent_id, database_id, properties FROM notes WHERE id = ?1";
 
-fn load_note(conn: &Connection, id: &str) -> Result<Option<Note>, AppError> {
-    Ok(conn
-        .query_row(SELECT_NOTE, params![id], NoteRow::from_row)
+pub(crate) fn load_note(conn: &Connection, id: &str) -> Result<Option<Note>, AppError> {
+    conn.query_row(SELECT_NOTE, params![id], NoteRow::from_row)
         .optional()?
-        .map(NoteRow::into_domain))
+        .map(NoteRow::into_domain)
+        .transpose()
 }
 
 /// Replaces the link index rows of `note_id` with the links of `content`.
@@ -191,6 +222,38 @@ pub(crate) fn backfill_link_index(conn: &rusqlite::Transaction<'_>) -> Result<()
     Ok(())
 }
 
+fn note_exists(conn: &Connection, note_id: &str) -> Result<bool, AppError> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM notes WHERE id = ?1",
+            params![note_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(found.is_some())
+}
+
+/// True when `candidate` is `ancestor` itself or lies below it in the hierarchy.
+pub(crate) fn is_self_or_descendant(
+    conn: &Connection,
+    candidate: &str,
+    ancestor: &str,
+) -> Result<bool, AppError> {
+    let found: Option<i64> = conn
+        .query_row(
+            "WITH RECURSIVE chain(id) AS ( \
+                 SELECT ?1 \
+                 UNION \
+                 SELECT n.parent_id FROM notes n JOIN chain c ON n.id = c.id \
+                 WHERE n.parent_id IS NOT NULL \
+             ) SELECT 1 FROM chain WHERE id = ?2 LIMIT 1",
+            params![candidate, ancestor],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(found.is_some())
+}
+
 fn group_exists(conn: &Connection, group_id: &GroupId) -> Result<bool, AppError> {
     Ok(conn
         .query_row(
@@ -215,10 +278,10 @@ fn collect_summaries(
 impl NoteRepository for SqliteNoteRepository {
     fn list(&self) -> Result<Vec<NoteSummary>, AppError> {
         self.database.with_connection(|conn| {
-            let mut statement = conn.prepare(
-                "SELECT id, title, group_id, version, created_at, updated_at FROM notes \
+            let mut statement = conn.prepare(&format!(
+                "SELECT {SUMMARY_COLUMNS} FROM notes \
                  ORDER BY updated_at DESC, id ASC",
-            )?;
+            ))?;
             let rows = statement.query_map([], NoteSummaryRow::from_row)?;
             collect_summaries(rows)
         })
@@ -228,11 +291,11 @@ impl NoteRepository for SqliteNoteRepository {
         let pattern = query.like_pattern();
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.database.with_connection(|conn| {
-            let mut statement = conn.prepare(
-                "SELECT id, title, group_id, version, created_at, updated_at FROM notes \
+            let mut statement = conn.prepare(&format!(
+                "SELECT {SUMMARY_COLUMNS} FROM notes \
                  WHERE title LIKE ?1 ESCAPE '\\' OR content LIKE ?1 ESCAPE '\\' \
                  ORDER BY updated_at DESC, id ASC LIMIT ?2",
-            )?;
+            ))?;
             let rows = statement.query_map(params![pattern, limit], NoteSummaryRow::from_row)?;
             collect_summaries(rows)
         })
@@ -251,16 +314,23 @@ impl NoteRepository for SqliteNoteRepository {
             {
                 return Ok(CreateNoteOutcome::GroupNotFound);
             }
+            if let Some(parent_id) = &note.parent_id
+                && !note_exists(&tx, parent_id.as_str())?
+            {
+                return Ok(CreateNoteOutcome::ParentNotFound);
+            }
             let id = NoteId::generate();
+            // A new note has no children, so it cannot create a cycle.
             tx.execute(
-                "INSERT INTO notes (id, title, title_key, content, group_id, version, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?6)",
+                "INSERT INTO notes (id, title, title_key, content, group_id, parent_id, version, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7)",
                 params![
                     id.as_str(),
                     note.title.as_str(),
                     normalize_link_key(note.title.as_str()),
                     note.content.as_str(),
                     note.group_id.as_ref().map(GroupId::as_str),
+                    note.parent_id.as_ref().map(NoteId::as_str),
                     note.now
                 ],
             )?;
@@ -373,14 +443,15 @@ impl NoteRepository for SqliteNoteRepository {
             }
             let mut statement = conn.prepare(
                 "SELECT n.id, n.title, n.group_id, n.version, n.created_at, n.updated_at, \
-                 n.content, COUNT(*) FROM note_links l JOIN notes n ON n.id = l.source_note_id \
+                 n.parent_id, n.database_id, n.content, COUNT(*) \
+                 FROM note_links l JOIN notes n ON n.id = l.source_note_id \
                  WHERE l.target_key = ?1 AND l.source_note_id <> ?2 \
                  GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC",
             )?;
             let rows = statement.query_map(params![key, id.as_str()], |row| {
                 let summary = NoteSummaryRow::from_row(row)?;
-                let content: String = row.get(6)?;
-                let count: i64 = row.get(7)?;
+                let content: String = row.get(8)?;
+                let count: i64 = row.get(9)?;
                 Ok((summary, content, count))
             })?;
             let mut backlinks = Vec::new();
@@ -497,6 +568,54 @@ impl NoteRepository for SqliteNoteRepository {
             let moved = load_note(&tx, id.as_str())?;
             tx.commit()?;
             Ok(moved.map_or(MoveNoteOutcome::NoteNotFound, MoveNoteOutcome::Moved))
+        })
+    }
+
+    fn move_to_parent(
+        &self,
+        id: &NoteId,
+        expected_version: i64,
+        parent_id: Option<&NoteId>,
+        now: i64,
+    ) -> Result<MoveNoteToParentOutcome, AppError> {
+        self.database.with_connection(|conn| {
+            let tx = conn.transaction()?;
+            let Some(current) = load_note(&tx, id.as_str())? else {
+                return Ok(MoveNoteToParentOutcome::NoteNotFound);
+            };
+            if current.version != expected_version {
+                return Ok(MoveNoteToParentOutcome::VersionMismatch);
+            }
+            if current.database_id.is_some() {
+                return Ok(MoveNoteToParentOutcome::IsDatabaseRow);
+            }
+            if let Some(parent) = parent_id {
+                if !note_exists(&tx, parent.as_str())? {
+                    return Ok(MoveNoteToParentOutcome::ParentNotFound);
+                }
+                if is_self_or_descendant(&tx, parent.as_str(), id.as_str())? {
+                    return Ok(MoveNoteToParentOutcome::IntoOwnDescendant);
+                }
+            }
+            let changed = tx.execute(
+                "UPDATE notes SET parent_id = ?2, version = version + 1, updated_at = ?3 \
+                 WHERE id = ?1 AND version = ?4 AND database_id IS NULL",
+                params![
+                    id.as_str(),
+                    parent_id.map(NoteId::as_str),
+                    now,
+                    expected_version
+                ],
+            )?;
+            if changed == 0 {
+                return Ok(MoveNoteToParentOutcome::VersionMismatch);
+            }
+            let moved = load_note(&tx, id.as_str())?;
+            tx.commit()?;
+            Ok(moved.map_or(
+                MoveNoteToParentOutcome::NoteNotFound,
+                MoveNoteToParentOutcome::Moved,
+            ))
         })
     }
 }

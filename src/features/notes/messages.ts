@@ -1,6 +1,14 @@
 export const noteMessages = {
   /** Toast after "Reload notes" (Cmd/Ctrl+R). */
   reloadedNotice: 'Notes reloaded',
+  /** Quick-note overlay (opened by a global shortcut from any app). */
+  quickNote: {
+    inputLabel: 'Quick note',
+    placeholder: 'Write a note…',
+    sendLabel: 'Create note',
+    /** Enter creates, Shift+Enter adds a line, Escape closes. */
+    hint: 'Enter to create · Shift+Enter for a new line · Esc to close'
+  },
   sidebar: {
     searchLabel: 'Search notes',
     searchPlaceholder: 'Search',
@@ -25,6 +33,10 @@ export const noteMessages = {
     renameGroup: 'Rename group',
     deleteGroup: 'Delete group',
     deleteNote: 'Delete note',
+    addSubpage: 'Add subpage',
+    moveToTopLevel: 'Move to top level',
+    /** Accessible name of the chevron that shows or hides child pages. */
+    toggleSubpages: (title: string) => `Toggle subpages of ${title}`,
     exportNote: 'Export as Markdown…',
     exportGroup: 'Export group as Markdown…',
     noteCount: (count: number) => `${count}`,
@@ -87,6 +99,25 @@ export const noteMessages = {
     localGraph: 'Local graph',
     updatedAt: (formatted: string) => `Edited ${formatted}`
   },
+  codeBlock: {
+    copy: 'Copy',
+    copied: 'Copied',
+    copyFailed: 'Copy failed',
+    /** Accessible name of the copy button; `language` is the info string or the fallback. */
+    copyLabel: (language: string) => `Copy ${language} code`,
+    /** Stands in for the language in the copy button name when the fence has none. */
+    languageFallback: 'plain text'
+  },
+  breadcrumb: {
+    /** Accessible name of the navigation landmark above the note title. */
+    navLabel: 'Note location',
+    /** Visible text of the button that stands for hidden ancestors. */
+    ellipsis: '…',
+    /** Accessible name of that button (its title lists the full path). */
+    ellipsisLabel: 'Hidden parent pages',
+    /** Used when a database row's database name is not known. */
+    databaseFallback: 'Database'
+  },
   formatting: {
     toolbarLabel: 'Formatting',
     withShortcut: (label: string, shortcut: string) => `${label} (${shortcut})`,
@@ -121,7 +152,9 @@ export const noteMessages = {
       divider: 'Divider',
       tableOfContents: 'Table of contents',
       image: 'Image',
-      wikilink: 'Link to note'
+      wikilink: 'Link to note',
+      database: 'Database',
+      callout: 'Callout'
     },
     highlightColors: {
       label: 'Highlight color',
@@ -137,6 +170,30 @@ export const noteMessages = {
     },
     tableHeader: (column: number) => `Column ${column}`,
     linkUrlPlaceholder: 'url'
+  },
+  callout: {
+    /** Body text of a new callout, selected so typing replaces it. */
+    placeholder: 'Empty callout',
+    /** Icon button at the top-right of a callout. */
+    styleLabel: 'Callout style',
+    colorGroup: 'Color',
+    iconGroup: 'Icon',
+    colors: {
+      gray: 'Gray',
+      blue: 'Blue',
+      green: 'Green',
+      yellow: 'Yellow',
+      pink: 'Pink',
+      purple: 'Purple'
+    },
+    icons: {
+      lightbulb: 'Lightbulb',
+      warning: 'Warning',
+      info: 'Info',
+      check: 'Check',
+      star: 'Star',
+      pin: 'Pin'
+    }
   },
   links: {
     open: (target: string) => `Open “${target}”`,

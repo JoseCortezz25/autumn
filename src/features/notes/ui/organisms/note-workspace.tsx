@@ -7,6 +7,7 @@ import { useBackToTop } from '../../hooks/use-back-to-top';
 import { LINK_STATES } from '../../model/link-resolution';
 import type { LinkResolution } from '../../model/link-resolution';
 import type { NoteDto } from '../../api/note.contracts';
+import type { NoteBreadcrumbItem } from '../../model/note-breadcrumb';
 import { EDITOR_MODES } from '../../model/editor-mode';
 import type { EditorMode } from '../../model/editor-mode';
 import type { SaveStatus } from '../../model/note-document';
@@ -21,6 +22,7 @@ import { NoteTitleInput } from '../atoms/note-title-input';
 import { SaveStatusLabel } from '../atoms/save-status-label';
 import { BackToTopButton } from '../atoms/back-to-top-button';
 import { MarkdownEditor } from '../molecules/markdown-editor';
+import { NoteBreadcrumb } from '../molecules/note-breadcrumb';
 import { BacklinksPanel } from '../molecules/backlinks-panel';
 import type {
   MarkdownEditorHandle,
@@ -37,6 +39,8 @@ import {
   parseImageUri
 } from '@/shared/markdown/notacion-image-uri';
 import { toCustomSchemeUrl } from '@/shared/ipc/client';
+import { toAppError } from '@/shared/ipc/app-error';
+import { createDefaultDatabase } from '@/features/databases';
 import { openExternalUrl } from '@/shared/ipc/external-link-client';
 import { getSharedErrorMessage, sharedMessages } from '@/shared/i18n/messages';
 import './note-workspace.css';
@@ -55,6 +59,7 @@ function wikilinkTitle(target: string, resolution: LinkResolution): string {
 }
 
 const EDITOR_LABELS: MarkdownEditorLabels = {
+  codeBlock: noteMessages.codeBlock,
   blockedImage: messages.remoteImageBlocked,
   brokenImage: messages.imageUnavailable,
   taskCheckbox: messages.taskCheckbox,
@@ -64,7 +69,8 @@ const EDITOR_LABELS: MarkdownEditorLabels = {
   imageWidth: messages.imageWidth,
   imageSize: messages.imageSize,
   wikilinkTitle,
-  formatting: noteMessages.formatting
+  formatting: noteMessages.formatting,
+  callout: noteMessages.callout
 };
 
 function modeOptions(
@@ -128,6 +134,8 @@ export interface NoteWorkspaceProps {
   onOpenNote: (noteId: string) => void;
   /** Show the graph centred on this note. */
   onOpenLocalGraph: () => void;
+  /** Ancestor trail shown above the title (root first, this note last). */
+  breadcrumb: ReadonlyArray<NoteBreadcrumbItem>;
 }
 
 function statusTone(status: SaveStatus): 'neutral' | 'busy' | 'error' {
@@ -151,7 +159,8 @@ export function NoteWorkspace({
   onUploadImages,
   onOpenWikilink,
   onOpenNote,
-  onOpenLocalGraph
+  onOpenLocalGraph,
+  breadcrumb
 }: NoteWorkspaceProps) {
   const noteTitles = useNoteTitles();
   const backlinks = useBacklinks(noteId);
@@ -200,6 +209,14 @@ export function NoteWorkspace({
     }
   });
 
+  async function handleCreateDatabase(): Promise<string> {
+    try {
+      return await createDefaultDatabase(noteId);
+    } catch (error: unknown) {
+      setUploadError(getSharedErrorMessage(toAppError(error).code));
+      throw error;
+    }
+  }
   function handleOpenWikilink(target: string) {
     noteDocument.flush();
     onOpenWikilink(target);
@@ -393,6 +410,14 @@ export function NoteWorkspace({
 
       <div ref={scrollerRef} className="workspace__scroller">
         <article className="workspace__document">
+          <div className="workspace__breadcrumb">
+            <NoteBreadcrumb
+              items={breadcrumb}
+              onSelect={onOpenNote}
+              labels={noteMessages.breadcrumb}
+            />
+          </div>
+
           <div className="workspace__icon" aria-hidden="true">
             <Icon name="note" size={26} />
           </div>
@@ -462,6 +487,8 @@ export function NoteWorkspace({
                 }}
                 onOpenLink={handleOpenLink}
                 onOpenWikilink={handleOpenWikilink}
+                onOpenNote={onOpenNote}
+                onCreateDatabase={handleCreateDatabase}
               />
             )}
           </div>

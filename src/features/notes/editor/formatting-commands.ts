@@ -76,6 +76,7 @@ export type FormattingAction =
 /** Copy for inserted Markdown and the `/` menu (read at call time). */
 export interface FormattingLabels {
   tableHeader: (column: number) => string;
+  calloutPlaceholder: string;
   linkUrlPlaceholder: string;
   slashCommands: Record<SlashCommandId, string>;
 }
@@ -84,6 +85,8 @@ export interface FormattingRuntime {
   readonly formattingLabels: FormattingLabels;
   /** Opens the image file picker; files come back through the image flow. */
   onRequestImage: () => void;
+  /** Creates a database for this note and inserts its block at the caret. */
+  onRequestDatabase: () => void;
 }
 
 function dispatchEdit(view: EditorView, edit: FormattingEdit | null): boolean {
@@ -324,7 +327,10 @@ export function slashCompletionSource(
           view.state,
           { from: query.from, to },
           id,
-          { tableHeader: labels.tableHeader }
+          {
+            tableHeader: labels.tableHeader,
+            calloutPlaceholder: labels.calloutPlaceholder
+          }
         );
         view.dispatch({
           changes: edit.changes,
@@ -335,6 +341,8 @@ export function slashCompletionSource(
         });
         if (id === SLASH_COMMAND_IDS.image) {
           runtime.onRequestImage();
+        } else if (id === SLASH_COMMAND_IDS.database) {
+          runtime.onRequestDatabase();
         } else if (id === SLASH_COMMAND_IDS.wikilink) {
           startCompletion(view);
         }

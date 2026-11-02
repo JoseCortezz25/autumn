@@ -5,7 +5,8 @@ use super::domain::{
     NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery, TimezoneOffset,
 };
 use super::ports::{
-    CreateNoteOutcome, MoveNoteOutcome, NewNote, NoteRepository, UpdateNoteOutcome,
+    CreateNoteOutcome, MoveNoteOutcome, MoveNoteToParentOutcome, NewNote, NoteRepository,
+    UpdateNoteOutcome,
 };
 use crate::features::groups::domain::GroupId;
 use crate::ipc::error::AppError;
@@ -15,6 +16,8 @@ pub struct CreateNoteInput<'a> {
     pub title: Option<&'a str>,
     pub content: Option<String>,
     pub group_id: Option<&'a str>,
+    /// Host note of the new page; `None` creates a top-level note.
+    pub parent_id: Option<&'a str>,
 }
 
 pub struct UpdateNoteInput<'a> {
@@ -32,8 +35,16 @@ fn group_not_found() -> AppError {
     AppError::not_found("The group does not exist.")
 }
 
+fn parent_not_found() -> AppError {
+    AppError::not_found("The parent note does not exist.")
+}
+
 fn parse_optional_group(raw: Option<&str>) -> Result<Option<GroupId>, AppError> {
     raw.map(GroupId::parse).transpose()
+}
+
+fn parse_optional_note(raw: Option<&str>) -> Result<Option<NoteId>, AppError> {
+    raw.map(NoteId::parse).transpose()
 }
 
 pub fn list_notes(repository: &dyn NoteRepository) -> Result<Vec<NoteSummary>, AppError> {
@@ -64,11 +75,13 @@ pub fn create_note(
         title: NoteTitle::parse_or_default(input.title)?,
         content: MarkdownContent::parse(input.content.unwrap_or_default())?,
         group_id: parse_optional_group(input.group_id)?,
+        parent_id: parse_optional_note(input.parent_id)?,
         now: now_millis(),
     };
     match repository.create(new_note)? {
         CreateNoteOutcome::Created(note) => Ok(note),
         CreateNoteOutcome::GroupNotFound => Err(group_not_found()),
+        CreateNoteOutcome::ParentNotFound => Err(parent_not_found()),
     }
 }
 
@@ -111,6 +124,35 @@ pub fn move_note_to_group(
         MoveNoteOutcome::Moved(note) => Ok(note),
         MoveNoteOutcome::NoteNotFound => Err(note_not_found()),
         MoveNoteOutcome::GroupNotFound => Err(group_not_found()),
+    }
+}
+
+/// Reparents an ordinary page under `parent_id` (`None` makes it top-level).
+/// Database rows are refused; they move through the database use cases.
+pub fn move_note_to_parent(
+    repository: &dyn NoteRepository,
+    note_id: &str,
+    expected_version: i64,
+    parent_id: Option<&str>,
+) -> Result<Note, AppError> {
+    let id = NoteId::parse(note_id)?;
+    let parent_id = parse_optional_note(parent_id)?;
+    if expected_version < 1 {
+        return Err(AppError::validation("The expected version is not valid."));
+    }
+    match repository.move_to_parent(&id, expected_version, parent_id.as_ref(), now_millis())? {
+        MoveNoteToParentOutcome::Moved(note) => Ok(note),
+        MoveNoteToParentOutcome::NoteNotFound => Err(note_not_found()),
+        MoveNoteToParentOutcome::VersionMismatch => Err(AppError::conflict(
+            "The note was changed elsewhere. Reload it before saving again.",
+        )),
+        MoveNoteToParentOutcome::ParentNotFound => Err(parent_not_found()),
+        MoveNoteToParentOutcome::IsDatabaseRow => Err(AppError::validation(
+            "A database row moves with move_row_to_database or unlink_row.",
+        )),
+        MoveNoteToParentOutcome::IntoOwnDescendant => Err(AppError::validation(
+            "A note cannot be moved into itself or into one of its descendants.",
+        )),
     }
 }
 
@@ -177,6 +219,7 @@ mod tests {
                 title: None,
                 content: None,
                 group_id: None,
+                parent_id: None,
             },
         )
         .expect("create")
@@ -202,6 +245,7 @@ mod tests {
                 title: Some("A"),
                 content: None,
                 group_id: Some(missing.as_str()),
+                parent_id: None,
             },
         )
         .expect_err("missing group");
@@ -213,6 +257,7 @@ mod tests {
                 title: Some("A"),
                 content: Some("x".repeat(MAX_NOTE_CONTENT_BYTES + 1)),
                 group_id: None,
+                parent_id: None,
             },
         )
         .expect_err("too big");
@@ -339,6 +384,7 @@ mod tests {
                     title: Some(title),
                     content: Some(content.into()),
                     group_id: None,
+                    parent_id: None,
                 },
             )
             .expect("create");
@@ -364,6 +410,7 @@ mod tests {
                 title: Some(title),
                 content: Some(content.into()),
                 group_id: None,
+                parent_id: None,
             },
         )
         .expect("create")
@@ -708,5 +755,133 @@ mod tests {
                 ErrorCode::ValidationFailed
             );
         }
+    }
+
+    fn create_under(
+        notes: &SqliteNoteRepository,
+        title: &str,
+        parent: Option<&Note>,
+    ) -> Result<Note, AppError> {
+        create_note(
+            notes,
+            CreateNoteInput {
+                title: Some(title),
+                content: None,
+                group_id: None,
+                parent_id: parent.map(|note| note.id.as_str()),
+            },
+        )
+    }
+
+    #[test]
+    fn create_accepts_a_parent_and_rejects_an_unknown_one() {
+        let (notes, _) = repositories();
+        let host = create_under(&notes, "Host", None).expect("host");
+        let child = create_under(&notes, "Child", Some(&host)).expect("child");
+        assert_eq!(child.parent_id.as_ref(), Some(&host.id));
+        assert_eq!(child.database_id, None);
+        assert_eq!(host.parent_id, None);
+        let listed = list_notes(&notes).expect("list");
+        let listed_child = listed
+            .iter()
+            .find(|summary| summary.id == child.id)
+            .expect("child listed");
+        assert_eq!(listed_child.parent_id.as_ref(), Some(&host.id));
+
+        let missing = NoteId::generate();
+        let error = create_note(
+            &notes,
+            CreateNoteInput {
+                title: Some("Orphan"),
+                content: None,
+                group_id: None,
+                parent_id: Some(missing.as_str()),
+            },
+        )
+        .expect_err("unknown parent");
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn move_to_parent_reparents_and_bumps_version() {
+        let (notes, _) = repositories();
+        let a = create_under(&notes, "A", None).expect("a");
+        let b = create_under(&notes, "B", None).expect("b");
+        let moved =
+            move_note_to_parent(&notes, b.id.as_str(), 1, Some(a.id.as_str())).expect("move");
+        assert_eq!(moved.parent_id.as_ref(), Some(&a.id));
+        assert_eq!(moved.version, 2);
+        let detached = move_note_to_parent(&notes, b.id.as_str(), 2, None).expect("detach");
+        assert_eq!(detached.parent_id, None);
+        assert_eq!(detached.version, 3);
+    }
+
+    #[test]
+    fn move_to_parent_rejects_cycles_self_and_stale_versions() {
+        let (notes, _) = repositories();
+        let root = create_under(&notes, "Root", None).expect("root");
+        let mid = create_under(&notes, "Mid", Some(&root)).expect("mid");
+        let leaf = create_under(&notes, "Leaf", Some(&mid)).expect("leaf");
+
+        let to_self = move_note_to_parent(&notes, root.id.as_str(), 1, Some(root.id.as_str()));
+        assert_eq!(to_self.expect_err("self").code, ErrorCode::ValidationFailed);
+        let cycle = move_note_to_parent(&notes, root.id.as_str(), 1, Some(leaf.id.as_str()));
+        assert_eq!(cycle.expect_err("cycle").code, ErrorCode::ValidationFailed);
+
+        let stale = move_note_to_parent(&notes, leaf.id.as_str(), 9, None);
+        assert_eq!(stale.expect_err("stale").code, ErrorCode::Conflict);
+        let missing_parent = move_note_to_parent(
+            &notes,
+            leaf.id.as_str(),
+            1,
+            Some(NoteId::generate().as_str()),
+        );
+        assert_eq!(
+            missing_parent.expect_err("missing").code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(get_note(&notes, root.id.as_str()).expect("root").version, 1);
+    }
+
+    #[test]
+    fn move_to_parent_refuses_database_rows() {
+        use crate::features::databases::adapters::sqlite::SqliteDatabaseRepository;
+        use crate::features::databases::service as database_service;
+
+        let db = Arc::new(Database::open_in_memory().expect("db"));
+        let notes = SqliteNoteRepository::new(db.clone());
+        let databases = SqliteDatabaseRepository::new(db);
+        let host = create_under(&notes, "Host", None).expect("host");
+        let other = create_under(&notes, "Other", None).expect("other");
+        let database =
+            database_service::create_database(&databases, host.id.as_str(), "Tasks", vec![])
+                .expect("database");
+        let row =
+            database_service::create_database_row(&databases, database.id.as_str(), Some("Row"))
+                .expect("row");
+
+        let error = move_note_to_parent(
+            &notes,
+            row.id.as_str(),
+            row.version,
+            Some(other.id.as_str()),
+        )
+        .expect_err("row");
+        assert_eq!(error.code, ErrorCode::ValidationFailed);
+        assert_eq!(
+            get_note(&notes, row.id.as_str()).expect("row").parent_id,
+            row.parent_id
+        );
+    }
+
+    #[test]
+    fn deleting_a_parent_cascades_to_its_children() {
+        let (notes, _) = repositories();
+        let host = create_under(&notes, "Host", None).expect("host");
+        let child = create_under(&notes, "Child", Some(&host)).expect("child");
+        let grandchild = create_under(&notes, "Grandchild", Some(&child)).expect("grandchild");
+        delete_note(&notes, host.id.as_str()).expect("delete");
+        assert!(get_note(&notes, child.id.as_str()).is_err());
+        assert!(get_note(&notes, grandchild.id.as_str()).is_err());
     }
 }

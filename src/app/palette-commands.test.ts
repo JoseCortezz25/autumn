@@ -183,7 +183,9 @@ describe('toPaletteNotes', () => {
           groupId: 'g1',
           version: 1,
           createdAt: 1,
-          updatedAt: 5
+          updatedAt: 5,
+          parentId: null,
+          databaseId: null
         },
         {
           id: 'b',
@@ -191,7 +193,9 @@ describe('toPaletteNotes', () => {
           groupId: 'gone',
           version: 1,
           createdAt: 1,
-          updatedAt: 7
+          updatedAt: 7,
+          parentId: null,
+          databaseId: null
         }
       ],
       [{ id: 'g1', name: 'Work' }],

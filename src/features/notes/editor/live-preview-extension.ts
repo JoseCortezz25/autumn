@@ -11,6 +11,9 @@ import {
 import type { ImagePlacement, LivePreviewItem } from './live-preview-plan';
 import {
   BulletWidget,
+  CalloutHeaderWidget,
+  CodeCopyWidget,
+  DatabaseWidget,
   IMAGE_LAYOUTS,
   ImageWidget,
   RuleWidget,
@@ -116,9 +119,28 @@ function toDecoration(
     }
     case 'table':
       return Decoration.replace({
-        widget: new TableWidget(item.table),
+        widget: new TableWidget(item.table, item.source),
         block: true
       }).range(item.from, item.to);
+    case 'database':
+      return Decoration.replace({
+        widget: new DatabaseWidget(
+          item.databaseId,
+          item.siblingDatabaseIds,
+          runtime
+        ),
+        block: true
+      }).range(item.from, item.to);
+    case 'callout-header':
+      // Inline replacement of the marker line; the body lines stay live text.
+      return Decoration.replace({
+        widget: new CalloutHeaderWidget(item.marker, item.source, runtime)
+      }).range(item.from, item.to);
+    case 'code-copy':
+      return Decoration.widget({
+        widget: new CodeCopyWidget(item.code, item.language, runtime),
+        side: 1
+      }).range(item.from);
     case 'toc':
       return Decoration.replace({
         widget: new TableOfContentsWidget(

@@ -11,9 +11,39 @@ import type { ImageEdge, ImageSizeChoice } from './image-size';
 import type { TableData, TocEntry } from './live-preview-plan';
 import { collectTocHeadings, taskToggleChange } from './live-preview-plan';
 import type { LinkResolution } from '../model/link-resolution';
+import { parseCalloutMarker, replaceCalloutMarkerLine } from '../model/callout';
+import type { CalloutMarker } from '../model/callout';
+import {
+  replaceCellText,
+  serializeMarkdownTable,
+  unescapeTableCell
+} from '../model/markdown-table';
+import type { MarkdownTable } from '../model/markdown-table';
+
+/** Copy of a fenced code block's copy button (from the notes messages). */
+export interface CodeBlockLabels {
+  copy: string;
+  copied: string;
+  copyFailed: string;
+  copyLabel: (language: string) => string;
+  languageFallback: string;
+}
 
 /** Copy and URL policy injected by the React molecule (no IPC here). */
 export interface LivePreviewRuntime {
+  /** Copy button of fenced code blocks. */
+  codeBlock: CodeBlockLabels;
+  /** Mounts the database table into `host`; returns its unmount function. */
+  mountDatabaseBlock: (
+    host: HTMLElement,
+    databaseId: string,
+    siblingDatabaseIds: readonly string[]
+  ) => () => void;
+  /** Mounts a callout header (icon and style menu) into `host`; returns its unmount function. */
+  mountCalloutHeader: (
+    host: HTMLElement,
+    options: CalloutHeaderHostOptions
+  ) => () => void;
   /** Maps an image `src` to a loadable URL, or `null` to block it. */
   resolveImageSource: (src: string) => string | null;
   blockedImageLabel: (alt: string) => string;
@@ -565,50 +595,242 @@ export class RuleWidget extends WidgetType {
   }
 }
 
-export class TableWidget extends WidgetType {
-  private readonly signature: string;
+interface CellTarget {
+  row: number;
+  column: number;
+}
 
-  constructor(private readonly table: TableData) {
+/**
+ * Cell focus to restore once a commit rebuilds the table. Keyed by the new
+ * source so only the rebuilt widget (not another table) consumes it.
+ */
+let pendingTableFocus: (CellTarget & { source: string }) | null = null;
+
+function plainTableOf(table: TableData): MarkdownTable {
+  return {
+    header: table.header.map(unescapeTableCell),
+    rows: table.rows.map(cells => cells.map(unescapeTableCell)),
+    alignments: table.alignments
+  };
+}
+
+/** Cell text; row 0 is the header, row n is `rows[n - 1]`. */
+function cellValue(table: MarkdownTable, target: CellTarget): string {
+  const cells = target.row === 0 ? table.header : table.rows[target.row - 1];
+  return cells?.[target.column] ?? '';
+}
+
+function focusCell(cell: HTMLElement | undefined): void {
+  if (!cell) {
+    return;
+  }
+  cell.focus();
+  const selection = window.getSelection();
+  if (!selection) {
+    return;
+  }
+  const range = document.createRange();
+  range.selectNodeContents(cell);
+  range.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+/**
+ * Replaces the table's source lines with `next` as one transaction. The
+ * widget's current position is read from the DOM, and the write is skipped
+ * when the document no longer holds `source` at that place.
+ */
+function writeTableSource(
+  view: EditorView,
+  wrapper: HTMLElement,
+  source: string,
+  next: MarkdownTable,
+  focus: CellTarget | null
+): boolean {
+  if (!wrapper.isConnected) {
+    return false;
+  }
+  const from = view.posAtDOM(wrapper);
+  const to = from + source.length;
+  if (view.state.doc.sliceString(from, to) !== source) {
+    return false;
+  }
+  const replacement = serializeMarkdownTable(next);
+  if (replacement === source) {
+    return false;
+  }
+  pendingTableFocus = focus ? { ...focus, source: replacement } : null;
+  view.dispatch({
+    changes: { from, to, insert: replacement },
+    annotations: isolateHistory.of('full'),
+    userEvent: 'input.table'
+  });
+  return true;
+}
+
+/**
+ * A GFM table rendered as an editable grid. Cells are plain text only; a
+ * commit (Enter, Tab, blur) regenerates the table source. Typing never
+ * touches the document, so the grid is not rebuilt per keystroke.
+ */
+export class TableWidget extends WidgetType {
+  constructor(
+    private readonly table: TableData,
+    private readonly source: string
+  ) {
     super();
-    this.signature = JSON.stringify(table);
   }
 
   eq(other: TableWidget): boolean {
-    return other.signature === this.signature;
+    return other.source === this.source;
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
+    const model = plainTableOf(this.table);
     const wrapper = document.createElement('div');
     wrapper.className = 'cm-lp-table';
     const table = document.createElement('table');
-    const alignOf = (index: number) => this.table.alignments[index] ?? null;
-    const fillRow = (cells: string[], tag: 'th' | 'td') => {
+    const cells: HTMLElement[][] = [];
+
+    const buildRow = (
+      values: string[],
+      tag: 'th' | 'td',
+      rowIndex: number
+    ): HTMLElement => {
       const row = document.createElement('tr');
-      cells.forEach((text, index) => {
+      cells[rowIndex] = values.map((text, column) => {
         const cell = document.createElement(tag);
-        // Text only: cell Markdown/HTML is never interpreted as markup.
         cell.textContent = text;
-        const align = alignOf(index);
+        cell.contentEditable = 'true';
+        cell.spellcheck = false;
+        const align = this.table.alignments[column] ?? null;
         if (align) {
           cell.classList.add(`cm-lp-align-${align}`);
         }
         row.append(cell);
+        return cell;
       });
       return row;
     };
+
     const head = document.createElement('thead');
-    head.append(fillRow(this.table.header, 'th'));
+    head.append(buildRow(model.header, 'th', 0));
     const body = document.createElement('tbody');
-    for (const cells of this.table.rows) {
-      body.append(fillRow(cells, 'td'));
-    }
+    model.rows.forEach((values, index) => {
+      body.append(buildRow(values, 'td', index + 1));
+    });
     table.append(head, body);
     wrapper.append(table);
+
+    let writing = false;
+
+    /** Writes the cell when its text changed; true when a transaction ran. */
+    const commit = (target: CellTarget, focus: CellTarget | null): boolean => {
+      const cell = cells[target.row]?.[target.column];
+      if (writing || !cell) {
+        return false;
+      }
+      const text = cell.textContent ?? '';
+      if (text === cellValue(model, target)) {
+        return false;
+      }
+      const next = replaceCellText(model, target.row, target.column, text);
+      writing = true;
+      try {
+        return writeTableSource(view, wrapper, this.source, next, focus);
+      } finally {
+        writing = false;
+      }
+    };
+
+    /** Commits, then moves focus unless the rebuild already restores it. */
+    const finish = (target: CellTarget, focus: CellTarget | null) => {
+      if (commit(target, focus)) {
+        return;
+      }
+      if (focus) {
+        focusCell(cells[focus.row]?.[focus.column]);
+      } else {
+        cells[target.row]?.[target.column]?.blur();
+      }
+    };
+
+    const orderedCells: CellTarget[] = cells.flatMap((row, rowIndex) =>
+      row.map((_cell, column) => ({ row: rowIndex, column }))
+    );
+    const neighbour = (target: CellTarget, backwards: boolean) => {
+      const index = orderedCells.findIndex(
+        item => item.row === target.row && item.column === target.column
+      );
+      return orderedCells[index + (backwards ? -1 : 1)] ?? null;
+    };
+
+    cells.forEach((row, rowIndex) => {
+      row.forEach((cell, column) => {
+        const target: CellTarget = { row: rowIndex, column };
+        cell.addEventListener('keydown', event => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            cell.textContent = cellValue(model, target);
+            cell.blur();
+            return;
+          }
+          if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            const below = cells[rowIndex + 1]?.[column];
+            finish(target, below ? { row: rowIndex + 1, column } : null);
+            return;
+          }
+          if (event.key === 'Tab') {
+            const next = neighbour(target, event.shiftKey);
+            // Past the first or last cell, Tab leaves the table as usual.
+            if (!next) {
+              return;
+            }
+            event.preventDefault();
+            finish(target, next);
+          }
+        });
+        cell.addEventListener('focusout', () => {
+          commit(target, null);
+        });
+        cell.addEventListener('paste', event => {
+          // Plain text only, on one line.
+          event.preventDefault();
+          const pasted = event.clipboardData?.getData('text/plain') ?? '';
+          const text = pasted.replace(/\s*[\r\n]+\s*/g, ' ');
+          const selection = window.getSelection();
+          if (!selection || selection.rangeCount === 0) {
+            return;
+          }
+          const range = selection.getRangeAt(0);
+          range.deleteContents();
+          const node = document.createTextNode(text);
+          range.insertNode(node);
+          range.setStartAfter(node);
+          range.collapse(true);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        });
+      });
+    });
+
+    if (pendingTableFocus?.source === this.source) {
+      const { row, column } = pendingTableFocus;
+      pendingTableFocus = null;
+      requestAnimationFrame(() => focusCell(cells[row]?.[column]));
+    }
     return wrapper;
   }
 
+  /** Events inside the grid belong to the cells, never to the editor. */
   ignoreEvent(): boolean {
-    return false;
+    return true;
+  }
+
+  ignoreMutation(): boolean {
+    return true;
   }
 }
 
@@ -658,6 +880,85 @@ export class WikilinkWidget extends WidgetType {
 
   ignoreEvent(event: Event): boolean {
     return event.type === 'mousedown' || event.type === 'click';
+  }
+}
+
+/** How long the copy button shows its result. */
+const COPY_FEEDBACK_MS = 1500;
+
+/**
+ * Copy button at the end of a fenced block's opening line. It copies the
+ * block body from the document text (never from markup), and shows the
+ * result in its own label for a moment. Only the button itself takes events:
+ * the rest of the fence row stays editor text.
+ */
+export class CodeCopyWidget extends WidgetType {
+  private feedbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly code: string,
+    private readonly language: string,
+    private readonly runtime: LivePreviewRuntime
+  ) {
+    super();
+  }
+
+  eq(other: CodeCopyWidget): boolean {
+    return other.code === this.code && other.language === this.language;
+  }
+
+  toDOM(): HTMLElement {
+    const labels = this.runtime.codeBlock;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'cm-lp-code-copy';
+    button.textContent = labels.copy;
+    button.setAttribute(
+      'aria-label',
+      labels.copyLabel(this.language || labels.languageFallback)
+    );
+    button.setAttribute('aria-live', 'polite');
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      void this.copy(button);
+    });
+    return button;
+  }
+
+  private async copy(button: HTMLButtonElement): Promise<void> {
+    const labels = this.runtime.codeBlock;
+    let message = labels.copied;
+    try {
+      await navigator.clipboard.writeText(this.code);
+    } catch {
+      message = labels.copyFailed;
+    }
+    this.showFeedback(button, message);
+  }
+
+  private showFeedback(button: HTMLButtonElement, message: string): void {
+    if (this.feedbackTimer !== null) {
+      clearTimeout(this.feedbackTimer);
+    }
+    button.textContent = message;
+    this.feedbackTimer = setTimeout(() => {
+      this.feedbackTimer = null;
+      button.textContent = this.runtime.codeBlock.copy;
+    }, COPY_FEEDBACK_MS);
+  }
+
+  destroy(): void {
+    if (this.feedbackTimer !== null) {
+      clearTimeout(this.feedbackTimer);
+      this.feedbackTimer = null;
+    }
+  }
+
+  ignoreEvent(event: Event): boolean {
+    return (
+      event.target instanceof Element &&
+      event.target.closest('.cm-lp-code-copy') !== null
+    );
   }
 }
 
@@ -753,4 +1054,122 @@ function jumpToHeading(view: EditorView, index: number) {
     userEvent: 'select.toc'
   });
   view.focus();
+}
+
+/** What the callout header needs from its editor: the marker and the write-back. */
+export interface CalloutHeaderHostOptions {
+  marker: CalloutMarker;
+  onChange: (marker: CalloutMarker) => void;
+}
+
+/** Unmount functions of the callout headers currently mounted in the editor. */
+const calloutUnmounts = new WeakMap<HTMLElement, () => void>();
+
+/**
+ * Writes a new marker back. Only the marker line changes; the body lines
+ * are never part of the change.
+ */
+function commitCalloutMarker(
+  view: EditorView,
+  host: HTMLElement,
+  marker: CalloutMarker
+): void {
+  const line = view.state.doc.lineAt(view.posAtDOM(host));
+  if (parseCalloutMarker(line.text) === null) {
+    return;
+  }
+  view.dispatch({
+    changes: {
+      from: line.from,
+      to: line.to,
+      insert: replaceCalloutMarkerLine(line.text, marker)
+    },
+    userEvent: 'input.format'
+  });
+}
+
+/**
+ * The marker line of a callout in live preview: a React header (icon and
+ * style menu) mounted in place of the `[!callout …]` text. Clicks belong to
+ * the header, so the editor never reveals the source from it.
+ */
+export class CalloutHeaderWidget extends WidgetType {
+  constructor(
+    private readonly marker: CalloutMarker,
+    private readonly source: string,
+    private readonly runtime: LivePreviewRuntime
+  ) {
+    super();
+  }
+
+  eq(other: CalloutHeaderWidget): boolean {
+    return other.source === this.source;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const host = document.createElement('div');
+    host.className = 'cm-lp-callout-header';
+    calloutUnmounts.set(
+      host,
+      this.runtime.mountCalloutHeader(host, {
+        marker: this.marker,
+        onChange: marker => commitCalloutMarker(view, host, marker)
+      })
+    );
+    return host;
+  }
+
+  destroy(dom: HTMLElement): void {
+    calloutUnmounts.get(dom)?.();
+    calloutUnmounts.delete(dom);
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** Unmount functions of the database tables currently mounted in the editor. */
+const databaseUnmounts = new WeakMap<HTMLElement, () => void>();
+
+/** An embedded database: a React table mounted into the widget's host node. */
+export class DatabaseWidget extends WidgetType {
+  constructor(
+    private readonly databaseId: string,
+    private readonly siblingDatabaseIds: readonly string[],
+    private readonly runtime: LivePreviewRuntime
+  ) {
+    super();
+  }
+
+  eq(other: DatabaseWidget): boolean {
+    return (
+      other.databaseId === this.databaseId &&
+      other.siblingDatabaseIds.join(',') === this.siblingDatabaseIds.join(',')
+    );
+  }
+
+  toDOM(): HTMLElement {
+    const host = document.createElement('div');
+    host.className = 'cm-lp-database';
+    databaseUnmounts.set(
+      host,
+      this.runtime.mountDatabaseBlock(
+        host,
+        this.databaseId,
+        this.siblingDatabaseIds
+      )
+    );
+    return host;
+  }
+
+  destroy(dom: HTMLElement): void {
+    databaseUnmounts.get(dom)?.();
+    databaseUnmounts.delete(dom);
+  }
+
+  /** Clicks and typing belong to the table, not to the editor. */
+  ignoreEvent(): boolean {
+    return true;
+  }
 }

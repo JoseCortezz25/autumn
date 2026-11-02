@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "quick-note",
+  "description": "Capability for the quick-note overlay window only: create a note through the existing create_note command, hide the overlay (Escape or after saving), and notify the main window that notes changed. The global shortcut is registered in Rust, so no global-shortcut plugin permission and no core window permission is granted to the webview.",
+  "windows": ["quick-note"],
+  "permissions": [
+    "allow-create-note",
+    "allow-hide-quick-note",
+    "allow-notify-notes-changed"
+  ]
+}

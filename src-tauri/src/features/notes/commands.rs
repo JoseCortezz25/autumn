@@ -3,8 +3,8 @@
 use super::domain::NoteSummary;
 use super::dto::{
     BacklinkDto, CreateNoteRequest, DeleteNoteRequest, GetBacklinksRequest, GetNoteRequest,
-    GetNoteStatsRequest, MoveNoteToGroupRequest, NoteDto, NoteGraphDto, NoteStatsDto,
-    NoteSummaryDto, NoteTitleDto, ResolveNoteLinkRequest, ResolveNoteLinkResponse,
+    GetNoteStatsRequest, MoveNoteToGroupRequest, MoveNoteToParentRequest, NoteDto, NoteGraphDto,
+    NoteStatsDto, NoteSummaryDto, NoteTitleDto, ResolveNoteLinkRequest, ResolveNoteLinkResponse,
     SearchNotesRequest, UpdateNoteRequest,
 };
 use super::service::{self, CreateNoteInput, UpdateNoteInput};
@@ -54,6 +54,7 @@ pub async fn create_note(
                 title: request.title.as_deref(),
                 content: request.content,
                 group_id: request.group_id.as_deref(),
+                parent_id: request.parent_id.as_deref(),
             },
         )
         .map(NoteDto::from)
@@ -100,6 +101,24 @@ pub async fn move_note_to_group(
     run_blocking(move || {
         service::move_note_to_group(&repository, &request.note_id, request.group_id.as_deref())
             .map(NoteDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn move_note_to_parent(
+    state: State<'_, AppState>,
+    request: MoveNoteToParentRequest,
+) -> Result<NoteDto, AppErrorDto> {
+    let repository = state.note_repository();
+    run_blocking(move || {
+        service::move_note_to_parent(
+            &repository,
+            &request.note_id,
+            request.expected_version,
+            request.parent_id.as_deref(),
+        )
+        .map(NoteDto::from)
     })
     .await
 }

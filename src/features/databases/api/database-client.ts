@@ -1,0 +1,107 @@
+import { ipcInvoke } from '@/shared/ipc/client';
+import type { NoteDto } from '@/features/notes/api/note.contracts';
+import type {
+  AddDatabaseColumnRequest,
+  ChangeDatabaseColumnTypeRequest,
+  CreateDatabaseRequest,
+  CreateDatabaseRowRequest,
+  DatabaseDto,
+  DatabaseRowsDto,
+  DatabaseSummaryDto,
+  DeleteDatabaseColumnRequest,
+  MoveRowToDatabaseRequest,
+  RenameDatabaseColumnRequest,
+  RenameDatabaseRequest,
+  ReorderDatabaseColumnsRequest,
+  UnlinkRowRequest,
+  UpdateDatabaseColumnOptionsRequest,
+  UpdateRowPropertiesRequest
+} from './database.contracts';
+
+export function createDatabase(
+  request: CreateDatabaseRequest
+): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('create_database', { request });
+}
+
+export function listDatabases(): Promise<DatabaseSummaryDto[]> {
+  return ipcInvoke<DatabaseSummaryDto[]>('list_databases');
+}
+
+export function getDatabase(databaseId: string): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('get_database', { request: { databaseId } });
+}
+
+export function listDatabaseRows(databaseId: string): Promise<DatabaseRowsDto> {
+  return ipcInvoke<DatabaseRowsDto>('list_database_rows', {
+    request: { databaseId }
+  });
+}
+
+export function deleteDatabase(databaseId: string): Promise<void> {
+  return ipcInvoke<void>('delete_database', { request: { databaseId } });
+}
+
+export function createDatabaseRow(
+  request: CreateDatabaseRowRequest
+): Promise<NoteDto> {
+  return ipcInvoke<NoteDto>('create_database_row', { request });
+}
+
+export function updateRowProperties(
+  request: UpdateRowPropertiesRequest
+): Promise<NoteDto> {
+  return ipcInvoke<NoteDto>('update_row_properties', { request });
+}
+
+export function moveRowToDatabase(
+  request: MoveRowToDatabaseRequest
+): Promise<NoteDto> {
+  return ipcInvoke<NoteDto>('move_row_to_database', { request });
+}
+
+export function unlinkRow(request: UnlinkRowRequest): Promise<NoteDto> {
+  return ipcInvoke<NoteDto>('unlink_row', { request });
+}
+
+export function addDatabaseColumn(
+  request: AddDatabaseColumnRequest
+): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('add_database_column', { request });
+}
+
+export function renameDatabaseColumn(
+  request: RenameDatabaseColumnRequest
+): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('rename_database_column', { request });
+}
+
+export function changeDatabaseColumnType(
+  request: ChangeDatabaseColumnTypeRequest
+): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('change_database_column_type', { request });
+}
+
+export function updateDatabaseColumnOptions(
+  request: UpdateDatabaseColumnOptionsRequest
+): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('update_database_column_options', { request });
+}
+
+export function deleteDatabaseColumn(
+  request: DeleteDatabaseColumnRequest
+): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('delete_database_column', { request });
+}
+
+export function reorderDatabaseColumns(
+  request: ReorderDatabaseColumnsRequest
+): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('reorder_database_columns', { request });
+}
+
+export function renameDatabase(
+  request: RenameDatabaseRequest
+): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('rename_database', { request });
+}

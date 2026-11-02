@@ -53,20 +53,37 @@ describe('MCP tool surface', () => {
     const byName = new Map(tools.map(tool => [tool.name, tool]));
     expect([...byName.keys()].sort()).toEqual(
       [
+        'add_database_column',
         'append_to_note',
+        'change_database_column_type',
+        'create_database',
+        'create_database_row',
         'create_group',
         'create_note',
+        'delete_database',
+        'delete_database_column',
         'delete_group',
         'delete_note',
         'get_backlinks',
+        'get_database',
         'get_note',
         'get_note_graph',
+        'list_database_rows',
+        'list_databases',
         'list_groups',
         'list_notes',
         'move_note_to_group',
+        'move_note_to_parent',
+        'move_row_to_database',
+        'rename_database',
+        'rename_database_column',
         'rename_group',
+        'reorder_database_columns',
         'search_notes',
-        'update_note'
+        'unlink_row',
+        'update_database_column_options',
+        'update_note',
+        'update_row_properties'
       ].sort()
     );
     for (const name of [

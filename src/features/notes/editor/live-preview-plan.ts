@@ -5,6 +5,12 @@ import { extractLinks } from '../model/wikilink';
 import { LINK_STATES } from '../model/link-resolution';
 import type { LinkResolution } from '../model/link-resolution';
 import { parseImageAlt } from './image-size';
+import { codeInfoWord } from './code-languages';
+import { parseAlignment, splitTableRow } from '../model/markdown-table';
+import type { TableAlignment } from '../model/markdown-table';
+import { parseCalloutMarker } from '../model/callout';
+import type { CalloutMarker } from '../model/callout';
+import { findDatabaseBlocks, parseDatabaseFence } from '@/features/databases';
 import {
   HIGHLIGHT_NODES,
   highlightColorNode,
@@ -53,6 +59,10 @@ export const LIVE_PREVIEW_CLASSES = {
   tableSource: 'cm-lp-table-source',
   tocSource: 'cm-lp-toc-source',
   highlight: 'cm-lp-highlight',
+  callout: 'cm-lp-callout',
+  calloutFirst: 'cm-lp-callout--first',
+  calloutLast: 'cm-lp-callout--last',
+  calloutHeader: 'cm-lp-callout--header',
   wikilink: 'cm-wikilink'
 } as const;
 
@@ -84,6 +94,9 @@ export function highlightContent(
 }
 
 /** Resolves a link target; injected so the plan stays pure. */
+/** A GFM delimiter row: `| :--- | :---: | ---: |`. */
+const GFM_DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+
 export type LinkResolver = (target: string) => LinkResolution;
 
 const UNRESOLVED_LINKS: LinkResolver = () => ({
@@ -92,7 +105,7 @@ const UNRESOLVED_LINKS: LinkResolver = () => ({
   matchCount: 0
 });
 
-export type TableAlignment = 'left' | 'center' | 'right' | null;
+export type { TableAlignment };
 
 export interface TableData {
   header: string[];
@@ -163,8 +176,41 @@ export type LivePreviewItem =
       indent: number;
       placement: ImagePlacement;
     }
-  | { kind: 'table'; from: number; to: number; table: TableData }
+  | {
+      kind: 'table';
+      from: number;
+      to: number;
+      table: TableData;
+      /** Exact source text of the table lines (`from`..`to`). */
+      source: string;
+    }
+  | {
+      kind: 'database';
+      from: number;
+      to: number;
+      databaseId: string;
+      /** Other databases in the same note (move targets). */
+      siblingDatabaseIds: string[];
+    }
   | { kind: 'toc'; from: number; to: number; entries: TocEntry[] }
+  /** The marker line of a callout, replaced by its header. */
+  | {
+      kind: 'callout-header';
+      from: number;
+      to: number;
+      marker: CalloutMarker;
+      /** Exact text of the marker line. */
+      source: string;
+    }
+  /** Copy button of a fenced block, anchored at the end of its opening fence line. */
+  | {
+      kind: 'code-copy';
+      from: number;
+      /** Language word of the info string (`''` when absent). */
+      language: string;
+      /** Block body without the fence lines. */
+      code: string;
+    }
   | {
       kind: 'wikilink';
       from: number;
@@ -183,7 +229,9 @@ const REPLACING_KINDS: ReadonlySet<LivePreviewItem['kind']> = new Set([
   'rule',
   'image',
   'table',
-  'toc'
+  'toc',
+  'database',
+  'callout-header'
 ]);
 
 export interface SelectionSpan {
@@ -231,31 +279,6 @@ function childrenOf(node: SyntaxNode, name: string): SyntaxNode[] {
     }
   }
   return found;
-}
-
-function parseAlignment(cell: string): TableAlignment {
-  const trimmed = cell.trim();
-  const starts = trimmed.startsWith(':');
-  const ends = trimmed.endsWith(':');
-  if (starts && ends) {
-    return 'center';
-  }
-  if (ends) {
-    return 'right';
-  }
-  return starts ? 'left' : null;
-}
-
-/** Splits a GFM delimiter row (`| :-- | --: |`) into cell texts. */
-function splitTableRow(text: string): string[] {
-  let body = text.trim();
-  if (body.startsWith('|')) {
-    body = body.slice(1);
-  }
-  if (body.endsWith('|') && !body.endsWith('\\|')) {
-    body = body.slice(0, -1);
-  }
-  return body.split(/(?<!\\)\|/).map(cell => cell.trim());
 }
 
 /**
@@ -590,6 +613,14 @@ export function planLivePreview(
     for (const mark of childrenOf(node, 'CodeMark')) {
       hideOrMute(mark, isRevealed);
     }
+    const info = childrenOf(node, 'CodeInfo')[0];
+    const body = childrenOf(node, 'CodeText')[0];
+    items.push({
+      kind: 'code-copy',
+      from: firstLine.to,
+      language: info ? codeInfoWord(slice(info.from, info.to)) : '',
+      code: body ? slice(body.from, body.to).replace(/\n$/, '') : ''
+    });
     // The language stays visible as a small label on the fence row.
     for (const info of childrenOf(node, 'CodeInfo')) {
       items.push({
@@ -603,10 +634,42 @@ export function planLivePreview(
     }
   }
 
+  /**
+   * A `notacion-database` fence renders as its table while the caret is off
+   * it; any other fence (or a revealed one) keeps the code plan.
+   */
+  function planDatabaseFence(node: SyntaxNode): boolean {
+    const databaseId = parseDatabaseFence(doc.sliceString(node.from, node.to));
+    // Never revealed by the caret: a click on the table moves the selection
+    // into the fence, and swapping the widget out would swallow that click.
+    if (!databaseId) {
+      return false;
+    }
+    const siblingDatabaseIds = findDatabaseBlocks(doc.toString()).map(
+      block => block.databaseId
+    );
+    items.push({
+      kind: 'database',
+      from: node.from,
+      to: node.to,
+      databaseId,
+      siblingDatabaseIds
+    });
+    return true;
+  }
+
   function planTable(node: SyntaxNode) {
     const from = doc.lineAt(node.from).from;
     const to = doc.lineAt(node.to).to;
-    if (isLineRevealed(from, to)) {
+    // Tables never reveal as source on selection: they stay editable in place.
+    // Only a table that cannot be parsed keeps its raw source.
+    const headerNode = childrenOf(node, 'TableHeader')[0];
+    const delimiter = headerNode
+      ? doc.lineAt(headerNode.to).number + 1
+      : doc.lineAt(node.from).number + 1;
+    const delimiterText =
+      delimiter <= doc.lines ? doc.line(delimiter).text : '';
+    if (!headerNode || !GFM_DELIMITER_ROW.test(delimiterText)) {
       addLineClasses(from, to, LIVE_PREVIEW_CLASSES.tableSource);
       return;
     }
@@ -614,22 +677,63 @@ export function planLivePreview(
       childrenOf(row, 'TableCell').map(cell =>
         slice(cell.from, cell.to).trim()
       );
-    const headerNode = childrenOf(node, 'TableHeader')[0];
-    const header = headerNode ? cellsOf(headerNode) : [];
+    const header = cellsOf(headerNode);
     const rows = childrenOf(node, 'TableRow').map(cellsOf);
-    const delimiter = headerNode
-      ? doc.lineAt(headerNode.to).number + 1
-      : doc.lineAt(node.from).number + 1;
-    const alignments =
-      delimiter <= doc.lines
-        ? splitTableRow(doc.line(delimiter).text).map(parseAlignment)
-        : [];
+    const alignments = splitTableRow(delimiterText).map(parseAlignment);
     items.push({
       kind: 'table',
       from,
       to,
-      table: { header, rows, alignments }
+      table: { header, rows, alignments },
+      source: slice(from, to)
     });
+  }
+
+  /** Line starts of every callout line, and of its marker line alone. */
+  const calloutLines = new Set<number>();
+  const calloutMarkerLines = new Set<number>();
+
+  /**
+   * A blockquote whose first line is a callout marker is a tinted box. Its
+   * marker line becomes the header (icon and style control) unless the caret
+   * is on it; the body stays live text. Never revealed as a whole.
+   */
+  function planCallout(node: SyntaxNode): boolean {
+    const first = doc.lineAt(node.from);
+    const marker = parseCalloutMarker(first.text);
+    if (!marker) {
+      return false;
+    }
+    const last = doc.lineAt(node.to);
+    // The header is a flex row on the marker line; it needs the same line
+    // height as the body, so it never adds a block above the text.
+    const hasHeader = !isLineRevealed(first.from, first.to);
+    calloutMarkerLines.add(first.from);
+    for (let number = first.number; number <= last.number; number += 1) {
+      const line = doc.line(number);
+      calloutLines.add(line.from);
+      const isMarker = number === first.number;
+      const className = [
+        LIVE_PREVIEW_CLASSES.callout,
+        `${LIVE_PREVIEW_CLASSES.callout}--${marker.color}`,
+        number === first.number ? LIVE_PREVIEW_CLASSES.calloutFirst : '',
+        number === last.number ? LIVE_PREVIEW_CLASSES.calloutLast : '',
+        isMarker && hasHeader ? LIVE_PREVIEW_CLASSES.calloutHeader : ''
+      ]
+        .filter(Boolean)
+        .join(' ');
+      items.push({ kind: 'line', from: line.from, className });
+    }
+    if (hasHeader) {
+      items.push({
+        kind: 'callout-header',
+        from: first.from,
+        to: first.to,
+        marker,
+        source: first.text
+      });
+    }
+    return true;
   }
 
   tree.iterate({
@@ -729,9 +833,20 @@ export function planLivePreview(
           planListMark(node);
           return undefined;
         case 'Blockquote':
-          addLineClasses(node.from, node.to, LIVE_PREVIEW_CLASSES.quote);
+          if (!planCallout(node)) {
+            addLineClasses(node.from, node.to, LIVE_PREVIEW_CLASSES.quote);
+          }
           return undefined;
         case 'QuoteMark':
+          // The marker line is its header (or stays raw while the caret is on
+          // it). Body lines of a callout never show their quote marks.
+          if (calloutMarkerLines.has(doc.lineAt(node.from).from)) {
+            return undefined;
+          }
+          if (calloutLines.has(doc.lineAt(node.from).from)) {
+            hideOrMute(node, false, 1);
+            return undefined;
+          }
           // Blockquotes keep their original look and reveal behaviour.
           hideOrMute(node, isLineRevealed(node.from, node.to), 1);
           return undefined;
@@ -753,7 +868,9 @@ export function planLivePreview(
           }
           return undefined;
         case 'FencedCode':
-          planFencedCode(node);
+          if (!planDatabaseFence(node)) {
+            planFencedCode(node);
+          }
           return false;
         case 'CodeBlock':
           addLineClasses(node.from, node.to, LIVE_PREVIEW_CLASSES.codeBlock);

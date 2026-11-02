@@ -18,6 +18,10 @@ import type {
   MarkdownEditorSetup
 } from '../../editor/markdown-editor-setup';
 import { documentReplacement } from '../../editor/live-preview-plan';
+import type { CodeBlockLabels } from '../../editor/live-preview-widgets';
+import { buildDatabaseBlock, mountDatabaseBlock } from '@/features/databases';
+import { mountCalloutHeader } from '../mount-callout-header';
+import type { CalloutHeaderLabels } from './callout-header';
 import { readStyleNonce } from '../../editor/style-nonce';
 import {
   FORMATTING_ACTIONS,
@@ -81,6 +85,7 @@ export interface MarkdownEditorFormattingLabels {
 }
 
 export interface MarkdownEditorLabels {
+  codeBlock: CodeBlockLabels;
   blockedImage: (alt: string) => string;
   brokenImage: (alt: string) => string;
   taskCheckbox: string;
@@ -93,6 +98,7 @@ export interface MarkdownEditorLabels {
     choices: Record<ImageSizeChoice, string>;
     titles: Record<ImageSizeChoice, string>;
   };
+  callout: CalloutHeaderLabels & { placeholder: string };
   wikilinkTitle: (target: string, resolution: LinkResolution) => string;
   formatting: MarkdownEditorFormattingLabels;
 }
@@ -223,6 +229,10 @@ export interface MarkdownEditorProps {
   onImageFiles: (files: File[], selection: TextSelection) => void;
   /** Cmd/Ctrl+click on a link. */
   onOpenLink: (href: string) => void;
+  /** Opens a note (from an embedded database row). */
+  onOpenNote: (noteId: string) => void;
+  /** Creates the database a `/database` command inserts; rejects when it cannot. */
+  onCreateDatabase: () => Promise<string>;
   /** Click on a `[[wiki-link]]` chip, or Cmd/Ctrl+click on its source. */
   onOpenWikilink: (target: string) => void;
 }
@@ -280,6 +290,9 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       resolveImageSource: src => propsRef.current.resolveImageSource(src),
       blockedImageLabel: alt => propsRef.current.labels.blockedImage(alt),
       brokenImageLabel: alt => propsRef.current.labels.brokenImage(alt),
+      get codeBlock() {
+        return propsRef.current.labels.codeBlock;
+      },
       get taskCheckboxLabel() {
         return propsRef.current.labels.taskCheckbox;
       },
@@ -305,10 +318,43 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         return {
           tableHeader: labels.tableHeader,
           linkUrlPlaceholder: labels.linkUrlPlaceholder,
+          calloutPlaceholder: propsRef.current.labels.callout.placeholder,
           slashCommands: labels.slashCommands
         };
       },
       onRequestImage: () => fileInputRef.current?.click(),
+      mountCalloutHeader: (host, options) =>
+        mountCalloutHeader(host, {
+          ...options,
+          labels: propsRef.current.labels.callout
+        }),
+      mountDatabaseBlock: (host, databaseId) =>
+        mountDatabaseBlock(host, databaseId, {
+          onOpenNote: noteId => propsRef.current.onOpenNote(noteId)
+        }),
+      onRequestDatabase: () => {
+        propsRef.current
+          .onCreateDatabase()
+          .then(databaseId => {
+            const view = viewRef.current;
+            if (!view) {
+              return;
+            }
+            // The `/query` line was just emptied: the block takes its place.
+            const { from } = view.state.doc.lineAt(
+              view.state.selection.main.head
+            );
+            const block = `${buildDatabaseBlock(databaseId)}\n`;
+            view.dispatch({
+              changes: { from, insert: block },
+              selection: EditorSelection.cursor(from + block.length),
+              scrollIntoView: true,
+              userEvent: 'input'
+            });
+          })
+          // The workspace reports the failure; nothing is inserted.
+          .catch(() => undefined);
+      },
       onSelectionToolbarChange: ({ host, formats }) => {
         setToolbar(current => {
           if (formats) {

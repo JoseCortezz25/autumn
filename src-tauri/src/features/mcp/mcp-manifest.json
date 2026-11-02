@@ -60,7 +60,7 @@
     {
       "name": "create_note",
       "title": "Create note",
-      "description": "Create a note and return it (version 1). `title` is optional (defaults to \"Untitled\"; trimmed, 1-200 characters, no line breaks). `content` is Markdown, at most 1048576 UTF-8 bytes. `groupId` (from list_groups) files it in a group; omit it or pass null for Ungrouped. Reference other notes with `[[Note title]]` or `[[Note title|shown text]]` (not inside code). Links match titles case-insensitively; when several notes share a title the oldest one wins. A link to a title that does not exist yet is allowed and resolves once that note is created. Use list_notes or search_notes to find exact titles. Note content is Markdown. Images stored in the app appear as `![alt](notacion-image://<image-id>)`; keep those references intact when rewriting content. Images cannot be uploaded through this server, and remote image URLs are not displayed by the app.",
+      "description": "Create a note and return it (version 1). `title` is optional (defaults to \"Untitled\"; trimmed, 1-200 characters, no line breaks). `content` is Markdown, at most 1048576 UTF-8 bytes. `groupId` (from list_groups) files it in a group; omit it or pass null for Ungrouped. `parentId` (a note id) creates the note as a child page of that note; omit it or pass null for a top-level note. The new note is never a database row (use create_database_row for rows). Reference other notes with `[[Note title]]` or `[[Note title|shown text]]` (not inside code). Links match titles case-insensitively; when several notes share a title the oldest one wins. A link to a title that does not exist yet is allowed and resolves once that note is created. Use list_notes or search_notes to find exact titles. Note content is Markdown. Images stored in the app appear as `![alt](notacion-image://<image-id>)`; keep those references intact when rewriting content. Images cannot be uploaded through this server, and remote image URLs are not displayed by the app.",
       "readOnly": false,
       "destructive": false,
       "idempotent": false,
@@ -82,6 +82,12 @@
           "type": "string | null",
           "required": false,
           "description": "Group id, or null/omitted for Ungrouped."
+        },
+        {
+          "name": "parentId",
+          "type": "string | null",
+          "required": false,
+          "description": "Parent note id for a child page, or null/omitted for top-level."
         }
       ]
     },
@@ -160,6 +166,34 @@
           "type": "string | null",
           "required": true,
           "description": "Target group id, or null for Ungrouped."
+        }
+      ]
+    },
+    {
+      "name": "move_note_to_parent",
+      "title": "Move note to parent",
+      "description": "Make a page a child of another note (`parentId`) or top-level (`parentId: null`). Children move with their parent, and a note cannot move into itself or one of its descendants. Works for ordinary pages only: database rows move with move_row_to_database or unlink_row. Pass the `version` you last read as `expectedVersion`; the call bumps `version` by 1 and fails with `conflict` on a mismatch.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Note id (UUID) as returned by list_notes, search_notes, or create_note."
+        },
+        {
+          "name": "expectedVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The note `version` you last read."
+        },
+        {
+          "name": "parentId",
+          "type": "string | null",
+          "required": true,
+          "description": "New parent note id, or null to make the note top-level."
         }
       ]
     },
@@ -277,6 +311,423 @@
           "type": "string",
           "required": true,
           "description": "Group id (UUID) from list_groups."
+        }
+      ]
+    },
+    {
+      "name": "create_database",
+      "title": "Create database",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Creates a database hosted by `hostNoteId` (at most 20 per note). `name`: 1-80 characters. `columns` is optional and lists at most 50 columns in order. Returns the database with its column ids.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": false,
+      "inputs": [
+        {
+          "name": "hostNoteId",
+          "type": "string",
+          "required": true,
+          "description": "Note that will host the database (UUID)."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Database name (1-80 characters)."
+        },
+        {
+          "name": "columns",
+          "type": "array",
+          "required": false,
+          "description": "Initial columns, in order. Omit for none."
+        }
+      ]
+    },
+    {
+      "name": "list_databases",
+      "title": "List databases",
+      "description": "List every database in the workspace, ordered by name, across all host notes. Each entry has `id`, `name`, `hostNoteId`, `hostTitle`, `schemaVersion` and `columnCount` (no columns; use get_database for the schema). Use it to find move targets for move_row_to_database.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": []
+    },
+    {
+      "name": "get_database",
+      "title": "Get database",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema (columns in order) and its `schemaVersion`. Use `schemaVersion` as `expectedSchemaVersion` for schema changes.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        }
+      ]
+    },
+    {
+      "name": "list_database_rows",
+      "title": "List database rows",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema and every row (newest updated first). Each row is a note with `properties` keyed by column id and `invalidColumnIds`: columns whose stored value does not match the current column type or options. Invalid values are kept in `properties` and show as empty cells; they become valid again when they fit.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        }
+      ]
+    },
+    {
+      "name": "create_database_row",
+      "title": "Create database row",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Adds an empty row (a child page of the database host) with version 1. `title` is optional and defaults to \"Untitled\". Set values afterwards with update_row_properties.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": false,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": false,
+          "description": "Row title."
+        }
+      ]
+    },
+    {
+      "name": "update_row_properties",
+      "title": "Update row properties",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Sets property values of a row. `properties` maps column ids to values: text is a string (at most 1000 characters), number a finite number, checkbox a boolean, select one of the column options, date a YYYY-MM-DD calendar date. A `null` value clears that column. Keys that are not columns of the row's database are rejected. Other stored values are kept. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
+      "readOnly": false,
+      "destructive": true,
+      "idempotent": false,
+      "inputs": [
+        {
+          "name": "noteId",
+          "type": "string",
+          "required": true,
+          "description": "Row or page id (UUID) from list_database_rows or get_note."
+        },
+        {
+          "name": "expectedVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The row `version` you last read."
+        },
+        {
+          "name": "properties",
+          "type": "object",
+          "required": true,
+          "description": "Patch: column id to value, or null to clear it."
+        }
+      ]
+    },
+    {
+      "name": "move_row_to_database",
+      "title": "Move row to database",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Moves a row into another database. The row keeps its property values; it becomes a child of the target host. Its ordinary child pages (not rows) move back to the row's previous parent. A row cannot move into itself or one of its descendants. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "noteId",
+          "type": "string",
+          "required": true,
+          "description": "Row or page id (UUID) from list_database_rows or get_note."
+        },
+        {
+          "name": "targetDatabaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database to move the row into (UUID)."
+        },
+        {
+          "name": "expectedVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The row `version` you last read."
+        }
+      ]
+    },
+    {
+      "name": "unlink_row",
+      "title": "Unlink row",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Turns a row into an ordinary page under the same host. Its property values are kept. Its ordinary child pages move back to the row's previous parent. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "noteId",
+          "type": "string",
+          "required": true,
+          "description": "Row or page id (UUID) from list_database_rows or get_note."
+        },
+        {
+          "name": "expectedVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The row `version` you last read."
+        }
+      ]
+    },
+    {
+      "name": "delete_database",
+      "title": "Delete database",
+      "description": "Permanently delete a database and its schema. Its rows are NOT deleted: they become ordinary pages under the host and keep their property values. This cannot be undone; confirm with the user unless they explicitly asked for it.",
+      "readOnly": false,
+      "destructive": true,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        }
+      ]
+    },
+    {
+      "name": "add_database_column",
+      "title": "Add database column",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Appends a column (at most 50 per database). Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": false,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "expectedSchemaVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The `schemaVersion` you last read for this database."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Column name (1-80 characters)."
+        },
+        {
+          "name": "type",
+          "type": "string",
+          "required": true,
+          "description": "Column type: text, number, select, checkbox or date."
+        },
+        {
+          "name": "options",
+          "type": "array | null",
+          "required": false,
+          "description": "Only for select columns: the option labels (at most 50, each 1-80 characters, unique). Omit for other types."
+        }
+      ]
+    },
+    {
+      "name": "rename_database_column",
+      "title": "Rename database column",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Renames a column. Its id and values are unchanged. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "expectedSchemaVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The `schemaVersion` you last read for this database."
+        },
+        {
+          "name": "columnId",
+          "type": "string",
+          "required": true,
+          "description": "Column id (UUID) from get_database."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Column name (1-80 characters)."
+        }
+      ]
+    },
+    {
+      "name": "change_database_column_type",
+      "title": "Change database column type",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Changes a column to any type. Existing values that do not fit the new type are kept raw and reported as `invalidColumnIds` on their rows. Pass `options` when the new type is select. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "expectedSchemaVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The `schemaVersion` you last read for this database."
+        },
+        {
+          "name": "columnId",
+          "type": "string",
+          "required": true,
+          "description": "Column id (UUID) from get_database."
+        },
+        {
+          "name": "type",
+          "type": "string",
+          "required": true,
+          "description": "Column type: text, number, select, checkbox or date."
+        },
+        {
+          "name": "options",
+          "type": "array | null",
+          "required": false,
+          "description": "Only for select columns: the option labels (at most 50, each 1-80 characters, unique). Omit for other types."
+        }
+      ]
+    },
+    {
+      "name": "update_database_column_options",
+      "title": "Update select column options",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Replaces the option list of a select column. Removing an option never deletes stored values; rows that use it report the column in `invalidColumnIds`. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "expectedSchemaVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The `schemaVersion` you last read for this database."
+        },
+        {
+          "name": "columnId",
+          "type": "string",
+          "required": true,
+          "description": "Column id (UUID) from get_database."
+        },
+        {
+          "name": "options",
+          "type": "array",
+          "required": true,
+          "description": "The complete new option list (unique, non-empty)."
+        }
+      ]
+    },
+    {
+      "name": "delete_database_column",
+      "title": "Delete database column",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Removes a column from the schema. Its values stay stored in the rows and reappear if the column is restored with the same id. This cannot be undone from this server; confirm with the user unless they explicitly asked for it. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "readOnly": false,
+      "destructive": true,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "expectedSchemaVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The `schemaVersion` you last read for this database."
+        },
+        {
+          "name": "columnId",
+          "type": "string",
+          "required": true,
+          "description": "Column id (UUID) from get_database."
+        }
+      ]
+    },
+    {
+      "name": "reorder_database_columns",
+      "title": "Reorder database columns",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Sets the column order. `columnIds` must list every column of the database exactly once, in the new order. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "expectedSchemaVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The `schemaVersion` you last read for this database."
+        },
+        {
+          "name": "columnIds",
+          "type": "array",
+          "required": true,
+          "description": "Every column id, in the new order."
+        }
+      ]
+    },
+    {
+      "name": "rename_database",
+      "title": "Rename database",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Renames the database (1-80 characters). Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "expectedSchemaVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The `schemaVersion` you last read for this database."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "New database name (1-80 characters)."
         }
       ]
     }

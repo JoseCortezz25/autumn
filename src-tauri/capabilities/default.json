@@ -18,6 +18,7 @@
     "allow-update-note",
     "allow-delete-note",
     "allow-move-note-to-group",
+    "allow-move-note-to-parent",
     "allow-list-note-titles",
     "allow-resolve-note-link",
     "allow-get-backlinks",
@@ -36,6 +37,22 @@
     "allow-export-note",
     "allow-export-group",
     "allow-export-all-notes",
-    "allow-get-mcp-setup"
+    "allow-get-mcp-setup",
+    "allow-create-database",
+    "allow-list-databases",
+    "allow-get-database",
+    "allow-list-database-rows",
+    "allow-create-database-row",
+    "allow-update-row-properties",
+    "allow-move-row-to-database",
+    "allow-unlink-row",
+    "allow-delete-database",
+    "allow-add-database-column",
+    "allow-rename-database-column",
+    "allow-change-database-column-type",
+    "allow-update-database-column-options",
+    "allow-delete-database-column",
+    "allow-reorder-database-columns",
+    "allow-rename-database"
   ]
 }

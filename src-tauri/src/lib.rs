@@ -9,7 +9,7 @@ mod persistence;
 
 use app_state::{AppState, MAIN_WINDOW_LABEL};
 use features::images::protocol::{IMAGE_URI_SCHEME, build_image_response};
-use features::{export, groups, images, mcp, notes, theme};
+use features::{databases, export, groups, images, mcp, notes, theme};
 use tauri::Manager;
 use tauri::http::{Response, StatusCode};
 
@@ -31,6 +31,13 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    features::quick_note::handle_shortcut(app, shortcut, event)
+                })
+                .build(),
+        )
         .register_asynchronous_uri_scheme_protocol(IMAGE_URI_SCHEME, |ctx, request, responder| {
             if ctx.webview_label() != MAIN_WINDOW_LABEL {
                 responder.respond(status_response(StatusCode::FORBIDDEN));
@@ -46,7 +53,11 @@ pub fn run() {
                 responder.respond(build_image_response(&store, &path));
             });
         })
-        .setup(|app| app_state::initialize(app))
+        .setup(|app| {
+            app_state::initialize(app)?;
+            features::quick_note::register_shortcut(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             notes::commands::list_notes,
             notes::commands::search_notes,
@@ -55,6 +66,7 @@ pub fn run() {
             notes::commands::update_note,
             notes::commands::delete_note,
             notes::commands::move_note_to_group,
+            notes::commands::move_note_to_parent,
             notes::commands::list_note_titles,
             notes::commands::resolve_note_link,
             notes::commands::get_backlinks,
@@ -74,6 +86,24 @@ pub fn run() {
             export::commands::export_group,
             export::commands::export_all_notes,
             mcp::commands::get_mcp_setup,
+            databases::commands::create_database,
+            databases::commands::list_databases,
+            databases::commands::get_database,
+            databases::commands::list_database_rows,
+            databases::commands::create_database_row,
+            databases::commands::update_row_properties,
+            databases::commands::move_row_to_database,
+            databases::commands::unlink_row,
+            databases::commands::delete_database,
+            databases::commands::add_database_column,
+            databases::commands::rename_database_column,
+            databases::commands::change_database_column_type,
+            databases::commands::update_database_column_options,
+            databases::commands::delete_database_column,
+            databases::commands::reorder_database_columns,
+            databases::commands::rename_database,
+            features::quick_note::commands::hide_quick_note,
+            features::quick_note::commands::notify_notes_changed,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

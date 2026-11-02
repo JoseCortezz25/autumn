@@ -4,6 +4,7 @@ import {
   deleteNote,
   listNotes,
   moveNoteToGroup,
+  moveNoteToParent,
   searchNotes
 } from '../api/note-client';
 import type {
@@ -24,6 +25,8 @@ export interface NoteList {
   create: (request: CreateNoteRequest) => Promise<NoteDto>;
   remove: (noteId: string) => Promise<void>;
   moveToGroup: (noteId: string, groupId: string | null) => Promise<void>;
+  /** Makes an ordinary child page top-level (`parentId` null). */
+  moveToTopLevel: (noteId: string, expectedVersion: number) => Promise<void>;
 }
 
 /** Note summaries for the sidebar (all notes, or search results). */
@@ -85,6 +88,14 @@ export function useNoteList(): NoteList {
     await refresh();
   }
 
+  async function moveToTopLevel(
+    noteId: string,
+    expectedVersion: number
+  ): Promise<void> {
+    await moveNoteToParent({ noteId, expectedVersion, parentId: null });
+    await refresh();
+  }
+
   return {
     notes,
     query,
@@ -94,6 +105,7 @@ export function useNoteList(): NoteList {
     setQuery,
     create,
     remove,
-    moveToGroup
+    moveToGroup,
+    moveToTopLevel
   };
 }

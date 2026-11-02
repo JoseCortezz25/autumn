@@ -8,6 +8,11 @@ import type {
 } from '@codemirror/state';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import {
+  DEFAULT_CALLOUT_COLOR,
+  DEFAULT_CALLOUT_ICON,
+  serializeCalloutMarker
+} from '../model/callout';
+import {
   DEFAULT_HIGHLIGHT_COLOR,
   HIGHLIGHT_NODES,
   highlightColorNode,
@@ -1160,6 +1165,25 @@ export function insertHorizontalRule(state: EditorState): FormattingEdit {
 /** A `[TOC]` line, rendered as a table of contents in live preview. */
 export function insertTableOfContents(state: EditorState): FormattingEdit {
   return insertBlock(state, '[TOC]');
+}
+
+/**
+ * A callout with the default color and icon; its body placeholder is
+ * selected so typing replaces it.
+ */
+export function insertCallout(
+  state: EditorState,
+  placeholder: string
+): FormattingEdit {
+  const marker = `> ${serializeCalloutMarker({
+    color: DEFAULT_CALLOUT_COLOR,
+    icon: DEFAULT_CALLOUT_ICON
+  })}`;
+  const bodyStart = marker.length + '\n> '.length;
+  return insertBlock(state, `${marker}\n> ${placeholder}`, {
+    from: bodyStart,
+    to: bodyStart + placeholder.length
+  });
 }
 
 /**

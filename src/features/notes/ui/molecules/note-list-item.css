@@ -3,6 +3,8 @@
   align-items: center;
   gap: 2px;
   min-height: 30px;
+  /* Each nesting level indents the row by one step (--note-depth). */
+  padding-left: calc(var(--note-depth, 0) * 14px);
   padding-right: 4px;
   border-radius: var(--radius-sm);
   color: var(--color-text);
@@ -47,6 +49,11 @@
 
 .note-item--selected .note-item__title {
   font-weight: 550;
+}
+
+.note-item__spacer {
+  flex: none;
+  width: 18px;
 }
 
 .note-item__menu {

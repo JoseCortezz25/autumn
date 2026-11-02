@@ -12,7 +12,16 @@ function note(
   updatedAt: number,
   groupId: string | null = null
 ): NoteSummaryDto {
-  return { id, title: id, groupId, version: 1, createdAt: 0, updatedAt };
+  return {
+    id,
+    title: id,
+    groupId,
+    version: 1,
+    createdAt: 0,
+    updatedAt,
+    parentId: null,
+    databaseId: null
+  };
 }
 
 const groups = [

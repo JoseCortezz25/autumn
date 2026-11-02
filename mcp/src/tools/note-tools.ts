@@ -10,6 +10,7 @@ import {
   getNoteGraph,
   listNotes,
   moveNoteToGroup,
+  moveNoteToParent,
   searchNotes,
   updateNote
 } from '../features/notes/note-service';
@@ -49,7 +50,7 @@ const noteIdField = z
     'Note id (UUID) as returned by list_notes, search_notes, or create_note.'
   );
 
-function noteToDto(note: Note): Record<string, unknown> {
+export function noteToDto(note: Note): Record<string, unknown> {
   return {
     id: note.id,
     title: note.title,
@@ -57,7 +58,10 @@ function noteToDto(note: Note): Record<string, unknown> {
     groupId: note.groupId,
     version: note.version,
     createdAt: note.createdAt,
-    updatedAt: note.updatedAt
+    updatedAt: note.updatedAt,
+    parentId: note.parentId,
+    databaseId: note.databaseId,
+    properties: note.properties
   };
 }
 
@@ -69,7 +73,9 @@ function noteToSummaryDto(note: Note | NoteSummary): Record<string, unknown> {
     groupId: note.groupId,
     version: note.version,
     createdAt: note.createdAt,
-    updatedAt: note.updatedAt
+    updatedAt: note.updatedAt,
+    parentId: note.parentId,
+    databaseId: note.databaseId
   };
 }
 
@@ -143,7 +149,9 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       'Create a note and return it (version 1). `title` is optional (defaults to "Untitled"; ' +
       `trimmed, 1-${MAX_NOTE_TITLE_CHARS} characters, no line breaks). \`content\` is Markdown, ` +
       `at most ${MAX_NOTE_CONTENT_BYTES} UTF-8 bytes. \`groupId\` (from list_groups) files it in a ` +
-      'group; omit it or pass null for Ungrouped. ' +
+      'group; omit it or pass null for Ungrouped. `parentId` (a note id) creates the note as a child ' +
+      'page of that note; omit it or pass null for a top-level note. The new note is never a database ' +
+      'row (use create_database_row for rows). ' +
       LINK_NOTE +
       ' ' +
       IMAGE_REFERENCE_NOTE,
@@ -154,11 +162,23 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
         .string()
         .nullable()
         .optional()
-        .describe('Group id, or null/omitted for Ungrouped.')
+        .describe('Group id, or null/omitted for Ungrouped.'),
+      parentId: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(
+          'Parent note id for a child page, or null/omitted for top-level.'
+        )
     },
     annotations: ADDITIVE_WRITE,
-    run: (repository: NoteRepository, { title, content, groupId }) => ({
-      note: noteToDto(createNote(repository, { title, content, groupId }))
+    run: (
+      repository: NoteRepository,
+      { title, content, groupId, parentId }
+    ) => ({
+      note: noteToDto(
+        createNote(repository, { title, content, groupId, parentId })
+      )
     })
   }),
 
@@ -238,6 +258,34 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
     annotations: IDEMPOTENT_WRITE,
     run: (repository: NoteRepository, { id, groupId }) => ({
       note: noteToSummaryDto(moveNoteToGroup(repository, id, groupId))
+    })
+  }),
+
+  defineTool({
+    name: 'move_note_to_parent',
+    title: 'Move note to parent',
+    description:
+      'Make a page a child of another note (`parentId`) or top-level (`parentId: null`). Children move ' +
+      'with their parent, and a note cannot move into itself or one of its descendants. Works for ' +
+      'ordinary pages only: database rows move with move_row_to_database or unlink_row. ' +
+      'Pass the `version` you last read as `expectedVersion`; the call bumps `version` by 1 and fails ' +
+      'with `conflict` on a mismatch.',
+    inputSchema: {
+      id: noteIdField,
+      expectedVersion: z
+        .number()
+        .int()
+        .describe('The note `version` you last read.'),
+      parentId: z
+        .string()
+        .nullable()
+        .describe('New parent note id, or null to make the note top-level.')
+    },
+    annotations: IDEMPOTENT_WRITE,
+    run: (repository: NoteRepository, { id, expectedVersion, parentId }) => ({
+      note: noteToSummaryDto(
+        moveNoteToParent(repository, id, expectedVersion, parentId)
+      )
     })
   }),
 

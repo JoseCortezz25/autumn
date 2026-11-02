@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DragEvent, RefObject } from 'react';
 import type { NoteSummaryDto } from '../../api/note.contracts';
 import type { NoteListStatus } from '../../hooks/use-note-list';
@@ -9,9 +9,16 @@ import {
   sortGroupsByPosition
 } from '../../model/note-sections';
 import type { NoteSection, SectionGroup } from '../../model/note-sections';
+import {
+  buildNoteTree,
+  findNotePath,
+  revealTargetId
+} from '../../model/note-tree';
+import type { NoteTreeNode } from '../../model/note-tree';
 import { formatNoteTimestamp } from '../../model/format-timestamp';
 import { noteMessages } from '../../messages';
 import { NoteListItem } from '../molecules/note-list-item';
+import type { NoteListItemChildToggle } from '../molecules/note-list-item';
 import { SectionHeader } from '../molecules/section-header';
 import { SidebarAction } from '../molecules/sidebar-action';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
@@ -64,6 +71,8 @@ export interface NoteSidebarProps {
   onSelectNote: (noteId: string) => void;
   /** Double click or Cmd/Ctrl+click on a note: open it in its own tab. */
   onOpenNoteInNewTab: (noteId: string) => void;
+  /** Creates a page under the given note and opens it. */
+  onCreateSubpage: (parentId: string) => void;
   /** Header "New note": the shell picks the group (the open note's). */
   onNewNote: () => void;
   /** New note in a specific group (`null`: ungrouped). */
@@ -73,12 +82,29 @@ export interface NoteSidebarProps {
   onDeleteGroup: (groupId: string) => void;
   onDeleteNote: (noteId: string) => void;
   onMoveNote: (noteId: string, groupId: string | null) => void;
+  /** Makes an ordinary child page top-level (it keeps its group). */
+  onMoveNoteToTopLevel: (noteId: string, expectedVersion: number) => void;
   onExportNote: (noteId: string) => void;
   onExportGroup: (groupId: string) => void;
 }
 
 function sectionGroupId(section: NoteSection): string | null {
   return section.kind === 'group' ? section.group.id : null;
+}
+
+/** `ids` removed from `previous`; the same set when none of them is in it. */
+function withoutIds(
+  previous: ReadonlySet<string>,
+  ids: ReadonlyArray<string>
+): ReadonlySet<string> {
+  if (!ids.some(id => previous.has(id))) {
+    return previous;
+  }
+  const next = new Set(previous);
+  for (const id of ids) {
+    next.delete(id);
+  }
+  return next;
 }
 
 export function NoteSidebar({
@@ -105,6 +131,7 @@ export function NoteSidebar({
   onRetry,
   onSelectNote,
   onOpenNoteInNewTab,
+  onCreateSubpage,
   onNewNote,
   onCreateNote,
   onCreateGroup,
@@ -112,10 +139,15 @@ export function NoteSidebar({
   onDeleteGroup,
   onDeleteNote,
   onMoveNote,
+  onMoveNoteToTopLevel,
   onExportNote,
   onExportGroup
 }: NoteSidebarProps) {
   const [collapsedKeys, setCollapsedKeys] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  /** Child pages that the user hid (every page starts expanded). */
+  const [collapsedNoteIds, setCollapsedNoteIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
@@ -127,15 +159,48 @@ export function NoteSidebar({
   const searchId = useId();
   const now = Date.now();
   const orderedGroups = sortGroupsByPosition(groups);
-  const revealNote = revealNoteId
-    ? notes.find(note => note.id === revealNoteId)
-    : undefined;
-  const revealSectionKey = revealNote
-    ? sectionKeyOfNote(revealNote, groups)
-    : null;
+  // Database rows are not listed: they live in their database table.
+  const searchResults = notes.filter(note => note.databaseId === null);
+  const tree = useMemo(() => buildNoteTree(notes), [notes]);
+  const treeNodesById = useMemo(
+    () => new Map(tree.map(node => [node.note.id, node])),
+    [tree]
+  );
+  const topLevelNotes = useMemo(() => tree.map(node => node.note), [tree]);
 
-  // Reveal a just-created note once it shows up in the list: expand its group
-  // (if collapsed) and scroll it into view. Runs once per note.
+  // Opening a note keeps its ancestors expanded (the note itself is visible
+  // once they are). Runs only when the selection's ancestry changes, so a
+  // child the user hid stays hidden while the note stays selected.
+  const selectedAncestorKey = useMemo(() => {
+    const targetId = selectedNoteId
+      ? revealTargetId(notes, selectedNoteId)
+      : null;
+    const path = targetId ? findNotePath(tree, targetId) : null;
+    return path ? path.slice(0, -1).join(',') : '';
+  }, [notes, selectedNoteId, tree]);
+
+  useEffect(() => {
+    if (selectedAncestorKey === '') {
+      return;
+    }
+    const ancestorIds = selectedAncestorKey.split(',');
+    setCollapsedNoteIds(previous => withoutIds(previous, ancestorIds));
+  }, [selectedAncestorKey]);
+
+  // Reveal a just-created note once it shows up in the list: expand its
+  // ancestors and its group (if collapsed) and scroll it into view. Runs once
+  // per note.
+  const revealTarget = revealNoteId
+    ? revealTargetId(notes, revealNoteId)
+    : null;
+  const revealPath = revealTarget ? findNotePath(tree, revealTarget) : null;
+  const revealRootNote = revealPath
+    ? treeNodesById.get(revealPath[0])?.note
+    : undefined;
+  const revealSectionKey = revealRootNote
+    ? sectionKeyOfNote(revealRootNote, groups)
+    : null;
+  const revealAncestorKey = revealPath ? revealPath.slice(0, -1).join(',') : '';
   useEffect(() => {
     if (
       !revealNoteId ||
@@ -153,13 +218,30 @@ export function NoteSidebar({
       next.delete(revealSectionKey);
       return next;
     });
+    if (revealAncestorKey !== '') {
+      setCollapsedNoteIds(previous =>
+        withoutIds(previous, revealAncestorKey.split(','))
+      );
+    }
     const frame = requestAnimationFrame(() => {
       contentRef.current
         ?.querySelector(`[data-note-id="${CSS.escape(revealNoteId)}"]`)
         ?.scrollIntoView({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [revealNoteId, revealSectionKey]);
+  }, [revealNoteId, revealSectionKey, revealAncestorKey]);
+
+  function toggleNote(noteId: string) {
+    setCollapsedNoteIds(previous => {
+      const next = new Set(previous);
+      if (next.has(noteId)) {
+        next.delete(noteId);
+      } else {
+        next.add(noteId);
+      }
+      return next;
+    });
+  }
 
   function toggleSection(key: string) {
     setCollapsedKeys(previous => {
@@ -201,6 +283,17 @@ export function NoteSidebar({
 
   function noteMenuEntries(note: NoteSummaryDto): MenuEntry[] {
     const currentGroupId = note.groupId ?? null;
+    const topLevelEntries: MenuEntry[] =
+      note.parentId === null
+        ? []
+        : [
+            {
+              kind: 'item',
+              id: 'move-top-level',
+              label: messages.moveToTopLevel,
+              onSelect: () => onMoveNoteToTopLevel(note.id, note.version)
+            }
+          ];
     return [
       { kind: 'heading', id: 'move-heading', label: messages.moveToHeading },
       ...orderedGroups.map<MenuEntry>(group => ({
@@ -219,6 +312,13 @@ export function NoteSidebar({
         isDisabled: currentGroupId === null,
         onSelect: () => onMoveNote(note.id, null)
       },
+      {
+        kind: 'item',
+        id: 'add-subpage',
+        label: messages.addSubpage,
+        onSelect: () => onCreateSubpage(note.id)
+      },
+      ...topLevelEntries,
       { kind: 'separator', id: 'separator' },
       {
         kind: 'item',
@@ -267,21 +367,47 @@ export function NoteSidebar({
     ];
   }
 
-  function renderNote(note: NoteSummaryDto) {
+  function renderNoteItem(
+    note: NoteSummaryDto,
+    depth: number,
+    childToggle?: NoteListItemChildToggle
+  ) {
+    return (
+      <NoteListItem
+        noteId={note.id}
+        title={note.title}
+        tooltip={messages.updatedTooltip(
+          formatNoteTimestamp(note.updatedAt, now)
+        )}
+        isSelected={note.id === selectedNoteId}
+        menuLabel={messages.noteActions(note.title)}
+        menuEntries={noteMenuEntries(note)}
+        onSelect={onSelectNote}
+        onSelectInNewTab={onOpenNoteInNewTab}
+        depth={depth}
+        childToggle={childToggle}
+      />
+    );
+  }
+
+  function renderTreeNode(node: NoteTreeNode, depth: number) {
+    const { note, children } = node;
+    if (children.length === 0) {
+      return <li key={note.id}>{renderNoteItem(note, depth)}</li>;
+    }
+    const isExpanded = !collapsedNoteIds.has(note.id);
     return (
       <li key={note.id}>
-        <NoteListItem
-          noteId={note.id}
-          title={note.title}
-          tooltip={messages.updatedTooltip(
-            formatNoteTimestamp(note.updatedAt, now)
-          )}
-          isSelected={note.id === selectedNoteId}
-          menuLabel={messages.noteActions(note.title)}
-          menuEntries={noteMenuEntries(note)}
-          onSelect={onSelectNote}
-          onSelectInNewTab={onOpenNoteInNewTab}
-        />
+        {renderNoteItem(note, depth, {
+          isExpanded,
+          label: messages.toggleSubpages(note.title),
+          onToggle: () => toggleNote(note.id)
+        })}
+        {isExpanded ? (
+          <ul className="sidebar__list sidebar__list--nested">
+            {children.map(child => renderTreeNode(child, depth + 1))}
+          </ul>
+        ) : null}
       </li>
     );
   }
@@ -355,7 +481,12 @@ export function NoteSidebar({
           onToggle={() => toggleSection(key)}
         />
         {isCollapsed ? null : section.notes.length > 0 ? (
-          <ul className="sidebar__list">{section.notes.map(renderNote)}</ul>
+          <ul className="sidebar__list">
+            {section.notes.map(note => {
+              const node = treeNodesById.get(note.id);
+              return node ? renderTreeNode(node, 0) : null;
+            })}
+          </ul>
         ) : (
           <p className="sidebar__empty">{messages.emptyGroup}</p>
         )}
@@ -375,21 +506,23 @@ export function NoteSidebar({
       );
     }
     if (isSearching) {
-      return notes.length > 0 ? (
+      return searchResults.length > 0 ? (
         <section
           className="sidebar__section"
           aria-label={messages.searchResults}
         >
           <h2 className="sidebar__heading">{messages.searchResults}</h2>
           <ul className="sidebar__list sidebar__list--flat">
-            {notes.map(renderNote)}
+            {searchResults.map(note => (
+              <li key={note.id}>{renderNoteItem(note, 0)}</li>
+            ))}
           </ul>
         </section>
       ) : (
         <p className="sidebar__message">{messages.noResults}</p>
       );
     }
-    return buildNoteSections(notes, orderedGroups).map(renderSection);
+    return buildNoteSections(topLevelNotes, orderedGroups).map(renderSection);
   }
 
   return (

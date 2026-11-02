@@ -7,6 +7,10 @@ export interface NoteSummaryDto {
   version: number;
   createdAt: number;
   updatedAt: number;
+  /** Host note for an ordinary child page; `null` for a top-level note. */
+  parentId: string | null;
+  /** Database id when this note is a row of a database; otherwise `null`. */
+  databaseId: string | null;
 }
 
 export interface NoteDto extends NoteSummaryDto {
@@ -17,6 +21,8 @@ export interface CreateNoteRequest {
   title?: string;
   content?: string;
   groupId?: string;
+  /** Existing note to create the page under; omitted or `null` for top level. */
+  parentId?: string | null;
 }
 
 export interface UpdateNoteRequest {
@@ -24,6 +30,13 @@ export interface UpdateNoteRequest {
   title: string;
   content: string;
   expectedVersion: number;
+}
+
+export interface MoveNoteToParentRequest {
+  noteId: string;
+  expectedVersion: number;
+  /** `null` makes the note top-level. */
+  parentId: string | null;
 }
 
 export interface MoveNoteToGroupRequest {

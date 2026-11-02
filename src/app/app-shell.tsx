@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useNoteList } from '@/features/notes/hooks/use-note-list';
 import { useNoteCatalog } from '@/features/notes/hooks/use-note-catalog';
@@ -12,6 +12,8 @@ import { GRAPH_SCOPES } from '@/features/graph/model/graph-scope';
 import type { GraphScope } from '@/features/graph/model/graph-scope';
 import { NoteSidebar } from '@/features/notes/ui/organisms/note-sidebar';
 import { NoteWorkspace } from '@/features/notes/ui/organisms/note-workspace';
+import { buildNoteBreadcrumb } from '@/features/notes/model/note-breadcrumb';
+import { useWorkspaceDatabases } from '@/features/databases';
 import { HomeView } from '@/features/home/ui/organisms/home-view';
 import { HomeHero } from '@/features/home/ui/molecules/home-hero';
 import { homeMessages } from '@/features/home/messages';
@@ -143,6 +145,12 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   const tabsId = useId();
   /** Note of the focused tab or pane: the sidebar highlights it, commands act on it. */
   const selectedNoteId = activeNoteId(layout);
+
+  const { databases } = useWorkspaceDatabases(selectedNoteId);
+  const databaseNames = useMemo(
+    () => new Map(databases.map(database => [database.id, database.name])),
+    [databases]
+  );
   /** Notes on screen, left to right (empty: Home). */
   const panes = visiblePanes(layout);
   const isSplitShown = isSplitVisible(layout);
@@ -415,6 +423,16 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     onDropNote: handleDropNote
   });
 
+  /** Creates a page under `parentId` and opens it with its title focused. */
+  async function handleCreateSubpage(parentId: string) {
+    try {
+      const note = await noteList.create({ parentId });
+      openCreatedNote(note);
+    } catch (error: unknown) {
+      setErrorMessage(userFacingError(error));
+    }
+  }
+
   /** Opens a just-created note with its title focused. */
   function openCreatedNote(note: NoteSummaryDto) {
     resetNoteModeUnlessOpen(note.id);
@@ -476,6 +494,18 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   async function handleMoveNote(noteId: string, groupId: string | null) {
     try {
       await noteList.moveToGroup(noteId, groupId);
+    } catch (error: unknown) {
+      setErrorMessage(userFacingError(error));
+      refreshAll();
+    }
+  }
+
+  async function handleMoveNoteToTopLevel(
+    noteId: string,
+    expectedVersion: number
+  ) {
+    try {
+      await noteList.moveToTopLevel(noteId, expectedVersion);
     } catch (error: unknown) {
       setErrorMessage(userFacingError(error));
       refreshAll();
@@ -777,6 +807,11 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       <NoteWorkspace
         key={noteId}
         noteId={noteId}
+        breadcrumb={buildNoteBreadcrumb(
+          noteId,
+          noteList.isSearching ? noteCatalog.notes : noteList.notes,
+          databaseNames
+        )}
         mode={modeOf(noteId)}
         modifierLabel={modifierLabel}
         isModeToggleHidden={isLiveOnly}
@@ -985,6 +1020,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           onRetry={refreshAll}
           onSelectNote={openNote}
           onOpenNoteInNewTab={openNoteInNewTab}
+          onCreateSubpage={handleCreateSubpage}
           onNewNote={handleNewNote}
           onCreateNote={groupId => void handleCreateNote(groupId)}
           onCreateGroup={openCreateGroupDialog}
@@ -1000,6 +1036,9 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           onExportNote={notesExport.exportNote}
           onExportGroup={notesExport.exportGroup}
           onMoveNote={(noteId, groupId) => void handleMoveNote(noteId, groupId)}
+          onMoveNoteToTopLevel={(noteId, expectedVersion) =>
+            void handleMoveNoteToTopLevel(noteId, expectedVersion)
+          }
         />
       </aside>
 

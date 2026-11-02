@@ -1,7 +1,9 @@
 import type { Database } from 'bun:sqlite';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { DatabaseRepository } from '../features/databases/database-repository';
 import { GroupRepository } from '../features/groups/group-repository';
 import { NoteRepository } from '../features/notes/note-repository';
+import { DATABASE_TOOLS } from './database-tools';
 import { GROUP_TOOLS } from './group-tools';
 import { NOTE_TOOLS } from './note-tools';
 import type { ToolMetadata } from './tool-definition';
@@ -12,7 +14,8 @@ export const SERVER_VERSION = '0.1.0';
 /** Every declared tool in registration order (what `--manifest` describes). */
 export const DECLARED_TOOLS: ReadonlyArray<ToolMetadata> = [
   ...NOTE_TOOLS,
-  ...GROUP_TOOLS
+  ...GROUP_TOOLS,
+  ...DATABASE_TOOLS
 ];
 
 const SERVER_INSTRUCTIONS =
@@ -39,6 +42,13 @@ export function createServer(database: Database): McpServer {
   const groups = new GroupRepository(database);
   for (const tool of GROUP_TOOLS) {
     tool.register(server, groups);
+  }
+  const databaseContext = {
+    notes,
+    databases: new DatabaseRepository(database)
+  };
+  for (const tool of DATABASE_TOOLS) {
+    tool.register(server, databaseContext);
   }
   return server;
 }

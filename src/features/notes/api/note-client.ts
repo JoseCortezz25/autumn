@@ -1,10 +1,12 @@
 import { ipcInvoke, ipcListen } from '@/shared/ipc/client';
 import type { UnlistenFn } from '@/shared/ipc/client';
 import { NOTES_CHANGED_EVENT } from './note.contracts';
+import { splitQuickNoteText } from '../model/quick-note';
 import type {
   BacklinkDto,
   CreateNoteRequest,
   MoveNoteToGroupRequest,
+  MoveNoteToParentRequest,
   NoteDto,
   NoteSummaryDto,
   NoteTitleDto,
@@ -43,6 +45,12 @@ export function moveNoteToGroup(
   return ipcInvoke<NoteDto>('move_note_to_group', { request });
 }
 
+export function moveNoteToParent(
+  request: MoveNoteToParentRequest
+): Promise<NoteDto> {
+  return ipcInvoke<NoteDto>('move_note_to_parent', { request });
+}
+
 export function listNoteTitles(): Promise<NoteTitleDto[]> {
   return ipcInvoke<NoteTitleDto[]>('list_note_titles');
 }
@@ -65,4 +73,31 @@ export function onNotesChanged(
   handler: (payload: NotesChangedPayload) => void
 ): Promise<UnlistenFn> {
   return ipcListen<NotesChangedPayload>(NOTES_CHANGED_EVENT, handler);
+}
+
+/**
+ * Quick-note overlay: creates a top-level note from raw text (first line as
+ * title) and tells the main window to refresh. Resolves `null` for blank text.
+ */
+export async function createNoteFromText(
+  text: string
+): Promise<NoteDto | null> {
+  const draft = splitQuickNoteText(text);
+  if (draft === null) {
+    return null;
+  }
+  const note = await createNote({ title: draft.title, content: draft.content });
+  // The note is already saved; a missing refresh only delays the main window.
+  await notifyNotesChanged().catch(() => undefined);
+  return note;
+}
+
+/** Tells the main window that the overlay committed a note. */
+export function notifyNotesChanged(): Promise<void> {
+  return ipcInvoke<void>('notify_notes_changed');
+}
+
+/** Hides the quick-note overlay window (it is reused, never destroyed). */
+export function hideQuickNote(): Promise<void> {
+  return ipcInvoke<void>('hide_quick_note');
 }

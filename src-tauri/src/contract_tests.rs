@@ -3,6 +3,10 @@
 //! (`mcp/test/contract.test.ts`) checks against its own constants. Changing a
 //! limit on one side without the JSON (and therefore the other side) fails here.
 
+use crate::features::databases::domain::{
+    MAX_COLUMN_NAME_CHARS, MAX_COLUMNS, MAX_DATABASE_NAME_CHARS, MAX_DATABASES_PER_HOST,
+    MAX_SELECT_OPTION_CHARS, MAX_SELECT_OPTIONS, MAX_TEXT_PROPERTY_CHARS,
+};
 use crate::features::groups::domain::{MAX_GROUP_NAME_CHARS, MAX_GROUPS};
 use crate::features::images::domain::{ImageMime, MAX_IMAGE_BYTES};
 use crate::features::notes::domain::{
@@ -150,6 +154,33 @@ fn editor_mode_values_match_contract() {
             "legacy value {legacy:?}"
         );
     }
+}
+
+#[test]
+fn database_limits_match_contract() {
+    let contract = contract();
+    let limit = |pointer: &str| usize::try_from(as_u64(&contract, pointer)).expect("usize");
+    assert_eq!(limit("/databases/maxNameChars"), MAX_DATABASE_NAME_CHARS);
+    assert_eq!(
+        limit("/databases/maxColumnNameChars"),
+        MAX_COLUMN_NAME_CHARS
+    );
+    assert_eq!(limit("/databases/maxColumns"), MAX_COLUMNS);
+    assert_eq!(limit("/databases/maxSelectOptions"), MAX_SELECT_OPTIONS);
+    assert_eq!(
+        limit("/databases/maxSelectOptionChars"),
+        MAX_SELECT_OPTION_CHARS
+    );
+    assert_eq!(
+        limit("/databases/maxTextPropertyChars"),
+        MAX_TEXT_PROPERTY_CHARS
+    );
+    assert_eq!(limit("/databases/maxPerHost"), MAX_DATABASES_PER_HOST);
+    assert_eq!(string_list(&contract, "/databases/columnTypes"), {
+        let mut types = vec!["checkbox", "date", "number", "select", "text"];
+        types.sort();
+        types.into_iter().map(str::to_owned).collect::<Vec<_>>()
+    });
 }
 
 #[test]

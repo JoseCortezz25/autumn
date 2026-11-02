@@ -22,6 +22,8 @@ function note(overrides: Partial<NoteDto> = {}): NoteDto {
     version: 1,
     createdAt: 0,
     updatedAt: 0,
+    parentId: null,
+    databaseId: null,
     ...overrides
   };
 }

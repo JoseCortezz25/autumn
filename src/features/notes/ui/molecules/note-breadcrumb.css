@@ -1,0 +1,41 @@
+.note-breadcrumb {
+  min-width: 0;
+}
+
+.note-breadcrumb__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.note-breadcrumb__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.note-breadcrumb__current,
+.note-breadcrumb__database {
+  max-width: 100%;
+  padding: 2px 4px;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-breadcrumb__current {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.note-breadcrumb__separator {
+  color: var(--color-text-subtle);
+  user-select: none;
+}
