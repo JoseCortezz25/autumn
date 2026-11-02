@@ -1,0 +1,29 @@
+/*
+ * Callout header (the marker line in live preview). The molecule has no outer
+ * spacing: the editor line places it. Colors come from the highlight tokens.
+ */
+.callout-header {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  color: var(--color-text-muted);
+}
+
+.callout-header__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.callout-header__control {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.callout-header:hover .callout-header__control,
+.callout-header__control:focus-visible,
+.callout-header__control[aria-expanded='true'] {
+  opacity: 1;
+}

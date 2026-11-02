@@ -99,6 +99,15 @@ export const noteMessages = {
     localGraph: 'Local graph',
     updatedAt: (formatted: string) => `Edited ${formatted}`
   },
+  codeBlock: {
+    copy: 'Copy',
+    copied: 'Copied',
+    copyFailed: 'Copy failed',
+    /** Accessible name of the copy button; `language` is the info string or the fallback. */
+    copyLabel: (language: string) => `Copy ${language} code`,
+    /** Stands in for the language in the copy button name when the fence has none. */
+    languageFallback: 'plain text'
+  },
   breadcrumb: {
     /** Accessible name of the navigation landmark above the note title. */
     navLabel: 'Note location',
@@ -144,7 +153,8 @@ export const noteMessages = {
       tableOfContents: 'Table of contents',
       image: 'Image',
       wikilink: 'Link to note',
-      database: 'Database'
+      database: 'Database',
+      callout: 'Callout'
     },
     highlightColors: {
       label: 'Highlight color',
@@ -160,6 +170,30 @@ export const noteMessages = {
     },
     tableHeader: (column: number) => `Column ${column}`,
     linkUrlPlaceholder: 'url'
+  },
+  callout: {
+    /** Body text of a new callout, selected so typing replaces it. */
+    placeholder: 'Empty callout',
+    /** Icon button at the top-right of a callout. */
+    styleLabel: 'Callout style',
+    colorGroup: 'Color',
+    iconGroup: 'Icon',
+    colors: {
+      gray: 'Gray',
+      blue: 'Blue',
+      green: 'Green',
+      yellow: 'Yellow',
+      pink: 'Pink',
+      purple: 'Purple'
+    },
+    icons: {
+      lightbulb: 'Lightbulb',
+      warning: 'Warning',
+      info: 'Info',
+      check: 'Check',
+      star: 'Star',
+      pin: 'Pin'
+    }
   },
   links: {
     open: (target: string) => `Open “${target}”`,

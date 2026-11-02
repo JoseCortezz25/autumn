@@ -1,10 +1,13 @@
 import { useState } from 'react';
+import { Icon } from '@/shared/ui/atoms/icon';
 import { ConfirmDialog } from '@/shared/ui/molecules/confirm-dialog';
 import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
+import type { IconName } from '@/shared/ui/atoms/icon';
 import { DatabaseTextField } from '../atoms/database-text-field';
 import { DatabaseCell } from '../molecules/database-cell';
 import { DatabaseColumnHeader } from '../molecules/database-column-header';
+import { DatabaseRenameItem } from '../molecules/database-rename-item';
 import { DatabaseNotice } from '../molecules/database-notice';
 import { DatabaseOptionsForm } from '../molecules/database-options-form';
 import type {
@@ -18,6 +21,7 @@ import {
   COLUMN_TYPE_ORDER,
   isColumnType
 } from '../../model/column-value';
+import type { ColumnType } from '../../model/column-value';
 import { databaseMessages } from '../../messages';
 
 export interface MoveTarget {
@@ -31,6 +35,18 @@ export interface DatabaseTableProps {
   moveTargets: ReadonlyArray<MoveTarget>;
   actions: DatabaseActions;
   onOpenNote: (noteId: string) => void;
+}
+
+const COLUMN_TYPE_ICONS: Record<ColumnType, IconName> = {
+  text: 'typeText',
+  number: 'typeNumber',
+  select: 'typeSelect',
+  checkbox: 'typeCheckbox',
+  date: 'typeDate'
+};
+
+function typeIconFor(type: string): IconName {
+  return isColumnType(type) ? COLUMN_TYPE_ICONS[type] : 'typeText';
 }
 
 function optionsFor(column: ColumnDto): string[] {
@@ -70,6 +86,18 @@ export function DatabaseTable({
         )
     }));
     const entries: MenuEntry[] = [
+      {
+        kind: 'custom',
+        id: 'rename',
+        render: close => (
+          <DatabaseRenameItem
+            currentName={column.name}
+            onCommit={name => void actions.renameColumn(database, column, name)}
+            onDone={close}
+          />
+        )
+      },
+      { kind: 'separator', id: 'rename-separator' },
       {
         kind: 'heading',
         id: 'type-heading',
@@ -219,17 +247,14 @@ export function DatabaseTable({
                 <th scope="col" key={column.id}>
                   <DatabaseColumnHeader
                     name={column.name}
+                    typeIcon={typeIconFor(column.type)}
                     typeLabel={
                       isColumnType(column.type)
                         ? databaseMessages.typeLabels[column.type]
                         : column.type
                     }
-                    ariaLabel={databaseMessages.columnHeader(column.name)}
                     menuLabel={databaseMessages.columnMenu(column.name)}
                     menuEntries={columnEntries(column, index)}
-                    onRename={name =>
-                      void actions.renameColumn(database, column, name)
-                    }
                   />
                 </th>
               ))}
@@ -300,7 +325,8 @@ export function DatabaseTable({
           className="database-add-row"
           onClick={() => void actions.addRow(database.id)}
         >
-          {databaseMessages.addRow}
+          <Icon name="plus" size={14} aria-hidden="true" />
+          <span>{databaseMessages.addRow}</span>
         </button>
       </div>
       {optionsColumn && optionsColumn.type === COLUMN_TYPES.select ? (

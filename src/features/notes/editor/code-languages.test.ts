@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveCodeLanguage } from './code-languages';
+import { codeInfoWord, resolveCodeLanguage } from './code-languages';
 
 describe('resolveCodeLanguage', () => {
   it('resolves common names, aliases and extensions', () => {
@@ -46,5 +46,13 @@ describe('resolveCodeLanguage', () => {
   it('returns null for unknown or missing languages', () => {
     expect(resolveCodeLanguage('')).toBeNull();
     expect(resolveCodeLanguage('not-a-language')).toBeNull();
+  });
+});
+
+describe('codeInfoWord', () => {
+  it('returns the lowercased first word of the info string', () => {
+    expect(codeInfoWord('  TypeScript  title="a.ts"')).toBe('typescript');
+    expect(codeInfoWord('')).toBe('');
+    expect(codeInfoWord('   ')).toBe('');
   });
 });

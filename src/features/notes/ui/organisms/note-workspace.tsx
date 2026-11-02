@@ -59,6 +59,7 @@ function wikilinkTitle(target: string, resolution: LinkResolution): string {
 }
 
 const EDITOR_LABELS: MarkdownEditorLabels = {
+  codeBlock: noteMessages.codeBlock,
   blockedImage: messages.remoteImageBlocked,
   brokenImage: messages.imageUnavailable,
   taskCheckbox: messages.taskCheckbox,
@@ -68,7 +69,8 @@ const EDITOR_LABELS: MarkdownEditorLabels = {
   imageWidth: messages.imageWidth,
   imageSize: messages.imageSize,
   wikilinkTitle,
-  formatting: noteMessages.formatting
+  formatting: noteMessages.formatting,
+  callout: noteMessages.callout
 };
 
 function modeOptions(

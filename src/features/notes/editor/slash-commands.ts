@@ -2,6 +2,7 @@ import { ChangeSet, EditorSelection } from '@codemirror/state';
 import type { EditorState } from '@codemirror/state';
 import {
   LIST_KINDS,
+  insertCallout,
   insertHorizontalRule,
   insertTable,
   insertTableOfContents,
@@ -34,7 +35,8 @@ export const SLASH_COMMAND_IDS = {
   tableOfContents: 'tableOfContents',
   image: 'image',
   wikilink: 'wikilink',
-  database: 'database'
+  database: 'database',
+  callout: 'callout'
 } as const;
 
 export type SlashCommandId =
@@ -78,6 +80,8 @@ export function slashQueryAt(
 
 export interface SlashCommandOptions {
   tableHeader: (column: number) => string;
+  /** Body placeholder of a new callout. */
+  calloutPlaceholder: string;
 }
 
 function transformFor(
@@ -116,6 +120,8 @@ function transformFor(
     case SLASH_COMMAND_IDS.database:
       // The database is created asynchronously; the editor inserts its block.
       return null;
+    case SLASH_COMMAND_IDS.callout:
+      return insertCallout(state, options.calloutPlaceholder);
   }
 }
 

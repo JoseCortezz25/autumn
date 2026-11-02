@@ -76,6 +76,7 @@ export type FormattingAction =
 /** Copy for inserted Markdown and the `/` menu (read at call time). */
 export interface FormattingLabels {
   tableHeader: (column: number) => string;
+  calloutPlaceholder: string;
   linkUrlPlaceholder: string;
   slashCommands: Record<SlashCommandId, string>;
 }
@@ -326,7 +327,10 @@ export function slashCompletionSource(
           view.state,
           { from: query.from, to },
           id,
-          { tableHeader: labels.tableHeader }
+          {
+            tableHeader: labels.tableHeader,
+            calloutPlaceholder: labels.calloutPlaceholder
+          }
         );
         view.dispatch({
           changes: edit.changes,

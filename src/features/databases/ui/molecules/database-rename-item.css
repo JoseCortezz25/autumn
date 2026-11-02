@@ -1,0 +1,11 @@
+.database-rename-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+}
+
+.database-rename-item .ui-text-input {
+  min-width: 0;
+  flex: 1 1 auto;
+}

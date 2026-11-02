@@ -69,6 +69,8 @@
   --color-highlight-pink-text: #99204f;
   --color-highlight-purple-bg: rgb(167 139 250 / 32%);
   --color-highlight-purple-text: #57369e;
+  --color-highlight-gray-bg: rgb(120 113 108 / 16%);
+  --color-highlight-gray-text: #44403c;
   --color-segment-track: rgb(34 32 29 / 7%);
   --color-segment-thumb: #ffffff;
   --color-backdrop: rgb(20 18 15 / 35%);
@@ -188,6 +190,8 @@
   --color-highlight-pink-text: #f7b0d2;
   --color-highlight-purple-bg: rgb(139 92 246 / 34%);
   --color-highlight-purple-text: #d2c0ff;
+  --color-highlight-gray-bg: rgb(168 162 158 / 20%);
+  --color-highlight-gray-text: #d6d3d1;
   --color-segment-track: rgb(235 232 227 / 8%);
   --color-segment-thumb: #3b3936;
   --color-backdrop: rgb(0 0 0 / 50%);
@@ -265,6 +269,8 @@
     --color-highlight-pink-text: #f7b0d2;
     --color-highlight-purple-bg: rgb(139 92 246 / 34%);
     --color-highlight-purple-text: #d2c0ff;
+    --color-highlight-gray-bg: rgb(168 162 158 / 20%);
+    --color-highlight-gray-text: #d6d3d1;
     --color-segment-track: rgb(235 232 227 / 8%);
     --color-segment-thumb: #3b3936;
     --color-backdrop: rgb(0 0 0 / 50%);

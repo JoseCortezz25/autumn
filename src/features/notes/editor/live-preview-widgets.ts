@@ -11,6 +11,8 @@ import type { ImageEdge, ImageSizeChoice } from './image-size';
 import type { TableData, TocEntry } from './live-preview-plan';
 import { collectTocHeadings, taskToggleChange } from './live-preview-plan';
 import type { LinkResolution } from '../model/link-resolution';
+import { parseCalloutMarker, replaceCalloutMarkerLine } from '../model/callout';
+import type { CalloutMarker } from '../model/callout';
 import {
   replaceCellText,
   serializeMarkdownTable,
@@ -18,13 +20,29 @@ import {
 } from '../model/markdown-table';
 import type { MarkdownTable } from '../model/markdown-table';
 
+/** Copy of a fenced code block's copy button (from the notes messages). */
+export interface CodeBlockLabels {
+  copy: string;
+  copied: string;
+  copyFailed: string;
+  copyLabel: (language: string) => string;
+  languageFallback: string;
+}
+
 /** Copy and URL policy injected by the React molecule (no IPC here). */
 export interface LivePreviewRuntime {
+  /** Copy button of fenced code blocks. */
+  codeBlock: CodeBlockLabels;
   /** Mounts the database table into `host`; returns its unmount function. */
   mountDatabaseBlock: (
     host: HTMLElement,
     databaseId: string,
     siblingDatabaseIds: readonly string[]
+  ) => () => void;
+  /** Mounts a callout header (icon and style menu) into `host`; returns its unmount function. */
+  mountCalloutHeader: (
+    host: HTMLElement,
+    options: CalloutHeaderHostOptions
   ) => () => void;
   /** Maps an image `src` to a loadable URL, or `null` to block it. */
   resolveImageSource: (src: string) => string | null;
@@ -865,6 +883,85 @@ export class WikilinkWidget extends WidgetType {
   }
 }
 
+/** How long the copy button shows its result. */
+const COPY_FEEDBACK_MS = 1500;
+
+/**
+ * Copy button at the end of a fenced block's opening line. It copies the
+ * block body from the document text (never from markup), and shows the
+ * result in its own label for a moment. Only the button itself takes events:
+ * the rest of the fence row stays editor text.
+ */
+export class CodeCopyWidget extends WidgetType {
+  private feedbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly code: string,
+    private readonly language: string,
+    private readonly runtime: LivePreviewRuntime
+  ) {
+    super();
+  }
+
+  eq(other: CodeCopyWidget): boolean {
+    return other.code === this.code && other.language === this.language;
+  }
+
+  toDOM(): HTMLElement {
+    const labels = this.runtime.codeBlock;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'cm-lp-code-copy';
+    button.textContent = labels.copy;
+    button.setAttribute(
+      'aria-label',
+      labels.copyLabel(this.language || labels.languageFallback)
+    );
+    button.setAttribute('aria-live', 'polite');
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      void this.copy(button);
+    });
+    return button;
+  }
+
+  private async copy(button: HTMLButtonElement): Promise<void> {
+    const labels = this.runtime.codeBlock;
+    let message = labels.copied;
+    try {
+      await navigator.clipboard.writeText(this.code);
+    } catch {
+      message = labels.copyFailed;
+    }
+    this.showFeedback(button, message);
+  }
+
+  private showFeedback(button: HTMLButtonElement, message: string): void {
+    if (this.feedbackTimer !== null) {
+      clearTimeout(this.feedbackTimer);
+    }
+    button.textContent = message;
+    this.feedbackTimer = setTimeout(() => {
+      this.feedbackTimer = null;
+      button.textContent = this.runtime.codeBlock.copy;
+    }, COPY_FEEDBACK_MS);
+  }
+
+  destroy(): void {
+    if (this.feedbackTimer !== null) {
+      clearTimeout(this.feedbackTimer);
+      this.feedbackTimer = null;
+    }
+  }
+
+  ignoreEvent(event: Event): boolean {
+    return (
+      event.target instanceof Element &&
+      event.target.closest('.cm-lp-code-copy') !== null
+    );
+  }
+}
+
 /**
  * Rendered `[TOC]`: one button per ATX heading, nested by level. A click
  * (or Enter/Space on a focused entry) moves the caret to the start of that
@@ -957,6 +1054,79 @@ function jumpToHeading(view: EditorView, index: number) {
     userEvent: 'select.toc'
   });
   view.focus();
+}
+
+/** What the callout header needs from its editor: the marker and the write-back. */
+export interface CalloutHeaderHostOptions {
+  marker: CalloutMarker;
+  onChange: (marker: CalloutMarker) => void;
+}
+
+/** Unmount functions of the callout headers currently mounted in the editor. */
+const calloutUnmounts = new WeakMap<HTMLElement, () => void>();
+
+/**
+ * Writes a new marker back. Only the marker line changes; the body lines
+ * are never part of the change.
+ */
+function commitCalloutMarker(
+  view: EditorView,
+  host: HTMLElement,
+  marker: CalloutMarker
+): void {
+  const line = view.state.doc.lineAt(view.posAtDOM(host));
+  if (parseCalloutMarker(line.text) === null) {
+    return;
+  }
+  view.dispatch({
+    changes: {
+      from: line.from,
+      to: line.to,
+      insert: replaceCalloutMarkerLine(line.text, marker)
+    },
+    userEvent: 'input.format'
+  });
+}
+
+/**
+ * The marker line of a callout in live preview: a React header (icon and
+ * style menu) mounted in place of the `[!callout …]` text. Clicks belong to
+ * the header, so the editor never reveals the source from it.
+ */
+export class CalloutHeaderWidget extends WidgetType {
+  constructor(
+    private readonly marker: CalloutMarker,
+    private readonly source: string,
+    private readonly runtime: LivePreviewRuntime
+  ) {
+    super();
+  }
+
+  eq(other: CalloutHeaderWidget): boolean {
+    return other.source === this.source;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const host = document.createElement('div');
+    host.className = 'cm-lp-callout-header';
+    calloutUnmounts.set(
+      host,
+      this.runtime.mountCalloutHeader(host, {
+        marker: this.marker,
+        onChange: marker => commitCalloutMarker(view, host, marker)
+      })
+    );
+    return host;
+  }
+
+  destroy(dom: HTMLElement): void {
+    calloutUnmounts.get(dom)?.();
+    calloutUnmounts.delete(dom);
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
 }
 
 /** Unmount functions of the database tables currently mounted in the editor. */

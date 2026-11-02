@@ -64,7 +64,19 @@ const ICON_PATHS = {
   leaf: 'M19.5 4.5C10.5 4.5 5 9 5 15a4 4 0 0 0 4 4c6 0 10.5-5.5 10.5-14.5zM4 20l8.5-8.5',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   alert:
-    'M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'
+    'M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  warning:
+    'M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  lightbulb:
+    'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
+  star: 'M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17l-5.3 2.6 1-5.8-4.2-4.1 5.9-.9z',
+  pin: 'M9 4h6l-1 5 3 3v2H7v-2l3-3zM12 14v7',
+  typeText: 'M4 6V4h16v2M9 20h6M12 4v16',
+  typeNumber: 'M9 3L7 21M17 3l-2 18M4 9h17M3 15h17',
+  typeSelect: 'M4 5h16v14H4zM8.5 10.5L12 14l3.5-3.5',
+  typeCheckbox: 'M4 4h16v16H4zM8 12l3 3 5-6',
+  typeDate: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

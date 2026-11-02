@@ -685,3 +685,108 @@ describe('database blocks', () => {
     expect(broken.some(item => item.kind === 'database')).toBe(false);
   });
 });
+
+describe('planLivePreview: code copy button', () => {
+  function copyItems(doc: string) {
+    return planLivePreview(
+      EditorState.create({
+        doc,
+        extensions: [
+          EditorState.lineSeparator.of('\n'),
+          markdown({
+            base: markdownLanguage,
+            codeLanguages: resolveCodeLanguage
+          })
+        ]
+      }),
+      []
+    ).filter(item => item.kind === 'code-copy');
+  }
+
+  it('anchors one copy item at the end of the opening fence line', () => {
+    const doc = 'Intro\n\n```ts title\nconst a = 1;\nconst b = 2;\n```\n';
+    expect(copyItems(doc)).toEqual([
+      {
+        kind: 'code-copy',
+        from: doc.indexOf('\nconst a'),
+        language: 'ts',
+        code: 'const a = 1;\nconst b = 2;'
+      }
+    ]);
+  });
+
+  it('copies only the body: no fence lines, no info string', () => {
+    const [item] = copyItems('```\nplain\n```');
+    expect(item).toMatchObject({ language: '', code: 'plain' });
+  });
+
+  it('copies an empty block as an empty string', () => {
+    const [item] = copyItems('```rust\n```');
+    expect(item).toMatchObject({ language: 'rust', code: '' });
+  });
+
+  it('gives every fenced block its own copy item', () => {
+    expect(copyItems('```a\n1\n```\n\n```b\n2\n```')).toHaveLength(2);
+  });
+});
+
+describe('planLivePreview: callouts', () => {
+  const doc = '> [!callout blue pin]\n> Body **bold**\n> Second line';
+
+  it('replaces the marker line with a header and keeps the body live', () => {
+    const { state, items } = plan(doc);
+    const header = items.filter(item => item.kind === 'callout-header');
+    expect(header).toEqual([
+      {
+        kind: 'callout-header',
+        from: 0,
+        to: 21,
+        marker: { color: 'blue', icon: 'pin' },
+        source: '> [!callout blue pin]'
+      }
+    ]);
+    // Body quote marks and bold markers are hidden as in any blockquote; the
+    // marker line's `>` is replaced by the header, not hidden on its own.
+    expect(hiddenText(state, items)).toEqual(['> ', '**', '**', '> ']);
+    expect(
+      items.filter(item => item.kind === 'line').map(item => item.className)
+    ).toEqual([
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--first cm-lp-callout--header',
+      'cm-lp-callout cm-lp-callout--blue',
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--last'
+    ]);
+  });
+
+  it('keeps the marker line as source when the caret is on it', () => {
+    const { items } = plan(doc, [{ from: 3, to: 3 }]);
+    expect(items.some(item => item.kind === 'callout-header')).toBe(false);
+    expect(
+      items.filter(item => item.kind === 'line').map(item => item.className)
+    ).toEqual([
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--first',
+      'cm-lp-callout cm-lp-callout--blue',
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--last'
+    ]);
+  });
+
+  it('hides the quote marks of body lines even when the caret is in them', () => {
+    // The caret is on the last body line: its quote mark stays hidden.
+    const { state, items } = plan(doc, [{ from: 40, to: 40 }]);
+    expect(hiddenText(state, items)).toEqual(['> ', '**', '**', '> ']);
+  });
+
+  it('never reveals the body as a whole', () => {
+    const { items } = plan(doc, [{ from: 30, to: 30 }]);
+    expect(items.some(item => item.kind === 'callout-header')).toBe(true);
+  });
+
+  it('keeps an ordinary blockquote as a quote', () => {
+    const { items } = plan('> plain quote');
+    expect(items.some(item => item.kind === 'callout-header')).toBe(false);
+    expect(
+      items.some(
+        item => item.kind === 'line' && item.className === 'cm-lp-quote'
+      )
+    ).toBe(true);
+  });
+});

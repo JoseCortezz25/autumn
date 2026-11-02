@@ -402,6 +402,68 @@
 }
 
 /*
+ * Callouts: every line of the box is a .cm-line with the same tint and inset.
+ * The marker line is a flex row (icon at the start, style control at the end)
+ * so the header adds no height over the body lines. Only the outer corners of
+ * the first and last lines are rounded.
+ */
+.markdown-editor .cm-mode-live .cm-lp-callout {
+  --callout-tint: var(--color-highlight-gray-bg);
+  padding-left: 1em;
+  padding-right: 1em;
+  background: color-mix(in srgb, var(--callout-tint) 55%, transparent);
+  color: var(--color-text);
+  font-size: 15.5px;
+  line-height: 1.7;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout--first {
+  padding-top: 0.5em;
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout--last {
+  padding-bottom: 0.5em;
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout--header {
+  display: flex;
+  align-items: center;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout-header {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout--gray {
+  --callout-tint: var(--color-highlight-gray-bg);
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout--blue {
+  --callout-tint: var(--color-highlight-blue-bg);
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout--green {
+  --callout-tint: var(--color-highlight-green-bg);
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout--yellow {
+  --callout-tint: var(--color-highlight-yellow-bg);
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout--pink {
+  --callout-tint: var(--color-highlight-pink-bg);
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout--purple {
+  --callout-tint: var(--color-highlight-purple-bg);
+}
+
+/*
  * Lists. Every marker is a fixed multiple of 0.75em (bullet 2 units, task 2,
  * ordered = its characters) and each indentation space is 0.75em too, so
  * `cm-lp-hang-N` (N units) gives wrapped lines an exact hanging indent and
@@ -706,6 +768,49 @@
   font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+}
+
+/*
+ * Copy button: top-right of the opening fence row, absolutely placed so it
+ * never wraps or shifts text. Hidden until the row is hovered or the button
+ * is focused; no background, small label.
+ */
+.markdown-editor .cm-mode-live .cm-lp-codeblock-first {
+  position: relative;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-code-copy {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-subtle);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.6;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-codeblock-first:hover .cm-lp-code-copy,
+.markdown-editor .cm-mode-live .cm-lp-code-copy:focus-visible {
+  opacity: 1;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-code-copy:hover {
+  color: var(--color-text-muted);
+}
+
+.markdown-editor .cm-mode-live .cm-lp-code-copy:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+  opacity: 1;
 }
 
 .markdown-editor .cm-mode-live .cm-lp-table-source {

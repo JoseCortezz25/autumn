@@ -28,12 +28,14 @@
   margin-bottom: 4px;
 }
 
-.database-block__title {
+/* Scoped under .database-block so it wins over the generic .database-field reset. */
+.database-block .database-block__title {
   flex: 1;
   min-width: 0;
-  color: var(--color-text-subtle);
-  font-size: 12px;
-  font-weight: 500;
+  color: var(--color-text);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
 .database-block__scroll {
@@ -45,22 +47,25 @@
   margin-top: 2px;
 }
 
-/* Plain text action: no icon, no pill, underline on hover. */
+/* Primary add action: visible at rest, with an icon and a hover surface. */
 .database-add-row {
-  padding: 4px 6px 4px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 6px;
   border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--color-text-subtle);
+  color: var(--color-text);
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
 }
 
 .database-add-row:hover,
 .database-add-row:focus-visible {
-  color: var(--color-text);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  background: var(--color-hover);
   outline: none;
 }
 
@@ -155,24 +160,6 @@
   position: absolute;
   right: 6px;
   color: var(--color-accent-strong);
-}
-
-.database-column-header {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.database-column-header__name {
-  min-width: 80px;
-  font-weight: 500;
-}
-
-.database-column-header__type {
-  color: var(--color-text-subtle);
-  font-size: 11px;
-  font-weight: 400;
-  white-space: nowrap;
 }
 
 /* Row title: normal text color; underline appears on hover only. */

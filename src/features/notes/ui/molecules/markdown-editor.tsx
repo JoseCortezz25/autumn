@@ -18,7 +18,10 @@ import type {
   MarkdownEditorSetup
 } from '../../editor/markdown-editor-setup';
 import { documentReplacement } from '../../editor/live-preview-plan';
+import type { CodeBlockLabels } from '../../editor/live-preview-widgets';
 import { buildDatabaseBlock, mountDatabaseBlock } from '@/features/databases';
+import { mountCalloutHeader } from '../mount-callout-header';
+import type { CalloutHeaderLabels } from './callout-header';
 import { readStyleNonce } from '../../editor/style-nonce';
 import {
   FORMATTING_ACTIONS,
@@ -82,6 +85,7 @@ export interface MarkdownEditorFormattingLabels {
 }
 
 export interface MarkdownEditorLabels {
+  codeBlock: CodeBlockLabels;
   blockedImage: (alt: string) => string;
   brokenImage: (alt: string) => string;
   taskCheckbox: string;
@@ -94,6 +98,7 @@ export interface MarkdownEditorLabels {
     choices: Record<ImageSizeChoice, string>;
     titles: Record<ImageSizeChoice, string>;
   };
+  callout: CalloutHeaderLabels & { placeholder: string };
   wikilinkTitle: (target: string, resolution: LinkResolution) => string;
   formatting: MarkdownEditorFormattingLabels;
 }
@@ -285,6 +290,9 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       resolveImageSource: src => propsRef.current.resolveImageSource(src),
       blockedImageLabel: alt => propsRef.current.labels.blockedImage(alt),
       brokenImageLabel: alt => propsRef.current.labels.brokenImage(alt),
+      get codeBlock() {
+        return propsRef.current.labels.codeBlock;
+      },
       get taskCheckboxLabel() {
         return propsRef.current.labels.taskCheckbox;
       },
@@ -310,10 +318,16 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         return {
           tableHeader: labels.tableHeader,
           linkUrlPlaceholder: labels.linkUrlPlaceholder,
+          calloutPlaceholder: propsRef.current.labels.callout.placeholder,
           slashCommands: labels.slashCommands
         };
       },
       onRequestImage: () => fileInputRef.current?.click(),
+      mountCalloutHeader: (host, options) =>
+        mountCalloutHeader(host, {
+          ...options,
+          labels: propsRef.current.labels.callout
+        }),
       mountDatabaseBlock: (host, databaseId) =>
         mountDatabaseBlock(host, databaseId, {
           onOpenNote: noteId => propsRef.current.onOpenNote(noteId)

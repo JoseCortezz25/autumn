@@ -20,10 +20,10 @@ export const databaseMessages = {
   addRow: 'Add row',
   addColumn: 'Add column',
   addColumnOf: (typeLabel: string) => `Add ${typeLabel} column`,
-  columnHeader: (name: string) => `Column ${name}`,
   columnMenu: (name: string) => `Options for column ${name}`,
   renameColumn: 'Rename column',
   columnActions: {
+    rename: 'Rename',
     changeType: 'Change type',
     editOptions: 'Edit options',
     moveLeft: 'Move left',
