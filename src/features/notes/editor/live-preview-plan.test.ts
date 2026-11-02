@@ -752,8 +752,8 @@ describe('planLivePreview: callouts', () => {
       items.filter(item => item.kind === 'line').map(item => item.className)
     ).toEqual([
       'cm-lp-callout cm-lp-callout--blue cm-lp-callout--first cm-lp-callout--header',
-      'cm-lp-callout cm-lp-callout--blue',
-      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--last'
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--body',
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--body cm-lp-callout--last'
     ]);
   });
 
@@ -764,8 +764,17 @@ describe('planLivePreview: callouts', () => {
       items.filter(item => item.kind === 'line').map(item => item.className)
     ).toEqual([
       'cm-lp-callout cm-lp-callout--blue cm-lp-callout--first',
-      'cm-lp-callout cm-lp-callout--blue',
-      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--last'
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--body',
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--body cm-lp-callout--last'
+    ]);
+  });
+
+  it('keeps a callout without body lines as a solo header in flow', () => {
+    const { items } = plan('> [!callout gray info]');
+    expect(
+      items.filter(item => item.kind === 'line').map(item => item.className)
+    ).toEqual([
+      'cm-lp-callout cm-lp-callout--gray cm-lp-callout--first cm-lp-callout--last cm-lp-callout--header cm-lp-callout--solo'
     ]);
   });
 

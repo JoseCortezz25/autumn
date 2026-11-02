@@ -21,8 +21,9 @@ export interface CalloutHeaderProps {
 }
 
 /**
- * Top row of a callout in live preview: the icon on the left, and a quiet
- * style control on the right that opens the color and icon menu.
+ * Header of a callout in live preview: the icon on the left, and a quiet
+ * style control on the right that opens the color and icon menu. The editor
+ * places it over the first body line.
  */
 export function CalloutHeader({
   marker,

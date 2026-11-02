@@ -403,9 +403,11 @@
 
 /*
  * Callouts: every line of the box is a .cm-line with the same tint and inset.
- * The marker line is a flex row (icon at the start, style control at the end)
- * so the header adds no height over the body lines. Only the outer corners of
- * the first and last lines are rounded.
+ * The marker line is a zero-height row (its top padding is the box's top
+ * padding, in px because its font-size is 0). The header is absolutely placed
+ * over the first body line: the icon on the left, the style control on the
+ * right. Body lines hang past the icon, so wrapped text stays in the text
+ * column. Only the outer corners of the first and last lines are rounded.
  */
 .markdown-editor .cm-mode-live .cm-lp-callout {
   --callout-tint: var(--color-highlight-gray-bg);
@@ -429,14 +431,74 @@
   border-bottom-right-radius: 10px;
 }
 
-.markdown-editor .cm-mode-live .cm-lp-callout--header {
-  display: flex;
-  align-items: center;
+/*
+ * Body lines hang past the icon column: 15.5px inset, 18px icon, 10px gap.
+ */
+.markdown-editor .cm-mode-live .cm-lp-callout--body {
+  padding-left: calc(1em + 28px);
 }
 
+/*
+ * Marker row: no line box, so it adds only its 8px top padding (the box's top
+ * padding, sized in px because the row's font-size is 0).
+ */
+.markdown-editor .cm-mode-live .cm-lp-callout--header {
+  position: relative;
+  height: 0;
+  padding-top: 8px;
+  padding-left: 15.5px;
+  padding-right: 15.5px;
+  padding-bottom: 0;
+  font-size: 0;
+  line-height: 0;
+}
+
+/*
+ * Header over the first body line (top 8px, one line tall). It ignores
+ * pointer events so the body text stays editable; only the style control
+ * takes them.
+ */
 .markdown-editor .cm-mode-live .cm-lp-callout-header {
-  flex: 1 1 auto;
-  min-width: 0;
+  position: absolute;
+  top: 8px;
+  left: 15.5px;
+  right: 15.5px;
+  height: 1.7em;
+  font-size: 15.5px;
+  line-height: 1.7;
+  pointer-events: none;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout-header .callout-header__control {
+  pointer-events: auto;
+}
+
+.markdown-editor
+  .cm-mode-live
+  .cm-lp-callout--header:hover
+  .callout-header__control,
+.markdown-editor
+  .cm-mode-live
+  .cm-lp-callout--header:has(+ .cm-lp-callout--body:hover)
+  .callout-header__control {
+  opacity: 1;
+}
+
+/*
+ * A callout with no body: the header stays in flow on its only line.
+ */
+.markdown-editor .cm-mode-live .cm-lp-callout--solo {
+  height: auto;
+  padding-top: 0.5em;
+  padding-bottom: 0.5em;
+  font-size: 15.5px;
+  line-height: 1.7;
+}
+
+.markdown-editor .cm-mode-live .cm-lp-callout--solo .cm-lp-callout-header {
+  position: static;
+  height: auto;
+  pointer-events: auto;
 }
 
 .markdown-editor .cm-mode-live .cm-lp-callout--gray {

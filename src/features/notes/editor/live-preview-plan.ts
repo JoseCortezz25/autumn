@@ -62,7 +62,9 @@ export const LIVE_PREVIEW_CLASSES = {
   callout: 'cm-lp-callout',
   calloutFirst: 'cm-lp-callout--first',
   calloutLast: 'cm-lp-callout--last',
+  calloutBody: 'cm-lp-callout--body',
   calloutHeader: 'cm-lp-callout--header',
+  calloutSolo: 'cm-lp-callout--solo',
   wikilink: 'cm-wikilink'
 } as const;
 
@@ -697,6 +699,10 @@ export function planLivePreview(
    * A blockquote whose first line is a callout marker is a tinted box. Its
    * marker line becomes the header (icon and style control) unless the caret
    * is on it; the body stays live text. Never revealed as a whole.
+   *
+   * With a body, the marker line is a zero-height row and the header is placed
+   * over the first body line, so the icon shares that line with the text. Body
+   * lines hang past the icon. A callout with no body keeps the header in flow.
    */
   function planCallout(node: SyntaxNode): boolean {
     const first = doc.lineAt(node.from);
@@ -705,9 +711,8 @@ export function planLivePreview(
       return false;
     }
     const last = doc.lineAt(node.to);
-    // The header is a flex row on the marker line; it needs the same line
-    // height as the body, so it never adds a block above the text.
     const hasHeader = !isLineRevealed(first.from, first.to);
+    const isSolo = last.number === first.number;
     calloutMarkerLines.add(first.from);
     for (let number = first.number; number <= last.number; number += 1) {
       const line = doc.line(number);
@@ -717,8 +722,10 @@ export function planLivePreview(
         LIVE_PREVIEW_CLASSES.callout,
         `${LIVE_PREVIEW_CLASSES.callout}--${marker.color}`,
         number === first.number ? LIVE_PREVIEW_CLASSES.calloutFirst : '',
+        isMarker ? '' : LIVE_PREVIEW_CLASSES.calloutBody,
         number === last.number ? LIVE_PREVIEW_CLASSES.calloutLast : '',
-        isMarker && hasHeader ? LIVE_PREVIEW_CLASSES.calloutHeader : ''
+        isMarker && hasHeader ? LIVE_PREVIEW_CLASSES.calloutHeader : '',
+        isMarker && hasHeader && isSolo ? LIVE_PREVIEW_CLASSES.calloutSolo : ''
       ]
         .filter(Boolean)
         .join(' ');
