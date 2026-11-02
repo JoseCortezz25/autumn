@@ -3,6 +3,7 @@ pub mod export;
 pub mod groups;
 pub mod images;
 pub mod mcp;
+pub mod meetings;
 pub mod notes;
 pub mod quick_note;
 pub mod theme;

@@ -161,6 +161,114 @@ fn write_link_index(conn: &Connection, note_id: &str, content: &str) -> Result<(
     Ok(())
 }
 
+/// Inserts a note row and its link index. Shared by the notes use cases and by
+/// other features that create a note in their own transaction (meetings).
+pub(crate) fn insert_note(
+    conn: &Connection,
+    id: &NoteId,
+    title: &NoteTitle,
+    content: &MarkdownContent,
+    group_id: Option<&GroupId>,
+    parent_id: Option<&NoteId>,
+    now: i64,
+) -> Result<(), AppError> {
+    conn.execute(
+        "INSERT INTO notes (id, title, title_key, content, group_id, parent_id, version, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7)",
+        params![
+            id.as_str(),
+            title.as_str(),
+            normalize_link_key(title.as_str()),
+            content.as_str(),
+            group_id.map(GroupId::as_str),
+            parent_id.map(NoteId::as_str),
+            now
+        ],
+    )?;
+    write_link_index(conn, id.as_str(), content.as_str())
+}
+
+/// Renames a note from another feature's transaction, keeping its content.
+/// Returns `false` when the note does not exist.
+pub(crate) fn rename_note(
+    conn: &Connection,
+    id: &NoteId,
+    title: &NoteTitle,
+    now: i64,
+) -> Result<bool, AppError> {
+    let current: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT version, content FROM notes WHERE id = ?1",
+            params![id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((version, content)) = current else {
+        return Ok(false);
+    };
+    let content = MarkdownContent::parse(content)?;
+    Ok(matches!(
+        apply_update(conn, id, title, &content, version, now)?,
+        UpdateNoteOutcome::Updated(_)
+    ))
+}
+
+/// Deletes a note from another feature's transaction. Returns `false` when missing.
+pub(crate) fn delete_note(conn: &Connection, id: &NoteId) -> Result<bool, AppError> {
+    let affected = conn.execute("DELETE FROM notes WHERE id = ?1", params![id.as_str()])?;
+    Ok(affected > 0)
+}
+
+/// Writes a title and/or content change under the optimistic version guard.
+/// Runs inside the caller's transaction; propagates renames (contract §9.4).
+fn apply_update(
+    conn: &Connection,
+    id: &NoteId,
+    title: &NoteTitle,
+    content: &MarkdownContent,
+    expected_version: i64,
+    now: i64,
+) -> Result<UpdateNoteOutcome, AppError> {
+    let current: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT version, title FROM notes WHERE id = ?1",
+            params![id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((current_version, old_title)) = current else {
+        return Ok(UpdateNoteOutcome::NotFound);
+    };
+    if current_version != expected_version {
+        return Ok(UpdateNoteOutcome::VersionMismatch);
+    }
+    let old_key = normalize_link_key(&old_title);
+    let new_key = normalize_link_key(title.as_str());
+    let is_rename = old_key != new_key;
+    let was_resolution = is_rename && resolve_key(conn, &old_key)?.as_deref() == Some(id.as_str());
+    conn.execute(
+        "UPDATE notes SET title = ?2, title_key = ?3, content = ?4, version = version + 1, \
+         updated_at = ?5 WHERE id = ?1 AND version = ?6",
+        params![
+            id.as_str(),
+            title.as_str(),
+            new_key,
+            content.as_str(),
+            now,
+            expected_version
+        ],
+    )?;
+    write_link_index(conn, id.as_str(), content.as_str())?;
+    if was_resolution
+        && is_linkable_title(title.as_str())
+        && resolve_key(conn, &new_key)?.as_deref() == Some(id.as_str())
+    {
+        propagate_rename(conn, id.as_str(), &old_title, title.as_str(), now)?;
+    }
+    let updated = load_note(conn, id.as_str())?;
+    Ok(updated.map_or(UpdateNoteOutcome::NotFound, UpdateNoteOutcome::Updated))
+}
+
 /// Resolution rule (contract §9.2): the oldest note with the key.
 fn resolve_key(conn: &Connection, key: &str) -> Result<Option<String>, AppError> {
     Ok(conn
@@ -321,20 +429,15 @@ impl NoteRepository for SqliteNoteRepository {
             }
             let id = NoteId::generate();
             // A new note has no children, so it cannot create a cycle.
-            tx.execute(
-                "INSERT INTO notes (id, title, title_key, content, group_id, parent_id, version, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7)",
-                params![
-                    id.as_str(),
-                    note.title.as_str(),
-                    normalize_link_key(note.title.as_str()),
-                    note.content.as_str(),
-                    note.group_id.as_ref().map(GroupId::as_str),
-                    note.parent_id.as_ref().map(NoteId::as_str),
-                    note.now
-                ],
+            insert_note(
+                &tx,
+                &id,
+                &note.title,
+                &note.content,
+                note.group_id.as_ref(),
+                note.parent_id.as_ref(),
+                note.now,
             )?;
-            write_link_index(&tx, id.as_str(), note.content.as_str())?;
             let created = load_note(&tx, id.as_str())?;
             tx.commit()?;
             created
@@ -353,46 +456,9 @@ impl NoteRepository for SqliteNoteRepository {
     ) -> Result<UpdateNoteOutcome, AppError> {
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
-            let current: Option<(i64, String)> = tx
-                .query_row(
-                    "SELECT version, title FROM notes WHERE id = ?1",
-                    params![id.as_str()],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .optional()?;
-            let Some((current_version, old_title)) = current else {
-                return Ok(UpdateNoteOutcome::NotFound);
-            };
-            if current_version != expected_version {
-                return Ok(UpdateNoteOutcome::VersionMismatch);
-            }
-            let old_key = normalize_link_key(&old_title);
-            let new_key = normalize_link_key(title.as_str());
-            let is_rename = old_key != new_key;
-            let was_resolution =
-                is_rename && resolve_key(&tx, &old_key)?.as_deref() == Some(id.as_str());
-            tx.execute(
-                "UPDATE notes SET title = ?2, title_key = ?3, content = ?4, version = version + 1, \
-                 updated_at = ?5 WHERE id = ?1 AND version = ?6",
-                params![
-                    id.as_str(),
-                    title.as_str(),
-                    new_key,
-                    content.as_str(),
-                    now,
-                    expected_version
-                ],
-            )?;
-            write_link_index(&tx, id.as_str(), content.as_str())?;
-            if was_resolution
-                && is_linkable_title(title.as_str())
-                && resolve_key(&tx, &new_key)?.as_deref() == Some(id.as_str())
-            {
-                propagate_rename(&tx, id.as_str(), &old_title, title.as_str(), now)?;
-            }
-            let updated = load_note(&tx, id.as_str())?;
+            let outcome = apply_update(&tx, id, title, content, expected_version, now)?;
             tx.commit()?;
-            Ok(updated.map_or(UpdateNoteOutcome::NotFound, UpdateNoteOutcome::Updated))
+            Ok(outcome)
         })
     }
 

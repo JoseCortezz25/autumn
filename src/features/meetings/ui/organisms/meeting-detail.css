@@ -1,0 +1,41 @@
+.meeting-detail {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.meeting-detail__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.meeting-detail__meta {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 12px;
+}
+
+.meeting-detail__notice {
+  margin: 0;
+  padding: 16px 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.meeting-detail__panel {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.meeting-detail__panel[hidden] {
+  display: none;
+}
+
+.meeting-detail__panel--notes {
+  min-height: 420px;
+}

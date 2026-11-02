@@ -76,7 +76,8 @@ const ICON_PATHS = {
   typeNumber: 'M9 3L7 21M17 3l-2 18M4 9h17M3 15h17',
   typeSelect: 'M4 5h16v14H4zM8.5 10.5L12 14l3.5-3.5',
   typeCheckbox: 'M4 4h16v16H4zM8 12l3 3 5-6',
-  typeDate: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'
+  typeDate: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3'
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

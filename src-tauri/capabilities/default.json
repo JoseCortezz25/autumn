@@ -53,6 +53,11 @@
     "allow-update-database-column-options",
     "allow-delete-database-column",
     "allow-reorder-database-columns",
-    "allow-rename-database"
+    "allow-rename-database",
+    "allow-create-meeting",
+    "allow-list-meetings",
+    "allow-get-meeting",
+    "allow-update-meeting-title",
+    "allow-delete-meeting"
   ]
 }

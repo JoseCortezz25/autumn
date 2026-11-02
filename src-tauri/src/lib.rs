@@ -9,7 +9,7 @@ mod persistence;
 
 use app_state::{AppState, MAIN_WINDOW_LABEL};
 use features::images::protocol::{IMAGE_URI_SCHEME, build_image_response};
-use features::{databases, export, groups, images, mcp, notes, theme};
+use features::{databases, export, groups, images, mcp, meetings, notes, theme};
 use tauri::Manager;
 use tauri::http::{Response, StatusCode};
 
@@ -102,6 +102,11 @@ pub fn run() {
             databases::commands::delete_database_column,
             databases::commands::reorder_database_columns,
             databases::commands::rename_database,
+            meetings::commands::create_meeting,
+            meetings::commands::list_meetings,
+            meetings::commands::get_meeting,
+            meetings::commands::update_meeting_title,
+            meetings::commands::delete_meeting,
             features::quick_note::commands::hide_quick_note,
             features::quick_note::commands::notify_notes_changed,
         ])

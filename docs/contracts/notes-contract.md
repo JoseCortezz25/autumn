@@ -1,4 +1,4 @@
-# Notes Data Contract (v4)
+# Notes Data Contract (v5)
 
 Shared validation contract for every writer of `notacion.db`: the Tauri app
 (Rust core, authoritative implementation in `src-tauri/src/features/*/domain.rs`)
@@ -16,15 +16,15 @@ when either implementation drifts from it. Update all three together.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | File              | `notacion.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 4`                                                |
+| Schema version    | `PRAGMA user_version = 5`                                                |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for (a v1, v2 or v3 database is refused; the
-app migrates it to v4 on its next start).
+it differs from the version it was built for (a v1 to v4 database is refused; the
+app migrates it to v5 on its next start).
 
 Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
 (`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
@@ -32,7 +32,11 @@ Rust core then backfills both for every existing note **in the same
 transaction** that sets `user_version = 2`. v3 (`v003_databases.sql`) adds the
 `databases` table and the `notes.parent_id`, `notes.database_id` and
 `notes.properties` columns (§10). v4 (`v004_database_schema_version.sql`) adds
-`databases.schema_version` (§10.4).
+`databases.schema_version` (§10.4). v5 (`v005_meetings.sql`) adds the `meetings`
+table (a meeting owns one manual-notes note through `meetings.note_id`, created,
+renamed and deleted in the same transaction as the meeting) and the
+`meeting_segments` table (timed transcript lines, empty until transcription exists;
+`text` 1–4000 characters, `speaker` 1–80 characters when set).
 
 ## 2. Identifiers & timestamps
 

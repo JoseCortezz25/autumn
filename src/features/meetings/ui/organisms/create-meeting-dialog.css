@@ -1,0 +1,14 @@
+.create-meeting-dialog__label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.create-meeting-dialog__error {
+  margin: 0;
+  color: var(--color-danger-text);
+  font-size: 12px;
+}

@@ -3,7 +3,7 @@
   "database": {
     "appIdentifier": "com.alfonsochavarro.notacion",
     "fileName": "notacion.db",
-    "schemaVersion": 4,
+    "schemaVersion": 5,
     "busyTimeoutMs": 5000
   },
   "note": {

@@ -3,6 +3,7 @@
 use crate::features::databases::adapters::sqlite::SqliteDatabaseRepository;
 use crate::features::groups::adapters::sqlite::SqliteGroupRepository;
 use crate::features::images::adapters::sqlite::SqliteImageStore;
+use crate::features::meetings::adapters::sqlite::SqliteMeetingRepository;
 use crate::features::notes::NOTES_CHANGED_EVENT;
 use crate::features::notes::adapters::sqlite::SqliteNoteRepository;
 use crate::features::notes::dto::{NotesChangeSource, NotesChangedPayload};
@@ -29,6 +30,10 @@ impl AppState {
 
     pub fn database_repository(&self) -> SqliteDatabaseRepository {
         SqliteDatabaseRepository::new(self.database.clone())
+    }
+
+    pub fn meeting_repository(&self) -> SqliteMeetingRepository {
+        SqliteMeetingRepository::new(self.database.clone())
     }
 
     pub fn group_repository(&self) -> SqliteGroupRepository {

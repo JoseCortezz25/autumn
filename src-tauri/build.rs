@@ -42,6 +42,11 @@ const COMMANDS: &[&str] = &[
     "delete_database_column",
     "reorder_database_columns",
     "rename_database",
+    "create_meeting",
+    "list_meetings",
+    "get_meeting",
+    "update_meeting_title",
+    "delete_meeting",
     "hide_quick_note",
     "notify_notes_changed",
 ];

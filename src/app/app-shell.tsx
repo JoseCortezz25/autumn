@@ -15,6 +15,8 @@ import { NoteWorkspace } from '@/features/notes/ui/organisms/note-workspace';
 import { buildNoteBreadcrumb } from '@/features/notes/model/note-breadcrumb';
 import { useWorkspaceDatabases } from '@/features/databases';
 import { HomeView } from '@/features/home/ui/organisms/home-view';
+import { MeetingsView } from '@/features/meetings';
+import { meetingMessages } from '@/features/meetings/messages';
 import { HomeHero } from '@/features/home/ui/molecules/home-hero';
 import { homeMessages } from '@/features/home/messages';
 import { formatToday } from '@/features/home/model/format-today';
@@ -104,7 +106,10 @@ import { useSidebarCollapse } from './use-sidebar-collapse';
 import { usePreventFileNavigation } from './use-prevent-file-navigation';
 import './app-shell.css';
 
-type MainView = { kind: 'editor' } | { kind: 'graph'; scope: GraphScope };
+type MainView =
+  | { kind: 'editor' }
+  | { kind: 'graph'; scope: GraphScope }
+  | { kind: 'meetings' };
 
 /** Narrowest a split pane may get while dragging the divider. */
 const MIN_PANE_WIDTH = 320;
@@ -192,7 +197,8 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   );
   const graphShortcut = shortcutLabel(SHORTCUT_IDS.toggleGraph, isMac);
   const isGraphOpen = mainView.kind === 'graph';
-  const isHome = !isGraphOpen && selectedNoteId === null;
+  const isMeetingsOpen = mainView.kind === 'meetings';
+  const isHome = !isGraphOpen && !isMeetingsOpen && selectedNoteId === null;
   const isLiveOnly =
     editorModeSetting.setting === EDITOR_MODE_SETTINGS.liveOnly;
 
@@ -413,6 +419,18 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     setMainView(current =>
       current.kind === 'graph' ? { kind: 'editor' } : { kind: 'graph', scope }
     );
+  }
+
+  function toggleMeetings() {
+    setMainView(current =>
+      current.kind === 'meetings' ? { kind: 'editor' } : { kind: 'meetings' }
+    );
+  }
+
+  /** Refreshes the note list after a meeting created, renamed or deleted its note. */
+  function handleMeetingNotesChanged() {
+    void noteList.refresh();
+    bumpNotesRevision();
   }
 
   useNotesChanged(refreshAll);
@@ -978,6 +996,9 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         }}
         onGoHome={goHome}
         onToggleGraph={() => toggleGraph()}
+        isMeetingsOpen={isMeetingsOpen}
+        meetingsLabel={meetingMessages.railLabel}
+        onToggleMeetings={toggleMeetings}
         onThemeChange={theme.changeMode}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
@@ -1049,11 +1070,20 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
               ? 'app-shell__panes app-shell__panes--split'
               : 'app-shell__panes'
           }
-          inert={isGraphOpen}
+          inert={isGraphOpen || isMeetingsOpen}
           {...noteDrop.handlers}
         >
-          {renderPanes()}
+          {isMeetingsOpen ? null : renderPanes()}
         </div>
+
+        {mainView.kind === 'meetings' ? (
+          <div className="app-shell__overlay">
+            <MeetingsView
+              renderNote={renderNote}
+              onNotesChanged={handleMeetingNotesChanged}
+            />
+          </div>
+        ) : null}
 
         {mainView.kind === 'graph' ? (
           <div className="app-shell__overlay">

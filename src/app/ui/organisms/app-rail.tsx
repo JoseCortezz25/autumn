@@ -13,12 +13,15 @@ export interface RailItemLabels {
 export interface AppRailProps {
   isHome: boolean;
   isGraphOpen: boolean;
+  isMeetingsOpen: boolean;
   themeMode: ThemeMode;
   home: RailItemLabels;
   graph: RailItemLabels;
   settings: RailItemLabels;
+  meetingsLabel: string;
   onGoHome: () => void;
   onToggleGraph: () => void;
+  onToggleMeetings: () => void;
   onThemeChange: (mode: ThemeMode) => void;
   onOpenSettings: () => void;
 }
@@ -35,12 +38,15 @@ function itemClass(isActive: boolean): string {
 export function AppRail({
   isHome,
   isGraphOpen,
+  isMeetingsOpen,
   themeMode,
   home,
   graph,
   settings,
+  meetingsLabel,
   onGoHome,
   onToggleGraph,
+  onToggleMeetings,
   onThemeChange,
   onOpenSettings
 }: AppRailProps) {
@@ -62,6 +68,13 @@ export function AppRail({
           aria-keyshortcuts={graph.keyShortcuts}
           className={itemClass(isGraphOpen)}
           onClick={onToggleGraph}
+        />
+        <IconButton
+          icon="mic"
+          label={meetingsLabel}
+          aria-pressed={isMeetingsOpen}
+          className={itemClass(isMeetingsOpen)}
+          onClick={onToggleMeetings}
         />
       </div>
       <div className="app-rail__group">

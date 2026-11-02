@@ -1,0 +1,36 @@
+.meeting-list-item {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.meeting-list-item:hover {
+  background: var(--color-hover);
+}
+
+.meeting-list-item:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.meeting-list-item__title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.meeting-list-item__meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}

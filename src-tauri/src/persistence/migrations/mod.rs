@@ -32,6 +32,10 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("v004_database_schema_version.sql"),
         after_sql: None,
     },
+    Migration {
+        sql: include_str!("v005_meetings.sql"),
+        after_sql: None,
+    },
 ];
 
 /// Schema version this build expects. The MCP process must refuse to run on mismatch.
@@ -180,8 +184,8 @@ mod tests {
     fn fresh_database_has_the_databases_schema() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(SCHEMA_VERSION, 4);
-        assert_eq!(current_version(&conn).expect("version"), 4);
+        assert_eq!(SCHEMA_VERSION, 5);
+        assert_eq!(current_version(&conn).expect("version"), 5);
         let columns = notes_columns(&conn);
         for expected in ["parent_id", "database_id", "properties"] {
             assert!(
@@ -197,6 +201,23 @@ mod tests {
             )
             .expect("count");
         assert_eq!(tables, 1);
+    }
+
+    #[test]
+    fn fresh_database_has_the_meetings_schema() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        apply_migrations(&mut conn).expect("migrate");
+        assert_eq!(current_version(&conn).expect("version"), 5);
+        for table in ["meetings", "meeting_segments"] {
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    [table],
+                    |row| row.get(0),
+                )
+                .expect("count");
+            assert_eq!(count, 1, "{table}");
+        }
     }
 
     #[test]
