@@ -1,13 +1,16 @@
 //! Tauri input adapter for meetings.
 
+use super::MEETING_CHANGED_EVENT;
+use super::adapters::audio_capture;
 use super::dto::{
-    CreateMeetingRequest, MeetingDetailDto, MeetingDto, MeetingIdRequest, UpdateMeetingTitleRequest,
+    CreateMeetingRequest, MeetingChangedDto, MeetingDetailDto, MeetingDto, MeetingIdRequest,
+    MeetingLevelDto, NoteIdRequest,
 };
 use super::service;
-use crate::app_state::AppState;
+use crate::app_state::{AppState, MAIN_WINDOW_LABEL};
 use crate::ipc::error::AppErrorDto;
 use crate::ipc::run_blocking;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 #[tauri::command]
 pub async fn create_meeting(
@@ -20,11 +23,13 @@ pub async fn create_meeting(
 }
 
 #[tauri::command]
-pub async fn list_meetings(state: State<'_, AppState>) -> Result<Vec<MeetingDto>, AppErrorDto> {
+pub async fn get_meeting_for_note(
+    state: State<'_, AppState>,
+    request: NoteIdRequest,
+) -> Result<MeetingDetailDto, AppErrorDto> {
     let repository = state.meeting_repository();
     run_blocking(move || {
-        service::list_meetings(&repository)
-            .map(|meetings| meetings.into_iter().map(MeetingDto::from).collect())
+        service::get_meeting_for_note(&repository, &request.note_id).map(MeetingDetailDto::from)
     })
     .await
 }
@@ -33,37 +38,139 @@ pub async fn list_meetings(state: State<'_, AppState>) -> Result<Vec<MeetingDto>
 pub async fn get_meeting(
     state: State<'_, AppState>,
     request: MeetingIdRequest,
-) -> Result<MeetingDetailDto, AppErrorDto> {
-    let repository = state.meeting_repository();
-    run_blocking(move || {
-        service::get_meeting(&repository, &request.meeting_id).map(MeetingDetailDto::from)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn update_meeting_title(
-    state: State<'_, AppState>,
-    request: UpdateMeetingTitleRequest,
 ) -> Result<MeetingDto, AppErrorDto> {
     let repository = state.meeting_repository();
     run_blocking(move || {
-        service::update_meeting_title(
-            &repository,
-            &request.meeting_id,
-            request.expected_version,
-            &request.title,
-        )
-        .map(MeetingDto::from)
+        service::get_meeting(&repository, &request.meeting_id).map(MeetingDto::from)
     })
     .await
 }
 
+/// Every lifecycle command below announces the change to the main window, whatever
+/// window issued it and whether or not it succeeded: a stop whose file write failed
+/// may still have ended the meeting, and the page must re-read it either way.
 #[tauri::command]
-pub async fn delete_meeting(
+pub async fn start_meeting_recording(
+    app: AppHandle,
     state: State<'_, AppState>,
     request: MeetingIdRequest,
-) -> Result<(), AppErrorDto> {
+) -> Result<MeetingDto, AppErrorDto> {
     let repository = state.meeting_repository();
-    run_blocking(move || service::delete_meeting(&repository, &request.meeting_id)).await
+    let recorder = state.meeting_recorder();
+    let meeting_id = request.meeting_id.clone();
+    let result = run_blocking(move || {
+        service::start_recording(
+            &repository,
+            &recorder,
+            &request.meeting_id,
+            audio_capture::open_default_input,
+        )
+        .map(MeetingDto::from)
+    })
+    .await;
+    announce_change(&app, &meeting_id);
+    result
+}
+
+#[tauri::command]
+pub async fn pause_meeting_recording(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: MeetingIdRequest,
+) -> Result<MeetingDto, AppErrorDto> {
+    let repository = state.meeting_repository();
+    let recorder = state.meeting_recorder();
+    let meeting_id = request.meeting_id.clone();
+    let result = run_blocking(move || {
+        service::pause_recording(&repository, &recorder, &request.meeting_id).map(MeetingDto::from)
+    })
+    .await;
+    announce_change(&app, &meeting_id);
+    result
+}
+
+#[tauri::command]
+pub async fn resume_meeting_recording(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: MeetingIdRequest,
+) -> Result<MeetingDto, AppErrorDto> {
+    let repository = state.meeting_repository();
+    let recorder = state.meeting_recorder();
+    let meeting_id = request.meeting_id.clone();
+    let result = run_blocking(move || {
+        service::resume_recording(&repository, &recorder, &request.meeting_id).map(MeetingDto::from)
+    })
+    .await;
+    announce_change(&app, &meeting_id);
+    result
+}
+
+#[tauri::command]
+pub async fn toggle_meeting_mute(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: MeetingIdRequest,
+) -> Result<MeetingDto, AppErrorDto> {
+    let repository = state.meeting_repository();
+    let recorder = state.meeting_recorder();
+    let meeting_id = request.meeting_id.clone();
+    let result = run_blocking(move || {
+        service::toggle_mute(&repository, &recorder, &request.meeting_id).map(MeetingDto::from)
+    })
+    .await;
+    announce_change(&app, &meeting_id);
+    result
+}
+
+/// The one stop command: the page and the floating popup both call it.
+#[tauri::command]
+pub async fn stop_meeting_recording(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: MeetingIdRequest,
+) -> Result<MeetingDto, AppErrorDto> {
+    let repository = state.meeting_repository();
+    let recorder = state.meeting_recorder();
+    let transcripts = state.transcription_repository();
+    let worker = state.transcription_worker();
+    let meeting_id = request.meeting_id.clone();
+    let result = run_blocking(move || {
+        let meeting = service::stop_recording(&repository, &recorder, &request.meeting_id)?;
+        // Transcription starts by itself once the recording ends. A failure to
+        // queue it must not fail the stop: the user can still start it by hand.
+        let _ = crate::features::transcription::service::start_transcription(
+            &repository,
+            &transcripts,
+            &worker,
+            &request.meeting_id,
+        );
+        Ok(MeetingDto::from(meeting))
+    })
+    .await;
+    announce_change(&app, &meeting_id);
+    result
+}
+
+/// Voice-meter level of the recording. Polled by the popup only while recording.
+#[tauri::command]
+pub async fn get_meeting_recording_level(
+    state: State<'_, AppState>,
+    request: MeetingIdRequest,
+) -> Result<MeetingLevelDto, AppErrorDto> {
+    let recorder = state.meeting_recorder();
+    run_blocking(move || {
+        service::recording_level(&recorder, &request.meeting_id)
+            .map(|level| MeetingLevelDto { level })
+    })
+    .await
+}
+
+fn announce_change(app: &AppHandle, meeting_id: &str) {
+    let payload = MeetingChangedDto {
+        meeting_id: meeting_id.to_owned(),
+    };
+    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, MEETING_CHANGED_EVENT, payload) {
+        eprintln!("[notacion] failed to emit {MEETING_CHANGED_EVENT}: {error}");
+    }
 }

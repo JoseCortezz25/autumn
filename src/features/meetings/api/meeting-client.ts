@@ -1,28 +1,79 @@
-import { ipcInvoke } from '@/shared/ipc/client';
-import type { MeetingDetailDto, MeetingDto } from './meeting.contracts';
+import { ipcInvoke, ipcListen } from '@/shared/ipc/client';
+import type { UnlistenFn } from '@/shared/ipc/client';
+import type {
+  MeetingChangedPayload,
+  MeetingDetailDto,
+  MeetingDto,
+  MeetingLevelDto
+} from './meeting.contracts';
+import { MEETING_CHANGED_EVENT } from './meeting.contracts';
 
-export function listMeetings(): Promise<MeetingDto[]> {
-  return ipcInvoke<MeetingDto[]>('list_meetings');
+/**
+ * Fires after any recording command ran, whichever window ran it. The caller
+ * owns the returned `unlisten`.
+ */
+export function onMeetingChanged(
+  handler: (payload: MeetingChangedPayload) => void
+): Promise<UnlistenFn> {
+  return ipcListen<MeetingChangedPayload>(MEETING_CHANGED_EVENT, handler);
 }
 
 export function createMeeting(title: string): Promise<MeetingDto> {
   return ipcInvoke<MeetingDto>('create_meeting', { request: { title } });
 }
 
-export function getMeeting(meetingId: string): Promise<MeetingDetailDto> {
-  return ipcInvoke<MeetingDetailDto>('get_meeting', { request: { meetingId } });
-}
-
-export function updateMeetingTitle(
-  meetingId: string,
-  expectedVersion: number,
-  title: string
-): Promise<MeetingDto> {
-  return ipcInvoke<MeetingDto>('update_meeting_title', {
-    request: { meetingId, expectedVersion, title }
+export function getMeetingForNote(noteId: string): Promise<MeetingDetailDto> {
+  return ipcInvoke<MeetingDetailDto>('get_meeting_for_note', {
+    request: { noteId }
   });
 }
 
-export function deleteMeeting(meetingId: string): Promise<void> {
-  return ipcInvoke<void>('delete_meeting', { request: { meetingId } });
+export function getMeeting(meetingId: string): Promise<MeetingDto> {
+  return ipcInvoke<MeetingDto>('get_meeting', { request: { meetingId } });
+}
+
+export function showMeetingPopup(meetingId: string): Promise<void> {
+  return ipcInvoke<void>('show_meeting_popup', { request: { meetingId } });
+}
+
+export function hideMeetingPopup(): Promise<void> {
+  return ipcInvoke<void>('hide_meeting_popup');
+}
+
+export function startMeetingRecording(meetingId: string): Promise<MeetingDto> {
+  return ipcInvoke<MeetingDto>('start_meeting_recording', {
+    request: { meetingId }
+  });
+}
+
+export function pauseMeetingRecording(meetingId: string): Promise<MeetingDto> {
+  return ipcInvoke<MeetingDto>('pause_meeting_recording', {
+    request: { meetingId }
+  });
+}
+
+export function resumeMeetingRecording(meetingId: string): Promise<MeetingDto> {
+  return ipcInvoke<MeetingDto>('resume_meeting_recording', {
+    request: { meetingId }
+  });
+}
+
+export function toggleMeetingMute(meetingId: string): Promise<MeetingDto> {
+  return ipcInvoke<MeetingDto>('toggle_meeting_mute', {
+    request: { meetingId }
+  });
+}
+
+export function stopMeetingRecording(meetingId: string): Promise<MeetingDto> {
+  return ipcInvoke<MeetingDto>('stop_meeting_recording', {
+    request: { meetingId }
+  });
+}
+
+export function getMeetingRecordingLevel(
+  meetingId: string
+): Promise<MeetingLevelDto> {
+  return ipcInvoke<MeetingLevelDto>('get_meeting_recording_level', {
+    request: { meetingId }
+  });
 }

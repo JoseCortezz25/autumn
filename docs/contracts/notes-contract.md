@@ -1,4 +1,4 @@
-# Notes Data Contract (v5)
+# Notes Data Contract (v8)
 
 Shared validation contract for every writer of `notacion.db`: the Tauri app
 (Rust core, authoritative implementation in `src-tauri/src/features/*/domain.rs`)
@@ -16,15 +16,15 @@ when either implementation drifts from it. Update all three together.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | File              | `notacion.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 5`                                                |
+| Schema version    | `PRAGMA user_version = 8`                                                |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for (a v1 to v4 database is refused; the
-app migrates it to v5 on its next start).
+it differs from the version it was built for (a v1 to v7 database is refused; the
+app migrates it to v8 on its next start).
 
 Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
 (`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
@@ -36,7 +36,33 @@ transaction** that sets `user_version = 2`. v3 (`v003_databases.sql`) adds the
 table (a meeting owns one manual-notes note through `meetings.note_id`, created,
 renamed and deleted in the same transaction as the meeting) and the
 `meeting_segments` table (timed transcript lines, empty until transcription exists;
-`text` 1–4000 characters, `speaker` 1–80 characters when set).
+`text` 1–4000 characters, `speaker` 1–80 characters when set). v6
+(`v006_meeting_recording.sql`) adds `meetings.recording_file`: the WAV file name
+only (`<meeting-id>.wav`, 1–128 characters, relative to `<app-data>/recordings/`,
+never a path). Status moves `draft` -> `recording` -> `ended`; a recording starts
+only from `draft`, and a meeting that already has a `recording_file` cannot record
+again. At startup, meetings still marked `recording` or paused are set to `ended`.
+
+v7 (`v007_meeting_controls.sql`) adds `notes.kind` (`page` or `meeting`, §3) and
+the recording controls of `meetings`: `paused_at` (set while paused; a `recording`
+row with `paused_at` is the `paused` state), `active_ms` (recorded milliseconds
+excluding paused time), `running_since` (start of the running segment, `NULL`
+while draft, paused or ended), and `is_muted` (0 or 1). A meeting is a note of kind
+`meeting`: its title is the note's title, and deleting the note deletes the meeting
+and its segments (a trigger). A recording cannot be deleted while it is recording
+or paused. Elapsed time is `active_ms + (now - running_since)` while running.
+
+v8 (`v008_transcription.sql`) adds `transcription_jobs`, one row per transcribed
+meeting (`meeting_id` primary key, cascade on meeting delete): `state` (`queued`,
+`preparing_model`, `downloading_model`, `loading_model`, `transcribing`, `done`,
+`failed`, `cancelled`), `progress` (0–100), `bytes_done` and `bytes_total` (model
+download), `model_id`, `language` (the detected code, set when done), `error_code`
+(`model_unavailable`, `download_failed`, `audio_unreadable`, `transcription_failed`,
+`storage_error`, `cancelled`), `requested_at` and `updated_at`. Segments are written
+to `meeting_segments` (speaker `NULL`) in batches of 10, one transaction each, only
+while the job is `transcribing`. Failed and cancelled jobs delete their segments; a
+restarted job starts from zero, so partial output is never reused. Only Rust writes
+these rows; the MCP process only reads them.
 
 ## 2. Identifiers & timestamps
 
@@ -57,6 +83,7 @@ renamed and deleted in the same transaction as the meeting) and the
 | `parent_id`  | `NULL` (top-level) or the id of the host note. Self-reference, `ON DELETE CASCADE`. |
 | `database_id`| `NULL` (ordinary page) or the id of the database this note is a row of. `ON DELETE SET NULL`. Set together with `parent_id` (§10). |
 | `properties` | JSON object keyed by column id (§10.3). Always an object; `'{}'` by default. |
+| `kind`       | `page` (default) or `meeting`. A `meeting` note has exactly one `meetings` row (§1, v7). |
 
 Search: case-insensitive substring match on title or content (`LIKE` with `%`,
 `_`, `\` escaped, `ESCAPE '\'`); query trimmed, at most 200 characters; at most

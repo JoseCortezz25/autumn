@@ -1,0 +1,74 @@
+.meeting-popup-icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.meeting-popup-icon-button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.meeting-popup-icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Pause and resume: a soft neutral disc with a hairline border. */
+.meeting-popup-icon-button--primary {
+  border-color: var(--color-border);
+  background: var(--color-sidebar);
+}
+
+.meeting-popup-icon-button--primary:hover:not(:disabled) {
+  background: var(--color-selected);
+}
+
+/* Microphone: small and muted; a pressed (muted) mic shows the danger ink. */
+.meeting-popup-icon-button--secondary {
+  width: 24px;
+  height: 24px;
+  color: var(--color-text-muted);
+}
+
+.meeting-popup-icon-button--secondary:hover:not(:disabled) {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.meeting-popup-icon-button--secondary[aria-pressed='true'] {
+  color: var(--color-danger-text);
+}
+
+/* Stop: light red tinted disc with a red rounded square inside. */
+.meeting-popup-icon-button--stop {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.meeting-popup-icon-button--stop:hover:not(:disabled) {
+  background: var(--color-danger-border);
+  color: var(--color-danger-strong);
+}
+
+.meeting-popup-icon-button--record {
+  color: var(--color-danger);
+}
+
+.meeting-popup-icon-button--record:hover:not(:disabled) {
+  background: var(--color-hover);
+}

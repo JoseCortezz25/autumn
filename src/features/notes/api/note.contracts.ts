@@ -1,8 +1,17 @@
 /** Wire contracts mirroring `src-tauri/src/features/notes/dto.rs`. */
 
+/** Mirrors `NoteKind` in `dto.rs`. A `meeting` note has a meetings row. */
+export const NOTE_KINDS = {
+  page: 'page',
+  meeting: 'meeting'
+} as const;
+
+export type NoteKind = (typeof NOTE_KINDS)[keyof typeof NOTE_KINDS];
+
 export interface NoteSummaryDto {
   id: string;
   title: string;
+  kind: NoteKind;
   groupId: string | null;
   version: number;
   createdAt: number;

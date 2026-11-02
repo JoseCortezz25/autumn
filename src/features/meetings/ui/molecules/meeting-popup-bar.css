@@ -1,0 +1,44 @@
+.meeting-popup-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  user-select: none;
+  cursor: grab;
+}
+
+.meeting-popup-bar:active {
+  cursor: grabbing;
+}
+
+.meeting-popup-bar__leading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Visualizer and time share the centre; the time sits to the right of the bars. */
+.meeting-popup-bar__meter {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* The popup's time label is smaller and quieter than the note view's. */
+.meeting-popup-bar .meeting-elapsed-label {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}

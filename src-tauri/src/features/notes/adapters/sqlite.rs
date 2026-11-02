@@ -4,8 +4,8 @@ use crate::features::databases::domain::DatabaseId;
 use crate::features::groups::domain::GroupId;
 use crate::features::notes::domain::{
     Backlink, DailyNoteCount, MAX_NOTE_CONTENT_BYTES, MarkdownContent, Note, NoteGraph,
-    NoteGraphLink, NoteId, NoteStats, NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery,
-    TimezoneOffset,
+    NoteGraphLink, NoteId, NoteKind, NoteStats, NoteSummary, NoteTitle, NoteTitleEntry,
+    SearchQuery, TimezoneOffset,
 };
 use crate::features::notes::links::{
     extract_links, indexed_links, is_linkable_title, normalize_link_key, rewrite_links,
@@ -35,6 +35,7 @@ struct NoteRow {
     id: String,
     title: String,
     content: String,
+    kind: String,
     group_id: Option<String>,
     version: i64,
     created_at: i64,
@@ -57,6 +58,7 @@ impl NoteRow {
             parent_id: row.get(7)?,
             database_id: row.get(8)?,
             properties: row.get(9)?,
+            kind: row.get(10)?,
         })
     }
 
@@ -65,6 +67,7 @@ impl NoteRow {
             id: NoteId::from_stored(self.id),
             title: self.title,
             content: self.content,
+            kind: NoteKind::from_stored(&self.kind)?,
             group_id: self.group_id.map(GroupId::from_stored),
             version: self.version,
             created_at: self.created_at,
@@ -87,6 +90,7 @@ fn parse_properties(raw: &str) -> Result<Map<String, Value>, AppError> {
 struct NoteSummaryRow {
     id: String,
     title: String,
+    kind: String,
     group_id: Option<String>,
     version: i64,
     created_at: i64,
@@ -97,7 +101,7 @@ struct NoteSummaryRow {
 
 /// Columns read by `NoteSummaryRow::from_row`, in that order.
 const SUMMARY_COLUMNS: &str =
-    "id, title, group_id, version, created_at, updated_at, parent_id, database_id";
+    "id, title, group_id, version, created_at, updated_at, parent_id, database_id, kind";
 
 impl NoteSummaryRow {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -110,26 +114,28 @@ impl NoteSummaryRow {
             updated_at: row.get(5)?,
             parent_id: row.get(6)?,
             database_id: row.get(7)?,
+            kind: row.get(8)?,
         })
     }
 
-    fn into_domain(self) -> NoteSummary {
-        NoteSummary {
+    fn into_domain(self) -> Result<NoteSummary, AppError> {
+        Ok(NoteSummary {
             id: NoteId::from_stored(self.id),
             title: self.title,
+            kind: NoteKind::from_stored(&self.kind)?,
             group_id: self.group_id.map(GroupId::from_stored),
             version: self.version,
             created_at: self.created_at,
             updated_at: self.updated_at,
             parent_id: self.parent_id.map(NoteId::from_stored),
             database_id: self.database_id.map(DatabaseId::from_stored),
-        }
+        })
     }
 }
 
 /// Full note projection, shared with the databases adapter.
 pub(crate) const SELECT_NOTE: &str = "SELECT id, title, content, group_id, version, created_at, \
-     updated_at, parent_id, database_id, properties FROM notes WHERE id = ?1";
+     updated_at, parent_id, database_id, properties, kind FROM notes WHERE id = ?1";
 
 pub(crate) fn load_note(conn: &Connection, id: &str) -> Result<Option<Note>, AppError> {
     conn.query_row(SELECT_NOTE, params![id], NoteRow::from_row)
@@ -161,62 +167,35 @@ fn write_link_index(conn: &Connection, note_id: &str, content: &str) -> Result<(
     Ok(())
 }
 
-/// Inserts a note row and its link index. Shared by the notes use cases and by
-/// other features that create a note in their own transaction (meetings).
-pub(crate) fn insert_note(
-    conn: &Connection,
-    id: &NoteId,
-    title: &NoteTitle,
-    content: &MarkdownContent,
-    group_id: Option<&GroupId>,
-    parent_id: Option<&NoteId>,
-    now: i64,
-) -> Result<(), AppError> {
+/// Everything a new note row needs. Shared by the notes use cases and by the
+/// meetings feature, which creates a meeting note in its own transaction.
+pub(crate) struct NoteInsert<'a> {
+    pub id: &'a NoteId,
+    pub title: &'a NoteTitle,
+    pub content: &'a MarkdownContent,
+    pub kind: NoteKind,
+    pub group_id: Option<&'a GroupId>,
+    pub parent_id: Option<&'a NoteId>,
+    pub now: i64,
+}
+
+/// Inserts a note row and its link index.
+pub(crate) fn insert_note(conn: &Connection, note: &NoteInsert<'_>) -> Result<(), AppError> {
     conn.execute(
-        "INSERT INTO notes (id, title, title_key, content, group_id, parent_id, version, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7)",
+        "INSERT INTO notes (id, title, title_key, content, kind, group_id, parent_id, version, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8)",
         params![
-            id.as_str(),
-            title.as_str(),
-            normalize_link_key(title.as_str()),
-            content.as_str(),
-            group_id.map(GroupId::as_str),
-            parent_id.map(NoteId::as_str),
-            now
+            note.id.as_str(),
+            note.title.as_str(),
+            normalize_link_key(note.title.as_str()),
+            note.content.as_str(),
+            note.kind.as_str(),
+            note.group_id.map(GroupId::as_str),
+            note.parent_id.map(NoteId::as_str),
+            note.now
         ],
     )?;
-    write_link_index(conn, id.as_str(), content.as_str())
-}
-
-/// Renames a note from another feature's transaction, keeping its content.
-/// Returns `false` when the note does not exist.
-pub(crate) fn rename_note(
-    conn: &Connection,
-    id: &NoteId,
-    title: &NoteTitle,
-    now: i64,
-) -> Result<bool, AppError> {
-    let current: Option<(i64, String)> = conn
-        .query_row(
-            "SELECT version, content FROM notes WHERE id = ?1",
-            params![id.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((version, content)) = current else {
-        return Ok(false);
-    };
-    let content = MarkdownContent::parse(content)?;
-    Ok(matches!(
-        apply_update(conn, id, title, &content, version, now)?,
-        UpdateNoteOutcome::Updated(_)
-    ))
-}
-
-/// Deletes a note from another feature's transaction. Returns `false` when missing.
-pub(crate) fn delete_note(conn: &Connection, id: &NoteId) -> Result<bool, AppError> {
-    let affected = conn.execute("DELETE FROM notes WHERE id = ?1", params![id.as_str()])?;
-    Ok(affected > 0)
+    write_link_index(conn, note.id.as_str(), note.content.as_str())
 }
 
 /// Writes a title and/or content change under the optimistic version guard.
@@ -378,7 +357,7 @@ fn collect_summaries(
 ) -> Result<Vec<NoteSummary>, AppError> {
     let mut summaries = Vec::new();
     for row in rows {
-        summaries.push(row?.into_domain());
+        summaries.push(row?.into_domain()?);
     }
     Ok(summaries)
 }
@@ -431,12 +410,15 @@ impl NoteRepository for SqliteNoteRepository {
             // A new note has no children, so it cannot create a cycle.
             insert_note(
                 &tx,
-                &id,
-                &note.title,
-                &note.content,
-                note.group_id.as_ref(),
-                note.parent_id.as_ref(),
-                note.now,
+                &NoteInsert {
+                    id: &id,
+                    title: &note.title,
+                    content: &note.content,
+                    kind: NoteKind::Page,
+                    group_id: note.group_id.as_ref(),
+                    parent_id: note.parent_id.as_ref(),
+                    now: note.now,
+                },
             )?;
             let created = load_note(&tx, id.as_str())?;
             tx.commit()?;
@@ -465,6 +447,18 @@ impl NoteRepository for SqliteNoteRepository {
     fn delete(&self, id: &NoteId) -> Result<bool, AppError> {
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
+            // A recording meeting cannot lose its note while the microphone is open.
+            let recording: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM meetings WHERE note_id = ?1 AND status = 'recording')",
+                params![id.as_str()],
+                |row| row.get(0),
+            )?;
+            if recording {
+                return Err(AppError::validation(
+                    "Stop the recording before deleting this meeting.",
+                ));
+            }
+            // A meeting note's meeting row goes with it (see the v7 trigger).
             let affected = tx.execute("DELETE FROM notes WHERE id = ?1", params![id.as_str()])?;
             tx.commit()?;
             Ok(affected > 0)
@@ -509,15 +503,15 @@ impl NoteRepository for SqliteNoteRepository {
             }
             let mut statement = conn.prepare(
                 "SELECT n.id, n.title, n.group_id, n.version, n.created_at, n.updated_at, \
-                 n.parent_id, n.database_id, n.content, COUNT(*) \
+                 n.parent_id, n.database_id, n.kind, n.content, COUNT(*) \
                  FROM note_links l JOIN notes n ON n.id = l.source_note_id \
                  WHERE l.target_key = ?1 AND l.source_note_id <> ?2 \
                  GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC",
             )?;
             let rows = statement.query_map(params![key, id.as_str()], |row| {
                 let summary = NoteSummaryRow::from_row(row)?;
-                let content: String = row.get(8)?;
-                let count: i64 = row.get(9)?;
+                let content: String = row.get(9)?;
+                let count: i64 = row.get(10)?;
                 Ok((summary, content, count))
             })?;
             let mut backlinks = Vec::new();
@@ -529,7 +523,7 @@ impl NoteRepository for SqliteNoteRepository {
                     .map(|link| snippet_around(&content, link.from, link.to))
                     .unwrap_or_default();
                 backlinks.push(Backlink {
-                    source: summary.into_domain(),
+                    source: summary.into_domain()?,
                     snippet,
                     link_count: usize::try_from(count).unwrap_or(0),
                 });

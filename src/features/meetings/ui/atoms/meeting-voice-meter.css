@@ -1,0 +1,26 @@
+.meeting-voice-meter {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  height: 24px;
+}
+
+.meeting-voice-meter__bar {
+  display: block;
+  flex: none;
+  width: 3px;
+  height: 100%;
+  min-height: 3px;
+  border-radius: 999px;
+  background: var(--color-text);
+  transition: height 100ms ease-out;
+}
+
+/* Paused or muted: flat, muted bars with no movement. */
+.meeting-voice-meter--resting .meeting-voice-meter__bar {
+  background: var(--color-text-subtle);
+  transition: none;
+}

@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppRoot } from './app/app-root';
 import { QuickNoteOverlay } from './features/notes/ui/organisms/quick-note-overlay';
+import { MeetingPopup } from './features/meetings/ui/organisms/meeting-popup';
 import './app/styles/tokens.css';
 import './app/styles/global.css';
 
@@ -10,16 +11,26 @@ if (!container) {
   throw new Error('Root element #root not found');
 }
 
-// The global-shortcut overlay is a second window of this same bundle. It
-// renders only the overlay, never the main shell.
-const isQuickNoteWindow =
-  new URLSearchParams(window.location.search).get('window') === 'quick-note';
+// The global-shortcut overlay and the floating meeting controls are second
+// windows of this same bundle. Each renders only its own UI, never the main shell.
+const windowRoute = new URLSearchParams(window.location.search).get('window');
+const isQuickNoteWindow = windowRoute === 'quick-note';
+const isMeetingPopupWindow = windowRoute === 'meeting-popup';
 if (isQuickNoteWindow) {
   document.documentElement.dataset.window = 'quick-note';
 }
+if (isMeetingPopupWindow) {
+  document.documentElement.dataset.window = 'meeting-popup';
+}
 
-createRoot(container).render(
-  <StrictMode>
-    {isQuickNoteWindow ? <QuickNoteOverlay /> : <AppRoot />}
-  </StrictMode>
-);
+function renderRoute() {
+  if (isQuickNoteWindow) {
+    return <QuickNoteOverlay />;
+  }
+  if (isMeetingPopupWindow) {
+    return <MeetingPopup />;
+  }
+  return <AppRoot />;
+}
+
+createRoot(container).render(<StrictMode>{renderRoute()}</StrictMode>);

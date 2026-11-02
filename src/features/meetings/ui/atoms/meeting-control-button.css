@@ -1,0 +1,34 @@
+.meeting-control-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-subtle);
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+
+.meeting-control-button:hover:not(:disabled),
+.meeting-control-button:focus-visible {
+  color: var(--color-text);
+  outline: none;
+}
+
+.meeting-control-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.meeting-control-button--record {
+  color: var(--color-danger);
+}
+
+.meeting-control-button--record:hover:not(:disabled),
+.meeting-control-button--record:focus-visible {
+  color: var(--color-danger-strong);
+}

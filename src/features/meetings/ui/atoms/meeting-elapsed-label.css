@@ -1,0 +1,8 @@
+.meeting-elapsed-label {
+  flex: none;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}

@@ -1,0 +1,14 @@
+.meeting-status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.meeting-status-dot--recording {
+  background: var(--color-danger);
+}
+
+.meeting-status-dot--paused {
+  background: var(--color-notice-border);
+}

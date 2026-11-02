@@ -9,9 +9,9 @@ mod persistence;
 
 use app_state::{AppState, MAIN_WINDOW_LABEL};
 use features::images::protocol::{IMAGE_URI_SCHEME, build_image_response};
-use features::{databases, export, groups, images, mcp, meetings, notes, theme};
-use tauri::Manager;
+use features::{databases, export, groups, images, mcp, meetings, notes, theme, transcription};
 use tauri::http::{Response, StatusCode};
+use tauri::{Manager, RunEvent, WindowEvent};
 
 fn status_response(status: StatusCode) -> Response<Vec<u8>> {
     let mut response = Response::new(Vec::new());
@@ -58,6 +58,13 @@ pub fn run() {
             features::quick_note::register_shortcut(app.handle());
             Ok(())
         })
+        // Closing the main window finishes a running recording so its file is valid.
+        .on_window_event(|window, event| {
+            if window.label() == MAIN_WINDOW_LABEL && matches!(event, WindowEvent::Destroyed) {
+                finalize_meeting_recording(window.app_handle());
+            }
+            features::meeting_popup::handle_window_event(window, event);
+        })
         .invoke_handler(tauri::generate_handler![
             notes::commands::list_notes,
             notes::commands::search_notes,
@@ -103,13 +110,41 @@ pub fn run() {
             databases::commands::reorder_database_columns,
             databases::commands::rename_database,
             meetings::commands::create_meeting,
-            meetings::commands::list_meetings,
+            meetings::commands::get_meeting_for_note,
             meetings::commands::get_meeting,
-            meetings::commands::update_meeting_title,
-            meetings::commands::delete_meeting,
+            meetings::commands::start_meeting_recording,
+            meetings::commands::pause_meeting_recording,
+            meetings::commands::resume_meeting_recording,
+            meetings::commands::toggle_meeting_mute,
+            meetings::commands::stop_meeting_recording,
+            meetings::commands::get_meeting_recording_level,
+            transcription::commands::start_transcription,
+            transcription::commands::get_transcription_status,
+            transcription::commands::cancel_transcription,
             features::quick_note::commands::hide_quick_note,
             features::quick_note::commands::notify_notes_changed,
+            features::meeting_popup::commands::show_meeting_popup,
+            features::meeting_popup::commands::hide_meeting_popup,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                finalize_meeting_recording(app);
+            }
+        });
+}
+
+/// Finishes the running meeting recording, if any. Errors are logged, never shown:
+/// the app is closing.
+fn finalize_meeting_recording(app: &tauri::AppHandle) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let repository = state.meeting_repository();
+    if let Err(error) =
+        meetings::service::finalize_active_recording(&repository, &state.meeting_recorder())
+    {
+        eprintln!("[notacion] could not finish the meeting recording: {error}");
+    }
 }

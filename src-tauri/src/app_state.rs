@@ -4,24 +4,54 @@ use crate::features::databases::adapters::sqlite::SqliteDatabaseRepository;
 use crate::features::groups::adapters::sqlite::SqliteGroupRepository;
 use crate::features::images::adapters::sqlite::SqliteImageStore;
 use crate::features::meetings::adapters::sqlite::SqliteMeetingRepository;
+use crate::features::meetings::recording::{MeetingRecorder, RECORDINGS_DIR_NAME};
+use crate::features::meetings::service as meeting_service;
 use crate::features::notes::NOTES_CHANGED_EVENT;
 use crate::features::notes::adapters::sqlite::SqliteNoteRepository;
 use crate::features::notes::dto::{NotesChangeSource, NotesChangedPayload};
 use crate::features::theme::adapters::sqlite::SqlitePreferenceStore;
+use crate::features::transcription::adapters::hardware::detect_hardware;
+use crate::features::transcription::adapters::model_files::ModelFiles;
+use crate::features::transcription::adapters::sqlite::SqliteTranscriptionRepository;
+use crate::features::transcription::adapters::wav_audio::load_whisper_audio;
+use crate::features::transcription::adapters::whisper_engine::WhisperEngine;
+use crate::features::transcription::service as transcription_service;
+use crate::features::transcription::worker::{TranscriptionDeps, TranscriptionWorker};
 use crate::persistence::{DATABASE_FILE_NAME, Database, change_watcher};
 use std::sync::Arc;
 use tauri::{App, Emitter, Manager};
+
+/// Folder under the app-data directory that holds downloaded Whisper models.
+pub const MODELS_DIR_NAME: &str = "models";
 
 /// Label of the only window allowed to use the app's commands and image scheme.
 pub const MAIN_WINDOW_LABEL: &str = "main";
 
 pub struct AppState {
     database: Arc<Database>,
+    meeting_recorder: Arc<MeetingRecorder>,
+    transcription_worker: Arc<TranscriptionWorker>,
 }
 
 impl AppState {
-    pub fn new(database: Arc<Database>) -> Self {
-        Self { database }
+    pub fn new(
+        database: Arc<Database>,
+        meeting_recorder: MeetingRecorder,
+        transcription_worker: TranscriptionWorker,
+    ) -> Self {
+        Self {
+            database,
+            meeting_recorder: Arc::new(meeting_recorder),
+            transcription_worker: Arc::new(transcription_worker),
+        }
+    }
+
+    pub fn transcription_repository(&self) -> SqliteTranscriptionRepository {
+        SqliteTranscriptionRepository::new(self.database.clone())
+    }
+
+    pub fn transcription_worker(&self) -> Arc<TranscriptionWorker> {
+        self.transcription_worker.clone()
     }
 
     pub fn note_repository(&self) -> SqliteNoteRepository {
@@ -34,6 +64,10 @@ impl AppState {
 
     pub fn meeting_repository(&self) -> SqliteMeetingRepository {
         SqliteMeetingRepository::new(self.database.clone())
+    }
+
+    pub fn meeting_recorder(&self) -> Arc<MeetingRecorder> {
+        self.meeting_recorder.clone()
     }
 
     pub fn group_repository(&self) -> SqliteGroupRepository {
@@ -55,6 +89,12 @@ pub fn initialize(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let data_dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&data_dir)?;
     let database = Arc::new(Database::open(&data_dir.join(DATABASE_FILE_NAME))?);
+    // A recording left behind by a crash can no longer be running: end it now.
+    if let Err(error) =
+        meeting_service::end_interrupted_recordings(&SqliteMeetingRepository::new(database.clone()))
+    {
+        eprintln!("[notacion] could not end interrupted recordings: {error}");
+    }
 
     let handle = app.handle().clone();
     change_watcher::spawn_change_watcher(database.clone(), move || {
@@ -66,6 +106,24 @@ pub fn initialize(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    app.manage(AppState::new(database));
+    let recorder = MeetingRecorder::new(data_dir.join(RECORDINGS_DIR_NAME));
+    let recordings_dir = data_dir.join(RECORDINGS_DIR_NAME);
+    let transcription_repository = Arc::new(SqliteTranscriptionRepository::new(database.clone()));
+    let worker = TranscriptionWorker::spawn(TranscriptionDeps {
+        repository: transcription_repository.clone(),
+        engine: Arc::new(WhisperEngine),
+        models: Arc::new(ModelFiles::new(data_dir.join(MODELS_DIR_NAME))),
+        load_audio: Arc::new(|path: &std::path::Path| load_whisper_audio(path)),
+        hardware: detect_hardware(),
+        recordings_dir,
+    });
+    // Jobs that were running when the app stopped start over; the worker then runs them.
+    if let Err(error) =
+        transcription_service::recover_interrupted_jobs(transcription_repository.as_ref(), &worker)
+    {
+        eprintln!("[notacion] could not recover transcriptions: {error}");
+    }
+    worker.wake();
+    app.manage(AppState::new(database, recorder, worker));
     Ok(())
 }

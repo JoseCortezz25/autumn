@@ -14,7 +14,9 @@ export function TranscriptPanel({
   emptyLabel
 }: TranscriptPanelProps) {
   if (lines.length === 0) {
-    return <p className="transcript-panel__empty">{emptyLabel}</p>;
+    return emptyLabel ? (
+      <p className="transcript-panel__empty">{emptyLabel}</p>
+    ) : null;
   }
   return (
     <ol className="transcript-panel" aria-label={label}>

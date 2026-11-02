@@ -68,6 +68,22 @@
   color: var(--color-accent);
 }
 
+/* Tabs sit directly under the shared page header, outside the note body. */
+.workspace__tabs {
+  margin-top: 12px;
+}
+
+/* The note body (editor, backlinks) hides as a unit while another tab shows. */
+.workspace__notes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.workspace__notes[hidden] {
+  display: none;
+}
+
 .workspace__document .note-title-input:focus-visible {
   box-shadow: 0 1px 0 0 var(--color-border-strong);
 }

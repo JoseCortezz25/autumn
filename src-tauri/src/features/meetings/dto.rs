@@ -18,10 +18,15 @@ pub struct MeetingIdRequest {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct UpdateMeetingTitleRequest {
+pub struct NoteIdRequest {
+    pub note_id: String,
+}
+
+/// Payload of the `meeting-changed` invalidation event.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingChangedDto {
     pub meeting_id: String,
-    pub expected_version: i64,
-    pub title: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -29,11 +34,19 @@ pub struct UpdateMeetingTitleRequest {
 pub struct MeetingDto {
     pub id: String,
     pub title: String,
+    /// `draft`, `recording`, `paused` or `ended`.
     pub status: &'static str,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
-    /// Manual-notes note id, or `null` once that note was deleted on its own.
+    /// The meeting's note id, or `null` for a row whose note is gone.
     pub note_id: Option<String>,
+    /// Recording file name only (never a path), or `null` before the first recording.
+    pub recording_file: Option<String>,
+    /// Milliseconds recorded before the running segment (excludes paused time).
+    pub active_ms: i64,
+    /// Start of the running segment, or `null` while draft, paused or ended.
+    pub running_since: Option<i64>,
+    pub is_muted: bool,
     pub created_at: i64,
     pub updated_at: i64,
     pub version: i64,
@@ -48,6 +61,10 @@ impl From<Meeting> for MeetingDto {
             started_at: meeting.started_at,
             ended_at: meeting.ended_at,
             note_id: meeting.note_id.map(|id| id.as_str().to_owned()),
+            recording_file: meeting.recording_file,
+            active_ms: meeting.active_ms,
+            running_since: meeting.running_since,
+            is_muted: meeting.is_muted,
             created_at: meeting.created_at,
             updated_at: meeting.updated_at,
             version: meeting.version,
@@ -95,4 +112,11 @@ impl From<MeetingDetail> for MeetingDetailDto {
                 .collect(),
         }
     }
+}
+
+/// Voice-meter level: the loudest microphone peak since the last read, 0..=1.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingLevelDto {
+    pub level: f32,
 }

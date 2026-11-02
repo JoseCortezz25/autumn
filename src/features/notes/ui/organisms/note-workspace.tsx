@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DragEvent, KeyboardEvent } from 'react';
+import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
 import { useNoteDocument } from '../../hooks/use-note-document';
 import { useNoteTitles } from '../../hooks/use-note-titles';
 import { useBacklinks } from '../../hooks/use-backlinks';
 import { useBackToTop } from '../../hooks/use-back-to-top';
 import { LINK_STATES } from '../../model/link-resolution';
 import type { LinkResolution } from '../../model/link-resolution';
-import type { NoteDto } from '../../api/note.contracts';
+import { NOTE_KINDS } from '../../api/note.contracts';
+import type { NoteDto, NoteKind } from '../../api/note.contracts';
 import type { NoteBreadcrumbItem } from '../../model/note-breadcrumb';
 import { EDITOR_MODES } from '../../model/editor-mode';
 import type { EditorMode } from '../../model/editor-mode';
@@ -18,11 +19,11 @@ import {
   shouldClearDefaultTitle
 } from '../../model/note-composition';
 import { noteMessages } from '../../messages';
-import { NoteTitleInput } from '../atoms/note-title-input';
 import { SaveStatusLabel } from '../atoms/save-status-label';
 import { BackToTopButton } from '../atoms/back-to-top-button';
 import { MarkdownEditor } from '../molecules/markdown-editor';
 import { NoteBreadcrumb } from '../molecules/note-breadcrumb';
+import { NotePageHeader } from '../molecules/note-page-header';
 import { BacklinksPanel } from '../molecules/backlinks-panel';
 import type {
   MarkdownEditorHandle,
@@ -113,8 +114,25 @@ function handleOpenLink(href: string) {
   void openExternalUrl(href).catch(() => undefined);
 }
 
-export interface NoteWorkspaceProps {
+/**
+ * Extra blocks a feature (a meeting) adds around the shared note page.
+ * Every slot is optional: a normal note renders with none of them.
+ */
+export interface NoteWorkspaceSlots {
+  /** Kind-specific block under the title (a meeting's recording controls). */
+  headerExtra?: ReactNode;
+  /** Tabs between the header and the note body; they never remount the header. */
+  tabs?: ReactNode;
+  /** Hides the note body (editor and backlinks) while another tab shows. */
+  isBodyHidden?: boolean;
+  /** Content below the note body (a meeting's transcript panel). */
+  children?: ReactNode;
+}
+
+export interface NoteWorkspaceProps extends NoteWorkspaceSlots {
   noteId: string;
+  /** Kind of the note: a meeting shows the microphone as its page icon. */
+  kind: NoteKind;
   mode: EditorMode;
   modifierLabel: string;
   /** Hide the Raw/Live switch (live-only preference). */
@@ -147,6 +165,11 @@ function statusTone(status: SaveStatus): 'neutral' | 'busy' | 'error' {
 
 export function NoteWorkspace({
   noteId,
+  kind,
+  headerExtra,
+  tabs,
+  isBodyHidden = false,
+  children,
   mode,
   modifierLabel,
   isModeToggleHidden,
@@ -418,22 +441,24 @@ export function NoteWorkspace({
             />
           </div>
 
-          <div className="workspace__icon" aria-hidden="true">
-            <Icon name="note" size={26} />
-          </div>
+          <NotePageHeader
+            icon={kind === NOTE_KINDS.meeting ? 'mic' : 'note'}
+            titleRef={titleRef}
+            titleProps={{
+              'aria-label': messages.titleLabel,
+              placeholder: messages.titlePlaceholder,
+              value: state.draftTitle,
+              maxLength: 200,
+              onChange: event =>
+                noteDocument.editTitle(singleLineTitle(event.target.value)),
+              onBlur: noteDocument.flush,
+              onKeyDown: handleTitleKeyDown
+            }}
+          >
+            {headerExtra}
+          </NotePageHeader>
 
-          <NoteTitleInput
-            ref={titleRef}
-            aria-label={messages.titleLabel}
-            placeholder={messages.titlePlaceholder}
-            value={state.draftTitle}
-            maxLength={200}
-            onChange={event =>
-              noteDocument.editTitle(singleLineTitle(event.target.value))
-            }
-            onBlur={noteDocument.flush}
-            onKeyDown={handleTitleKeyDown}
-          />
+          {tabs ? <div className="workspace__tabs">{tabs}</div> : null}
 
           {state.hasConflictNotice || uploadError ? (
             <div className="workspace__notices">
@@ -467,56 +492,60 @@ export function NoteWorkspace({
             </div>
           ) : null}
 
-          <div className="workspace__body">
-            {isLocked ? (
-              <p className="workspace__hint">{messages.titleFirstHint}</p>
-            ) : (
-              <MarkdownEditor
-                handleRef={editorRef}
-                value={state.draftContent}
-                isLivePreview={mode === EDITOR_MODES.live}
-                ariaLabel={messages.editorLabel}
-                placeholder={messages.editorPlaceholder}
-                labels={EDITOR_LABELS}
-                linkIndex={noteTitles.index}
-                resolveImageSource={resolveImageSource}
-                onChange={noteDocument.editContent}
-                onBlur={noteDocument.flush}
-                onImageFiles={(files, selection) => {
-                  void handleImageFiles(files, selection);
-                }}
-                onOpenLink={handleOpenLink}
-                onOpenWikilink={handleOpenWikilink}
-                onOpenNote={onOpenNote}
-                onCreateDatabase={handleCreateDatabase}
-              />
-            )}
+          <div className="workspace__notes" hidden={isBodyHidden}>
+            <div className="workspace__body">
+              {isLocked ? (
+                <p className="workspace__hint">{messages.titleFirstHint}</p>
+              ) : (
+                <MarkdownEditor
+                  handleRef={editorRef}
+                  value={state.draftContent}
+                  isLivePreview={mode === EDITOR_MODES.live}
+                  ariaLabel={messages.editorLabel}
+                  placeholder={messages.editorPlaceholder}
+                  labels={EDITOR_LABELS}
+                  linkIndex={noteTitles.index}
+                  resolveImageSource={resolveImageSource}
+                  onChange={noteDocument.editContent}
+                  onBlur={noteDocument.flush}
+                  onImageFiles={(files, selection) => {
+                    void handleImageFiles(files, selection);
+                  }}
+                  onOpenLink={handleOpenLink}
+                  onOpenWikilink={handleOpenWikilink}
+                  onOpenNote={onOpenNote}
+                  onCreateDatabase={handleCreateDatabase}
+                />
+              )}
+            </div>
+
+            {backlinks.isLoaded ? (
+              <div className="workspace__backlinks">
+                <BacklinksPanel
+                  title={noteMessages.backlinks.title}
+                  countLabel={noteMessages.backlinks.count(
+                    backlinks.items.length
+                  )}
+                  emptyLabel={noteMessages.backlinks.empty}
+                  toggleLabel={noteMessages.backlinks.toggle}
+                  items={backlinks.items.map(item => ({
+                    noteId: item.note.id,
+                    title: item.note.title,
+                    snippet: item.snippet,
+                    linkCountLabel: noteMessages.backlinks.linkCount(
+                      item.linkCount
+                    )
+                  }))}
+                  onOpenNote={nextNoteId => {
+                    noteDocument.flush();
+                    onOpenNote(nextNoteId);
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
 
-          {backlinks.isLoaded ? (
-            <div className="workspace__backlinks">
-              <BacklinksPanel
-                title={noteMessages.backlinks.title}
-                countLabel={noteMessages.backlinks.count(
-                  backlinks.items.length
-                )}
-                emptyLabel={noteMessages.backlinks.empty}
-                toggleLabel={noteMessages.backlinks.toggle}
-                items={backlinks.items.map(item => ({
-                  noteId: item.note.id,
-                  title: item.note.title,
-                  snippet: item.snippet,
-                  linkCountLabel: noteMessages.backlinks.linkCount(
-                    item.linkCount
-                  )
-                }))}
-                onOpenNote={nextNoteId => {
-                  noteDocument.flush();
-                  onOpenNote(nextNoteId);
-                }}
-              />
-            </div>
-          ) : null}
+          {children}
         </article>
       </div>
 

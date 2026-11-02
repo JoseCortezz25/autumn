@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window: app data commands, event listening, destroying the window after pending edits are flushed on close, dragging and zooming the window from the custom title bar on macOS (start dragging + toggle maximize on double click, used by Tauri's data-tauri-drag-region handler; no other window control is granted), opening external links, exporting notes (the folder picker runs in Rust; no dialog or fs permission is granted to the webview), and reading the AI / MCP setup (sidecar location and embedded tool manifest; the app never spawns the sidecar, so no shell permission is granted).",
+  "description": "Capability for the main window: app data commands, event listening, destroying the window after pending edits are flushed on close, dragging and zooming the window from the custom title bar on macOS (start dragging + toggle maximize on double click, used by Tauri's data-tauri-drag-region handler; no other window control is granted), opening external links, showing the floating meeting controls (the popup window is granted its own capability), exporting notes (the folder picker runs in Rust; no dialog or fs permission is granted to the webview), and reading the AI / MCP setup (sidecar location and embedded tool manifest; the app never spawns the sidecar, so no shell permission is granted).",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
@@ -55,9 +55,15 @@
     "allow-reorder-database-columns",
     "allow-rename-database",
     "allow-create-meeting",
-    "allow-list-meetings",
-    "allow-get-meeting",
-    "allow-update-meeting-title",
-    "allow-delete-meeting"
+    "allow-get-meeting-for-note",
+    "allow-start-meeting-recording",
+    "allow-pause-meeting-recording",
+    "allow-resume-meeting-recording",
+    "allow-toggle-meeting-mute",
+    "allow-stop-meeting-recording",
+    "allow-show-meeting-popup",
+    "allow-start-transcription",
+    "allow-get-transcription-status",
+    "allow-cancel-transcription"
   ]
 }

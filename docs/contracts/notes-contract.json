@@ -3,8 +3,14 @@
   "database": {
     "appIdentifier": "com.alfonsochavarro.notacion",
     "fileName": "notacion.db",
-    "schemaVersion": 5,
-    "busyTimeoutMs": 5000
+    "schemaVersion": 8,
+    "busyTimeoutMs": 5000,
+    "transcription": {
+      "states": ["queued", "preparing_model", "downloading_model", "loading_model", "transcribing", "done", "failed", "cancelled"],
+      "errorCodes": ["model_unavailable", "download_failed", "audio_unreadable", "transcription_failed", "storage_error", "cancelled"],
+      "segmentBatchSize": 10,
+      "maxSegmentChars": 4000
+    }
   },
   "note": {
     "maxTitleChars": 200,

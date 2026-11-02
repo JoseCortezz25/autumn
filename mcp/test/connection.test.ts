@@ -47,14 +47,14 @@ describe('openDatabase', () => {
     );
   });
 
-  test.each([1, 2, 3, 4])(
-    'refuses a v%p database (the app migrates it to v5 first)',
+  test.each([1, 2, 3, 4, 5, 6, 7])(
+    'refuses a v%p database (the app migrates it to v8 first)',
     userVersion => {
-      expect(SCHEMA_VERSION).toBe(5);
+      expect(SCHEMA_VERSION).toBe(8);
       temp = createTempDatabase({ userVersion });
       expect(() => openDatabase(temp?.path ?? '')).toThrow(
         new RegExp(
-          `expected 5, found ${userVersion}\\. Open the notacion app once so it can migrate`
+          `expected 8, found ${userVersion}\\. Open the notacion app once so it can migrate`
         )
       );
     }
