@@ -40,6 +40,105 @@ const doubleClick = (noteId: string): TabLayoutAction[] => [
   { type: 'openNoteInNewTab', noteId }
 ];
 
+describe('independent split pairs', () => {
+  it('preserves both pairs while switching between them and after restoring', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'toggleSplit' },
+      { type: 'openNoteInNewTab', noteId: 'c' },
+      { type: 'openNoteInNewTab', noteId: 'd' },
+      { type: 'toggleSplit' }
+    );
+    expect(stripItems(layout).map(item => item.kind)).toEqual(['pair', 'pair']);
+    expect(paneNotesOf(layout)).toEqual(['d', 'c']);
+    const restored = parseTabLayout(serializeTabLayout(layout));
+    expect(
+      paneNotesOf(
+        reduceTabLayout(restored, { type: 'activateIndex', index: 0 })
+      )
+    ).toEqual(['b', 'a']);
+    expect(
+      paneNotesOf(
+        reduceTabLayout(restored, { type: 'activateIndex', index: 2 })
+      )
+    ).toEqual(['d', 'c']);
+  });
+
+  it('pairs two dragged tabs and reorders a pair as a unit', () => {
+    const start = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'openNoteInNewTab', noteId: 'c' }
+    );
+    const [a, b, c] = start.tabs;
+    const paired = reduceTabLayout(start, {
+      type: 'pairTabs',
+      sourceTabId: b.id,
+      targetTabId: a.id
+    });
+    expect(paneNotesOf(paired)).toEqual(['a', 'b']);
+    const moved = reduceTabLayout(paired, {
+      type: 'reorderTabs',
+      sourceTabId: a.id,
+      targetTabId: c.id,
+      position: 'after'
+    });
+    expect(noteIdsOf(moved)).toEqual(['c', 'a', 'b']);
+    expect(stripItems(moved).map(item => item.kind)).toEqual(['tab', 'pair']);
+  });
+
+  it('removes only the requested hidden split and preserves the active pair', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'toggleSplit' },
+      { type: 'openNoteInNewTab', noteId: 'c' },
+      { type: 'openNoteInNewTab', noteId: 'd' },
+      { type: 'toggleSplit' }
+    );
+    const a = layout.tabs.find(tab => tab.noteId === 'a');
+    expect(a).toBeDefined();
+    const next = reduceTabLayout(layout, { type: 'unsplit', tabId: a!.id });
+    expect(paneNotesOf(next)).toEqual(['d', 'c']);
+    expect(stripItems(next).map(item => item.kind)).toEqual([
+      'tab',
+      'tab',
+      'pair'
+    ]);
+  });
+
+  it('keeps the other split when closing a tab in a hidden pair', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'toggleSplit' },
+      { type: 'openNoteInNewTab', noteId: 'c' },
+      { type: 'openNoteInNewTab', noteId: 'd' },
+      { type: 'toggleSplit' }
+    );
+    const a = layout.tabs.find(tab => tab.noteId === 'a');
+    expect(a).toBeDefined();
+    const next = reduceTabLayout(layout, { type: 'closeTab', tabId: a!.id });
+    expect(paneNotesOf(next)).toEqual(['d', 'c']);
+    expect(stripItems(next).map(item => item.kind)).toEqual(['tab', 'pair']);
+  });
+
+  it('number shortcuts focus each individual note in a split', () => {
+    const layout = run(
+      { type: 'openNoteInNewTab', noteId: 'a' },
+      { type: 'openNoteInNewTab', noteId: 'b' },
+      { type: 'toggleSplit' }
+    );
+    expect(
+      activeNoteId(reduceTabLayout(layout, { type: 'activateIndex', index: 0 }))
+    ).toBe('b');
+    expect(
+      activeNoteId(reduceTabLayout(layout, { type: 'activateIndex', index: 1 }))
+    ).toBe('a');
+  });
+});
+
 describe('opening notes', () => {
   it('starts with no tabs, showing Home', () => {
     const layout = createTabLayout();
@@ -513,7 +612,7 @@ describe('persistence', () => {
       '',
       'not json',
       '[]',
-      '{"version":3,"tabs":[{"id":"t","noteId":"a"}]}',
+      '{"version":4,"tabs":[{"id":"t","noteId":"a"}]}',
       '{"version":2,"tabs":"nope"}',
       '{"version":2,"tabs":[{"noteId":"a"}]}',
       '{"version":2,"tabs":[{"id":"t","noteId":null}]}'

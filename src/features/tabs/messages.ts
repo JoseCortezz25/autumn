@@ -1,5 +1,6 @@
 export const tabMessages = {
   stripLabel: 'Open notes',
+  reorderHint: 'Use Alt+Shift+Left or Right to move this tab.',
   closeTab: (title: string) => `Close ${title}`,
   splitView: 'Split view',
   closeSplit: 'Close split view',

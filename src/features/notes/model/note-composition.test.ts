@@ -1,26 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  isBodyLocked,
-  resolveEditorMode,
-  shouldClearDefaultTitle
-} from './note-composition';
-
-describe('isBodyLocked', () => {
-  it('locks the body of an untitled, empty note', () => {
-    expect(isBodyLocked('', '')).toBe(true);
-    expect(isBodyLocked('   ', '')).toBe(true);
-  });
-
-  it('unlocks as soon as the title has text', () => {
-    expect(isBodyLocked('Groceries', '')).toBe(false);
-    expect(isBodyLocked(' a ', '')).toBe(false);
-  });
-
-  it('never hides existing content when the title is cleared', () => {
-    expect(isBodyLocked('', 'milk')).toBe(false);
-    expect(isBodyLocked('', '\n')).toBe(false);
-  });
-});
+import { resolveEditorMode, shouldClearDefaultTitle } from './note-composition';
 
 describe('shouldClearDefaultTitle', () => {
   const fresh = { title: 'Untitled', content: '' };

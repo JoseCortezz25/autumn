@@ -24,6 +24,7 @@ import { databaseMessages } from '../messages';
 import { toAppError } from '@/shared/ipc/app-error';
 import { ERROR_CODES } from '@/shared/ipc/contracts';
 import { getSharedErrorMessage } from '@/shared/i18n/messages';
+import { requestNotesReload } from '@/features/notes/hooks/use-notes-changed';
 
 export type CellValue = string | number | boolean | null;
 
@@ -84,6 +85,7 @@ export function useDatabaseActions(refetch: () => void): DatabaseActions {
       await action();
       setNotice(null);
       refetch();
+      requestNotesReload();
       return true;
     } catch (error: unknown) {
       const appError = toAppError(error);

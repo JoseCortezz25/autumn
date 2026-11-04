@@ -52,6 +52,19 @@
   color: var(--color-text);
 }
 
+.tab-strip__tab--drop-pair {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.tab-strip__tab--drop-before {
+  box-shadow: inset 3px 0 var(--color-focus);
+}
+
+.tab-strip__tab--drop-after {
+  box-shadow: inset -3px 0 var(--color-focus);
+}
+
 .tab-strip__tab--pair {
   flex-basis: 316px;
   min-width: 168px;
@@ -127,7 +140,7 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--color-text-subtle);
+  color: var(--color-text-muted);
   cursor: pointer;
   opacity: 0;
   transition:
@@ -136,8 +149,14 @@
 }
 
 .tab-strip__tab:hover .tab-strip__close,
-.tab-strip__tab--active .tab-strip__close {
+.tab-strip__tab--active .tab-strip__close,
+.tab-strip__close:focus-visible {
   opacity: 1;
+}
+
+.tab-strip__close:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
 }
 
 .tab-strip__close:hover {

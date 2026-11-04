@@ -14,10 +14,7 @@ import type { EditorMode } from '../../model/editor-mode';
 import type { SaveStatus } from '../../model/note-document';
 import { insertAtSelection } from '../../model/text-insertion';
 import { formatNoteTimestamp } from '../../model/format-timestamp';
-import {
-  isBodyLocked,
-  shouldClearDefaultTitle
-} from '../../model/note-composition';
+import { shouldClearDefaultTitle } from '../../model/note-composition';
 import { noteMessages } from '../../messages';
 import { SaveStatusLabel } from '../atoms/save-status-label';
 import { BackToTopButton } from '../atoms/back-to-top-button';
@@ -386,7 +383,6 @@ export function NoteWorkspace({
       ? getSharedErrorMessage(state.saveErrorCode)
       : undefined;
 
-  const isLocked = isBodyLocked(state.draftTitle, state.draftContent);
   const workspaceClasses = ['workspace'];
   if (isDraggingFiles) {
     workspaceClasses.push('workspace--dragging');
@@ -494,29 +490,25 @@ export function NoteWorkspace({
 
           <div className="workspace__notes" hidden={isBodyHidden}>
             <div className="workspace__body">
-              {isLocked ? (
-                <p className="workspace__hint">{messages.titleFirstHint}</p>
-              ) : (
-                <MarkdownEditor
-                  handleRef={editorRef}
-                  value={state.draftContent}
-                  isLivePreview={mode === EDITOR_MODES.live}
-                  ariaLabel={messages.editorLabel}
-                  placeholder={messages.editorPlaceholder}
-                  labels={EDITOR_LABELS}
-                  linkIndex={noteTitles.index}
-                  resolveImageSource={resolveImageSource}
-                  onChange={noteDocument.editContent}
-                  onBlur={noteDocument.flush}
-                  onImageFiles={(files, selection) => {
-                    void handleImageFiles(files, selection);
-                  }}
-                  onOpenLink={handleOpenLink}
-                  onOpenWikilink={handleOpenWikilink}
-                  onOpenNote={onOpenNote}
-                  onCreateDatabase={handleCreateDatabase}
-                />
-              )}
+              <MarkdownEditor
+                handleRef={editorRef}
+                value={state.draftContent}
+                isLivePreview={mode === EDITOR_MODES.live}
+                ariaLabel={messages.editorLabel}
+                placeholder={messages.editorPlaceholder}
+                labels={EDITOR_LABELS}
+                linkIndex={noteTitles.index}
+                resolveImageSource={resolveImageSource}
+                onChange={noteDocument.editContent}
+                onBlur={noteDocument.flush}
+                onImageFiles={(files, selection) => {
+                  void handleImageFiles(files, selection);
+                }}
+                onOpenLink={handleOpenLink}
+                onOpenWikilink={handleOpenWikilink}
+                onOpenNote={onOpenNote}
+                onCreateDatabase={handleCreateDatabase}
+              />
             </div>
 
             {backlinks.isLoaded ? (
@@ -562,9 +554,7 @@ export function NoteWorkspace({
           <div className="workspace__drop-card">
             <Icon name="image" size={22} />
             <strong>{messages.dropImageTitle}</strong>
-            <span>
-              {isLocked ? messages.dropImageAtEnd : messages.dropImageAtCursor}
-            </span>
+            <span>{messages.dropImageAtCursor}</span>
           </div>
         </div>
       ) : null}

@@ -274,6 +274,9 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
 
   function refreshAll() {
     void noteList.refresh();
+    if (noteList.isSearching) {
+      void noteCatalog.reload();
+    }
     void groupList.refresh().catch(() => undefined);
     bumpNotesRevision();
   }
@@ -758,28 +761,32 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       isShown: panes.some(pane => pane.tabId === tab.id)
     };
   }
-  const stripEntries: TabStripEntry[] = stripItems(layout).map(
-    (item, index) => {
-      const shortcutHint = index < 9 ? `${modifierLabel}${index + 1}` : null;
-      return item.kind === 'tab'
-        ? {
-            kind: 'tab',
-            tab: toStripTab(item.tab),
-            shortcutHint,
-            closeLabel: tabMessages.closeTab(tabTitle(item.tab))
-          }
-        : {
-            kind: 'pair',
-            primary: toStripTab(item.primary),
-            secondary: toStripTab(item.secondary),
-            shortcutHint,
-            label: tabMessages.pairLabel(
-              tabTitle(item.primary),
-              tabTitle(item.secondary)
-            )
-          };
-    }
-  );
+  function tabShortcut(tab: Tab): string | null {
+    const index = layout.tabs.findIndex(candidate => candidate.id === tab.id);
+    return index >= 0 && index < 9 ? `${modifierLabel}${index + 1}` : null;
+  }
+  const stripEntries: TabStripEntry[] = stripItems(layout).map(item => {
+    return item.kind === 'tab'
+      ? {
+          kind: 'tab',
+          tab: toStripTab(item.tab),
+          shortcutHint: tabShortcut(item.tab),
+          closeLabel: tabMessages.closeTab(tabTitle(item.tab))
+        }
+      : {
+          kind: 'pair',
+          primary: toStripTab(item.primary),
+          secondary: toStripTab(item.secondary),
+          primaryShortcutHint: tabShortcut(item.primary),
+          secondaryShortcutHint: tabShortcut(item.secondary),
+          label: tabMessages.pairLabel(
+            tabTitle(item.primary),
+            tabTitle(item.secondary)
+          ),
+          primaryCloseLabel: tabMessages.closeTab(tabTitle(item.primary)),
+          secondaryCloseLabel: tabMessages.closeTab(tabTitle(item.secondary))
+        };
+  });
   const splitRatio = layout.split?.ratio ?? DEFAULT_SPLIT_RATIO;
   const noteTitles = (
     noteList.isSearching ? noteCatalog.notes : noteList.notes
@@ -877,8 +884,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         onExport={() => notesExport.exportNote(noteId)}
         onModeChange={mode => setNoteMode(noteId, mode)}
         onSaved={() => {
-          void noteList.refresh();
-          bumpNotesRevision();
+          requestNotesReload();
         }}
         onOpenWikilink={target => void wikilinkNavigation.openWikilink(target)}
         onOpenNote={openNote}
@@ -987,13 +993,26 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
               entries={stripEntries}
               idPrefix={tabsId}
               closeSplitLabel={tabMessages.closeSplit}
+              reorderHint={tabMessages.reorderHint}
               isDragRegion={isMac}
               onActivate={tabId => {
                 setMainView({ kind: 'editor' });
                 tabs.dispatch({ type: 'activateTab', tabId });
               }}
               onClose={tabId => tabs.dispatch({ type: 'closeTab', tabId })}
-              onUnsplit={() => tabs.dispatch({ type: 'unsplit' })}
+              onUnsplit={tabId => tabs.dispatch({ type: 'unsplit', tabId })}
+              onPair={(sourceTabId, targetTabId) => {
+                setMainView({ kind: 'editor' });
+                tabs.dispatch({ type: 'pairTabs', sourceTabId, targetTabId });
+              }}
+              onReorder={(sourceTabId, targetTabId, position) =>
+                tabs.dispatch({
+                  type: 'reorderTabs',
+                  sourceTabId,
+                  targetTabId,
+                  position
+                })
+              }
             />
           ) : null
         }

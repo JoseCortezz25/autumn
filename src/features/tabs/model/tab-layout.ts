@@ -13,9 +13,8 @@
  *   the note in two places.
  * - A note is open in at most one tab: opening it again focuses that tab, so
  *   two editors never autosave the same note against each other.
- * - At most one split pair exists. It renders as one chip in the strip and as
- *   two panes side by side; the secondary tab always sits right after the
- *   primary one in `tabs`. The split only ever pairs two notes.
+ * - Several split pairs can exist, but only the active pair is visible. Each
+ *   pair occupies one strip item and holds exactly two adjacent tabs.
  */
 
 export interface Tab {
@@ -45,6 +44,8 @@ export interface TabLayout {
   /** Note shown without a tab while no tab is active (`null`: Home). */
   looseNoteId: string | null;
   split: SplitPair | null;
+  /** Other retained pairs; `split` is the most recently selected pair. */
+  otherSplits: ReadonlyArray<SplitPair>;
   /** Most recently active first (used to pick split partners and fallbacks). */
   recentTabIds: ReadonlyArray<string>;
   /** Counter for new tab ids (`tab-<n>`), so the reducer stays pure. */
@@ -77,12 +78,19 @@ export type TabLayoutAction =
   /** No-op when no tab is active. */
   | { type: 'closeActiveTab' }
   | { type: 'activateTab'; tabId: string }
-  /** Cmd/Ctrl+1…9: the strip item at `index` (a pair counts as one item). */
+  /** Cmd/Ctrl+1…9: the individual tab at `index`, including split halves. */
   | { type: 'activateIndex'; index: number }
   /** Home: no tab active, no loose note; the tabs stay in the strip. */
   | { type: 'showHome' }
   | { type: 'toggleSplit' }
-  | { type: 'unsplit' }
+  | { type: 'unsplit'; tabId?: string }
+  | { type: 'pairTabs'; sourceTabId: string; targetTabId: string }
+  | {
+      type: 'reorderTabs';
+      sourceTabId: string;
+      targetTabId: string;
+      position: 'before' | 'after';
+    }
   | { type: 'setSplitRatio'; ratio: number }
   /**
    * A note dragged onto one half of the single pane: the shown note and the
@@ -111,6 +119,7 @@ export function createTabLayout(): TabLayout {
     activeTabId: null,
     looseNoteId: null,
     split: null,
+    otherSplits: [],
     recentTabIds: [],
     nextTabNumber: 1,
     lastNavigation: null
@@ -176,8 +185,20 @@ function recentPartnerOf(
   layout: TabLayout,
   tabId: string | null
 ): string | undefined {
-  return layout.recentTabIds.find(
+  const pairs = [
+    ...(layout.split ? [layout.split] : []),
+    ...layout.otherSplits
+  ];
+  const candidates = layout.recentTabIds.filter(
     id => id !== tabId && layout.tabs.some(tab => tab.id === id)
+  );
+  return (
+    candidates.find(
+      id =>
+        !pairs.some(
+          pair => pair.primaryTabId === id || pair.secondaryTabId === id
+        )
+    ) ?? candidates[0]
   );
 }
 
@@ -194,7 +215,7 @@ export function canSplit(layout: TabLayout): boolean {
     return recentPartnerOf(layout, active.id) !== undefined;
   }
   const loose = layout.looseNoteId;
-  return loose !== null && layout.tabs.some(tab => tab.noteId !== loose);
+  return loose !== null && recentPartnerOf(layout, null) !== undefined;
 }
 
 /** Notes rendered as panes, left to right (empty: Home). */
@@ -221,12 +242,16 @@ export function visiblePanes(layout: TabLayout): ViewPane[] {
 
 export function stripItems(layout: TabLayout): StripItem[] {
   const items: StripItem[] = [];
-  const split = layout.split;
+  const splits = [
+    ...(layout.split ? [layout.split] : []),
+    ...layout.otherSplits
+  ];
   for (const tab of layout.tabs) {
-    if (split && tab.id === split.secondaryTabId) {
+    if (splits.some(split => tab.id === split.secondaryTabId)) {
       continue;
     }
-    if (split && tab.id === split.primaryTabId) {
+    const split = splits.find(pair => tab.id === pair.primaryTabId);
+    if (split) {
       const secondary = findTab(layout, split.secondaryTabId);
       if (secondary) {
         items.push({ kind: 'pair', primary: tab, secondary });
@@ -251,8 +276,18 @@ function activate(layout: TabLayout, tabId: string): TabLayout {
   if (!findTab(layout, tabId)) {
     return layout;
   }
+  const selectedPair = layout.otherSplits.find(
+    pair => pair.primaryTabId === tabId || pair.secondaryTabId === tabId
+  );
   return {
     ...layout,
+    split: selectedPair ?? layout.split,
+    otherSplits: selectedPair
+      ? [
+          ...layout.otherSplits.filter(pair => pair !== selectedPair),
+          ...(layout.split ? [layout.split] : [])
+        ]
+      : layout.otherSplits,
     activeTabId: tabId,
     looseNoteId: null,
     recentTabIds: [tabId, ...layout.recentTabIds.filter(id => id !== tabId)]
@@ -325,7 +360,10 @@ function closeTab(
     ...layout,
     tabs,
     recentTabIds,
-    split: wasInSplit ? null : split
+    split: wasInSplit ? null : split,
+    otherSplits: layout.otherSplits.filter(
+      pair => pair.primaryTabId !== tabId && pair.secondaryTabId !== tabId
+    )
   };
 
   if (layout.activeTabId !== tabId) {
@@ -424,7 +462,7 @@ function openNoteInNewTab(layout: TabLayout, noteId: string): TabLayout {
 }
 
 function split(layout: TabLayout): TabLayout {
-  let base: TabLayout = { ...layout, split: null };
+  let base: TabLayout = layout;
   // A loose note first becomes a tab, so the pair holds two tabs.
   if (base.activeTabId === null) {
     const loose = base.looseNoteId;
@@ -442,23 +480,13 @@ function split(layout: TabLayout): TabLayout {
   if (!secondaryTabId) {
     return layout;
   }
-  return {
-    ...base,
-    tabs: moveAfter(base.tabs, secondaryTabId, activeId),
-    split: {
-      primaryTabId: activeId,
-      secondaryTabId,
-      ratio: layout.split?.ratio ?? DEFAULT_SPLIT_RATIO
-    },
-    // The partner counts as recently used, so the chip remembers both panes.
-    recentTabIds: [
-      activeId,
-      secondaryTabId,
-      ...base.recentTabIds.filter(
-        id => id !== activeId && id !== secondaryTabId
-      )
-    ]
-  };
+  return pairTabs(
+    base,
+    activeId,
+    secondaryTabId,
+    activeId,
+    DEFAULT_SPLIT_RATIO
+  );
 }
 
 /** The note's tab, or a new tab for it (inserted after the active item). */
@@ -479,10 +507,20 @@ function pairTabs(
   ratio: number
 ): TabLayout {
   const otherId = focusTabId === primaryTabId ? secondaryTabId : primaryTabId;
+  const previousPairs = [
+    ...(layout.split ? [layout.split] : []),
+    ...layout.otherSplits
+  ];
   return {
     ...layout,
     tabs: moveAfter(layout.tabs, secondaryTabId, primaryTabId),
     split: { primaryTabId, secondaryTabId, ratio },
+    otherSplits: previousPairs.filter(
+      pair =>
+        ![pair.primaryTabId, pair.secondaryTabId].some(
+          id => id === primaryTabId || id === secondaryTabId
+        )
+    ),
     activeTabId: focusTabId,
     looseNoteId: null,
     recentTabIds: [
@@ -490,6 +528,28 @@ function pairTabs(
       otherId,
       ...layout.recentTabIds.filter(id => id !== focusTabId && id !== otherId)
     ]
+  };
+}
+
+function reorderTabs(
+  layout: TabLayout,
+  sourceTabId: string,
+  targetTabId: string,
+  position: 'before' | 'after'
+): TabLayout {
+  const items = stripItems(layout);
+  const sourceIndex = stripIndexOfTab(layout, sourceTabId);
+  const targetIndex = stripIndexOfTab(layout, targetTabId);
+  if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex)
+    return layout;
+  const [moving] = items.splice(sourceIndex, 1);
+  const adjustedTarget = targetIndex - (sourceIndex < targetIndex ? 1 : 0);
+  items.splice(adjustedTarget + (position === 'after' ? 1 : 0), 0, moving);
+  return {
+    ...layout,
+    tabs: items.flatMap(item =>
+      item.kind === 'tab' ? [item.tab] : [item.primary, item.secondary]
+    )
   };
 }
 
@@ -513,8 +573,7 @@ function dropNoteToSide(
   if (shownNoteId === noteId) {
     return layout;
   }
-  // Pairing anew replaces a hidden pair (one split pair at most).
-  let base: TabLayout = { ...layout, split: null };
+  let base: TabLayout = layout;
   if (base.activeTabId === null) {
     const promoted = ensureTab(base, shownNoteId);
     base = activate(promoted.layout, promoted.tabId);
@@ -562,7 +621,7 @@ function dropNoteOnPane(
       split.ratio
     );
   }
-  const dropped = ensureTab({ ...layout, split: null }, noteId);
+  const dropped = ensureTab(layout, noteId);
   return isPrimary
     ? pairTabs(
         dropped.layout,
@@ -597,20 +656,11 @@ function reduce(layout: TabLayout, action: TabLayoutAction): TabLayout {
         ? layout
         : activate(layout, action.tabId);
     case 'activateIndex': {
-      const item = stripItems(layout)[action.index];
-      if (!item) {
+      const tab = layout.tabs[action.index];
+      if (!tab) {
         return layout;
       }
-      if (item.kind === 'tab') {
-        return layout.activeTabId === item.tab.id
-          ? layout
-          : activate(layout, item.tab.id);
-      }
-      // A pair focuses whichever of its panes was used last.
-      const pairIds = [item.primary.id, item.secondary.id];
-      const target =
-        layout.recentTabIds.find(id => pairIds.includes(id)) ?? item.primary.id;
-      return layout.activeTabId === target ? layout : activate(layout, target);
+      return layout.activeTabId === tab.id ? layout : activate(layout, tab.id);
     }
     case 'showHome':
       return layout.activeTabId === null && layout.looseNoteId === null
@@ -621,7 +671,39 @@ function reduce(layout: TabLayout, action: TabLayoutAction): TabLayout {
         ? { ...layout, split: null }
         : split(layout);
     case 'unsplit':
+      if (action.tabId && !isInSplit(layout, action.tabId)) {
+        return {
+          ...layout,
+          otherSplits: layout.otherSplits.filter(
+            pair =>
+              pair.primaryTabId !== action.tabId &&
+              pair.secondaryTabId !== action.tabId
+          )
+        };
+      }
       return layout.split ? { ...layout, split: null } : layout;
+    case 'pairTabs': {
+      if (
+        action.sourceTabId === action.targetTabId ||
+        !findTab(layout, action.sourceTabId) ||
+        !findTab(layout, action.targetTabId)
+      )
+        return layout;
+      return pairTabs(
+        layout,
+        action.targetTabId,
+        action.sourceTabId,
+        action.sourceTabId,
+        DEFAULT_SPLIT_RATIO
+      );
+    }
+    case 'reorderTabs':
+      return reorderTabs(
+        layout,
+        action.sourceTabId,
+        action.targetTabId,
+        action.position
+      );
     case 'setSplitRatio':
       return layout.split
         ? {
@@ -664,7 +746,8 @@ export function reduceTabLayout(
 // ---------------------------------------------------------------------------
 
 export const TAB_LAYOUT_STORAGE_KEY = 'notacion.tabs';
-const STORAGE_VERSION = 2;
+const STORAGE_VERSION = 3;
+const SINGLE_SPLIT_STORAGE_VERSION = 2;
 /** Version 1 also stored empty (Home) tabs; they are dropped on restore. */
 const LEGACY_STORAGE_VERSION = 1;
 
@@ -674,6 +757,7 @@ interface StoredTabLayout {
   activeTabId: string | null;
   looseNoteId: string | null;
   split: SplitPair | null;
+  otherSplits: SplitPair[];
   recentTabIds: string[];
 }
 
@@ -684,6 +768,7 @@ export function serializeTabLayout(layout: TabLayout): string {
     activeTabId: layout.activeTabId,
     looseNoteId: layout.activeTabId === null ? layout.looseNoteId : null,
     split: layout.split,
+    otherSplits: [...layout.otherSplits],
     recentTabIds: [...layout.recentTabIds]
   };
   return JSON.stringify(stored);
@@ -723,6 +808,7 @@ export function parseTabLayout(raw: string | null): TabLayout {
   if (
     !isRecord(data) ||
     (data.version !== STORAGE_VERSION &&
+      data.version !== SINGLE_SPLIT_STORAGE_VERSION &&
       data.version !== LEGACY_STORAGE_VERSION) ||
     !Array.isArray(data.tabs)
   ) {
@@ -768,6 +854,7 @@ export function parseTabLayout(raw: string | null): TabLayout {
   ].filter((id, index, all) => all.indexOf(id) === index);
 
   let split: SplitPair | null = null;
+  const otherSplits: SplitPair[] = [];
   let orderedTabs = tabs;
   const storedSplit = data.split;
   if (
@@ -790,11 +877,49 @@ export function parseTabLayout(raw: string | null): TabLayout {
     orderedTabs = moveAfter(tabs, split.secondaryTabId, split.primaryTabId);
   }
 
+  const pairedIds = new Set(
+    split ? [split.primaryTabId, split.secondaryTabId] : []
+  );
+  if (Array.isArray(data.otherSplits)) {
+    for (const candidate of data.otherSplits.slice(0, MAX_RESTORED_TABS / 2)) {
+      if (
+        !isRecord(candidate) ||
+        typeof candidate.primaryTabId !== 'string' ||
+        typeof candidate.secondaryTabId !== 'string' ||
+        candidate.primaryTabId === candidate.secondaryTabId ||
+        !ids.has(candidate.primaryTabId) ||
+        !ids.has(candidate.secondaryTabId) ||
+        pairedIds.has(candidate.primaryTabId) ||
+        pairedIds.has(candidate.secondaryTabId)
+      ) {
+        continue;
+      }
+      const pair: SplitPair = {
+        primaryTabId: candidate.primaryTabId,
+        secondaryTabId: candidate.secondaryTabId,
+        ratio: clampSplitRatio(
+          typeof candidate.ratio === 'number'
+            ? candidate.ratio
+            : DEFAULT_SPLIT_RATIO
+        )
+      };
+      otherSplits.push(pair);
+      pairedIds.add(pair.primaryTabId);
+      pairedIds.add(pair.secondaryTabId);
+      orderedTabs = moveAfter(
+        orderedTabs,
+        pair.secondaryTabId,
+        pair.primaryTabId
+      );
+    }
+  }
+
   return {
     tabs: orderedTabs,
     activeTabId,
     looseNoteId,
     split,
+    otherSplits,
     recentTabIds,
     nextTabNumber: Math.max(0, ...tabs.map(tab => tabNumberOf(tab.id))) + 1,
     lastNavigation: null

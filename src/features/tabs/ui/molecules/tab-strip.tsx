@@ -1,8 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, KeyboardEvent, MouseEvent } from 'react';
 import { Icon } from '@/shared/ui/atoms/icon';
 import { setNoteDragData } from '@/shared/dnd/note-drag';
 import './tab-strip.css';
+
+const TAB_DRAG_MIME = 'application/x-notacion-tab';
+type DropPosition = 'before' | 'after' | 'pair';
 
 export interface TabStripTab {
   tabId: string;
@@ -27,9 +30,12 @@ export type TabStripEntry =
       kind: 'pair';
       primary: TabStripTab;
       secondary: TabStripTab;
-      shortcutHint: string | null;
+      primaryShortcutHint: string | null;
+      secondaryShortcutHint: string | null;
       /** Accessible name of the chip (both titles). */
       label: string;
+      primaryCloseLabel: string;
+      secondaryCloseLabel: string;
     };
 
 export interface TabStripProps {
@@ -38,6 +44,7 @@ export interface TabStripProps {
   /** Prefix of the tab/panel element ids (`<prefix>-tab-<id>`). */
   idPrefix: string;
   closeSplitLabel: string;
+  reorderHint: string;
   /**
    * The strip's empty space drags the window (macOS overlay title bar). Tabs
    * and their controls never do.
@@ -45,7 +52,13 @@ export interface TabStripProps {
   isDragRegion?: boolean;
   onActivate: (tabId: string) => void;
   onClose: (tabId: string) => void;
-  onUnsplit: () => void;
+  onUnsplit: (tabId: string) => void;
+  onPair: (sourceTabId: string, targetTabId: string) => void;
+  onReorder: (
+    sourceTabId: string,
+    targetTabId: string,
+    position: 'before' | 'after'
+  ) => void;
 }
 
 export function tabElementId(idPrefix: string, tabId: string): string {
@@ -70,12 +83,19 @@ export function TabStrip({
   entries,
   idPrefix,
   closeSplitLabel,
+  reorderHint,
   isDragRegion = false,
   onActivate,
   onClose,
-  onUnsplit
+  onUnsplit,
+  onPair,
+  onReorder
 }: TabStripProps) {
   const listRef = useRef<HTMLDivElement>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    tabId: string;
+    position: DropPosition;
+  } | null>(null);
   const allTabs = entries.flatMap(entry =>
     entry.kind === 'tab' ? [entry.tab] : [entry.primary, entry.secondary]
   );
@@ -97,6 +117,27 @@ export function TabStrip({
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     const tabId = event.currentTarget.dataset.tabId;
     if (!tabId) {
+      return;
+    }
+    if (
+      event.altKey &&
+      event.shiftKey &&
+      (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+    ) {
+      const index = entries.findIndex(entry =>
+        entry.kind === 'tab'
+          ? entry.tab.tabId === tabId
+          : entry.primary.tabId === tabId || entry.secondary.tabId === tabId
+      );
+      const adjacent = entries[index + (event.key === 'ArrowLeft' ? -1 : 1)];
+      if (adjacent) {
+        event.preventDefault();
+        onReorder(
+          tabId,
+          adjacent.kind === 'tab' ? adjacent.tab.tabId : adjacent.primary.tabId,
+          event.key === 'ArrowLeft' ? 'before' : 'after'
+        );
+      }
       return;
     }
     if (event.key === 'Delete' || event.key === 'Backspace') {
@@ -133,6 +174,64 @@ export function TabStrip({
     }
   }
 
+  function dropPosition(event: DragEvent<HTMLDivElement>): DropPosition {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const fraction = (event.clientX - rect.left) / rect.width;
+    return fraction < 0.25 ? 'before' : fraction > 0.75 ? 'after' : 'pair';
+  }
+
+  function dropHandlers(tabId: string) {
+    return {
+      onDragOver: (event: DragEvent<HTMLDivElement>) => {
+        if (!Array.from(event.dataTransfer.types).includes(TAB_DRAG_MIME))
+          return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        const position = dropPosition(event);
+        const target =
+          event.target instanceof Element
+            ? event.target.closest<HTMLElement>('[data-tab-id]')?.dataset.tabId
+            : undefined;
+        const nextTabId = position === 'pair' ? (target ?? tabId) : tabId;
+        setDropTarget(current =>
+          current?.tabId === nextTabId && current.position === position
+            ? current
+            : { tabId: nextTabId, position }
+        );
+      },
+      onDragLeave: (event: DragEvent<HTMLDivElement>) => {
+        if (
+          !(event.relatedTarget instanceof Node) ||
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          setDropTarget(null);
+      },
+      onDrop: (event: DragEvent<HTMLDivElement>) => {
+        if (!Array.from(event.dataTransfer.types).includes(TAB_DRAG_MIME))
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        const source = event.dataTransfer.getData(TAB_DRAG_MIME);
+        const position = dropPosition(event);
+        const target =
+          event.target instanceof Element
+            ? event.target.closest<HTMLElement>('[data-tab-id]')?.dataset.tabId
+            : undefined;
+        const targetTabId = position === 'pair' ? (target ?? tabId) : tabId;
+        setDropTarget(null);
+        if (!source) return;
+        if (position === 'pair') onPair(source, targetTabId);
+        else onReorder(source, targetTabId, position);
+      }
+    };
+  }
+
+  function dropClass(tabIds: string[]): string {
+    return dropTarget && tabIds.includes(dropTarget.tabId)
+      ? ` tab-strip__tab--drop-${dropTarget.position}`
+      : '';
+  }
+
   function renderTabButton(
     tab: TabStripTab,
     className: string,
@@ -145,6 +244,7 @@ export function TabStrip({
         id={tabElementId(idPrefix, tab.tabId)}
         data-tab-id={tab.tabId}
         aria-selected={tab.isActive}
+        aria-description={reorderHint}
         aria-controls={
           tab.isShown ? panelElementId(idPrefix, tab.tabId) : undefined
         }
@@ -155,9 +255,11 @@ export function TabStrip({
         onKeyDown={handleKeyDown}
         onAuxClick={event => handleAuxClick(event, tab.tabId)}
         draggable
-        onDragStart={(event: DragEvent<HTMLButtonElement>) =>
-          setNoteDragData(event.dataTransfer, tab.noteId)
-        }
+        onDragStart={(event: DragEvent<HTMLButtonElement>) => {
+          setNoteDragData(event.dataTransfer, tab.noteId);
+          event.dataTransfer.setData(TAB_DRAG_MIME, tab.tabId);
+        }}
+        onDragEnd={() => setDropTarget(null)}
       >
         <span className="tab-strip__title">{tab.title}</span>
         {hint ? <kbd className="tab-strip__kbd">{hint}</kbd> : null}
@@ -173,14 +275,18 @@ export function TabStrip({
         classes.push('tab-strip__tab--active');
       }
       return (
-        <div key={tab.tabId} className={classes.join(' ')} role="presentation">
+        <div
+          key={tab.tabId}
+          className={classes.join(' ') + dropClass([tab.tabId])}
+          role="presentation"
+          {...dropHandlers(tab.tabId)}
+        >
           {renderTabButton(tab, 'tab-strip__button', entry.shortcutHint)}
           <button
             type="button"
             className="tab-strip__close"
             aria-label={entry.closeLabel}
             title={entry.closeLabel}
-            tabIndex={-1}
             onClick={() => onClose(tab.tabId)}
           >
             <Icon name="close" size={12} />
@@ -196,32 +302,53 @@ export function TabStrip({
     return (
       <div
         key={`${entry.primary.tabId}+${entry.secondary.tabId}`}
-        className={classes.join(' ')}
+        className={
+          classes.join(' ') +
+          dropClass([entry.primary.tabId, entry.secondary.tabId])
+        }
         role="group"
         aria-label={entry.label}
+        {...dropHandlers(entry.primary.tabId)}
       >
         {renderTabButton(
           entry.primary,
           entry.primary.isActive
             ? 'tab-strip__button tab-strip__half tab-strip__half--focused'
             : 'tab-strip__button tab-strip__half',
-          null
+          entry.primaryShortcutHint
         )}
+        <button
+          type="button"
+          className="tab-strip__close tab-strip__half-close"
+          aria-label={entry.primaryCloseLabel}
+          title={entry.primaryCloseLabel}
+          onClick={() => onClose(entry.primary.tabId)}
+        >
+          <Icon name="close" size={12} />
+        </button>
         <span className="tab-strip__seam" aria-hidden="true" />
         {renderTabButton(
           entry.secondary,
           entry.secondary.isActive
             ? 'tab-strip__button tab-strip__half tab-strip__half--focused'
             : 'tab-strip__button tab-strip__half',
-          entry.shortcutHint
+          entry.secondaryShortcutHint
         )}
+        <button
+          type="button"
+          className="tab-strip__close tab-strip__half-close"
+          aria-label={entry.secondaryCloseLabel}
+          title={entry.secondaryCloseLabel}
+          onClick={() => onClose(entry.secondary.tabId)}
+        >
+          <Icon name="close" size={12} />
+        </button>
         <button
           type="button"
           className="tab-strip__close"
           aria-label={closeSplitLabel}
           title={closeSplitLabel}
-          tabIndex={-1}
-          onClick={onUnsplit}
+          onClick={() => onUnsplit(entry.primary.tabId)}
         >
           <Icon name="unsplit" size={12} />
         </button>

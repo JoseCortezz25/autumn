@@ -4,6 +4,7 @@ import type { DatabaseRowsDto } from '../api/database.contracts';
 import { databaseMessages } from '../messages';
 import { toAppError } from '@/shared/ipc/app-error';
 import { getSharedErrorMessage } from '@/shared/i18n/messages';
+import { useNotesChanged } from '@/features/notes/hooks/use-notes-changed';
 
 export type DatabaseRowsState =
   | { kind: 'loading' }
@@ -22,6 +23,8 @@ export function useDatabaseRows(databaseId: string): {
 } {
   const [reloadCount, setReloadCount] = useState(0);
   const [state, setState] = useState<DatabaseRowsState>({ kind: 'loading' });
+
+  useNotesChanged(() => setReloadCount(count => count + 1));
 
   useEffect(() => {
     let isActive = true;

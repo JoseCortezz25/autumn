@@ -62,8 +62,9 @@
   width: 18px;
 }
 
-.note-item__menu {
+.note-item .note-item__menu {
   opacity: 0;
+  color: var(--color-text);
 }
 
 .note-item:hover .note-item__menu,
