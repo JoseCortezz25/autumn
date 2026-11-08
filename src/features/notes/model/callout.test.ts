@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calloutBodyText,
   parseCalloutMarker,
+  resolveCalloutIconName,
   replaceCalloutMarkerLine,
   serializeCalloutMarker
 } from './callout';
@@ -18,14 +19,14 @@ describe('parseCalloutMarker', () => {
     });
   });
 
-  it('defaults unknown or missing values slot by slot', () => {
+  it('defaults the color slot and keeps an icon token it does not know', () => {
     expect(parseCalloutMarker('> [!callout orange star]')).toEqual({
       color: 'gray',
       icon: 'star'
     });
     expect(parseCalloutMarker('> [!callout blue rocket]')).toEqual({
       color: 'blue',
-      icon: 'info'
+      icon: 'rocket'
     });
     expect(parseCalloutMarker('> [!callout]')).toEqual({
       color: 'gray',
@@ -33,6 +34,35 @@ describe('parseCalloutMarker', () => {
     });
     expect(parseCalloutMarker('> [!callout green]')).toEqual({
       color: 'green',
+      icon: 'info'
+    });
+  });
+
+  it('accepts any icon name of the emoji catalog', () => {
+    expect(parseCalloutMarker('> [!callout blue light-bulb]')).toEqual({
+      color: 'blue',
+      icon: 'light-bulb'
+    });
+    expect(parseCalloutMarker('> [!callout pink party-popper]')).toEqual({
+      color: 'pink',
+      icon: 'party-popper'
+    });
+  });
+
+  it('accepts a literal emoji as the icon', () => {
+    expect(parseCalloutMarker('> [!callout blue 💡]')).toEqual({
+      color: 'blue',
+      icon: '💡'
+    });
+  });
+
+  it('falls back to the default icon when the token is not usable', () => {
+    expect(parseCalloutMarker('> [!callout blue x_y]')).toEqual({
+      color: 'blue',
+      icon: 'info'
+    });
+    expect(parseCalloutMarker('> [!callout blue -dash]')).toEqual({
+      color: 'blue',
       icon: 'info'
     });
   });
@@ -57,6 +87,13 @@ describe('serializeCalloutMarker', () => {
   it('writes the canonical marker', () => {
     expect(serializeCalloutMarker({ color: 'purple', icon: 'warning' })).toBe(
       '[!callout purple warning]'
+    );
+  });
+
+  it('round-trips an emoji catalog name', () => {
+    const marker = { color: 'blue', icon: 'light-bulb' } as const;
+    expect(parseCalloutMarker(`> ${serializeCalloutMarker(marker)}`)).toEqual(
+      marker
     );
   });
 });
@@ -99,5 +136,19 @@ describe('calloutBodyText', () => {
 
   it('returns an empty body for a marker alone', () => {
     expect(calloutBodyText('> [!callout gray info]')).toBe('');
+  });
+});
+
+describe('resolveCalloutIconName', () => {
+  it('maps each legacy token to the emoji that draws its concept', () => {
+    expect(resolveCalloutIconName('lightbulb')).toBe('light-bulb');
+    expect(resolveCalloutIconName('info')).toBe('information');
+    expect(resolveCalloutIconName('check')).toBe('check-mark');
+    expect(resolveCalloutIconName('pin')).toBe('pushpin');
+  });
+
+  it('passes a catalog name or a literal emoji through', () => {
+    expect(resolveCalloutIconName('party-popper')).toBe('party-popper');
+    expect(resolveCalloutIconName('💡')).toBe('💡');
   });
 });

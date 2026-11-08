@@ -12,9 +12,29 @@
   color: var(--color-text-muted);
 }
 
+/*
+ * The icon is the control: no box, no border, no background. Only the glyph is
+ * visible, inheriting the color of the callout, with a focus ring for keyboard
+ * users and nothing else.
+ */
 .callout-header__icon {
   display: inline-flex;
   flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  line-height: 0;
+  cursor: pointer;
+}
+
+.callout-header__icon:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
 }
 
 .callout-header__control {

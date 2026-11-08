@@ -1,16 +1,20 @@
-import { Icon } from '@/shared/ui/atoms/icon';
+import { useRef, useState } from 'react';
 import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
-import { CALLOUT_COLOR_ORDER, CALLOUT_ICON_ORDER } from '../../model/callout';
+import { CalloutIconGlyph } from '../atoms/callout-icon-glyph';
+import { EmojiPicker } from './emoji-picker';
+import type { EmojiPickerLabels } from './emoji-picker';
+import { CALLOUT_COLOR_ORDER } from '../../model/callout';
 import type { CalloutMarker } from '../../model/callout';
 import './callout-header.css';
 
 export interface CalloutHeaderLabels {
   styleLabel: string;
   colorGroup: string;
-  iconGroup: string;
+  /** Accessible name of the icon box that opens the picker. */
+  iconLabel: string;
   colors: Record<CalloutMarker['color'], string>;
-  icons: Record<CalloutMarker['icon'], string>;
+  picker: EmojiPickerLabels;
 }
 
 export interface CalloutHeaderProps {
@@ -21,16 +25,19 @@ export interface CalloutHeaderProps {
 }
 
 /**
- * Header of a callout in live preview: the icon on the left, and a quiet
- * style control on the right that opens the color and icon menu. The editor
- * places it over the first body line.
+ * Header of a callout in live preview: the icon on the left, which opens the
+ * emoji picker, and a quiet control on the right that opens the color menu.
+ * The editor places it over the first body line.
  */
 export function CalloutHeader({
   marker,
   labels,
   onChange
 }: CalloutHeaderProps) {
-  const entries: MenuEntry[] = [
+  const [isPickerOpen, setPickerOpen] = useState(false);
+  const iconTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const colorEntries: MenuEntry[] = [
     { kind: 'heading', id: 'color-heading', label: labels.colorGroup },
     ...CALLOUT_COLOR_ORDER.map((color): MenuEntry => ({
       kind: 'item',
@@ -39,28 +46,58 @@ export function CalloutHeader({
       swatch: `var(--color-highlight-${color}-text)`,
       isChecked: marker.color === color,
       onSelect: () => onChange({ ...marker, color })
-    })),
-    { kind: 'separator', id: 'icon-separator' },
-    { kind: 'heading', id: 'icon-heading', label: labels.iconGroup },
-    ...CALLOUT_ICON_ORDER.map((icon): MenuEntry => ({
-      kind: 'item',
-      id: `icon-${icon}`,
-      label: labels.icons[icon],
-      isChecked: marker.icon === icon,
-      onSelect: () => onChange({ ...marker, icon })
     }))
+  ];
+
+  const pickerEntries: MenuEntry[] = [
+    {
+      kind: 'custom',
+      id: 'icon-picker',
+      render: close => (
+        <EmojiPicker
+          selectedIcon={marker.icon}
+          labels={labels.picker}
+          onSelect={icon => {
+            onChange({ ...marker, icon });
+            close();
+          }}
+        />
+      )
+    }
   ];
 
   return (
     <div className="callout-header">
-      <span className="callout-header__icon">
-        <Icon name={marker.icon} size={18} />
-      </span>
+      <button
+        ref={iconTriggerRef}
+        type="button"
+        className="callout-header__icon"
+        title={labels.iconLabel}
+        aria-label={labels.iconLabel}
+        aria-haspopup="dialog"
+        aria-expanded={isPickerOpen}
+        onClick={event => {
+          event.stopPropagation();
+          setPickerOpen(isOpen => !isOpen);
+        }}
+      >
+        <CalloutIconGlyph icon={marker.icon} size={18} />
+      </button>
+      <MenuPopover
+        triggerLabel={labels.iconLabel}
+        entries={pickerEntries}
+        role="dialog"
+        panelClassName="emoji-picker__panel"
+        showTrigger={false}
+        anchorRef={iconTriggerRef}
+        isOpen={isPickerOpen}
+        onOpenChange={setPickerOpen}
+      />
       <MenuPopover
         triggerLabel={labels.styleLabel}
         triggerIcon="pencil"
         triggerClassName="callout-header__control"
-        entries={entries}
+        entries={colorEntries}
       />
     </div>
   );
