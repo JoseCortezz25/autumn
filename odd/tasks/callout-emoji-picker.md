@@ -12,6 +12,10 @@ Branch: `feat/callout-emoji-picker`
 - **S4** — Every callout already stored keeps working: the six legacy tokens (`lightbulb`, `warning`, `info`, `check`, `star`, `pin`) stay valid and render the emoji of the same concept, so old notes neither break nor look different from new ones.
 - **S5** — Everything stays offline and inside the production CSP: no CDN, no `data:` images, no remote fetch.
 
+## Commits
+
+- `c33516a` — the whole feature in one slice (1103 authored lines). It could not be split into compiling smaller commits: the model, the catalog artifact, the artwork loader, the glyph atom and the picker header are mutually dependent, so any cut leaves the branch failing `tsc`. The high-risk part is the marker contract in `model/callout.ts`; review it first.
+
 ## Tasks
 
 - **T1** — Model: open the marker's icon slot while keeping the legacy six valid. `src/features/notes/model/callout.ts` + tests.
