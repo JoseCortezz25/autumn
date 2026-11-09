@@ -411,6 +411,7 @@
  */
 .markdown-editor .cm-mode-live .cm-lp-callout {
   --callout-tint: var(--color-highlight-gray-bg);
+  --callout-pad: 9px;
   padding-left: 1em;
   padding-right: 1em;
   background: color-mix(in srgb, var(--callout-tint) 55%, transparent);
@@ -420,13 +421,13 @@
 }
 
 .markdown-editor .cm-mode-live .cm-lp-callout--first {
-  padding-top: 0.5em;
+  padding-top: var(--callout-pad);
   border-top-left-radius: 10px;
   border-top-right-radius: 10px;
 }
 
 .markdown-editor .cm-mode-live .cm-lp-callout--last {
-  padding-bottom: 0.5em;
+  padding-bottom: var(--callout-pad);
   border-bottom-left-radius: 10px;
   border-bottom-right-radius: 10px;
 }
@@ -439,13 +440,13 @@
 }
 
 /*
- * Marker row: no line box, so it adds only its 8px top padding (the box's top
+ * Marker row: no line box, so it adds only its top padding (the box's top
  * padding, sized in px because the row's font-size is 0).
  */
 .markdown-editor .cm-mode-live .cm-lp-callout--header {
   position: relative;
   height: 0;
-  padding-top: 8px;
+  padding-top: var(--callout-pad);
   padding-left: 15.5px;
   padding-right: 15.5px;
   padding-bottom: 0;
@@ -454,15 +455,18 @@
 }
 
 /*
- * Header over the first body line (top 8px, one line tall). It ignores
- * pointer events so the body text stays editable; only the style control
- * takes them.
+ * Header over the first body line (one line tall, offset by the box's top
+ * padding). It is a flex row so the header fills that line exactly and the
+ * icon centres on it; it ignores pointer events so the body text stays
+ * editable, and only its controls take them.
  */
 .markdown-editor .cm-mode-live .cm-lp-callout-header {
   position: absolute;
-  top: 8px;
+  top: var(--callout-pad);
   left: 15.5px;
   right: 15.5px;
+  display: flex;
+  align-items: center;
   height: 1.7em;
   font-size: 15.5px;
   line-height: 1.7;
@@ -495,8 +499,8 @@
  */
 .markdown-editor .cm-mode-live .cm-lp-callout--solo {
   height: auto;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  padding-top: var(--callout-pad);
+  padding-bottom: var(--callout-pad);
   font-size: 0;
   line-height: 0;
 }
