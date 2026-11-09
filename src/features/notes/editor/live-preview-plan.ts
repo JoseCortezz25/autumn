@@ -65,6 +65,7 @@ export const LIVE_PREVIEW_CLASSES = {
   calloutBody: 'cm-lp-callout--body',
   calloutHeader: 'cm-lp-callout--header',
   calloutSolo: 'cm-lp-callout--solo',
+  calloutBlank: 'cm-lp-callout--blank',
   wikilink: 'cm-wikilink'
 } as const;
 
@@ -711,19 +712,40 @@ export function planLivePreview(
       return false;
     }
     const last = doc.lineAt(node.to);
-    const hasHeader = !isLineRevealed(first.from, first.to);
-    const isSolo = last.number === first.number;
+    /*
+     * The marker line is never shown as source: the header always stands in
+     * for it, so a click on the callout can never swap the block for raw
+     * syntax and make it jump in height.
+     */
+    const hasHeader = true;
+    let hasBodyText = false;
+    for (let number = first.number + 1; number <= last.number; number += 1) {
+      if (doc.line(number).text.replace(/^[ \t]*>[ \t]?/, '').trim() !== '') {
+        hasBodyText = true;
+        break;
+      }
+    }
+    /* A callout with no body text is one row, whether or not blank quoted
+     * lines are left inside it. */
+    const isSolo = !hasBodyText;
     calloutMarkerLines.add(first.from);
     for (let number = first.number; number <= last.number; number += 1) {
       const line = doc.line(number);
       calloutLines.add(line.from);
       const isMarker = number === first.number;
+      const isBlankBody =
+        !isMarker && line.text.replace(/^[ \t]*>[ \t]?/, '').trim() === '';
+      const isLastLine = number === last.number || isSolo;
       const className = [
         LIVE_PREVIEW_CLASSES.callout,
         `${LIVE_PREVIEW_CLASSES.callout}--${marker.color}`,
         number === first.number ? LIVE_PREVIEW_CLASSES.calloutFirst : '',
-        isMarker ? '' : LIVE_PREVIEW_CLASSES.calloutBody,
-        number === last.number ? LIVE_PREVIEW_CLASSES.calloutLast : '',
+        isBlankBody
+          ? LIVE_PREVIEW_CLASSES.calloutBlank
+          : isMarker
+            ? ''
+            : LIVE_PREVIEW_CLASSES.calloutBody,
+        isLastLine ? LIVE_PREVIEW_CLASSES.calloutLast : '',
         isMarker && hasHeader ? LIVE_PREVIEW_CLASSES.calloutHeader : '',
         isMarker && hasHeader && isSolo ? LIVE_PREVIEW_CLASSES.calloutSolo : ''
       ]

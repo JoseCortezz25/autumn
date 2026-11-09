@@ -469,7 +469,8 @@
   pointer-events: none;
 }
 
-.markdown-editor .cm-mode-live .cm-lp-callout-header .callout-header__control {
+.markdown-editor .cm-mode-live .cm-lp-callout-header .callout-header__control,
+.markdown-editor .cm-mode-live .cm-lp-callout-header .callout-header__icon {
   pointer-events: auto;
 }
 
@@ -486,18 +487,36 @@
 
 /*
  * A callout with no body: the header stays in flow on its only line.
+ *
+ * The row keeps `font-size: 0` so the raw marker stays hidden, exactly as on a
+ * callout with a body. Its paddings are px for that reason, and the header is
+ * given the height of a body line, so an emptied callout measures the same as
+ * one that never had text — and the same as before the text was deleted.
  */
 .markdown-editor .cm-mode-live .cm-lp-callout--solo {
   height: auto;
-  padding-top: 0.5em;
-  padding-bottom: 0.5em;
-  font-size: 15.5px;
-  line-height: 1.7;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  font-size: 0;
+  line-height: 0;
+}
+
+/*
+ * Blank quoted lines left behind after deleting the body text: they collapse so
+ * an emptied callout keeps the height of a callout that never had a body.
+ */
+.markdown-editor .cm-mode-live .cm-lp-callout--blank {
+  height: 0;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+  overflow: hidden;
 }
 
 .markdown-editor .cm-mode-live .cm-lp-callout--solo .cm-lp-callout-header {
   position: static;
   height: auto;
+  min-height: 1.7em;
   pointer-events: auto;
 }
 
@@ -888,6 +907,12 @@
   border-radius: var(--radius-md);
   box-shadow: 0 0 0 1px var(--color-border);
   vertical-align: bottom;
+  cursor: zoom-in;
+}
+
+.markdown-editor .cm-editor .cm-lp-image img:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
 }
 
 .markdown-editor .cm-editor .cm-lp-image--block {
@@ -968,6 +993,30 @@
   max-width: 100%;
   vertical-align: top;
   cursor: default;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-options {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  right: 8px;
+  min-width: 28px;
+  min-height: 28px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-frame:hover .cm-lp-image-options,
+.markdown-editor .cm-editor .cm-lp-image-options:focus-visible {
+  opacity: 1;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-frame--selected .cm-lp-image-options {
+  visibility: hidden;
 }
 
 .markdown-editor .cm-editor .cm-lp-image-resize {
@@ -1081,6 +1130,8 @@
   left: 8px;
   display: flex;
   gap: 2px;
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
   padding: 3px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
