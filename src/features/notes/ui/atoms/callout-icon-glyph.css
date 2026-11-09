@@ -1,0 +1,16 @@
+/*
+ * Glyph box of a callout icon. It draws the icon and nothing else: no border,
+ * no background, no padding. The header owns the color.
+ */
+
+.callout-icon-glyph__pending {
+  display: inline-block;
+  /* The artwork chunk is local: the box stays empty for a few milliseconds. */
+}
+
+.callout-icon-glyph__char {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}

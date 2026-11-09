@@ -77,6 +77,16 @@ export const noteMessages = {
     tocTitle: 'Contents',
     tocEmpty: 'Add headings to this note to list them here.',
     imageResize: 'Drag to resize (double-click to reset)',
+    imageOpen: (alt: string) => (alt ? `Open image: ${alt}` : 'Open image'),
+    imageOptions: 'Image size options',
+    imageViewer: {
+      title: 'Image preview',
+      viewport: 'Image preview, scroll to inspect the image',
+      zoomIn: 'Zoom in',
+      zoomOut: 'Zoom out',
+      resetZoom: 'Reset zoom',
+      zoomLevel: (percent: number) => `${percent}%`
+    },
     imageWidth: (width: number) => `${width} px`,
     imageSize: {
       toolbar: 'Image size',
@@ -174,10 +184,11 @@ export const noteMessages = {
   callout: {
     /** Body text of a new callout, selected so typing replaces it. */
     placeholder: 'Empty callout',
-    /** Icon button at the top-right of a callout. */
+    /** Pencil button at the top-right of a callout: opens the color menu. */
     styleLabel: 'Callout style',
     colorGroup: 'Color',
-    iconGroup: 'Icon',
+    /** Icon box at the top-left of a callout: opens the emoji picker. */
+    iconLabel: 'Callout icon',
     colors: {
       gray: 'Gray',
       blue: 'Blue',
@@ -186,13 +197,22 @@ export const noteMessages = {
       pink: 'Pink',
       purple: 'Purple'
     },
-    icons: {
-      lightbulb: 'Lightbulb',
-      warning: 'Warning',
-      info: 'Info',
-      check: 'Check',
-      star: 'Star',
-      pin: 'Pin'
+    picker: {
+      searchLabel: 'Search emoji',
+      searchPlaceholder: 'Search emoji',
+      noResults: 'No emoji match your search.',
+      recentsHeading: 'Recently used',
+      categoryNames: {
+        activities: 'Activities',
+        'animals-nature': 'Animals & Nature',
+        flags: 'Flags',
+        'food-drink': 'Food & Drink',
+        objects: 'Objects',
+        'people-body': 'People & Body',
+        'smileys-emotion': 'Smileys & Emotion',
+        symbols: 'Symbols',
+        'travel-places': 'Travel & Places'
+      }
     }
   },
   links: {

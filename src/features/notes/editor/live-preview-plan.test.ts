@@ -757,15 +757,25 @@ describe('planLivePreview: callouts', () => {
     ]);
   });
 
-  it('keeps the marker line as source when the caret is on it', () => {
+  it('keeps the header on the marker line even with the caret there', () => {
     const { items } = plan(doc, [{ from: 3, to: 3 }]);
-    expect(items.some(item => item.kind === 'callout-header')).toBe(false);
+    expect(items.filter(item => item.kind === 'callout-header')).toHaveLength(1);
     expect(
       items.filter(item => item.kind === 'line').map(item => item.className)
     ).toEqual([
-      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--first',
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--first cm-lp-callout--header',
       'cm-lp-callout cm-lp-callout--blue cm-lp-callout--body',
       'cm-lp-callout cm-lp-callout--blue cm-lp-callout--body cm-lp-callout--last'
+    ]);
+  });
+
+  it('collapses to one row when the body text is deleted', () => {
+    const { items } = plan('> [!callout blue pin]\n> ');
+    expect(
+      items.filter(item => item.kind === 'line').map(item => item.className)
+    ).toEqual([
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--first cm-lp-callout--last cm-lp-callout--header cm-lp-callout--solo',
+      'cm-lp-callout cm-lp-callout--blue cm-lp-callout--blank cm-lp-callout--last'
     ]);
   });
 

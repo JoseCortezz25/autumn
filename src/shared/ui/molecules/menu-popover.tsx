@@ -29,6 +29,14 @@ export interface MenuPopoverProps {
   entries: ReadonlyArray<MenuEntry>;
   /** Extra class for the trigger (e.g. reveal-on-hover styling by the parent). */
   triggerClassName?: string;
+  /** Extra class for the popover panel (e.g. a wider panel for rich content). */
+  panelClassName?: string;
+  /**
+   * `menu` (default) is an action menu with roving focus. `dialog` hosts
+   * arbitrary content such as a picker: it keeps the dismiss behaviour and
+   * focus return, but drops the menu roles and the arrow-key roving.
+   */
+  role?: 'menu' | 'dialog';
   /** Renders the icon trigger button. Set to false when the parent opens the menu. */
   showTrigger?: boolean;
   /** Element the menu is positioned under and focus returns to. Defaults to the trigger. */
@@ -51,6 +59,8 @@ export function MenuPopover({
   triggerIcon = 'more',
   entries,
   triggerClassName,
+  panelClassName,
+  role = 'menu',
   showTrigger = true,
   anchorRef,
   isOpen: controlledIsOpen,
@@ -94,10 +104,16 @@ export function MenuPopover({
         ? Math.max(VIEWPORT_GUTTER, trigger.top - menu.height - 4)
         : below;
     setPosition({ top, left });
-    menuRef.current
-      .querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')
-      ?.focus();
-  }, [isOpen]);
+    const firstFocusable =
+      role === 'dialog'
+        ? menuRef.current.querySelector<HTMLElement>(
+            'input, textarea, select, button:not(:disabled)'
+          )
+        : menuRef.current.querySelector<HTMLButtonElement>(
+            '[role^="menuitem"]:not(:disabled)'
+          );
+    firstFocusable?.focus();
+  }, [isOpen, role]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -139,6 +155,17 @@ export function MenuPopover({
       closeMenu(false);
       return;
     }
+    if (role === 'dialog') {
+      return;
+    }
+    // A picker inside the panel owns these keys while its field has focus.
+    const target = event.target;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement
+    ) {
+      return;
+    }
     const step =
       event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (step === 0 && event.key !== 'Home' && event.key !== 'End') {
@@ -167,9 +194,9 @@ export function MenuPopover({
     <div
       ref={menuRef}
       id={menuId}
-      role="menu"
+      role={role === 'dialog' ? 'dialog' : 'menu'}
       aria-label={triggerLabel}
-      className="ui-menu"
+      className={panelClassName ? `ui-menu ${panelClassName}` : 'ui-menu'}
       style={{
         top: position?.top ?? 0,
         left: position?.left ?? 0,
@@ -249,7 +276,7 @@ export function MenuPopover({
           label={triggerLabel}
           size="sm"
           className={triggerClassName}
-          aria-haspopup="menu"
+          aria-haspopup={role === 'dialog' ? 'dialog' : 'menu'}
           aria-expanded={isOpen}
           aria-controls={isOpen ? menuId : undefined}
           onClick={event => {

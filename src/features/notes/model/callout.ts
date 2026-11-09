@@ -29,14 +29,39 @@ export const CALLOUT_ICONS = {
   pin: 'pin'
 } as const;
 
-export type CalloutIcon = (typeof CALLOUT_ICONS)[keyof typeof CALLOUT_ICONS];
+/** The six line icons a callout used before the emoji picker existed. */
+export type CalloutLegacyIcon =
+  (typeof CALLOUT_ICONS)[keyof typeof CALLOUT_ICONS];
+
+/**
+ * The emoji each legacy token now draws. A marker written before the picker
+ * existed names a concept, not a drawing, so it keeps its meaning and picks up
+ * the artwork the rest of the callouts use.
+ */
+export const CALLOUT_LEGACY_ICON_ALIASES: Readonly<
+  Record<CalloutLegacyIcon, string>
+> = {
+  lightbulb: 'light-bulb',
+  warning: 'warning',
+  info: 'information',
+  check: 'check-mark',
+  star: 'star',
+  pin: 'pushpin'
+};
+
+/**
+ * A callout icon: one of the legacy line icons, a name from the emoji catalog
+ * (`light-bulb`), or a literal emoji character typed by hand. The model stores
+ * the token as written; rendering decides how to draw it.
+ */
+export type CalloutIcon = string;
 
 /** Menu order. */
 export const CALLOUT_COLOR_ORDER: ReadonlyArray<CalloutColor> =
   Object.values(CALLOUT_COLORS);
 
-/** Menu order. */
-export const CALLOUT_ICON_ORDER: ReadonlyArray<CalloutIcon> =
+/** Menu order of the legacy line icons. */
+export const CALLOUT_ICON_ORDER: ReadonlyArray<CalloutLegacyIcon> =
   Object.values(CALLOUT_ICONS);
 
 export const DEFAULT_CALLOUT_COLOR: CalloutColor = CALLOUT_COLORS.gray;
@@ -59,13 +84,48 @@ function isCalloutColor(value: string): value is CalloutColor {
   return (CALLOUT_COLOR_ORDER as ReadonlyArray<string>).includes(value);
 }
 
-function isCalloutIcon(value: string): value is CalloutIcon {
+/** Whether the token is one of the six line icons a callout used before. */
+export function isLegacyCalloutIcon(
+  value: CalloutIcon
+): value is CalloutLegacyIcon {
   return (CALLOUT_ICON_ORDER as ReadonlyArray<string>).includes(value);
 }
 
 /**
+ * The catalog name a marker token draws as: a legacy token resolves to its
+ * emoji, anything else passes through.
+ */
+export function resolveCalloutIconName(icon: CalloutIcon): string {
+  return isLegacyCalloutIcon(icon) ? CALLOUT_LEGACY_ICON_ALIASES[icon] : icon;
+}
+
+/** Catalog names are kebab-case; a literal emoji is any non-printable-ASCII token. */
+const ICON_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+const NON_ASCII = /[^\u0020-\u007e]/;
+
+/** Whether the token is a literal emoji typed into the source. */
+export function isLiteralEmojiToken(value: string): boolean {
+  return NON_ASCII.test(value);
+}
+
+/**
+ * Keeps the icon token as written when it is either a catalog name or a
+ * literal emoji, so a hand-edited marker never leaves the header without an
+ * icon.
+ */
+function normalizeIconToken(value: string): CalloutIcon {
+  if (value === '') {
+    return DEFAULT_CALLOUT_ICON;
+  }
+  return ICON_NAME_PATTERN.test(value) || NON_ASCII.test(value)
+    ? value
+    : DEFAULT_CALLOUT_ICON;
+}
+
+/**
  * The marker a line holds, or `null` when the line is not a callout marker.
- * Unknown values fall back to the defaults slot by slot.
+ * An unknown color falls back to the default; an icon keeps the token it was
+ * written with.
  */
 export function parseCalloutMarker(line: string): CalloutMarker | null {
   const match = MARKER_PATTERN.exec(line);
@@ -80,7 +140,7 @@ export function parseCalloutMarker(line: string): CalloutMarker | null {
   const [color = '', icon = ''] = values;
   return {
     color: isCalloutColor(color) ? color : DEFAULT_CALLOUT_COLOR,
-    icon: isCalloutIcon(icon) ? icon : DEFAULT_CALLOUT_ICON
+    icon: normalizeIconToken(icon)
   };
 }
 

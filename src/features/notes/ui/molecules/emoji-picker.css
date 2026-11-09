@@ -1,0 +1,134 @@
+/*
+ * Callout emoji picker. The molecule lives inside the popover panel the
+ * callout header opens, so it carries no positioning of its own.
+ *
+ * Only the search field is a real control and looks like one; the tabs and the
+ * grid are flat until hover or selection, so nothing reads as a boxed widget.
+ */
+.emoji-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+}
+
+.emoji-picker__search {
+  width: 100%;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--color-text);
+  background: var(--color-sidebar-input);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.emoji-picker__search:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.emoji-picker__tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.emoji-picker__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.emoji-picker__tab {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.emoji-picker__tab:hover {
+  background: var(--color-hover);
+}
+
+.emoji-picker__tab--active {
+  color: var(--color-text);
+  background: var(--color-selected);
+}
+
+.emoji-picker__tab:focus-visible,
+.emoji-picker__cell:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.emoji-picker__scroll {
+  max-height: 210px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for the focus ring of the first and last row. */
+  margin: 0 -2px;
+  padding: 2px;
+}
+
+.emoji-picker__section + .emoji-picker__grid {
+  margin-top: 4px;
+}
+
+.emoji-picker__heading {
+  margin: 0 0 2px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-subtle);
+}
+
+.emoji-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(26px, 1fr));
+  gap: 1px;
+}
+
+.emoji-picker__cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 0;
+  color: var(--color-text-muted);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  /* Defer offscreen cells: a category can hold hundreds of them. */
+  content-visibility: auto;
+  contain-intrinsic-size: 26px;
+}
+
+.emoji-picker__cell:hover {
+  background: var(--color-hover);
+}
+
+.emoji-picker__cell[aria-pressed='true'] {
+  background: var(--color-selected);
+}
+
+.emoji-picker__empty {
+  margin: 12px 0;
+  font-size: 12px;
+  text-align: center;
+  color: var(--color-text-subtle);
+}
+
+/* Wider panel: the shared menu width is sized for short action labels. */
+.ui-menu.emoji-picker__panel {
+  width: 284px;
+  max-width: 284px;
+  padding: 0;
+}
