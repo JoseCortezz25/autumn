@@ -7,6 +7,8 @@ export interface MountCalloutHeaderOptions {
   marker: CalloutMarker;
   labels: CalloutHeaderLabels;
   onChange: (marker: CalloutMarker) => void;
+  /** Called when the header background is clicked; moves the caret to the body. */
+  onActivate?: () => void;
 }
 
 /**
@@ -23,6 +25,7 @@ export function mountCalloutHeader(
       marker={options.marker}
       labels={options.labels}
       onChange={options.onChange}
+      onActivate={options.onActivate}
     />
   );
   return () => {

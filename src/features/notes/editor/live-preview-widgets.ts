@@ -1,4 +1,5 @@
 import { isolateHistory } from '@codemirror/commands';
+import type { EditorState } from '@codemirror/state';
 import { EditorView, WidgetType } from '@codemirror/view';
 import {
   IMAGE_SIZE_CHOICES,
@@ -46,6 +47,10 @@ export interface LivePreviewRuntime {
   ) => () => void;
   /** Maps an image `src` to a loadable URL, or `null` to block it. */
   resolveImageSource: (src: string) => string | null;
+  /** Opens only an image URL already approved by resolveImageSource. */
+  onOpenImage: (src: string, alt: string) => void;
+  imageOpenLabel: (alt: string) => string;
+  imageOptionsLabel: string;
   blockedImageLabel: (alt: string) => string;
   brokenImageLabel: (alt: string) => string;
   taskCheckboxLabel: string;
@@ -216,6 +221,9 @@ export class ImageWidget extends WidgetType {
     }
     const image = document.createElement('img');
     image.alt = this.alt;
+    image.setAttribute('role', 'button');
+    image.setAttribute('aria-label', this.runtime.imageOpenLabel(this.alt));
+    image.tabIndex = 0;
     image.decoding = 'async';
     image.draggable = false;
     const known = naturalSizes.get(resolved);
@@ -240,6 +248,27 @@ export class ImageWidget extends WidgetType {
       );
     });
     image.src = resolved;
+    const openImage = () => {
+      selectionCleanups.get(wrapper)?.();
+      selectionCleanups.delete(wrapper);
+      image.closest(`.${FRAME_CLASS}`)?.classList.remove(SELECTED_CLASS);
+      this.runtime.onOpenImage(resolved, this.alt);
+    };
+    image.addEventListener('mousedown', event => {
+      if (event.button === 0) event.preventDefault();
+    });
+    image.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      openImage();
+    });
+    image.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        event.stopPropagation();
+        openImage();
+      }
+    });
     if (this.layout === IMAGE_LAYOUTS.inline) {
       wrapper.append(image);
       return wrapper;
@@ -260,9 +289,8 @@ export class ImageWidget extends WidgetType {
    * Notion-style controls, all writing only the `|N` part of the source:
    * - side bars (and the corner dot) drag the width, one transaction on
    *   release; a double-click on any of them goes back to the natural width;
-   * - a click on the image selects it (the caret stays where it was, so the
-   *   source is not revealed) and shows the size presets toolbar; Escape or a
-   *   click elsewhere hides it; a double-click reveals the source line.
+   * - an image options button selects it and shows the size presets toolbar;
+   *   Escape or a click elsewhere hides it.
    */
   private attachControls(
     view: EditorView,
@@ -293,7 +321,13 @@ export class ImageWidget extends WidgetType {
       return button;
     });
     toolbar.append(...choiceButtons);
-    frame.append(...handles, badge, toolbar);
+    const options = document.createElement('button');
+    options.type = 'button';
+    options.className = 'cm-lp-image-options';
+    options.textContent = '⋯';
+    options.title = this.runtime.imageOptionsLabel;
+    options.setAttribute('aria-label', this.runtime.imageOptionsLabel);
+    frame.append(...handles, badge, toolbar, options);
 
     const initialWidth = image.style.width;
     const wasSized = wrapper.classList.contains(SIZED_CLASS);
@@ -459,23 +493,14 @@ export class ImageWidget extends WidgetType {
       });
     }
 
-    image.addEventListener('mousedown', event => {
-      if (event.button !== 0) {
-        return;
-      }
-      // Select without moving the caret (the source stays hidden).
+    options.addEventListener('mousedown', event => {
       event.preventDefault();
-      select();
     });
-    image.addEventListener('dblclick', event => {
+    options.addEventListener('click', event => {
       event.preventDefault();
-      deselect();
-      const line = view.state.doc.lineAt(view.posAtDOM(wrapper));
-      view.dispatch({
-        selection: { anchor: line.to },
-        userEvent: 'select.pointer'
-      });
-      view.focus();
+      event.stopPropagation();
+      select();
+      if (event.detail === 0) choiceButtons[0]?.focus();
     });
 
     toolbar.addEventListener('mousedown', event => event.preventDefault());
@@ -520,7 +545,7 @@ export class ImageWidget extends WidgetType {
   ignoreEvent(event: Event): boolean {
     return (
       event.target instanceof Element &&
-      event.target.closest(`.${FRAME_CLASS}`) !== null
+      event.target.closest('.cm-lp-image') !== null
     );
   }
 
@@ -1060,6 +1085,8 @@ function jumpToHeading(view: EditorView, index: number) {
 export interface CalloutHeaderHostOptions {
   marker: CalloutMarker;
   onChange: (marker: CalloutMarker) => void;
+  /** Called when the header background is clicked; moves the caret to the body. */
+  onActivate?: () => void;
 }
 
 /** Unmount functions of the callout headers currently mounted in the editor. */
@@ -1069,6 +1096,40 @@ const calloutUnmounts = new WeakMap<HTMLElement, () => void>();
  * Writes a new marker back. Only the marker line changes; the body lines
  * are never part of the change.
  */
+/** The quote prefix a body line of a callout starts with. */
+const CALLOUT_BODY_PREFIX = /^[ \t]*>[ \t]?/;
+
+export interface CalloutBodyTarget {
+  changes?: { from: number; insert: string };
+  selection: { anchor: number };
+}
+
+/**
+ * Where a click on a callout header puts the caret: the first body line, or a
+ * new quoted line when the callout has none because its text was deleted.
+ *
+ * The marker line itself is never a target once the header stands in for it:
+ * the header replaces the source, so a caret there would edit text nobody sees.
+ */
+export function calloutBodyTarget(
+  state: EditorState,
+  markerPos: number
+): CalloutBodyTarget {
+  const line = state.doc.lineAt(markerPos);
+  if (line.to < state.doc.length) {
+    const next = state.doc.lineAt(line.to + 1);
+    const prefix = CALLOUT_BODY_PREFIX.exec(next.text);
+    if (prefix !== null) {
+      return { selection: { anchor: next.from + prefix[0].length } };
+    }
+  }
+  const insert = '\n> ';
+  return {
+    changes: { from: line.to, insert },
+    selection: { anchor: line.to + insert.length }
+  };
+}
+
 function commitCalloutMarker(
   view: EditorView,
   host: HTMLElement,
@@ -1092,8 +1153,7 @@ function commitCalloutMarker(
  * The marker line of a callout in live preview: a React header (icon and
  * style menu) mounted in place of the `[!callout …]` text. Clicks belong to
  * the header, so the editor never reveals the source from it.
- */
-export class CalloutHeaderWidget extends WidgetType {
+ */export class CalloutHeaderWidget extends WidgetType {
   constructor(
     private readonly marker: CalloutMarker,
     private readonly source: string,
@@ -1113,7 +1173,11 @@ export class CalloutHeaderWidget extends WidgetType {
       host,
       this.runtime.mountCalloutHeader(host, {
         marker: this.marker,
-        onChange: marker => commitCalloutMarker(view, host, marker)
+        onChange: marker => commitCalloutMarker(view, host, marker),
+        onActivate: () => {
+          view.dispatch(calloutBodyTarget(view.state, view.posAtDOM(host)));
+          view.focus();
+        }
       })
     );
     return host;

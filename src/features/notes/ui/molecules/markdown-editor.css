@@ -503,9 +503,10 @@
 
 /*
  * Blank quoted lines left behind after deleting the body text: they collapse so
- * an emptied callout keeps the height of a callout that never had a body.
+ * an emptied callout keeps the height of a callout that never had a body. The
+ * one holding the caret opens again, otherwise the caret would be invisible.
  */
-.markdown-editor .cm-mode-live .cm-lp-callout--blank {
+.markdown-editor .cm-mode-live .cm-lp-callout--blank:not(:has(.cm-cursor)) {
   height: 0;
   padding: 0;
   font-size: 0;

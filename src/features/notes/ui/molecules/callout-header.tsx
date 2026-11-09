@@ -22,6 +22,12 @@ export interface CalloutHeaderProps {
   labels: CalloutHeaderLabels;
   /** Receives the whole new marker; the caller rewrites only the marker line. */
   onChange: (marker: CalloutMarker) => void;
+  /**
+   * Called when the empty background of the header is clicked, which is how a
+   * callout without body text gets a line to type in. The marker line itself is
+   * never a caret target: its text is hidden behind this header.
+   */
+  onActivate?: () => void;
 }
 
 /**
@@ -32,7 +38,8 @@ export interface CalloutHeaderProps {
 export function CalloutHeader({
   marker,
   labels,
-  onChange
+  onChange,
+  onActivate
 }: CalloutHeaderProps) {
   const [isPickerOpen, setPickerOpen] = useState(false);
   const iconTriggerRef = useRef<HTMLButtonElement>(null);
@@ -67,7 +74,14 @@ export function CalloutHeader({
   ];
 
   return (
-    <div className="callout-header">
+    <div
+      className="callout-header"
+      onClick={event => {
+        if (event.target === event.currentTarget) {
+          onActivate?.();
+        }
+      }}
+    >
       <button
         ref={iconTriggerRef}
         type="button"
