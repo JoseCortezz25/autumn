@@ -282,6 +282,27 @@ describe('move_note_to_group', () => {
     );
   });
 
+  test('new and moved notes are listed first in their group (contract §3.1)', () => {
+    const group = createGroup(groups, 'Work');
+    const first = createNote(notes, { groupId: group.id });
+    const second = createNote(notes, { groupId: group.id });
+    const loose = createNote(notes, {});
+    const manualOrder = (groupId: string | null): string[] =>
+      database
+        .query<{ id: string }, [string | null]>(
+          'SELECT id FROM notes WHERE group_id IS ?1 AND parent_id IS NULL ' +
+            'AND database_id IS NULL ORDER BY position ASC'
+        )
+        .all(groupId)
+        .map(row => row.id);
+    expect(manualOrder(group.id)).toEqual([second.id, first.id]);
+    moveNoteToGroup(notes, loose.id, group.id);
+    expect(manualOrder(group.id)).toEqual([loose.id, second.id, first.id]);
+    // Editing never reorders.
+    updateNote(notes, { noteId: first.id, expectedVersion: 1, content: 'x' });
+    expect(manualOrder(group.id)).toEqual([loose.id, second.id, first.id]);
+  });
+
   test('deleting a group ungroups its notes instead of deleting them', () => {
     const group = createGroup(groups, 'Temp');
     const note = createNote(notes, { groupId: group.id });

@@ -92,6 +92,9 @@ export interface MarkdownEditorLabels {
   tocTitle: string;
   tocEmpty: string;
   imageResize: string;
+  imageOpen: (alt: string) => string;
+  imageOptions: string;
+  imageCopy: { copy: string; copied: string; failed: string };
   imageWidth: (width: number) => string;
   imageSize: {
     toolbar: string;
@@ -154,6 +157,11 @@ const TOOLBAR_LAYOUT: ReadonlyArray<ReadonlyArray<ToolbarButtonSpec>> = [
       action: FORMATTING_ACTIONS.strike,
       icon: 'strikethrough',
       isActive: f => f.strike
+    },
+    {
+      action: FORMATTING_ACTIONS.underline,
+      icon: 'underline',
+      isActive: f => f.underline
     },
     { action: FORMATTING_ACTIONS.code, icon: 'code', isActive: f => f.code },
     {
@@ -235,6 +243,13 @@ export interface MarkdownEditorProps {
   onCreateDatabase: () => Promise<string>;
   /** Click on a `[[wiki-link]]` chip, or Cmd/Ctrl+click on its source. */
   onOpenWikilink: (target: string) => void;
+  /** Click (or Enter) on a rendered image; `src` is already resolved. */
+  onOpenImage?: (src: string, alt: string) => void;
+  /**
+   * Copies the image behind a `src` (as written in the note). Called
+   * synchronously from the click, so the clipboard keeps the user gesture.
+   */
+  onCopyImage?: (src: string) => Promise<void>;
 }
 
 function selectionOf(view: EditorView): TextSelection {
@@ -290,6 +305,17 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       resolveImageSource: src => propsRef.current.resolveImageSource(src),
       blockedImageLabel: alt => propsRef.current.labels.blockedImage(alt),
       brokenImageLabel: alt => propsRef.current.labels.brokenImage(alt),
+      onOpenImage: (src, alt) => propsRef.current.onOpenImage?.(src, alt),
+      imageOpenLabel: alt => propsRef.current.labels.imageOpen(alt),
+      get imageOptionsLabel() {
+        return propsRef.current.labels.imageOptions;
+      },
+      onCopyImage: src =>
+        propsRef.current.onCopyImage?.(src) ??
+        Promise.reject(new Error('Copying images is unavailable.')),
+      get imageCopyLabels() {
+        return propsRef.current.labels.imageCopy;
+      },
       get codeBlock() {
         return propsRef.current.labels.codeBlock;
       },

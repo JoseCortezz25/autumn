@@ -1,12 +1,12 @@
 //! Note use cases, shared by UI commands and (future) MCP tools.
 
 use super::domain::{
-    Backlink, LinkTarget, MAX_SEARCH_RESULTS, MarkdownContent, Note, NoteGraph, NoteId, NoteStats,
-    NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery, TimezoneOffset,
+    Backlink, LinkTarget, MAX_SEARCH_RESULTS, MarkdownContent, Note, NoteGraph, NoteId,
+    NotePlacement, NoteStats, NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery, TimezoneOffset,
 };
 use super::ports::{
     CreateNoteOutcome, MoveNoteOutcome, MoveNoteToParentOutcome, NewNote, NoteRepository,
-    UpdateNoteOutcome,
+    ReorderNoteOutcome, UpdateNoteOutcome,
 };
 use crate::features::groups::domain::GroupId;
 use crate::ipc::error::AppError;
@@ -124,6 +124,34 @@ pub fn move_note_to_group(
         MoveNoteOutcome::Moved(note) => Ok(note),
         MoveNoteOutcome::NoteNotFound => Err(note_not_found()),
         MoveNoteOutcome::GroupNotFound => Err(group_not_found()),
+    }
+}
+
+/// Places a top-level note before/after `anchor_note_id`, moving it into the
+/// anchor's group when needed (contract §3.1). Child pages and database rows are
+/// refused: they keep their own ordering.
+pub fn reorder_note(
+    repository: &dyn NoteRepository,
+    note_id: &str,
+    anchor_note_id: &str,
+    placement: NotePlacement,
+) -> Result<Note, AppError> {
+    let id = NoteId::parse(note_id)?;
+    let anchor_id = NoteId::parse(anchor_note_id)?;
+    if id == anchor_id {
+        return Err(AppError::validation(
+            "A note cannot be placed next to itself.",
+        ));
+    }
+    match repository.reorder(&id, &anchor_id, placement)? {
+        ReorderNoteOutcome::Reordered(note) => Ok(note),
+        ReorderNoteOutcome::NoteNotFound => Err(note_not_found()),
+        ReorderNoteOutcome::AnchorNotFound => {
+            Err(AppError::not_found("The anchor note does not exist."))
+        }
+        ReorderNoteOutcome::NotTopLevel => Err(AppError::validation(
+            "Only top-level notes can be reordered.",
+        )),
     }
 }
 
@@ -372,6 +400,165 @@ mod tests {
             get_note(&notes, note.id.as_str()).expect("get").group_id,
             None
         );
+    }
+
+    fn create_in(repo: &SqliteNoteRepository, title: &str, group_id: Option<&str>) -> Note {
+        create_note(
+            repo,
+            CreateNoteInput {
+                title: Some(title),
+                content: None,
+                group_id,
+                parent_id: None,
+            },
+        )
+        .expect("create")
+    }
+
+    /// Titles of the top-level notes of a group, in manual order.
+    fn group_order(repo: &SqliteNoteRepository, group_id: Option<&GroupId>) -> Vec<String> {
+        let mut notes: Vec<NoteSummary> = list_notes(repo)
+            .expect("list")
+            .into_iter()
+            .filter(|note| {
+                note.group_id.as_ref() == group_id
+                    && note.parent_id.is_none()
+                    && note.database_id.is_none()
+            })
+            .collect();
+        notes.sort_by_key(|note| note.position);
+        notes.into_iter().map(|note| note.title).collect()
+    }
+
+    #[test]
+    fn new_and_moved_notes_go_to_the_top_of_their_group() {
+        let (notes, groups) = repositories();
+        let group = group_service::create_group(&groups, "Work").expect("group");
+        let gid = Some(group.id.as_str());
+        create_in(&notes, "A", gid);
+        create_in(&notes, "B", gid);
+        let loose = create_in(&notes, "Loose", None);
+        assert_eq!(group_order(&notes, Some(&group.id)), vec!["B", "A"]);
+
+        move_note_to_group(&notes, loose.id.as_str(), gid).expect("move");
+        assert_eq!(
+            group_order(&notes, Some(&group.id)),
+            vec!["Loose", "B", "A"]
+        );
+    }
+
+    #[test]
+    fn editing_a_note_keeps_its_place() {
+        let (notes, _) = repositories();
+        let a = create_in(&notes, "A", None);
+        create_in(&notes, "B", None);
+        update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: a.id.as_str(),
+                title: "A",
+                content: "edited".into(),
+                expected_version: a.version,
+            },
+        )
+        .expect("update");
+        assert_eq!(group_order(&notes, None), vec!["B", "A"]);
+    }
+
+    #[test]
+    fn reorder_places_before_or_after_without_bumping_version_or_timestamp() {
+        let (notes, _) = repositories();
+        let a = create_in(&notes, "A", None);
+        let b = create_in(&notes, "B", None);
+        let c = create_in(&notes, "C", None);
+        assert_eq!(group_order(&notes, None), vec!["C", "B", "A"]);
+
+        let moved = reorder_note(&notes, c.id.as_str(), a.id.as_str(), NotePlacement::After)
+            .expect("after");
+        assert_eq!(group_order(&notes, None), vec!["B", "A", "C"]);
+        assert_eq!(moved.version, c.version);
+        assert_eq!(moved.updated_at, c.updated_at);
+
+        reorder_note(&notes, a.id.as_str(), b.id.as_str(), NotePlacement::Before).expect("before");
+        assert_eq!(group_order(&notes, None), vec!["A", "B", "C"]);
+    }
+
+    #[test]
+    fn reorder_across_groups_adopts_the_anchor_group() {
+        let (notes, groups) = repositories();
+        let group = group_service::create_group(&groups, "Work").expect("group");
+        let x = create_in(&notes, "X", Some(group.id.as_str()));
+        let y = create_in(&notes, "Y", Some(group.id.as_str()));
+        let loose = create_in(&notes, "Loose", None);
+
+        let moved = reorder_note(
+            &notes,
+            loose.id.as_str(),
+            y.id.as_str(),
+            NotePlacement::After,
+        )
+        .expect("reorder");
+        assert_eq!(moved.group_id.as_ref(), Some(&group.id));
+        assert_eq!(moved.updated_at, loose.updated_at);
+        assert_eq!(
+            group_order(&notes, Some(&group.id)),
+            vec!["Y", "Loose", "X"]
+        );
+        assert!(group_order(&notes, None).is_empty());
+
+        reorder_note(
+            &notes,
+            x.id.as_str(),
+            loose.id.as_str(),
+            NotePlacement::Before,
+        )
+        .expect("reorder");
+        assert_eq!(
+            group_order(&notes, Some(&group.id)),
+            vec!["Y", "X", "Loose"]
+        );
+    }
+
+    #[test]
+    fn reorder_rejects_invalid_targets() {
+        let (notes, _) = repositories();
+        let a = create_in(&notes, "A", None);
+        let b = create_in(&notes, "B", None);
+        let child = create_note(
+            &notes,
+            CreateNoteInput {
+                title: Some("Child"),
+                content: None,
+                group_id: None,
+                parent_id: Some(a.id.as_str()),
+            },
+        )
+        .expect("child");
+        let code = |note: &str, anchor: &str| {
+            reorder_note(&notes, note, anchor, NotePlacement::Before)
+                .expect_err("rejected")
+                .code
+        };
+        let missing = NoteId::generate();
+        assert_eq!(
+            code(a.id.as_str(), a.id.as_str()),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            code("not-a-uuid", b.id.as_str()),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(code(missing.as_str(), b.id.as_str()), ErrorCode::NotFound);
+        assert_eq!(code(a.id.as_str(), missing.as_str()), ErrorCode::NotFound);
+        assert_eq!(
+            code(child.id.as_str(), b.id.as_str()),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            code(b.id.as_str(), child.id.as_str()),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(group_order(&notes, None), vec!["B", "A"]);
     }
 
     #[test]

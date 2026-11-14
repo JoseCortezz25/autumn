@@ -3,6 +3,7 @@ import {
   buildNoteSections,
   resolveNewNoteGroupId,
   sectionKeyOfNote,
+  sortNotesByPosition,
   sortNotesByRecency
 } from './note-sections';
 import type { NoteSummaryDto } from '../api/note.contracts';
@@ -10,7 +11,8 @@ import type { NoteSummaryDto } from '../api/note.contracts';
 function note(
   id: string,
   updatedAt: number,
-  groupId: string | null = null
+  groupId: string | null = null,
+  position = 0
 ): NoteSummaryDto {
   return {
     kind: 'page',
@@ -21,7 +23,8 @@ function note(
     createdAt: 0,
     updatedAt,
     parentId: null,
-    databaseId: null
+    databaseId: null,
+    position
   };
 }
 
@@ -40,7 +43,22 @@ describe('buildNoteSections', () => {
     ]);
   });
 
-  it('places notes in their group, newest first', () => {
+  it('places notes in their group, in manual order', () => {
+    const sections = buildNoteSections(
+      [
+        note('a', 9, 'g1', 2),
+        note('b', 1, 'g1', -1),
+        note('c', 5, 'g1', 0),
+        note('d', 1, null, 1),
+        note('e', 9, null, 3)
+      ],
+      groups
+    );
+    expect(sections[0].notes.map(n => n.id)).toEqual(['b', 'c', 'a']);
+    expect(sections[2].notes.map(n => n.id)).toEqual(['d', 'e']);
+  });
+
+  it('breaks equal positions by recency', () => {
     const sections = buildNoteSections(
       [
         note('a', 1, 'g1'),
@@ -58,6 +76,24 @@ describe('buildNoteSections', () => {
   it('treats notes of unknown groups as ungrouped', () => {
     const sections = buildNoteSections([note('x', 1, 'missing')], groups);
     expect(sections[2].notes.map(n => n.id)).toEqual(['x']);
+  });
+});
+
+describe('sortNotesByPosition', () => {
+  it('orders by position, then newest first, then id, without mutating', () => {
+    const input = [
+      note('b', 1, null, 0),
+      note('a', 1, null, 0),
+      note('c', 2, null, 0),
+      note('d', 9, null, 1)
+    ];
+    expect(sortNotesByPosition(input).map(n => n.id)).toEqual([
+      'c',
+      'a',
+      'b',
+      'd'
+    ]);
+    expect(input.map(n => n.id)).toEqual(['b', 'a', 'c', 'd']);
   });
 });
 

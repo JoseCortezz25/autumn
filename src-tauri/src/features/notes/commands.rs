@@ -1,11 +1,12 @@
 //! Tauri input adapter for notes.
 
+use super::domain::NotePlacement;
 use super::domain::NoteSummary;
 use super::dto::{
     BacklinkDto, CreateNoteRequest, DeleteNoteRequest, GetBacklinksRequest, GetNoteRequest,
     GetNoteStatsRequest, MoveNoteToGroupRequest, MoveNoteToParentRequest, NoteDto, NoteGraphDto,
-    NoteStatsDto, NoteSummaryDto, NoteTitleDto, ResolveNoteLinkRequest, ResolveNoteLinkResponse,
-    SearchNotesRequest, UpdateNoteRequest,
+    NotePlacementDto, NoteStatsDto, NoteSummaryDto, NoteTitleDto, ReorderNoteRequest,
+    ResolveNoteLinkRequest, ResolveNoteLinkResponse, SearchNotesRequest, UpdateNoteRequest,
 };
 use super::service::{self, CreateNoteInput, UpdateNoteInput};
 use crate::app_state::AppState;
@@ -101,6 +102,28 @@ pub async fn move_note_to_group(
     run_blocking(move || {
         service::move_note_to_group(&repository, &request.note_id, request.group_id.as_deref())
             .map(NoteDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn reorder_note(
+    state: State<'_, AppState>,
+    request: ReorderNoteRequest,
+) -> Result<NoteDto, AppErrorDto> {
+    let repository = state.note_repository();
+    let placement = match request.placement {
+        NotePlacementDto::Before => NotePlacement::Before,
+        NotePlacementDto::After => NotePlacement::After,
+    };
+    run_blocking(move || {
+        service::reorder_note(
+            &repository,
+            &request.note_id,
+            &request.anchor_note_id,
+            placement,
+        )
+        .map(NoteDto::from)
     })
     .await
 }

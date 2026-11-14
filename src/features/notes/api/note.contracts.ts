@@ -20,9 +20,12 @@ export interface NoteSummaryDto {
   parentId: string | null;
   /** Database id when this note is a row of a database; otherwise `null`. */
   databaseId: string | null;
+  /** Manual order among the top-level notes of its group (lower first). */
+  position: number;
 }
 
-export interface NoteDto extends NoteSummaryDto {
+/** A full note; `position` is only listed on summaries. */
+export interface NoteDto extends Omit<NoteSummaryDto, 'position'> {
   content: string;
 }
 
@@ -46,6 +49,21 @@ export interface MoveNoteToParentRequest {
   expectedVersion: number;
   /** `null` makes the note top-level. */
   parentId: string | null;
+}
+
+export const NOTE_PLACEMENTS = {
+  before: 'before',
+  after: 'after'
+} as const;
+
+export type NotePlacement =
+  (typeof NOTE_PLACEMENTS)[keyof typeof NOTE_PLACEMENTS];
+
+/** Places a top-level note next to another one, adopting the anchor's group. */
+export interface ReorderNoteRequest {
+  noteId: string;
+  anchorNoteId: string;
+  placement: NotePlacement;
 }
 
 export interface MoveNoteToGroupRequest {

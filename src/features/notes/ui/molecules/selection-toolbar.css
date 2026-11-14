@@ -8,6 +8,41 @@
   background: var(--color-surface);
   box-shadow: var(--shadow-overlay);
   font-family: var(--font-sans);
+  /* Enters from the selection it points at (it sits above it by default). */
+  transform-origin: bottom center;
+  animation: selection-toolbar-in 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Flipped under the selection (near the top edge): enters downward. */
+.cm-tooltip-below .selection-toolbar {
+  transform-origin: top center;
+  animation-name: selection-toolbar-in-below;
+}
+
+@keyframes selection-toolbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+}
+
+@keyframes selection-toolbar-in-below {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+
+/* A menu row (highlight colors) slides its choices in from the button. */
+.selection-toolbar--menu .selection-toolbar__button {
+  animation: selection-toolbar-choice-in 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes selection-toolbar-choice-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
 }
 
 .selection-toolbar__separator {
@@ -33,8 +68,20 @@
   color: var(--color-text-muted);
   cursor: pointer;
   transition:
-    background-color 120ms ease,
-    color 120ms ease;
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+/* Press feedback on the glyph only, so the tooltip never shrinks with it. */
+.selection-toolbar__button > :is(svg, .selection-toolbar__swatch) {
+  transition:
+    transform 120ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 140ms ease-out;
+}
+
+.selection-toolbar__button:active > :is(svg, .selection-toolbar__swatch) {
+  transform: scale(0.88);
+  transition-duration: 60ms;
 }
 
 .selection-toolbar__button:hover {
@@ -61,12 +108,12 @@
   background: var(--color-highlight-yellow-bg);
 }
 
-.selection-toolbar__swatch--green {
-  background: var(--color-highlight-green-bg);
+.selection-toolbar__swatch--orange {
+  background: var(--color-highlight-orange-bg);
 }
 
-.selection-toolbar__swatch--blue {
-  background: var(--color-highlight-blue-bg);
+.selection-toolbar__swatch--red {
+  background: var(--color-highlight-red-bg);
 }
 
 .selection-toolbar__swatch--pink {
@@ -75,6 +122,22 @@
 
 .selection-toolbar__swatch--purple {
   background: var(--color-highlight-purple-bg);
+}
+
+.selection-toolbar__swatch--blue {
+  background: var(--color-highlight-blue-bg);
+}
+
+.selection-toolbar__swatch--teal {
+  background: var(--color-highlight-teal-bg);
+}
+
+.selection-toolbar__swatch--green {
+  background: var(--color-highlight-green-bg);
+}
+
+.selection-toolbar__swatch--gray {
+  background: var(--color-highlight-gray-bg);
 }
 
 .selection-toolbar__button[aria-pressed='true'] .selection-toolbar__swatch {
@@ -124,8 +187,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .selection-toolbar,
+  .selection-toolbar--menu .selection-toolbar__button {
+    animation: none;
+  }
+
   .selection-toolbar__button,
-  .selection-toolbar__button::after {
+  .selection-toolbar__button::after,
+  .selection-toolbar__button > :is(svg, .selection-toolbar__swatch) {
     transition: none;
+  }
+
+  .selection-toolbar__button:active > :is(svg, .selection-toolbar__swatch) {
+    transform: none;
   }
 }

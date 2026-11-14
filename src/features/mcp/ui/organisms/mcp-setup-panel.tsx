@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { Button } from '@/shared/ui/atoms/button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import type { McpSetupDto } from '../../api/mcp.contracts';
-import { useCopyFeedback } from '../../hooks/use-copy-feedback';
+import { useCopyFeedback } from '@/shared/hooks/use-copy-feedback';
 import { useMcpSetup } from '../../hooks/use-mcp-setup';
 import {
   AGENT_CLIENTS,
@@ -19,7 +19,7 @@ import { SelectField } from '../atoms/select-field';
 import type { SelectFieldOption } from '../atoms/select-field';
 import { StatusPill } from '../atoms/status-pill';
 import { CodeSnippet } from '../molecules/code-snippet';
-import { CopyButton } from '../molecules/copy-button';
+import { CopyButton } from '@/shared/ui/molecules/copy-button';
 import { PathRow } from '../molecules/path-row';
 import { ToolCard } from '../molecules/tool-card';
 import './mcp-setup-panel.css';

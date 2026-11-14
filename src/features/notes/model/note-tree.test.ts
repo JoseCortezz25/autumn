@@ -5,7 +5,11 @@ import { buildNoteTree, findNotePath, revealTargetId } from './note-tree';
 function page(
   id: string,
   updatedAt: number,
-  options: { parentId?: string | null; databaseId?: string | null } = {}
+  options: {
+    parentId?: string | null;
+    databaseId?: string | null;
+    position?: number;
+  } = {}
 ): NoteSummaryDto {
   return {
     kind: 'page',
@@ -16,7 +20,8 @@ function page(
     createdAt: 0,
     updatedAt,
     parentId: options.parentId ?? null,
-    databaseId: options.databaseId ?? null
+    databaseId: options.databaseId ?? null,
+    position: options.position ?? 0
   };
 }
 
@@ -37,6 +42,17 @@ describe('buildNoteTree', () => {
     const root = tree[1];
     expect(ids(root.children)).toEqual(['newer', 'older']);
     expect(ids(root.children[0].children)).toEqual(['grandchild']);
+  });
+
+  it('orders top-level notes by position and children by recency', () => {
+    const tree = buildNoteTree([
+      page('first', 1, { position: -1 }),
+      page('second', 9, { position: 4 }),
+      page('old-child', 2, { parentId: 'first', position: -5 }),
+      page('new-child', 3, { parentId: 'first', position: 7 })
+    ]);
+    expect(ids(tree)).toEqual(['first', 'second']);
+    expect(ids(tree[0].children)).toEqual(['new-child', 'old-child']);
   });
 
   it('lists a child whose parent is missing at top level', () => {

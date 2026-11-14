@@ -21,6 +21,7 @@ import {
   highlightTag
 } from './highlight-syntax';
 import type { HighlightColor } from './highlight-syntax';
+import { UNDERLINE_NODES } from './underline-syntax';
 
 /**
  * Pure Markdown formatting transforms: `(state) → changes + selection`.
@@ -97,6 +98,7 @@ export const INLINE_FORMATS = {
   bold: 'bold',
   italic: 'italic',
   strike: 'strike',
+  underline: 'underline',
   code: 'code'
 } as const;
 
@@ -130,6 +132,12 @@ const INLINE_SPECS: Record<InlineFormat, InlineSpec> = {
     chars: ['~'],
     node: 'Strikethrough',
     markName: 'StrikethroughMark'
+  },
+  underline: {
+    marker: '++',
+    chars: ['+'],
+    node: UNDERLINE_NODES.underline,
+    markName: UNDERLINE_NODES.mark
   },
   code: { marker: '`', chars: ['`'], node: 'InlineCode', markName: 'CodeMark' }
 };
@@ -298,7 +306,7 @@ function toggleInlineAtCursor(
 }
 
 /**
- * Toggles bold/italic/strike/code on every selection range. A range that
+ * Toggles bold/italic/strike/underline/code on every selection range. A range that
  * already carries the format (markers inside, around, or enclosing it) is
  * unwrapped; otherwise each line segment is wrapped. An empty range wraps
  * the word at the caret, or inserts a marker pair with the caret inside.
@@ -1278,6 +1286,7 @@ export interface FormatState {
   bold: boolean;
   italic: boolean;
   strike: boolean;
+  underline: boolean;
   code: boolean;
   link: boolean;
   /** Heading level of the line at the selection start (0: none). */
@@ -1299,6 +1308,7 @@ export function activeFormats(state: EditorState): FormatState {
     bold: isInlineFormatActive(state, INLINE_FORMATS.bold),
     italic: isInlineFormatActive(state, INLINE_FORMATS.italic),
     strike: isInlineFormatActive(state, INLINE_FORMATS.strike),
+    underline: isInlineFormatActive(state, INLINE_FORMATS.underline),
     code: isInlineFormatActive(state, INLINE_FORMATS.code),
     link: ancestorNamed(tree, LINK_NODES, main.from, main.to, false) !== null,
     heading: anatomy.heading,

@@ -19,6 +19,15 @@
   background: var(--color-selected);
 }
 
+/* Drop indicator of a note dragged before/after this row (manual order). */
+.note-item--drop-before {
+  box-shadow: inset 0 2px var(--color-focus);
+}
+
+.note-item--drop-after {
+  box-shadow: inset 0 -2px var(--color-focus);
+}
+
 .note-item__main {
   /* Double click opens a tab; it must not select the title. */
   user-select: none;

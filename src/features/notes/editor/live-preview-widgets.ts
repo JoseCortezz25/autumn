@@ -51,6 +51,9 @@ export interface LivePreviewRuntime {
   onOpenImage: (src: string, alt: string) => void;
   imageOpenLabel: (alt: string) => string;
   imageOptionsLabel: string;
+  /** Copies the image behind a `src` (as written in the note) to the clipboard. */
+  onCopyImage: (src: string) => Promise<void>;
+  imageCopyLabels: { copy: string; copied: string; failed: string };
   blockedImageLabel: (alt: string) => string;
   brokenImageLabel: (alt: string) => string;
   taskCheckboxLabel: string;
@@ -121,6 +124,31 @@ const selectionCleanups = new WeakMap<HTMLElement, () => void>();
  * comes back selected, so the toolbar stays open between presets.
  */
 let pendingSelection: { view: EditorView; src: string } | null = null;
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/** Same strokes as the `copy`, `check` and `close` icons of the Icon atom. */
+const COPY_ICON_PATH =
+  'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM16 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3';
+const CHECK_ICON_PATH = 'M5 12l5 5 9-10';
+const FAILED_ICON_PATH = 'M6 6l12 12M18 6L6 18';
+
+/** A 14px stroke icon for the image hover actions (decorative). */
+function actionIcon(path: string): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const shape = document.createElementNS(SVG_NS, 'path');
+  shape.setAttribute('d', path);
+  svg.append(shape);
+  return svg;
+}
 
 function imageChip(className: string, text: string): HTMLElement {
   const chip = document.createElement('span');
@@ -327,7 +355,11 @@ export class ImageWidget extends WidgetType {
     options.textContent = '⋯';
     options.title = this.runtime.imageOptionsLabel;
     options.setAttribute('aria-label', this.runtime.imageOptionsLabel);
-    frame.append(...handles, badge, toolbar, options);
+    const copy = this.copyButton();
+    const actions = document.createElement('span');
+    actions.className = 'cm-lp-image-actions';
+    actions.append(copy, options);
+    frame.append(...handles, badge, toolbar, actions);
 
     const initialWidth = image.style.width;
     const wasSized = wrapper.classList.contains(SIZED_CLASS);
@@ -542,6 +574,46 @@ export class ImageWidget extends WidgetType {
   }
 
   /** The image controls are ours; everything else behaves as before. */
+  /** Hover action that copies the image; its icon confirms the outcome. */
+  private copyButton(): HTMLButtonElement {
+    const labels = this.runtime.imageCopyLabels;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'cm-lp-image-copy';
+    button.title = labels.copy;
+    button.setAttribute('aria-label', labels.copy);
+    button.append(actionIcon(COPY_ICON_PATH));
+    let resetTimer: ReturnType<typeof setTimeout> | null = null;
+    const showOutcome = (isCopied: boolean) => {
+      const label = isCopied ? labels.copied : labels.failed;
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      button.dataset.outcome = isCopied ? 'copied' : 'failed';
+      button.replaceChildren(
+        actionIcon(isCopied ? CHECK_ICON_PATH : FAILED_ICON_PATH)
+      );
+      if (resetTimer !== null) clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        resetTimer = null;
+        button.title = labels.copy;
+        button.setAttribute('aria-label', labels.copy);
+        delete button.dataset.outcome;
+        button.replaceChildren(actionIcon(COPY_ICON_PATH));
+      }, COPY_FEEDBACK_MS);
+    };
+    button.addEventListener('mousedown', event => event.preventDefault());
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      // Synchronous call: the clipboard write needs this click's gesture.
+      this.runtime.onCopyImage(this.src).then(
+        () => showOutcome(true),
+        () => showOutcome(false)
+      );
+    });
+    return button;
+  }
+
   ignoreEvent(event: Event): boolean {
     return (
       event.target instanceof Element &&
@@ -1153,7 +1225,7 @@ function commitCalloutMarker(
  * The marker line of a callout in live preview: a React header (icon and
  * style menu) mounted in place of the `[!callout …]` text. Clicks belong to
  * the header, so the editor never reveals the source from it.
- */export class CalloutHeaderWidget extends WidgetType {
+ */ export class CalloutHeaderWidget extends WidgetType {
   constructor(
     private readonly marker: CalloutMarker,
     private readonly source: string,

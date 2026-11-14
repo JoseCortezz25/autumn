@@ -1,0 +1,80 @@
+.image-viewer {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100vh;
+  max-height: 100vh;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+}
+
+.image-viewer::backdrop {
+  background: rgb(0 0 0 / 0.82);
+}
+
+.image-viewer__panel {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.image-viewer__toolbar {
+  position: absolute;
+  z-index: 1;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
+}
+
+.image-viewer__zoom-level {
+  min-width: 52px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.image-viewer__zoom-level:hover {
+  background: var(--color-surface-hover, rgb(127 127 127 / 0.12));
+}
+
+.image-viewer__divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--color-border);
+}
+
+/* Flex + `margin: auto` centres the image without clipping it once it
+   overflows: overflowing content stays reachable by scrolling. */
+.image-viewer__viewport {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 64px 32px 32px;
+  overflow: auto;
+  outline: none;
+}
+
+.image-viewer__image {
+  display: block;
+  flex: none;
+  margin: auto;
+  border-radius: 4px;
+  user-select: none;
+}

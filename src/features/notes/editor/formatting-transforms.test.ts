@@ -27,6 +27,7 @@ import {
 import type { FormattingEdit } from './formatting-transforms';
 import { highlightSyntax } from './highlight-syntax';
 import type { HighlightColor } from './highlight-syntax';
+import { underlineSyntax } from './underline-syntax';
 
 /**
  * Documents are written with `|` for the caret, or `«`…`»` for a selection
@@ -56,7 +57,10 @@ function stateOf(marked: string): EditorState {
     extensions: [
       EditorState.allowMultipleSelections.of(true),
       EditorState.lineSeparator.of('\n'),
-      markdown({ base: markdownLanguage, extensions: [highlightSyntax] })
+      markdown({
+        base: markdownLanguage,
+        extensions: [highlightSyntax, underlineSyntax]
+      })
     ]
   });
 }
@@ -99,6 +103,8 @@ const italic = (state: EditorState) =>
   toggleInlineFormat(state, INLINE_FORMATS.italic);
 const strike = (state: EditorState) =>
   toggleInlineFormat(state, INLINE_FORMATS.strike);
+const underline = (state: EditorState) =>
+  toggleInlineFormat(state, INLINE_FORMATS.underline);
 const code = (state: EditorState) =>
   toggleInlineFormat(state, INLINE_FORMATS.code);
 
@@ -107,6 +113,7 @@ describe('toggleInlineFormat', () => {
     expect(apply('a «word» b', bold)).toBe('a **«word»** b');
     expect(apply('a «word» b', italic)).toBe('a *«word»* b');
     expect(apply('a «word» b', strike)).toBe('a ~~«word»~~ b');
+    expect(apply('a «word» b', underline)).toBe('a ++«word»++ b');
     expect(apply('a «word» b', code)).toBe('a `«word»` b');
   });
 
@@ -114,6 +121,7 @@ describe('toggleInlineFormat', () => {
     expect(apply('a **«word»** b', bold)).toBe('a «word» b');
     expect(apply('a *«word»* b', italic)).toBe('a «word» b');
     expect(apply('a ~~«word»~~ b', strike)).toBe('a «word» b');
+    expect(apply('a ++«word»++ b', underline)).toBe('a «word» b');
     expect(apply('a `«word»` b', code)).toBe('a «word» b');
   });
 
@@ -394,13 +402,19 @@ describe('toggleHighlight', () => {
       'a =={blue}«word»== b'
     );
     expect(apply('a =={purple}wo|rd== b', highlight())).toBe('a ==wo|rd== b');
+    expect(apply('a =={teal}«word»== b', highlight('orange'))).toBe(
+      'a =={orange}«word»== b'
+    );
+    expect(apply('a ==«word»== b', highlight('gray'))).toBe(
+      'a =={gray}«word»== b'
+    );
   });
 
   it('treats an unknown tag as the default color and keeps it', () => {
-    expect(apply('=={orange}te|xt==', highlight('green'))).toBe(
-      '=={green}{orange}te|xt=='
+    expect(apply('=={magenta}te|xt==', highlight('green'))).toBe(
+      '=={green}{magenta}te|xt=='
     );
-    expect(apply('=={orange}te|xt==', highlight())).toBe('{orange}te|xt');
+    expect(apply('=={magenta}te|xt==', highlight())).toBe('{magenta}te|xt');
   });
 
   it('highlights the word at the caret or inserts an empty pair', () => {
@@ -421,6 +435,29 @@ describe('toggleHighlight', () => {
     expect(activeFormats(stateOf('=={blue}«x»==')).highlight).toBe('blue');
     expect(activeFormats(stateOf('==a|b==')).highlight).toBe('yellow');
     expect(activeFormats(stateOf('«plain»')).highlight).toBeNull();
+  });
+});
+
+describe('underline', () => {
+  it('unwraps a selection that includes the markers or a caret inside', () => {
+    expect(apply('a «++word++» b', underline)).toBe('a «word» b');
+    expect(apply('a ++wo|rd++ b', underline)).toBe('a wo|rd b');
+  });
+
+  it('underlines the word at the caret or inserts an empty pair', () => {
+    expect(apply('a wo|rd b', underline)).toBe('a ++wo|rd++ b');
+    expect(apply('a | b', underline)).toBe('a ++|++ b');
+  });
+
+  it('combines with other inline formats', () => {
+    expect(apply('a **«word»** b', underline)).toBe('a **++«word»++** b');
+  });
+
+  it('reports the active state for the toolbar', () => {
+    expect(activeFormats(stateOf('a ++«word»++ b')).underline).toBe(true);
+    expect(activeFormats(stateOf('a ++wo|rd++ b')).underline).toBe(true);
+    expect(activeFormats(stateOf('a «word» b')).underline).toBe(false);
+    expect(activeFormats(stateOf('C++ and D|++')).underline).toBe(false);
   });
 });
 

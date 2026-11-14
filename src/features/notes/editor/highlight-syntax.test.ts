@@ -3,6 +3,7 @@ import { EditorState } from '@codemirror/state';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree } from '@codemirror/language';
 import {
+  HIGHLIGHT_COLOR_ORDER,
   highlightColorOf,
   highlightSyntax,
   highlightTag,
@@ -84,9 +85,9 @@ describe('highlightSyntax', () => {
   });
 
   it('keeps an unknown color name as highlighted text in the default color', () => {
-    expect(highlightsOf('=={orange}text==')).toEqual([
+    expect(highlightsOf('=={magenta}text==')).toEqual([
       {
-        text: '=={orange}text==',
+        text: '=={magenta}text==',
         color: 'yellow',
         children: ['HighlightMark:==', 'HighlightMark:==']
       }
@@ -114,6 +115,23 @@ describe('highlightSyntax', () => {
     expect(highlightTag('yellow')).toBe('');
     expect(highlightTag('blue')).toBe('{blue}');
     expect(isHighlightColor('pink')).toBe(true);
-    expect(isHighlightColor('orange')).toBe(false);
+    expect(isHighlightColor('magenta')).toBe(false);
+  });
+
+  it('parses every palette color, in rainbow order ending in gray', () => {
+    expect(HIGHLIGHT_COLOR_ORDER).toEqual([
+      'yellow',
+      'orange',
+      'red',
+      'pink',
+      'purple',
+      'blue',
+      'teal',
+      'green',
+      'gray'
+    ]);
+    for (const color of HIGHLIGHT_COLOR_ORDER) {
+      expect(highlightsOf(`=={${color}}x==`)[0]?.color).toBe(color);
+    }
   });
 });

@@ -1,8 +1,8 @@
 //! Persistence port for notes.
 
 use super::domain::{
-    Backlink, MarkdownContent, Note, NoteGraph, NoteId, NoteStats, NoteSummary, NoteTitle,
-    NoteTitleEntry, SearchQuery, TimezoneOffset,
+    Backlink, MarkdownContent, Note, NoteGraph, NoteId, NotePlacement, NoteStats, NoteSummary,
+    NoteTitle, NoteTitleEntry, SearchQuery, TimezoneOffset,
 };
 use crate::features::groups::domain::GroupId;
 use crate::ipc::error::AppError;
@@ -42,6 +42,14 @@ pub enum MoveNoteOutcome {
     Moved(Note),
     NoteNotFound,
     GroupNotFound,
+}
+
+pub enum ReorderNoteOutcome {
+    Reordered(Note),
+    NoteNotFound,
+    AnchorNotFound,
+    /// The note or the anchor is a child page or a database row.
+    NotTopLevel,
 }
 
 /// Each mutating method runs in one transaction and checks its invariants atomically.
@@ -84,4 +92,12 @@ pub trait NoteRepository {
         parent_id: Option<&NoteId>,
         now: i64,
     ) -> Result<MoveNoteToParentOutcome, AppError>;
+    /// Places a top-level note before/after another top-level note, adopting
+    /// the anchor's group. Never bumps `version` or `updated_at`.
+    fn reorder(
+        &self,
+        id: &NoteId,
+        anchor_id: &NoteId,
+        placement: NotePlacement,
+    ) -> Result<ReorderNoteOutcome, AppError>;
 }

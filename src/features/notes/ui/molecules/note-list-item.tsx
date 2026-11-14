@@ -8,6 +8,18 @@ import type { IconName } from '@/shared/ui/atoms/icon';
 import { NoteChildToggle } from '../atoms/note-child-toggle';
 import './note-list-item.css';
 
+/** Side of this row a dragged note would land on. */
+export type NoteListItemDropPlacement = 'before' | 'after';
+
+/** Drop target handlers of a row that accepts a dragged note (manual order). */
+export interface NoteListItemDropTarget {
+  /** Shows the indicator line on that side; `null` hides it. */
+  placement: NoteListItemDropPlacement | null;
+  onDragOver: (event: DragEvent<HTMLDivElement>) => void;
+  onDragLeave: (event: DragEvent<HTMLDivElement>) => void;
+  onDrop: (event: DragEvent<HTMLDivElement>) => void;
+}
+
 export interface NoteListItemChildToggle {
   isExpanded: boolean;
   label: string;
@@ -31,6 +43,8 @@ export interface NoteListItemProps {
   childToggle?: NoteListItemChildToggle;
   /** Leading icon that tells the note's kind (a meeting shows a microphone). */
   icon?: IconName;
+  /** Makes the row a drop target for reordering notes. */
+  dropTarget?: NoteListItemDropTarget;
 }
 
 export function NoteListItem({
@@ -44,21 +58,32 @@ export function NoteListItem({
   onSelectInNewTab,
   depth = 0,
   childToggle,
-  icon
+  icon,
+  dropTarget
 }: NoteListItemProps) {
   function handleDragStart(event: DragEvent<HTMLDivElement>) {
     setNoteDragData(event.dataTransfer, noteId);
   }
 
   const style = { '--note-depth': depth } as CSSProperties;
+  const classes = ['note-item'];
+  if (isSelected) {
+    classes.push('note-item--selected');
+  }
+  if (dropTarget?.placement) {
+    classes.push(`note-item--drop-${dropTarget.placement}`);
+  }
 
   return (
     <div
-      className={isSelected ? 'note-item note-item--selected' : 'note-item'}
+      className={classes.join(' ')}
       data-note-id={noteId}
       draggable
       style={style}
       onDragStart={handleDragStart}
+      onDragOver={dropTarget?.onDragOver}
+      onDragLeave={dropTarget?.onDragLeave}
+      onDrop={dropTarget?.onDrop}
     >
       {childToggle ? (
         <NoteChildToggle

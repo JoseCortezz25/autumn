@@ -20,3 +20,14 @@ export function formatNoteTimestamp(
     year: isSameYear ? undefined : 'numeric'
   }).format(date);
 }
+
+/** Full date and time a note was created, e.g. "November 12, 2026 at 2:07 PM". */
+export function formatNoteCreatedAt(
+  timestampMs: number,
+  locale?: string
+): string {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: 'long',
+    timeStyle: 'short'
+  }).format(new Date(timestampMs));
+}

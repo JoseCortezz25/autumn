@@ -184,6 +184,15 @@ pub struct NoteSummary {
     pub updated_at: i64,
     pub parent_id: Option<NoteId>,
     pub database_id: Option<DatabaseId>,
+    /// Manual order among the top-level notes of its group (lower first).
+    pub position: i64,
+}
+
+/// Side of the anchor note a reordered note lands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotePlacement {
+    Before,
+    After,
 }
 
 /// Lightweight title entry for link autocomplete and client-side resolution.
