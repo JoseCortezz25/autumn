@@ -56,6 +56,8 @@ export interface SettingsDialogProps {
   isOpen: boolean;
   editorMode: EditorModeSetting;
   onEditorModeChange: (editorMode: EditorModeSetting) => void;
+  isCallDetectionEnabled: boolean;
+  onCallDetectionChange: (isEnabled: boolean) => void;
   isExporting: boolean;
   onExportAll: () => void;
   shortcuts: ReadonlyArray<ShortcutHelpSection>;
@@ -70,6 +72,8 @@ export function SettingsDialog({
   isOpen,
   editorMode,
   onEditorModeChange,
+  isCallDetectionEnabled,
+  onCallDetectionChange,
   isExporting,
   onExportAll,
   shortcuts,
@@ -78,6 +82,7 @@ export function SettingsDialog({
   onClose
 }: SettingsDialogProps) {
   const shortcutsLabelId = useId();
+  const callDetectionId = useId();
   const tabsId = useId();
   const [section, setSection] = useState<SettingsSection>('general');
   const tabId = (value: SettingsSection) => `${tabsId}-tab-${value}`;
@@ -116,6 +121,28 @@ export function SettingsDialog({
           {editorMode === EDITOR_MODE_SETTINGS.liveOnly
             ? messages.editorModeLiveOnlyDescription
             : messages.editorModeToggleDescription}
+        </p>
+      </div>
+      <div className="settings-dialog__field">
+        <span className="settings-dialog__label">
+          {messages.callDetectionLabel}
+        </span>
+        <label className="settings-dialog__check" htmlFor={callDetectionId}>
+          <input
+            id={callDetectionId}
+            type="checkbox"
+            className="settings-dialog__checkbox"
+            checked={isCallDetectionEnabled}
+            aria-describedby={`${callDetectionId}-description`}
+            onChange={event => onCallDetectionChange(event.target.checked)}
+          />
+          <span>{messages.callDetectionToggle}</span>
+        </label>
+        <p
+          className="settings-dialog__description"
+          id={`${callDetectionId}-description`}
+        >
+          {messages.callDetectionDescription}
         </p>
       </div>
       <div className="settings-dialog__field">

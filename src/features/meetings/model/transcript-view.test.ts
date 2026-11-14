@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { MeetingSegmentDto } from '../api/meeting.contracts';
-import { formatSegmentTime, toTranscriptLines } from './transcript-view';
+import {
+  formatSegmentTime,
+  toTranscriptLines,
+  transcriptToText
+} from './transcript-view';
 
 function segment(
   position: number,
@@ -12,6 +16,7 @@ function segment(
     startMs,
     endMs: startMs + 1000,
     speaker: null,
+    source: 'microphone',
     text: `line ${position}`,
     ...overrides
   };
@@ -50,5 +55,51 @@ describe('toTranscriptLines', () => {
     const input = [segment(1, 0), segment(0, 0)];
     toTranscriptLines(input);
     expect(input.map(item => item.position)).toEqual([1, 0]);
+  });
+});
+
+describe('toTranscriptLines with source labels', () => {
+  const labels = { microphone: 'You', system: 'Others' };
+
+  it('labels each line by its track', () => {
+    const lines = toTranscriptLines(
+      [
+        segment(1, 2_000, { source: 'system', text: 'How are you?' }),
+        segment(0, 0, { text: 'Hi' })
+      ],
+      labels
+    );
+    expect(lines.map(line => line.speaker)).toEqual(['You', 'Others']);
+    expect(transcriptToText(lines)).toBe(
+      '[00:00] You: Hi\n[00:02] Others: How are you?'
+    );
+  });
+
+  it('keeps a stored speaker name instead of the source label', () => {
+    const [line] = toTranscriptLines(
+      [segment(0, 0, { source: 'system', speaker: 'Ana' })],
+      labels
+    );
+    expect(line?.speaker).toBe('Ana');
+  });
+
+  it('adds no label without source labels (single-track meetings)', () => {
+    const [line] = toTranscriptLines([segment(0, 0)], null);
+    expect(line?.speaker).toBeNull();
+  });
+});
+
+describe('transcriptToText', () => {
+  it('writes one timestamped line per segment, with the speaker when known', () => {
+    expect(
+      transcriptToText([
+        { key: '0', timestamp: '00:00', speaker: null, text: 'Hello.' },
+        { key: '1', timestamp: '00:04', speaker: 'Ana', text: 'Ok.' }
+      ])
+    ).toBe('[00:00] Hello.\n[00:04] Ana: Ok.');
+  });
+
+  it('is empty for an empty transcript', () => {
+    expect(transcriptToText([])).toBe('');
   });
 });

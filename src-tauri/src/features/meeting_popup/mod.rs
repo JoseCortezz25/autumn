@@ -11,16 +11,53 @@ use crate::features::theme::ports::{PreferenceKey, PreferenceStore};
 use crate::ipc::error::AppError;
 use placement::{Area, Point, Size};
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, Runtime, Url, WebviewUrl, WebviewWindow,
+    AppHandle, LogicalSize, Manager, PhysicalPosition, Runtime, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
 /// Window label; capabilities grant the popup commands to this label only.
 pub const MEETING_POPUP_WINDOW_LABEL: &str = "meeting-popup";
-/// Logical size of the window: a 264 x 52 pill plus 4 px of transparent margin
-/// on every side, so its soft shadow is not clipped.
-pub const MEETING_POPUP_WIDTH: f64 = 272.0;
-pub const MEETING_POPUP_HEIGHT: f64 = 60.0;
+/// The two layouts of the popup. `Compact` is a small pill (recording dot, timer,
+/// one combined meter, stop and expand); `Expanded` is a card with one row per
+/// recorded track (identifier, meter, mute) plus pause and stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PopupMode {
+    Compact,
+    Expanded,
+}
+
+/// Transparent margin around the drawn pill or card, in logical pixels, so its
+/// soft shadow is not clipped.
+const POPUP_SHADOW_MARGIN: f64 = 6.0;
+/// Card widths (window width minus the two margins).
+const COMPACT_CARD_WIDTH: f64 = 228.0;
+const EXPANDED_CARD_WIDTH: f64 = 304.0;
+const COMPACT_CARD_HEIGHT: f64 = 44.0;
+/// Expanded card: padding + header + gap, then one row per track, then gap +
+/// action row + padding (see `meeting-popup-panel.css`).
+const EXPANDED_CARD_CHROME_HEIGHT: f64 = 12.0 + 32.0 + 12.0 + 12.0 + 36.0 + 12.0;
+const TRACK_ROW_HEIGHT: f64 = 40.0;
+const TRACK_ROW_GAP: f64 = 6.0;
+/// Most tracks a meeting records: the microphone and system audio.
+pub const MAX_POPUP_TRACKS: u8 = 2;
+
+/// Logical window size of a popup layout. `track_count` is clamped to 1..=2:
+/// an in-person meeting has one track row, a call two.
+pub fn popup_window_size(mode: PopupMode, track_count: u8) -> (f64, f64) {
+    let margins = POPUP_SHADOW_MARGIN * 2.0;
+    match mode {
+        PopupMode::Compact => (COMPACT_CARD_WIDTH + margins, COMPACT_CARD_HEIGHT + margins),
+        PopupMode::Expanded => {
+            let rows = f64::from(track_count.clamp(1, MAX_POPUP_TRACKS));
+            let tracks = rows * TRACK_ROW_HEIGHT + (rows - 1.0) * TRACK_ROW_GAP;
+            (
+                EXPANDED_CARD_WIDTH + margins,
+                EXPANDED_CARD_CHROME_HEIGHT + tracks + margins,
+            )
+        }
+    }
+}
+
 const WINDOW_QUERY_KEY: &str = "window";
 const MEETING_QUERY_KEY: &str = "meeting";
 const POPUP_QUERY_VALUE: &str = "meeting-popup";
@@ -101,24 +138,104 @@ fn retarget_if_needed<R: Runtime>(window: &WebviewWindow<R>, query: &str) -> tau
     window.navigate(url)
 }
 
+/// Resizes the popup for `mode`, keeping its top-left corner (the position the
+/// user dragged it to) unless the new size would leave the screen.
+pub fn resize_meeting_popup<R: Runtime>(
+    app: &AppHandle<R>,
+    mode: PopupMode,
+    track_count: u8,
+) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(MEETING_POPUP_WINDOW_LABEL) else {
+        return Ok(());
+    };
+    let (width, height) = popup_window_size(mode, track_count);
+    window.set_size(LogicalSize::new(width, height))?;
+    let position = window.outer_position()?;
+    let Some(monitor) = window.current_monitor()? else {
+        return Ok(());
+    };
+    let scale = monitor.scale_factor();
+    let work_area = monitor.work_area();
+    let point = placement::clamp_to_area(
+        Point {
+            x: position.x,
+            y: position.y,
+        },
+        Size {
+            width: physical_length(width, scale),
+            height: physical_length(height, scale),
+        },
+        Area {
+            x: work_area.position.x,
+            y: work_area.position.y,
+            width: work_area.size.width,
+            height: work_area.size.height,
+        },
+    );
+    if point.x != position.x || point.y != position.y {
+        window.set_position(PhysicalPosition::new(point.x, point.y))?;
+    }
+    Ok(())
+}
+
 fn build_window<R: Runtime>(app: &AppHandle<R>, query: &str) -> tauri::Result<WebviewWindow<R>> {
-    WebviewWindowBuilder::new(
+    let (width, height) = popup_window_size(PopupMode::Expanded, MAX_POPUP_TRACKS);
+    let window = WebviewWindowBuilder::new(
         app,
         MEETING_POPUP_WINDOW_LABEL,
         WebviewUrl::App(format!("index.html?{query}").into()),
     )
     .title("Meeting controls")
-    .inner_size(MEETING_POPUP_WIDTH, MEETING_POPUP_HEIGHT)
+    .inner_size(width, height)
     .decorations(false)
     // Real transparency on macOS needs the private API; without it the window
-    // keeps an opaque background behind the rounded bar (see the report).
+    // keeps an opaque background behind the rounded card (see the report).
     .transparent(true)
     .always_on_top(true)
+    // Follows the user to every Space / virtual desktop.
+    .visible_on_all_workspaces(true)
     .skip_taskbar(true)
     .resizable(false)
     .visible(false)
-    .build()
+    .build()?;
+    join_full_screen_spaces(&window);
+    Ok(window)
 }
+
+/// macOS: `visible_on_all_workspaces` only adds `CanJoinAllSpaces`; a window
+/// (this popup, and the call-detection prompt, which reuses this helper) also
+/// needs `FullScreenAuxiliary` to appear over an app in full screen (a
+/// call in full-screen Zoom, Teams or Meet). AppKit is main-thread only, so the
+/// flags are set there. Best effort: on failure the popup still shows on every
+/// regular Space.
+#[cfg(target_os = "macos")]
+pub(crate) fn join_full_screen_spaces<R: Runtime>(window: &WebviewWindow<R>) {
+    use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+
+    let target = window.clone();
+    let result = window.run_on_main_thread(move || {
+        let Ok(pointer) = target.ns_window() else {
+            return;
+        };
+        if pointer.is_null() {
+            return;
+        }
+        // SAFETY: Tauri returns the live NSWindow of this window; it is only
+        // used on the main thread, inside this closure, while `target` keeps
+        // the window alive.
+        let ns_window = unsafe { &*pointer.cast::<NSWindow>() };
+        let behavior = ns_window.collectionBehavior()
+            | NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::FullScreenAuxiliary;
+        ns_window.setCollectionBehavior(behavior);
+    });
+    if let Err(error) = result {
+        eprintln!("[notacion] the meeting popup cannot join full-screen spaces: {error}");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn join_full_screen_spaces<R: Runtime>(_window: &WebviewWindow<R>) {}
 
 /// Moves the window into the visible area of the monitor that holds the saved
 /// position (or the primary monitor when there is none or it is off screen).
@@ -143,16 +260,18 @@ fn place_window<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) -> ta
         width: work_area.size.width,
         height: work_area.size.height,
     };
+    // The window keeps the size of its current mode (set by the popup page).
+    let current = window.outer_size()?;
     let size = Size {
-        width: physical_length(MEETING_POPUP_WIDTH, scale),
-        height: physical_length(MEETING_POPUP_HEIGHT, scale),
+        width: current.width.max(1),
+        height: current.height.max(1),
     };
     let margin = physical_length(placement::DEFAULT_EDGE_MARGIN_LOGICAL, scale);
     let point = placement::place(saved, size, area, margin);
     window.set_position(PhysicalPosition::new(point.x, point.y))
 }
 
-fn physical_length(logical: f64, scale: f64) -> u32 {
+pub(crate) fn physical_length(logical: f64, scale: f64) -> u32 {
     // Rounding a positive finite length to whole pixels; the clamp keeps it in u32 range.
     (logical * scale).round().clamp(1.0, f64::from(u32::MAX)) as u32
 }
@@ -213,6 +332,24 @@ mod tests {
 
         write_position(&store, Point { x: 10, y: 20 }).expect("overwrite");
         assert_eq!(read_position(&store), Some(Point { x: 10, y: 20 }));
+    }
+
+    #[test]
+    fn popup_sizes_fit_each_mode_and_track_count() {
+        assert_eq!(popup_window_size(PopupMode::Compact, 2), (240.0, 56.0));
+        assert_eq!(popup_window_size(PopupMode::Compact, 1), (240.0, 56.0));
+        // A call shows two track rows; a meeting in a room one.
+        assert_eq!(popup_window_size(PopupMode::Expanded, 2), (316.0, 214.0));
+        assert_eq!(popup_window_size(PopupMode::Expanded, 1), (316.0, 168.0));
+        // Out-of-range counts are clamped to the tracks a meeting can have.
+        assert_eq!(
+            popup_window_size(PopupMode::Expanded, 0),
+            popup_window_size(PopupMode::Expanded, 1)
+        );
+        assert_eq!(
+            popup_window_size(PopupMode::Expanded, 9),
+            popup_window_size(PopupMode::Expanded, 2)
+        );
     }
 
     #[test]

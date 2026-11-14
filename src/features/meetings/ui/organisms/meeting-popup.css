@@ -1,4 +1,4 @@
-/* The popup window is transparent; only the rounded bar is drawn. */
+/* The popup window is transparent; only the rounded pill or card is drawn. */
 html[data-window='meeting-popup'],
 html[data-window='meeting-popup'] body,
 html[data-window='meeting-popup'] #root {
@@ -10,7 +10,8 @@ html[data-window='meeting-popup'] #root {
   box-sizing: border-box;
   width: 100vw;
   height: 100vh;
-  padding: 4px;
+  /* Matches POPUP_SHADOW_MARGIN in src-tauri/src/features/meeting_popup/mod.rs. */
+  padding: 6px;
 }
 
 /* Only a failed command shows here; it is announced, not drawn as a banner. */

@@ -1,50 +1,88 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from '@/features/theme/hooks/use-theme';
 import { hideMeetingPopup } from '../../api/meeting-client';
-import { startMeetingPopupDragging } from '../../api/meeting-window-client';
-import type { MeetingDto } from '../../api/meeting.contracts';
-import { MEETING_STATUSES } from '../../api/meeting.contracts';
+import {
+  resizeMeetingPopup,
+  startMeetingPopupDragging
+} from '../../api/meeting-window-client';
+import type { AudioSource, MeetingDto } from '../../api/meeting.contracts';
+import { AUDIO_SOURCES, MEETING_STATUSES } from '../../api/meeting.contracts';
 import { useMeetingPolling } from '../../hooks/use-meeting-polling';
 import { useMeetingLevel } from '../../hooks/use-meeting-level';
 import { useMeetingRecording } from '../../hooks/use-meeting-recording';
 import {
   POPUP_CONTROL_KINDS,
   POPUP_KEY_ACTIONS,
+  POPUP_MODES,
   meetingIdFromSearch,
   popupControlsFor,
-  popupKeyAction
+  popupKeyAction,
+  readPopupMode,
+  toggledPopupMode,
+  writePopupMode
 } from '../../model/meeting-popup';
-import { isVoiceMeterLive, voiceMeterBars } from '../../model/voice-meter';
+import type { PopupMode, PopupModeStorage } from '../../model/meeting-popup';
+import {
+  popupTrackCount,
+  toTrackRows,
+  tracksFor,
+  withSystemAudioSilence
+} from '../../model/meeting-tracks';
+import {
+  combinedLevels,
+  isVoiceMeterLive,
+  voiceMeterBars
+} from '../../model/voice-meter';
 import {
   formatElapsedTime,
-  meetingElapsedMilliseconds
+  meetingElapsedMilliseconds,
+  sourceMutesOf
 } from '../../model/recording-state';
-import { meetingMessages } from '../../messages';
-import { MeetingPopupBar } from '../molecules/meeting-popup-bar';
-import type { MeetingPopupBarLabels } from '../molecules/meeting-popup-bar';
+import { meetingMessages, meetingTrackRowLabels } from '../../messages';
+import { MeetingPopupCompact } from '../molecules/meeting-popup-compact';
+import { MeetingPopupPanel } from '../molecules/meeting-popup-panel';
 import './meeting-popup.css';
 
-const POPUP_LABELS: MeetingPopupBarLabels = {
+const PANEL_LABELS = {
+  bar: meetingMessages.popup.label,
   elapsed: meetingMessages.elapsedLabel,
-  record: meetingMessages.controls.record,
   pause: meetingMessages.controls.pause,
   resume: meetingMessages.controls.resume,
-  mute: meetingMessages.controls.mute,
-  unmute: meetingMessages.controls.unmute,
-  stop: meetingMessages.controls.stop,
-  level: meetingMessages.popup.level,
+  stop: meetingMessages.controls.stopShort,
+  collapse: meetingMessages.popup.collapse,
+  tracks: meetingMessages.panel.tracksLabel,
+  unavailableHint: meetingMessages.tracks.unavailableShortHint,
+  silentHint: meetingMessages.tracks.silentShortHint,
   shortcuts: meetingMessages.popup.shortcuts,
-  withShortcut: meetingMessages.popup.withShortcut,
-  barLabel: meetingMessages.popup.label
-};
+  withShortcut: meetingMessages.popup.withShortcut
+} as const;
+
+const COMPACT_LABELS = {
+  bar: meetingMessages.popup.label,
+  elapsed: meetingMessages.elapsedLabel,
+  level: meetingMessages.popup.level,
+  stop: meetingMessages.controls.stop,
+  expand: meetingMessages.popup.expand
+} as const;
+
+function popupStorage(): PopupModeStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Floating meeting controls (second window of this bundle, `?window=meeting-popup`).
  * It shows while the meeting records or is paused and hides itself when the
- * meeting is draft, ended or gone. Only the buttons that apply to the current
- * state are rendered (`popupControlsFor`). Its keyboard contract is in
- * `model/meeting-popup.ts`: Space pauses or resumes, M toggles mute, Escape
- * hides the popup (the recording keeps running; only Stop ends it).
+ * meeting is draft, ended or gone. Two layouts, remembered on this device:
+ * a compact pill (dot, timer, combined meter, Stop, Expand) and an expanded
+ * card (one row per track with its meter and mute, Pause/Resume, Stop). The
+ * window is resized to fit each layout and keeps its position. Keyboard
+ * contract (`model/meeting-popup.ts`): Space pauses or resumes, M toggles the
+ * microphone mute, S the call-audio mute, Escape hides the popup (the
+ * recording keeps running; only Stop ends it).
  */
 export function MeetingPopup() {
   const meetingId = meetingIdFromSearch(window.location.search);
@@ -67,17 +105,27 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
     meetingId,
     meeting !== null && meeting.runningSince !== null
   );
-  const isMeterLive =
-    meeting !== null && isVoiceMeterLive(meeting.status, meeting.isMuted);
-  const meterLevel = useMeetingLevel(meetingId, isMeterLive);
+  const levels = useMeetingLevel(
+    meetingId,
+    meeting !== null && meeting.status === MEETING_STATUSES.recording
+  );
+  const [mode, setMode] = useState<PopupMode>(() =>
+    readPopupMode(popupStorage())
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const shouldHide = polling.isGone || (meeting !== null && !isLive);
+  const trackCount = meeting === null ? 2 : popupTrackCount(meeting);
 
   useEffect(() => {
     if (shouldHide) {
       void hideMeetingPopup().catch(() => undefined);
     }
   }, [shouldHide]);
+
+  // The native window follows the layout: resize on mode or track count change.
+  useEffect(() => {
+    void resizeMeetingPopup(mode, trackCount).catch(() => undefined);
+  }, [mode, trackCount]);
 
   async function run(command: () => Promise<MeetingDto>) {
     try {
@@ -90,23 +138,28 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
 
   const isPaused = meeting?.status === MEETING_STATUSES.paused;
   // Every action is ignored while a recording command is in flight.
-  const startRecording = () => {
-    if (!recording.isPending) void run(recording.start);
-  };
   const togglePause = () => {
     if (!recording.isPending)
       void run(isPaused ? recording.resume : recording.pause);
   };
-  const toggleMute = () => {
-    if (!recording.isPending) void run(recording.toggleMute);
+  const toggleMute = (source: AudioSource) => {
+    if (!recording.isPending) void run(() => recording.toggleMute(source));
   };
   const stop = () => {
     if (!recording.isPending) void run(recording.stop);
   };
   const hide = () => void hideMeetingPopup().catch(() => undefined);
   const startDrag = () => void startMeetingPopupDragging();
+  const switchMode = () => {
+    const next = toggledPopupMode(mode);
+    writePopupMode(popupStorage(), next);
+    setMode(next);
+  };
+  const mutes = meeting === null ? null : sourceMutesOf(meeting);
   const controls =
-    meeting === null ? [] : popupControlsFor(meeting.status, meeting.isMuted);
+    meeting === null || mutes === null
+      ? []
+      : popupControlsFor(meeting.status, mutes);
   const hasPauseControl = controls.some(
     kind =>
       kind === POPUP_CONTROL_KINDS.pause || kind === POPUP_CONTROL_KINDS.resume
@@ -114,6 +167,11 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
   const hasMuteControl = controls.some(
     kind =>
       kind === POPUP_CONTROL_KINDS.mute || kind === POPUP_CONTROL_KINDS.unmute
+  );
+  const hasSystemMuteControl = controls.some(
+    kind =>
+      kind === POPUP_CONTROL_KINDS.systemMute ||
+      kind === POPUP_CONTROL_KINDS.systemUnmute
   );
 
   useEffect(() => {
@@ -128,45 +186,81 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
       if (action === null) {
         return;
       }
+      // Space on a focused button activates that button instead.
+      if (
+        action === POPUP_KEY_ACTIONS.togglePause &&
+        event.target instanceof HTMLButtonElement
+      ) {
+        return;
+      }
       event.preventDefault();
       if (action === POPUP_KEY_ACTIONS.hide) {
         hide();
         return;
       }
-      // Space and M act only when the state renders the matching button.
+      // Space, M and S act only when the state renders the matching control.
       if (action === POPUP_KEY_ACTIONS.togglePause) {
         if (hasPauseControl) {
           togglePause();
         }
+      } else if (action === POPUP_KEY_ACTIONS.toggleSystemMute) {
+        if (hasSystemMuteControl) {
+          toggleMute(AUDIO_SOURCES.system);
+        }
       } else if (hasMuteControl) {
-        toggleMute();
+        toggleMute(AUDIO_SOURCES.microphone);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   });
 
-  if (meeting === null || !isLive) {
+  if (meeting === null || mutes === null || !isLive) {
     return null;
   }
 
   const elapsed = formatElapsedTime(
     meetingElapsedMilliseconds(meeting, recording.now)
   );
+  const statusLabel = meetingMessages.statusLabels[meeting.status];
+  const isMeterLive = isVoiceMeterLive(meeting.status, mutes);
   return (
-    <div className="meeting-popup">
-      <MeetingPopupBar
-        elapsed={elapsed}
-        levelBars={voiceMeterBars(isMeterLive ? meterLevel : 0)}
-        resting={!isMeterLive}
-        controls={controls}
-        labels={POPUP_LABELS}
-        onRecord={startRecording}
-        onTogglePause={togglePause}
-        onToggleMute={toggleMute}
-        onStop={stop}
-        onDragStart={startDrag}
-      />
+    <div className={`meeting-popup meeting-popup--${mode}`}>
+      {mode === POPUP_MODES.compact ? (
+        <MeetingPopupCompact
+          isPaused={isPaused}
+          elapsed={elapsed}
+          levelBars={voiceMeterBars(
+            isMeterLive ? combinedLevels(levels.history) : []
+          )}
+          isResting={!isMeterLive}
+          labels={{ ...COMPACT_LABELS, status: statusLabel }}
+          isPending={recording.isPending}
+          onStop={stop}
+          onExpand={switchMode}
+          onDragStart={startDrag}
+        />
+      ) : (
+        <MeetingPopupPanel
+          isPaused={isPaused}
+          elapsed={elapsed}
+          tracks={toTrackRows(
+            withSystemAudioSilence(
+              tracksFor(meeting),
+              levels.isSystemAudioSilent
+            ),
+            source => voiceMeterBars(levels.history[source]),
+            meetingTrackRowLabels
+          )}
+          labels={{ ...PANEL_LABELS, status: statusLabel }}
+          isPending={recording.isPending}
+          onTogglePause={togglePause}
+          onStop={stop}
+          onToggleMute={toggleMute}
+          onCollapse={switchMode}
+          onDragStart={startDrag}
+        />
+      )}
       {errorMessage ? (
         <p role="alert" className="meeting-popup__error">
           {errorMessage}

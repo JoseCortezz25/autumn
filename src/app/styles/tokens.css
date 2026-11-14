@@ -107,6 +107,10 @@
   --home-ripple-drift: #a87414;
   --home-ripple-trough: #3d6b78;
   --heatmap-cell-edge: rgb(34 32 29 / 6%);
+
+  /* Meeting tracks: the microphone ("You") and system audio ("Others"). */
+  --color-track-microphone: #b4491f;
+  --color-track-system: #2a7486;
 }
 
 /*
@@ -228,6 +232,9 @@
   --home-ripple-drift: #e6b85c;
   --home-ripple-trough: #6fa3b3;
   --heatmap-cell-edge: rgb(235 232 227 / 5%);
+
+  --color-track-microphone: #e8875c;
+  --color-track-system: #63b6c6;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -314,5 +321,8 @@
     --home-ripple-drift: #e6b85c;
     --home-ripple-trough: #6fa3b3;
     --heatmap-cell-edge: rgb(235 232 227 / 5%);
+
+    --color-track-microphone: #e8875c;
+    --color-track-system: #63b6c6;
   }
 }

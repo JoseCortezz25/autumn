@@ -84,31 +84,49 @@ const ICON_PATHS = {
   stop: 'M7 7h10v10H7z',
   stopSquare:
     'M8 6.5h8A1.5 1.5 0 0 1 17.5 8v8a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 16V8A1.5 1.5 0 0 1 8 6.5z',
-  pause: 'M8 5h3v14H8zM13 5h3v14h-3z',
-  play: 'M7 5l12 7-12 7z',
+  // Solid glyphs (see SOLID_ICONS): two slim capsules and a rounded triangle.
+  pause:
+    'M8.75 6a1.75 1.75 0 0 1 1.75 1.75v8.5a1.75 1.75 0 0 1-3.5 0v-8.5A1.75 1.75 0 0 1 8.75 6zM15.25 6A1.75 1.75 0 0 1 17 7.75v8.5a1.75 1.75 0 0 1-3.5 0v-8.5A1.75 1.75 0 0 1 15.25 6z',
+  play: 'M8.5 7.1v9.8a1.1 1.1 0 0 0 1.68.94l7.84-4.9a1.1 1.1 0 0 0 0-1.88l-7.84-4.9A1.1 1.1 0 0 0 8.5 7.1z',
   grip: 'M7.75 6a1.25 1.25 0 1 0 2.5 0 1.25 1.25 0 1 0-2.5 0M13.75 6a1.25 1.25 0 1 0 2.5 0 1.25 1.25 0 1 0-2.5 0M7.75 12a1.25 1.25 0 1 0 2.5 0 1.25 1.25 0 1 0-2.5 0M13.75 12a1.25 1.25 0 1 0 2.5 0 1.25 1.25 0 1 0-2.5 0M7.75 18a1.25 1.25 0 1 0 2.5 0 1.25 1.25 0 1 0-2.5 0M13.75 18a1.25 1.25 0 1 0 2.5 0 1.25 1.25 0 1 0-2.5 0',
   recordDot: 'M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z',
   micOff:
     'M3 3l18 18M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11.6 5.2M19 11a7 7 0 0 1-.6 2.8M12 18v3',
-  transcript: 'M4 6h16M4 12h10M4 18h13'
+  transcript: 'M4 6h16M4 12h10M4 18h13',
+  speaker:
+    'M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10',
+  speakerOff: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4zM16 9.5l5 5M21 9.5l-5 5',
+  /** Several people in one room (an in-person meeting). */
+  people:
+    'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18.5 14.2A6.5 6.5 0 0 1 21.5 20',
+  /** A video call (Teams, Meet, Zoom...). */
+  videoCall:
+    'M4 6.5h10a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V8A1.5 1.5 0 0 1 4 6.5zM15.5 10.5l6-3.5v10l-6-3.5',
+  /** Expand to the larger layout (arrows apart). */
+  expand: 'M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5',
+  /** Collapse to the smaller layout (arrows together). */
+  collapse: 'M20 4l-6 6M14 5v5h5M4 20l6-6M10 19v-5H5'
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;
+
+/** Glyphs drawn as filled shapes: a stroke would make them heavy and blocky. */
+const SOLID_ICONS: ReadonlySet<IconName> = new Set<IconName>(['pause', 'play']);
 
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
   name: IconName;
   size?: number;
 }
 
-/** Decorative stroke icon; label the interactive parent instead. */
+/** Decorative stroke (or solid) icon; label the interactive parent instead. */
 export function Icon({ name, size = 16, ...rest }: IconProps) {
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+      fill={SOLID_ICONS.has(name) ? 'currentColor' : 'none'}
+      stroke={SOLID_ICONS.has(name) ? 'none' : 'currentColor'}
       strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"

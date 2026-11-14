@@ -24,6 +24,10 @@ export const themeMessages = {
       'Notes open in live preview. Use the toolbar switch or the shortcut to edit the raw Markdown source.',
     editorModeLiveOnlyDescription:
       'Notes are always edited with the live preview and the Raw/Live switch is hidden.',
+    callDetectionLabel: 'Calls',
+    callDetectionToggle: 'Detect calls and offer to record',
+    callDetectionDescription:
+      'When Teams, Zoom, Meet, FaceTime or another app starts using the microphone, Notacion asks whether to record the call. Nothing is recorded until you choose Record.',
     exportLabel: 'Export',
     exportAll: 'Export all notes…',
     exportAllDescription:

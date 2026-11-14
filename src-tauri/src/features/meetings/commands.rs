@@ -4,7 +4,7 @@ use super::MEETING_CHANGED_EVENT;
 use super::adapters::audio_capture;
 use super::dto::{
     CreateMeetingRequest, MeetingChangedDto, MeetingDetailDto, MeetingDto, MeetingIdRequest,
-    MeetingLevelDto, NoteIdRequest,
+    MeetingLevelDto, NoteIdRequest, StartRecordingRequest, ToggleMuteRequest,
 };
 use super::service;
 use crate::app_state::{AppState, MAIN_WINDOW_LABEL};
@@ -53,7 +53,7 @@ pub async fn get_meeting(
 pub async fn start_meeting_recording(
     app: AppHandle,
     state: State<'_, AppState>,
-    request: MeetingIdRequest,
+    request: StartRecordingRequest,
 ) -> Result<MeetingDto, AppErrorDto> {
     let repository = state.meeting_repository();
     let recorder = state.meeting_recorder();
@@ -63,7 +63,8 @@ pub async fn start_meeting_recording(
             &repository,
             &recorder,
             &request.meeting_id,
-            audio_capture::open_default_input,
+            request.kind.into(),
+            audio_capture::open_meeting_captures,
         )
         .map(MeetingDto::from)
     })
@@ -106,17 +107,24 @@ pub async fn resume_meeting_recording(
     result
 }
 
+/// Mutes or unmutes one source (`microphone` or `system`) of the running recording.
 #[tauri::command]
 pub async fn toggle_meeting_mute(
     app: AppHandle,
     state: State<'_, AppState>,
-    request: MeetingIdRequest,
+    request: ToggleMuteRequest,
 ) -> Result<MeetingDto, AppErrorDto> {
     let repository = state.meeting_repository();
     let recorder = state.meeting_recorder();
     let meeting_id = request.meeting_id.clone();
     let result = run_blocking(move || {
-        service::toggle_mute(&repository, &recorder, &request.meeting_id).map(MeetingDto::from)
+        service::toggle_mute(
+            &repository,
+            &recorder,
+            &request.meeting_id,
+            request.source.into(),
+        )
+        .map(MeetingDto::from)
     })
     .await;
     announce_change(&app, &meeting_id);
@@ -152,7 +160,8 @@ pub async fn stop_meeting_recording(
     result
 }
 
-/// Voice-meter level of the recording. Polled by the popup only while recording.
+/// Voice-meter levels of the recording, one per track. Polled by the popup and
+/// the meeting note while recording.
 #[tauri::command]
 pub async fn get_meeting_recording_level(
     state: State<'_, AppState>,
@@ -160,8 +169,7 @@ pub async fn get_meeting_recording_level(
 ) -> Result<MeetingLevelDto, AppErrorDto> {
     let recorder = state.meeting_recorder();
     run_blocking(move || {
-        service::recording_level(&recorder, &request.meeting_id)
-            .map(|level| MeetingLevelDto { level })
+        service::recording_levels(&recorder, &request.meeting_id).map(MeetingLevelDto::from)
     })
     .await
 }

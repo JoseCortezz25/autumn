@@ -1,0 +1,71 @@
+/*
+ * Sizes must match `popup_window_size` in
+ * src-tauri/src/features/meeting_popup/mod.rs: padding 12, header 32, gaps 12,
+ * track rows 40 (6 apart), actions 36.
+ */
+.meeting-popup-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  user-select: none;
+  cursor: grab;
+}
+
+.meeting-popup-panel:active {
+  cursor: grabbing;
+}
+
+.meeting-popup-panel__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding-left: 4px;
+}
+
+.meeting-popup-panel__status {
+  color: var(--color-danger-text);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.meeting-popup-panel--paused .meeting-popup-panel__status {
+  color: var(--color-highlight-orange-text);
+}
+
+.meeting-popup-panel .meeting-elapsed-label {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.meeting-popup-panel--paused .meeting-elapsed-label {
+  color: var(--color-text-muted);
+}
+
+.meeting-popup-panel__spacer {
+  flex: 1 1 auto;
+}
+
+.meeting-popup-panel__tracks {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.meeting-popup-panel__actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}

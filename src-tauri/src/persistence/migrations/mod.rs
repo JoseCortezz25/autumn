@@ -52,6 +52,14 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("v009_note_positions.sql"),
         after_sql: None,
     },
+    Migration {
+        sql: include_str!("v010_meeting_audio_sources.sql"),
+        after_sql: None,
+    },
+    Migration {
+        sql: include_str!("v011_meeting_kind.sql"),
+        after_sql: None,
+    },
 ];
 
 /// Schema version this build expects. The MCP process must refuse to run on mismatch.
@@ -200,8 +208,8 @@ mod tests {
     fn fresh_database_has_the_databases_schema() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(SCHEMA_VERSION, 9);
-        assert_eq!(current_version(&conn).expect("version"), 9);
+        assert_eq!(SCHEMA_VERSION, 11);
+        assert_eq!(current_version(&conn).expect("version"), 11);
         let columns = notes_columns(&conn);
         for expected in ["parent_id", "database_id", "properties", "position"] {
             assert!(
@@ -395,6 +403,123 @@ mod tests {
             })
             .expect("updated_at");
         assert_eq!(updated, 10);
+    }
+
+    #[test]
+    fn v9_meetings_keep_their_mute_and_segments_become_microphone() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 9);
+        let meeting_id = "88888888-8888-4888-8888-888888888888";
+        conn.execute(
+            "INSERT INTO meetings (id, title, status, started_at, ended_at, created_at, updated_at, \
+             version, recording_file, is_muted) \
+             VALUES (?1, 'Legacy', 'ended', 1, 2, 1, 2, 3, 'legacy.wav', 1)",
+            [meeting_id],
+        )
+        .expect("meeting");
+        conn.execute(
+            "INSERT INTO meeting_segments (meeting_id, position, start_ms, end_ms, speaker, text) \
+             VALUES (?1, 0, 0, 900, NULL, 'hello')",
+            [meeting_id],
+        )
+        .expect("segment");
+
+        apply_migrations(&mut conn).expect("migrate");
+
+        let (file, system_file, mic_muted, system_muted, version): (
+            String,
+            Option<String>,
+            i64,
+            i64,
+            i64,
+        ) = conn
+            .query_row(
+                "SELECT recording_file, system_recording_file, is_microphone_muted, \
+                 is_system_muted, version FROM meetings WHERE id = ?1",
+                [meeting_id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .expect("meeting row");
+        assert_eq!(
+            (file.as_str(), system_file, mic_muted, system_muted, version),
+            ("legacy.wav", None, 1, 0, 3)
+        );
+        let source: String = conn
+            .query_row(
+                "SELECT source FROM meeting_segments WHERE meeting_id = ?1",
+                [meeting_id],
+                |row| row.get(0),
+            )
+            .expect("source");
+        assert_eq!(source, "microphone");
+        // Only the two known sources are accepted, and mute flags stay 0 or 1.
+        assert!(
+            conn.execute(
+                "INSERT INTO meeting_segments (meeting_id, position, start_ms, end_ms, text, source) \
+                 VALUES (?1, 1, 0, 1, 'x', 'speaker')",
+                [meeting_id],
+            )
+            .is_err()
+        );
+        assert!(
+            conn.execute(
+                "UPDATE meetings SET is_microphone_muted = 2 WHERE id = ?1",
+                [meeting_id],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn v10_meetings_become_virtual_and_only_known_kinds_are_accepted() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 10);
+        let meeting_id = "99999999-9999-4999-8999-999999999999";
+        conn.execute(
+            "INSERT INTO meetings (id, title, status, started_at, ended_at, created_at, updated_at, \
+             version, recording_file, system_recording_file, is_microphone_muted, is_system_muted) \
+             VALUES (?1, 'Call', 'ended', 1, 2, 1, 2, 4, 'call.wav', 'call-system.wav', 0, 1)",
+            [meeting_id],
+        )
+        .expect("meeting");
+
+        apply_migrations(&mut conn).expect("migrate");
+        assert_eq!(current_version(&conn).expect("version"), 11);
+
+        let (kind, system_file, system_muted, version): (String, Option<String>, i64, i64) = conn
+            .query_row(
+                "SELECT kind, system_recording_file, is_system_muted, version \
+                 FROM meetings WHERE id = ?1",
+                [meeting_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("meeting row");
+        assert_eq!(
+            (kind.as_str(), system_file.as_deref(), system_muted, version),
+            ("virtual", Some("call-system.wav"), 1, 4)
+        );
+        conn.execute(
+            "UPDATE meetings SET kind = 'in_person' WHERE id = ?1",
+            [meeting_id],
+        )
+        .expect("in person is a valid kind");
+        assert!(
+            conn.execute(
+                "UPDATE meetings SET kind = 'hybrid' WHERE id = ?1",
+                [meeting_id],
+            )
+            .is_err()
+        );
     }
 
     #[test]

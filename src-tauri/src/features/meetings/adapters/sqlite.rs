@@ -1,10 +1,10 @@
 //! SQLite adapter for `MeetingRepository`. Row types stay private to this module.
 
 use crate::features::meetings::domain::{
-    Meeting, MeetingEvent, MeetingId, MeetingSegment, MeetingStatus,
+    AudioSource, Meeting, MeetingEvent, MeetingId, MeetingKind, MeetingSegment, MeetingStatus,
 };
 use crate::features::meetings::ports::{
-    MeetingDetail, MeetingRepository, NewMeeting, StatusChange,
+    MeetingDetail, MeetingRepository, NewMeeting, RecordingFiles, StatusChange,
 };
 use crate::features::notes::adapters::sqlite::{NoteInsert, insert_note};
 use crate::features::notes::domain::{MarkdownContent, NoteId, NoteKind};
@@ -27,14 +27,17 @@ struct MeetingRow {
     id: String,
     title: String,
     status: String,
+    kind: String,
     paused_at: Option<i64>,
     started_at: Option<i64>,
     ended_at: Option<i64>,
     note_id: Option<String>,
     recording_file: Option<String>,
+    system_recording_file: Option<String>,
     active_ms: i64,
     running_since: Option<i64>,
-    is_muted: i64,
+    is_microphone_muted: i64,
+    is_system_muted: i64,
     created_at: i64,
     updated_at: i64,
     version: i64,
@@ -46,17 +49,20 @@ impl MeetingRow {
             id: row.get(0)?,
             title: row.get(1)?,
             status: row.get(2)?,
-            paused_at: row.get(3)?,
-            started_at: row.get(4)?,
-            ended_at: row.get(5)?,
-            note_id: row.get(6)?,
-            recording_file: row.get(7)?,
-            active_ms: row.get(8)?,
-            running_since: row.get(9)?,
-            is_muted: row.get(10)?,
-            created_at: row.get(11)?,
-            updated_at: row.get(12)?,
-            version: row.get(13)?,
+            kind: row.get(3)?,
+            paused_at: row.get(4)?,
+            started_at: row.get(5)?,
+            ended_at: row.get(6)?,
+            note_id: row.get(7)?,
+            recording_file: row.get(8)?,
+            system_recording_file: row.get(9)?,
+            active_ms: row.get(10)?,
+            running_since: row.get(11)?,
+            is_microphone_muted: row.get(12)?,
+            is_system_muted: row.get(13)?,
+            created_at: row.get(14)?,
+            updated_at: row.get(15)?,
+            version: row.get(16)?,
         })
     }
 
@@ -65,13 +71,16 @@ impl MeetingRow {
             id: MeetingId::from_stored(self.id),
             title: self.title,
             status: MeetingStatus::from_stored(&self.status, self.paused_at.is_some())?,
+            kind: MeetingKind::from_stored(&self.kind)?,
             started_at: self.started_at,
             ended_at: self.ended_at,
             note_id: self.note_id.map(NoteId::from_stored),
             recording_file: self.recording_file,
+            system_recording_file: self.system_recording_file,
             active_ms: self.active_ms,
             running_since: self.running_since,
-            is_muted: self.is_muted != 0,
+            is_microphone_muted: self.is_microphone_muted != 0,
+            is_system_muted: self.is_system_muted != 0,
             created_at: self.created_at,
             updated_at: self.updated_at,
             version: self.version,
@@ -82,9 +91,10 @@ impl MeetingRow {
 /// Meeting columns, in `MeetingRow::from_row` order. The title is the note's
 /// title (the note is the meeting's only title); `meetings.title` is the
 /// fallback for a row whose note is missing.
-const SELECT_MEETING: &str = "SELECT m.id, COALESCE(n.title, m.title), m.status, m.paused_at, \
-     m.started_at, m.ended_at, m.note_id, m.recording_file, m.active_ms, m.running_since, \
-     m.is_muted, m.created_at, m.updated_at, m.version \
+const SELECT_MEETING: &str = "SELECT m.id, COALESCE(n.title, m.title), m.status, m.kind, m.paused_at, \
+     m.started_at, m.ended_at, m.note_id, m.recording_file, m.system_recording_file, \
+     m.active_ms, m.running_since, m.is_microphone_muted, m.is_system_muted, \
+     m.created_at, m.updated_at, m.version \
      FROM meetings m LEFT JOIN notes n ON n.id = m.note_id";
 
 fn load_meeting_by_id(conn: &Connection, id: &str) -> Result<Option<Meeting>, AppError> {
@@ -111,21 +121,33 @@ fn load_meeting_by_note(conn: &Connection, note_id: &str) -> Result<Option<Meeti
 
 fn load_segments(conn: &Connection, meeting_id: &str) -> Result<Vec<MeetingSegment>, AppError> {
     let mut statement = conn.prepare(
-        "SELECT position, start_ms, end_ms, speaker, text FROM meeting_segments \
+        "SELECT position, start_ms, end_ms, speaker, source, text FROM meeting_segments \
          WHERE meeting_id = ?1 ORDER BY position ASC",
     )?;
-    let segments = statement
+    let rows = statement
         .query_map(params![meeting_id], |row| {
-            Ok(MeetingSegment {
-                position: row.get(0)?,
-                start_ms: row.get(1)?,
-                end_ms: row.get(2)?,
-                speaker: row.get(3)?,
-                text: row.get(4)?,
-            })
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+            ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(segments)
+    rows.into_iter()
+        .map(|(position, start_ms, end_ms, speaker, source, text)| {
+            Ok(MeetingSegment {
+                position,
+                start_ms,
+                end_ms,
+                speaker,
+                source: AudioSource::from_stored(&source)?,
+                text,
+            })
+        })
+        .collect()
 }
 
 fn with_segments(
@@ -143,12 +165,16 @@ fn with_segments(
 
 /// The conditional UPDATE for one event. Each statement only matches the states
 /// that allow the event (see `domain::next_status`); `?1` is the meeting id and
-/// `?2` the time of the event.
+/// `?2` the time of the event. `Start` also binds the microphone file (`?3`),
+/// the system-audio file (`?4`, NULL when system audio is not recorded) and the
+/// meeting kind (`?5`).
 fn transition_sql(event: MeetingEvent) -> &'static str {
     match event {
         MeetingEvent::Start => {
             "UPDATE meetings SET status = 'recording', started_at = ?2, ended_at = NULL, \
-             recording_file = ?3, paused_at = NULL, active_ms = 0, running_since = ?2, \
+             recording_file = ?3, system_recording_file = ?4, kind = ?5, \
+             is_microphone_muted = 0, is_system_muted = 0, \
+             paused_at = NULL, active_ms = 0, running_since = ?2, \
              version = version + 1, updated_at = ?2 WHERE id = ?1 AND status = 'draft'"
         }
         MeetingEvent::Pause => {
@@ -162,9 +188,13 @@ fn transition_sql(event: MeetingEvent) -> &'static str {
              version = version + 1, updated_at = ?2 \
              WHERE id = ?1 AND status = 'recording' AND paused_at IS NOT NULL"
         }
-        MeetingEvent::ToggleMute => {
-            "UPDATE meetings SET is_muted = 1 - is_muted, version = version + 1, updated_at = ?2 \
-             WHERE id = ?1 AND status = 'recording'"
+        MeetingEvent::ToggleMute(AudioSource::Microphone) => {
+            "UPDATE meetings SET is_microphone_muted = 1 - is_microphone_muted, \
+             version = version + 1, updated_at = ?2 WHERE id = ?1 AND status = 'recording'"
+        }
+        MeetingEvent::ToggleMute(AudioSource::System) => {
+            "UPDATE meetings SET is_system_muted = 1 - is_system_muted, \
+             version = version + 1, updated_at = ?2 WHERE id = ?1 AND status = 'recording'"
         }
         MeetingEvent::Stop => {
             "UPDATE meetings SET status = 'ended', ended_at = ?2, \
@@ -208,8 +238,9 @@ impl MeetingRepository for SqliteMeetingRepository {
             )?;
             tx.execute(
                 "INSERT INTO meetings (id, title, status, started_at, ended_at, note_id, \
-                 active_ms, running_since, paused_at, is_muted, created_at, updated_at, version) \
-                 VALUES (?1, ?2, 'draft', NULL, NULL, ?3, 0, NULL, NULL, 0, ?4, ?4, 1)",
+                 active_ms, running_since, paused_at, is_microphone_muted, is_system_muted, \
+                 created_at, updated_at, version) \
+                 VALUES (?1, ?2, 'draft', NULL, NULL, ?3, 0, NULL, NULL, 0, 0, ?4, ?4, 1)",
                 params![
                     meeting.id.as_str(),
                     meeting.title.as_str(),
@@ -228,17 +259,24 @@ impl MeetingRepository for SqliteMeetingRepository {
         id: &MeetingId,
         event: MeetingEvent,
         now: i64,
-        recording_file: Option<&str>,
+        files: Option<&RecordingFiles>,
     ) -> Result<StatusChange, AppError> {
-        if event == MeetingEvent::Start && recording_file.is_none() {
+        if event == MeetingEvent::Start && files.is_none() {
             return Err(AppError::internal("A recording needs a file name."));
         }
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
-            let changed = match (event, recording_file) {
-                (MeetingEvent::Start, Some(file)) => {
-                    tx.execute(transition_sql(event), params![id.as_str(), now, file])?
-                }
+            let changed = match (event, files) {
+                (MeetingEvent::Start, Some(files)) => tx.execute(
+                    transition_sql(event),
+                    params![
+                        id.as_str(),
+                        now,
+                        files.microphone,
+                        files.system,
+                        files.kind.as_str()
+                    ],
+                )?,
                 _ => tx.execute(transition_sql(event), params![id.as_str(), now])?,
             };
             // Zero rows: the meeting is missing or its state does not allow the event.

@@ -1,4 +1,5 @@
 import { TRANSCRIPTION_ERROR_CODES } from './api/transcription.contracts';
+import type { TrackRowLabels } from './model/meeting-tracks';
 
 export const meetingMessages = {
   defaultTitle: 'Untitled meeting',
@@ -19,29 +20,89 @@ export const meetingMessages = {
     transcript: 'Transcript'
   },
   controls: {
-    record: 'Record',
+    record: 'Start recording',
     pause: 'Pause',
     resume: 'Resume',
-    stop: 'Stop',
-    mute: 'Mute',
-    unmute: 'Unmute',
-    openPopup: 'Open floating controls'
+    stop: 'Stop recording',
+    stopShort: 'Stop',
+    mute: 'Mute microphone',
+    unmute: 'Unmute microphone',
+    muteSystem: 'Mute call audio',
+    unmuteSystem: 'Unmute call audio',
+    openPopupHint: 'Show the floating controls over other apps'
+  },
+  panel: {
+    label: 'Meeting recording',
+    readyTitle: 'Record this meeting',
+    readyHint:
+      'Recording stays on this computer. You can pause, mute either side, or stop at any time.',
+    kindLegend: 'Where is this meeting?',
+    endedTitle: 'Recording ended',
+    endedSummary: (duration: string, kind: string) => `${duration} · ${kind}`,
+    starting: 'Starting…',
+    tracksLabel: 'Audio tracks'
+  },
+  kinds: {
+    inPerson: {
+      label: 'In person',
+      hint: 'Everyone is in the room. Records your microphone.'
+    },
+    virtual: {
+      label: 'Virtual call',
+      hint: 'Teams, Meet, Zoom… Records your microphone and the call audio.'
+    }
+  },
+  tracks: {
+    microphone: {
+      name: 'You',
+      detail: 'Microphone'
+    },
+    system: {
+      name: 'Others',
+      detail: 'Call audio'
+    },
+    states: {
+      ready: 'Ready',
+      live: 'Live',
+      muted: 'Muted',
+      paused: 'Paused',
+      unavailable: 'Not recorded',
+      silent: 'No audio'
+    },
+    level: (name: string) => `${name} audio level`,
+    unavailableShortHint: 'Allow call audio in System Settings.',
+    unavailableHint:
+      'Call audio needs permission. Allow notacion in System Settings › Privacy & Security › Screen & System Audio Recording, then start a new recording.',
+    silentShortHint: 'No call audio. Check System Audio Recording.',
+    silentHint:
+      'No call audio detected — check that notacion (or your terminal in dev) is allowed under System Settings › Privacy & Security › Screen & System Audio Recording.'
   },
   popup: {
     label: 'Meeting controls',
-    level: 'Microphone level',
+    level: 'Audio level',
+    expand: 'Show both tracks',
+    collapse: 'Make smaller',
     openFailed: 'The floating controls could not be opened.',
     failed: 'The meeting could not be updated.',
     shortcuts: {
       pause: 'Space',
-      mute: 'M'
+      mute: 'M',
+      muteSystem: 'S'
     },
     withShortcut: (label: string, shortcut: string) => `${label} (${shortcut})`
   },
   transcript: {
     label: 'Transcript',
+    sources: {
+      microphone: 'You',
+      system: 'Others'
+    },
     beforeStop: 'The transcript will appear here after you stop the recording.',
-    noSpeech: 'No speech was found in this recording.'
+    noSpeech: 'No speech was found in this recording.',
+    copy: 'Copy',
+    copied: 'Copied',
+    copySubject: 'transcript',
+    copyFailed: 'The transcript could not be copied.'
   },
   transcription: {
     section: 'Transcription',
@@ -92,3 +153,20 @@ export const meetingMessages = {
     failed: 'The recording could not be saved. Please try again.'
   }
 } as const;
+
+/** Track row wording shared by the meeting note and the floating controls. */
+export const meetingTrackRowLabels: TrackRowLabels = {
+  sources: meetingMessages.tracks,
+  states: meetingMessages.tracks.states,
+  level: meetingMessages.tracks.level,
+  mute: {
+    microphone: {
+      mute: meetingMessages.controls.mute,
+      unmute: meetingMessages.controls.unmute
+    },
+    system: {
+      mute: meetingMessages.controls.muteSystem,
+      unmute: meetingMessages.controls.unmuteSystem
+    }
+  }
+};

@@ -1,0 +1,147 @@
+/*
+ * The recording block under a meeting note's title. One card whose content
+ * follows the recording: choose and start, live tracks, or a summary line.
+ */
+.recording-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  transition: border-color 200ms ease-out;
+}
+
+.recording-panel--recording {
+  border-color: color-mix(
+    in srgb,
+    var(--color-danger) 45%,
+    var(--color-border)
+  );
+}
+
+.recording-panel--paused {
+  border-color: color-mix(
+    in srgb,
+    var(--color-highlight-orange-text) 35%,
+    var(--color-border)
+  );
+}
+
+/* Draft */
+.recording-panel__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.recording-panel__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.recording-panel__hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.recording-panel__start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.recording-panel__status {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+/* Live */
+.recording-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.recording-panel__state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.recording-panel__state-label {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.recording-panel--recording .recording-panel__state-label {
+  color: var(--color-danger-text);
+}
+
+.recording-panel--paused .recording-panel__state-label {
+  color: var(--color-highlight-orange-text);
+}
+
+.recording-panel__timer {
+  color: var(--color-text);
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1;
+}
+
+.recording-panel--paused .recording-panel__timer {
+  color: var(--color-text-muted);
+}
+
+.recording-panel__tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recording-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Ended: one quiet line. */
+.recording-panel--ended {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  box-shadow: none;
+  font-size: 13px;
+}
+
+.recording-panel__ended-title {
+  font-weight: 600;
+}
+
+.recording-panel__ended-summary {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recording-panel {
+    transition: none;
+  }
+}

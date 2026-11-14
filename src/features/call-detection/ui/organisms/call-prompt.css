@@ -1,0 +1,15 @@
+/* The prompt window is transparent; only the rounded card is drawn. */
+html[data-window='call-prompt'],
+html[data-window='call-prompt'] body,
+html[data-window='call-prompt'] #root {
+  background: transparent;
+  overflow: hidden;
+}
+
+.call-prompt {
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100vh;
+  /* Matches PROMPT_SHADOW_MARGIN in src-tauri/src/features/call_detection/prompt_window.rs. */
+  padding: 6px;
+}

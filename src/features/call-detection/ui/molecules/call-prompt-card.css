@@ -1,0 +1,75 @@
+/*
+ * Size must match PROMPT_CARD_WIDTH / PROMPT_CARD_HEIGHT in
+ * src-tauri/src/features/call_detection/prompt_window.rs (340 x 112): the
+ * organism fills the window minus its 6px shadow margin.
+ */
+.call-prompt-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  user-select: none;
+}
+
+.call-prompt-card__body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.call-prompt-card__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.call-prompt-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.call-prompt-card__title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-prompt-card__question {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.call-prompt-card__question--error {
+  color: var(--color-danger-text);
+}
+
+.call-prompt-card__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

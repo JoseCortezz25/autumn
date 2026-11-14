@@ -5,6 +5,17 @@
 pub const WHISPER_SAMPLE_RATE: u32 = 16_000;
 const I16_SCALE: f32 = 32_768.0;
 
+/// Loudest sample (0..=1) a track may have and still count as silence: about
+/// -80 dBFS, below any microphone noise floor. A muted track, or a system tap
+/// while nothing played, is written as exact zeros.
+pub const SILENCE_PEAK: f32 = 1.0e-4;
+
+/// `true` when no sample rises above `SILENCE_PEAK` (empty audio is silent too).
+/// Such a track has nothing to transcribe.
+pub fn is_silent(samples: &[f32]) -> bool {
+    samples.iter().all(|sample| sample.abs() <= SILENCE_PEAK)
+}
+
 /// Scales the signal so its loudest sample reaches `target` (0..=1). Quiet
 /// recordings (distant or low-gain microphones) otherwise look like silence to
 /// the model. Silence and already-loud signals are left as they are.
@@ -99,7 +110,16 @@ mod tests {
 
 #[cfg(test)]
 mod normalize_tests {
-    use super::normalize_peak;
+    use super::{is_silent, normalize_peak};
+
+    #[test]
+    fn exact_zeros_and_empty_audio_are_silent_but_quiet_speech_is_not() {
+        assert!(is_silent(&[]));
+        assert!(is_silent(&[0.0; 32]));
+        assert!(is_silent(&[0.00005, -0.00005]));
+        assert!(!is_silent(&[0.0, 0.0, 0.01]));
+        assert!(!is_silent(&[-0.3]));
+    }
 
     #[test]
     fn a_quiet_signal_is_raised_to_the_target_peak() {

@@ -33,6 +33,16 @@ sysinfo = "0.40.1"
 sha2 = "0.11.1"
 ureq = "3.5.1"
 
+# The meeting popup joins every Space and full-screen app (NSWindow collection behavior).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow"] }
+# Call detection reads which processes use a microphone (Core Audio process objects).
+# Call recordings tap system audio with a global process tap (CATapDescription).
+objc2-core-audio = { version = "0.3", default-features = false, features = ["std", "AudioHardware", "objc2", "objc2-foundation"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFString", "CFDictionary", "CFArray"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSValue", "NSUUID"] }
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

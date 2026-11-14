@@ -50,6 +50,11 @@ import { resolveEditorMode } from '@/features/notes/model/note-composition';
 import { SettingsDialog } from '@/features/theme/ui/molecules/settings-dialog';
 import type { ThemeControl } from '@/features/theme/hooks/use-theme';
 import type { EditorModeSettingControl } from '@/features/theme/hooks/use-editor-mode-setting';
+import { useCallMeetingCreated } from '@/features/call-detection';
+import type {
+  CallDetectionSettingControl,
+  CallMeetingDto
+} from '@/features/call-detection';
 import { EDITOR_MODE_SETTINGS } from '@/features/theme/model/editor-mode-setting';
 import { themeMessages } from '@/features/theme/messages';
 import { useNotesExport } from '@/features/export/hooks/use-notes-export';
@@ -134,6 +139,7 @@ type GroupDialogState =
 export interface AppShellProps {
   theme: ThemeControl;
   editorModeSetting: EditorModeSettingControl;
+  callDetectionSetting: CallDetectionSettingControl;
 }
 
 function userFacingError(error: unknown): string {
@@ -143,7 +149,11 @@ function userFacingError(error: unknown): string {
     : getSharedErrorMessage(appError.code);
 }
 
-export function AppShell({ theme, editorModeSetting }: AppShellProps) {
+export function AppShell({
+  theme,
+  editorModeSetting,
+  callDetectionSetting
+}: AppShellProps) {
   const noteList = useNoteList();
   const groupList = useGroupList();
   const imageUpload = useImageUpload();
@@ -461,6 +471,30 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
       setErrorMessage(userFacingError(error));
     }
   }
+
+  /**
+   * "Record" on the call prompt created a meeting note (and started recording
+   * it when it could): open it like a new meeting, without taking focus from
+   * the call.
+   */
+  function handleCallMeetingCreated(callMeeting: CallMeetingDto) {
+    if (callMeeting.noteId !== null) {
+      resetNoteModeUnlessOpen(callMeeting.noteId);
+      setCreatedNoteId(null);
+      tabs.dispatch({ type: 'openNote', noteId: callMeeting.noteId });
+      setMainView({ kind: 'editor' });
+      bumpNotesRevision();
+      void noteList.refresh();
+      if (noteList.isSearching) {
+        noteList.setQuery('');
+      }
+    }
+    if (callMeeting.errorMessage !== null) {
+      setErrorMessage(callMeeting.errorMessage);
+    }
+  }
+
+  useCallMeetingCreated(handleCallMeetingCreated);
 
   useNotesChanged(refreshAll);
 
@@ -1260,6 +1294,8 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         isOpen={isSettingsOpen}
         editorMode={editorModeSetting.setting}
         onEditorModeChange={editorModeSetting.changeSetting}
+        isCallDetectionEnabled={callDetectionSetting.isEnabled}
+        onCallDetectionChange={callDetectionSetting.changeEnabled}
         isExporting={notesExport.isExporting}
         onExportAll={notesExport.exportAll}
         shortcuts={describeShortcuts(isMac)}
