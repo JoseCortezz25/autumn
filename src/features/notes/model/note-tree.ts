@@ -1,5 +1,5 @@
 import type { NoteSummaryDto } from '../api/note.contracts';
-import { sortNotesByRecency } from './note-sections';
+import { sortNotesByPosition, sortNotesByRecency } from './note-sections';
 
 /** A listed note with its nested ordinary child pages (newest first). */
 export interface NoteTreeNode {
@@ -58,7 +58,8 @@ function reachesTopLevel(
  * Nests ordinary child pages under their parent. Database rows are left out:
  * they are reached through their database table. A child whose parent is
  * missing (or is a row) is listed at top level, and so is any note caught in a
- * parent loop, so no page disappears. Every level keeps the recency order.
+ * parent loop, so no page disappears. Top-level notes follow their manual
+ * order (`position`); child pages keep the recency order.
  */
 export function buildNoteTree(
   notes: ReadonlyArray<NoteSummaryDto>
@@ -87,7 +88,7 @@ export function buildNoteTree(
     return { note, children: children.map(toNode) };
   }
 
-  return sortNotesByRecency(topLevel).map(toNode);
+  return sortNotesByPosition(topLevel).map(toNode);
 }
 
 /**

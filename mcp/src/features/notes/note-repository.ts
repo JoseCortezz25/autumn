@@ -248,11 +248,12 @@ export class NoteRepository {
         return { kind: 'parent_not_found' };
       }
       const id = randomUUID() as NoteId;
-      // A new note has no children, so it cannot create a cycle.
+      // A new note has no children, so it cannot create a cycle. It is listed
+      // first in its group (contract §3.1).
       this.#database
         .query(
-          'INSERT INTO notes (id, title, title_key, content, group_id, parent_id, version, created_at, updated_at) ' +
-            'VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7)'
+          'INSERT INTO notes (id, title, title_key, content, group_id, parent_id, version, created_at, updated_at, position) ' +
+            'VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7, ?8)'
         )
         .run(
           id,
@@ -261,7 +262,8 @@ export class NoteRepository {
           note.content,
           note.groupId,
           note.parentId,
-          note.now
+          note.now,
+          this.#topPosition(note.groupId, id)
         );
       this.#writeLinkIndex(id, note.content);
       return { kind: 'created', note: this.#loadOrThrow(id) };
@@ -377,12 +379,18 @@ export class NoteRepository {
           return { kind: 'into_own_descendant' };
         }
       }
+      // A page that becomes top-level is listed first in its group (§3.1).
+      const position =
+        parentId === null && current.parentId !== null
+          ? this.#topPosition(current.groupId, id)
+          : null;
       const changed = this.#database
         .query(
-          'UPDATE notes SET parent_id = ?2, version = version + 1, updated_at = ?3 ' +
+          'UPDATE notes SET parent_id = ?2, version = version + 1, updated_at = ?3, ' +
+            'position = COALESCE(?5, position) ' +
             'WHERE id = ?1 AND version = ?4 AND database_id IS NULL'
         )
-        .run(id, parentId, now, expectedVersion).changes;
+        .run(id, parentId, now, expectedVersion, position).changes;
       if (changed === 0) {
         return { kind: 'version_mismatch' };
       }
@@ -401,15 +409,33 @@ export class NoteRepository {
       if (groupId !== null && !this.#groupExists(groupId)) {
         return { kind: 'group_not_found' };
       }
+      // The note is listed first in its new group (contract §3.1).
       const changed = this.#database
-        .query('UPDATE notes SET group_id = ?2, updated_at = ?3 WHERE id = ?1')
-        .run(id, groupId, now).changes;
+        .query(
+          'UPDATE notes SET group_id = ?2, updated_at = ?3, position = ?4 WHERE id = ?1'
+        )
+        .run(id, groupId, now, this.#topPosition(groupId, id)).changes;
       if (changed === 0) {
         return { kind: 'note_not_found' };
       }
       return { kind: 'moved', note: this.#loadOrThrow(id) };
     });
     return run.immediate();
+  }
+
+  /**
+   * Position that lists a note first among the top-level notes of `groupId`
+   * (`excludedId` ignored), as the Rust core does (contract §3.1).
+   */
+  #topPosition(groupId: GroupId | null, excludedId: NoteId): number {
+    const row = this.#database
+      .query<{ min_position: number | null }, [GroupId | null, NoteId]>(
+        'SELECT MIN(position) AS min_position FROM notes WHERE group_id IS ?1 ' +
+          'AND parent_id IS NULL AND database_id IS NULL AND id <> ?2'
+      )
+      .get(groupId, excludedId);
+    const min = row?.min_position ?? null;
+    return min === null ? 0 : min - 1;
   }
 
   /** Every note's title, in resolution priority order (oldest first). */

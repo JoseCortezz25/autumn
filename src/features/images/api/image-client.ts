@@ -14,3 +14,9 @@ export async function addImage(
   }
   return ipcInvoke<ImageDto>('add_image', bytes, { headers });
 }
+
+/** Raw bytes of a stored image (untyped Blob). */
+export async function readImage(imageId: string): Promise<Blob> {
+  const bytes = await ipcInvoke<ArrayBuffer>('read_image', { imageId });
+  return new Blob([bytes]);
+}

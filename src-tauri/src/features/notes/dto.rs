@@ -40,6 +40,23 @@ pub struct DeleteNoteRequest {
     pub note_id: String,
 }
 
+/// Side of the anchor note the moved note lands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NotePlacementDto {
+    Before,
+    After,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReorderNoteRequest {
+    pub note_id: String,
+    /// Top-level note the moved note is placed next to; its group is adopted.
+    pub anchor_note_id: String,
+    pub placement: NotePlacementDto,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MoveNoteToGroupRequest {
@@ -120,6 +137,8 @@ pub struct NoteSummaryDto {
     pub updated_at: i64,
     pub parent_id: Option<String>,
     pub database_id: Option<String>,
+    /// Additive: manual order among the top-level notes of its group.
+    pub position: i64,
 }
 
 impl From<NoteSummary> for NoteSummaryDto {
@@ -137,6 +156,7 @@ impl From<NoteSummary> for NoteSummaryDto {
             updated_at: note.updated_at,
             parent_id: note.parent_id.as_ref().map(|id| id.as_str().to_owned()),
             database_id: note.database_id.as_ref().map(|id| id.as_str().to_owned()),
+            position: note.position,
         }
     }
 }
@@ -332,6 +352,31 @@ mod tests {
         assert_eq!(value["version"], 4);
         assert_eq!(value["createdAt"], 10);
         assert_eq!(value["updatedAt"], 20);
+    }
+
+    #[test]
+    fn reorder_request_parses_camel_case_placement() {
+        let request: ReorderNoteRequest = serde_json::from_value(json!({
+            "noteId": "a",
+            "anchorNoteId": "b",
+            "placement": "after"
+        }))
+        .expect("parse");
+        assert_eq!(request.note_id, "a");
+        assert_eq!(request.anchor_note_id, "b");
+        assert_eq!(request.placement, NotePlacementDto::After);
+        assert!(
+            serde_json::from_value::<ReorderNoteRequest>(json!({
+                "noteId": "a", "anchorNoteId": "b", "placement": "inside"
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<ReorderNoteRequest>(json!({
+                "note_id": "a", "anchorNoteId": "b", "placement": "before"
+            }))
+            .is_err()
+        );
     }
 
     #[test]

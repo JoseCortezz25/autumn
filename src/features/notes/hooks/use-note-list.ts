@@ -5,11 +5,13 @@ import {
   listNotes,
   moveNoteToGroup,
   moveNoteToParent,
+  reorderNote,
   searchNotes
 } from '../api/note-client';
 import type {
   CreateNoteRequest,
   NoteDto,
+  NotePlacement,
   NoteSummaryDto
 } from '../api/note.contracts';
 
@@ -27,6 +29,12 @@ export interface NoteList {
   moveToGroup: (noteId: string, groupId: string | null) => Promise<void>;
   /** Makes an ordinary child page top-level (`parentId` null). */
   moveToTopLevel: (noteId: string, expectedVersion: number) => Promise<void>;
+  /** Places a top-level note before/after another (adopting its group). */
+  reorder: (
+    noteId: string,
+    anchorNoteId: string,
+    placement: NotePlacement
+  ) => Promise<void>;
 }
 
 /** Note summaries for the sidebar (all notes, or search results). */
@@ -96,6 +104,15 @@ export function useNoteList(): NoteList {
     await refresh();
   }
 
+  async function reorder(
+    noteId: string,
+    anchorNoteId: string,
+    placement: NotePlacement
+  ): Promise<void> {
+    await reorderNote({ noteId, anchorNoteId, placement });
+    await refresh();
+  }
+
   return {
     notes,
     query,
@@ -106,6 +123,7 @@ export function useNoteList(): NoteList {
     create,
     remove,
     moveToGroup,
-    moveToTopLevel
+    moveToTopLevel,
+    reorder
   };
 }

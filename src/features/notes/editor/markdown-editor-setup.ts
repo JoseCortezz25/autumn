@@ -14,12 +14,14 @@ import {
   Prec
 } from '@codemirror/state';
 import type { Extension } from '@codemirror/state';
-import { EditorView, keymap, placeholder } from '@codemirror/view';
+import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view';
+import { editorTooltipSpace } from './tooltip-space';
 import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight';
 import type { SyntaxNode } from '@lezer/common';
 import { autocompletion } from '@codemirror/autocomplete';
 import { codeBlockLines } from './code-block-lines';
 import { highlightSyntax } from './highlight-syntax';
+import { underlineSyntax, underlineTag } from './underline-syntax';
 import { resolveCodeLanguage } from './code-languages';
 import {
   focusTracking,
@@ -67,13 +69,15 @@ export function linkIndexEffect(index: LinkTitleIndex) {
 
 /**
  * Markdown-specific token classes on top of `classHighlighter` (raw-mode
- * styling: heading levels, strike, quotes, rules, code, syntax marks).
+ * styling: heading levels, strike, underline, quotes, rules, code, syntax
+ * marks).
  */
 const markdownHighlighter = tagHighlighter([
   { tag: tags.heading1, class: 'tok-h1' },
   { tag: tags.heading2, class: 'tok-h2' },
   { tag: tags.heading3, class: 'tok-h3' },
   { tag: tags.strikethrough, class: 'tok-strikethrough' },
+  { tag: underlineTag, class: 'tok-underline' },
   { tag: tags.contentSeparator, class: 'tok-hr' },
   { tag: tags.monospace, class: 'tok-monospace' },
   { tag: tags.processingInstruction, class: 'tok-mark' }
@@ -216,11 +220,12 @@ export function createMarkdownEditorSetup(
     EditorState.lineSeparator.of('\n'),
     history(),
     EditorView.lineWrapping,
+    tooltips({ tooltipSpace: editorTooltipSpace }),
     markdown({
       base: markdownLanguage,
       completeHTMLTags: false,
       codeLanguages: resolveCodeLanguage,
-      extensions: [highlightSyntax]
+      extensions: [highlightSyntax, underlineSyntax]
     }),
     syntaxHighlighting(classHighlighter),
     syntaxHighlighting(markdownHighlighter),

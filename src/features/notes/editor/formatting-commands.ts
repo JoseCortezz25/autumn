@@ -52,6 +52,7 @@ export const FORMATTING_ACTIONS = {
   bold: 'bold',
   italic: 'italic',
   strike: 'strike',
+  underline: 'underline',
   code: 'code',
   highlight: 'highlight',
   link: 'link',
@@ -153,6 +154,11 @@ export function formattingCommand(
           view,
           toggleInlineFormat(state, INLINE_FORMATS.strike)
         );
+      case FORMATTING_ACTIONS.underline:
+        return dispatchEdit(
+          view,
+          toggleInlineFormat(state, INLINE_FORMATS.underline)
+        );
       case FORMATTING_ACTIONS.code:
         return dispatchEdit(
           view,
@@ -220,6 +226,7 @@ const SHORTCUT_ACTIONS: Partial<
   bold: FORMATTING_ACTIONS.bold,
   italic: FORMATTING_ACTIONS.italic,
   strike: FORMATTING_ACTIONS.strike,
+  underline: FORMATTING_ACTIONS.underline,
   code: FORMATTING_ACTIONS.code,
   highlight: FORMATTING_ACTIONS.highlight,
   link: FORMATTING_ACTIONS.link,

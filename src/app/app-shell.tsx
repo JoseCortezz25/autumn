@@ -29,7 +29,10 @@ import { formatToday } from '@/features/home/model/format-today';
 import { TideTransition } from '@/features/home/ui/organisms/tide-transition';
 import { useTideTransition } from '@/features/home/hooks/use-tide-transition';
 import { FallingLeavesOverlay } from '@/features/ambient/ui/organisms/falling-leaves-overlay';
-import type { NoteSummaryDto } from '@/features/notes/api/note.contracts';
+import type {
+  NotePlacement,
+  NoteSummaryDto
+} from '@/features/notes/api/note.contracts';
 import { McpSetupPanel } from '@/features/mcp/ui/organisms/mcp-setup-panel';
 import { NoteStatsPanel } from '@/features/stats/ui/organisms/note-stats-panel';
 import {
@@ -42,6 +45,7 @@ import { useGroupList } from '@/features/groups/hooks/use-group-list';
 import { GroupNameDialog } from '@/features/groups/ui/organisms/group-name-dialog';
 import { groupMessages } from '@/features/groups/messages';
 import { useImageUpload } from '@/features/images/hooks/use-image-upload';
+import { useImageClipboard } from '@/features/images/hooks/use-image-clipboard';
 import { resolveEditorMode } from '@/features/notes/model/note-composition';
 import { SettingsDialog } from '@/features/theme/ui/molecules/settings-dialog';
 import type { ThemeControl } from '@/features/theme/hooks/use-theme';
@@ -70,6 +74,11 @@ import {
   visiblePanes
 } from '@/features/tabs/model/tab-layout';
 import type { Tab, ViewPane } from '@/features/tabs/model/tab-layout';
+import {
+  resolveTabTitle,
+  withLiveTitle
+} from '@/features/tabs/model/tab-title';
+import type { LiveTitles } from '@/features/tabs/model/tab-title';
 import {
   TabStrip,
   panelElementId,
@@ -138,6 +147,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   const noteList = useNoteList();
   const groupList = useGroupList();
   const imageUpload = useImageUpload();
+  const imageClipboard = useImageClipboard();
   const notesExport = useNotesExport();
   const noteCatalog = useNoteCatalog();
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -150,6 +160,11 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
 
   const tabs = useTabLayout();
   const { layout } = tabs;
+  /** Titles typed in the open note pages: tabs follow them before the save. */
+  const [liveTitles, setLiveTitles] = useState<LiveTitles>(() => new Map());
+  function setLiveTitle(noteId: string, title: string | null) {
+    setLiveTitles(current => withLiveTitle(current, noteId, title));
+  }
   const tabsId = useId();
   /** Note of the focused tab or pane: the sidebar highlights it, commands act on it. */
   const selectedNoteId = activeNoteId(layout);
@@ -466,7 +481,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
   }
 
   /** Opens a just-created note with its title focused. */
-  function openCreatedNote(note: NoteSummaryDto) {
+  function openCreatedNote(note: Pick<NoteSummaryDto, 'id'>) {
     resetNoteModeUnlessOpen(note.id);
     setCreatedNoteId(note.id);
     setRevealNoteId(note.id);
@@ -521,6 +536,19 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     void handleCreateNote(
       resolveNewNoteGroupId(selectedNoteId, noteList.notes, groupList.groups)
     );
+  }
+
+  async function handleReorderNote(
+    noteId: string,
+    anchorNoteId: string,
+    placement: NotePlacement
+  ) {
+    try {
+      await noteList.reorder(noteId, anchorNoteId, placement);
+    } catch (error: unknown) {
+      setErrorMessage(userFacingError(error));
+      refreshAll();
+    }
   }
 
   async function handleMoveNote(noteId: string, groupId: string | null) {
@@ -740,8 +768,9 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     groupList.groups.find(group => group.id === groupIdPendingDelete)?.name ??
     '';
 
-  // Tab titles: the sidebar list is the freshest source; while it holds
-  // search results, the catalog covers notes outside them.
+  // Tab titles: the title typed in an open page wins (it is saved only on
+  // commit); then the sidebar list, and while it holds search results, the
+  // catalog covers notes outside them.
   const titlesById = new Map<string, string>();
   for (const note of noteCatalog.notes) {
     titlesById.set(note.id, note.title);
@@ -750,7 +779,12 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
     titlesById.set(note.id, note.title);
   }
   function tabTitle(tab: Tab): string {
-    return titlesById.get(tab.noteId) ?? noteMessages.untitled;
+    return resolveTabTitle(
+      tab.noteId,
+      liveTitles,
+      titlesById,
+      noteMessages.untitled
+    );
   }
   function toStripTab(tab: Tab): TabStripTab {
     return {
@@ -886,6 +920,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         onSaved={() => {
           requestNotesReload();
         }}
+        onTitleDraftChange={title => setLiveTitle(noteId, title)}
         onOpenWikilink={target => void wikilinkNavigation.openWikilink(target)}
         onOpenNote={openNote}
         onOpenLocalGraph={() =>
@@ -893,6 +928,7 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
         }
         onMissing={() => handleNoteMissing(noteId)}
         onUploadImages={files => imageUpload.uploadImages(files, noteId)}
+        onCopyImage={imageClipboard.copyImage}
       />
     );
   }
@@ -1114,6 +1150,9 @@ export function AppShell({ theme, editorModeSetting }: AppShellProps) {
           onExportNote={notesExport.exportNote}
           onExportGroup={notesExport.exportGroup}
           onMoveNote={(noteId, groupId) => void handleMoveNote(noteId, groupId)}
+          onReorderNote={(noteId, anchorNoteId, placement) =>
+            void handleReorderNote(noteId, anchorNoteId, placement)
+          }
           onMoveNoteToTopLevel={(noteId, expectedVersion) =>
             void handleMoveNoteToTopLevel(noteId, expectedVersion)
           }

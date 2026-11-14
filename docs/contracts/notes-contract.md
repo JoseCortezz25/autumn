@@ -1,4 +1,4 @@
-# Notes Data Contract (v8)
+# Notes Data Contract (v9)
 
 Shared validation contract for every writer of `notacion.db`: the Tauri app
 (Rust core, authoritative implementation in `src-tauri/src/features/*/domain.rs`)
@@ -16,15 +16,15 @@ when either implementation drifts from it. Update all three together.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | File              | `notacion.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 8`                                                |
+| Schema version    | `PRAGMA user_version = 9`                                                |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for (a v1 to v7 database is refused; the
-app migrates it to v8 on its next start).
+it differs from the version it was built for (a v1 to v8 database is refused; the
+app migrates it to v9 on its next start).
 
 Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
 (`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
@@ -64,6 +64,11 @@ while the job is `transcribing`. Failed and cancelled jobs delete their segments
 restarted job starts from zero, so partial output is never reused. Only Rust writes
 these rows; the MCP process only reads them.
 
+v9 (`v009_note_positions.sql`) adds `notes.position` (INTEGER, default 0) and the
+index `(group_id, position)`, and backfills every group (and the ungrouped set)
+`0..n` from its previous recency order (`updated_at DESC, id ASC`), so the visible
+order does not change on upgrade. See §3.1.
+
 ## 2. Identifiers & timestamps
 
 - All ids (`notes.id`, `groups.id`, `images.id`) are lowercase hyphenated UUID
@@ -78,12 +83,33 @@ these rows; the MCP process only reads them.
 | `content`    | Markdown text; at most 1 048 576 bytes (UTF-8); no NUL characters. Untrusted when rendered. |
 | `group_id`   | `NULL` (Ungrouped) or the id of an existing group.                                     |
 | `version`    | Starts at `1`. Every title/content update MUST be `version = version + 1` guarded by `WHERE id = ? AND version = <expectedVersion>`. A mismatch is a `conflict`. Moving a note between groups does **not** change `version`. Database row moves, unlinks and property updates DO bump it (§10). |
-| `updated_at` | Set to "now" on every update and move. Lists are ordered by `updated_at DESC`.        |
+| `updated_at` | Set to "now" on every content/title update and every group or parent move. **Not** changed by a reorder (§3.1). Flat lists, search results, child pages and database rows are ordered by `updated_at DESC, id ASC`. |
+| `position`   | Manual order of the top-level notes of one group (§3.1). Lower first; may be negative; need not be contiguous. Meaningless for child pages and database rows (they keep the recency order). |
 | `title_key`  | Always `normalize(title)` (§9.2). Every writer sets it on create and on every title change. |
 | `parent_id`  | `NULL` (top-level) or the id of the host note. Self-reference, `ON DELETE CASCADE`. |
 | `database_id`| `NULL` (ordinary page) or the id of the database this note is a row of. `ON DELETE SET NULL`. Set together with `parent_id` (§10). |
 | `properties` | JSON object keyed by column id (§10.3). Always an object; `'{}'` by default. |
 | `kind`       | `page` (default) or `meeting`. A `meeting` note has exactly one `meetings` row (§1, v7). |
+
+### 3.1 Manual order
+
+The *top-level notes* of a group are the notes with that `group_id` (or `NULL`
+for Ungrouped), `parent_id IS NULL` and `database_id IS NULL`. The sidebar lists
+them by `position ASC, updated_at DESC, id ASC`.
+
+- **Create**: every writer inserts a note at `MIN(position) - 1` over the
+  top-level notes of its group (`0` when there are none), so a new note is listed
+  first. Database rows may keep the default `0`.
+- **Move to another group** (`move_note_to_group`): the note gets
+  `MIN(position) - 1` of the target group (listed first).
+- **Make top-level** (`move_note_to_parent` with `parentId = null`): the page
+  gets `MIN(position) - 1` of its group.
+- **Edit**: title/content updates never change `position`.
+- **Reorder** (`reorder_note { noteId, anchorNoteId, placement: before|after }`,
+  app only): both notes must be top-level and distinct. In one transaction the
+  note adopts the anchor's `group_id`, is placed before/after the anchor, and the
+  top-level notes of that group are renumbered `0..n`. A reorder changes neither
+  `version` nor `updated_at`.
 
 Search: case-insensitive substring match on title or content (`LIKE` with `%`,
 `_`, `\` escaped, `ESCAPE '\'`); query trimmed, at most 200 characters; at most

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DragEvent, RefObject } from 'react';
-import type { NoteSummaryDto } from '../../api/note.contracts';
+import type { NotePlacement, NoteSummaryDto } from '../../api/note.contracts';
 import type { NoteListStatus } from '../../hooks/use-note-list';
 import {
   UNGROUPED_SECTION_KEY,
@@ -16,10 +16,19 @@ import {
 } from '../../model/note-tree';
 import type { NoteTreeNode } from '../../model/note-tree';
 import { formatNoteTimestamp } from '../../model/format-timestamp';
+import {
+  adjacentReorder,
+  isReorderNoOp,
+  placementFromPointer
+} from '../../model/note-order';
+import type { NoteReorder } from '../../model/note-order';
 import { noteMessages } from '../../messages';
 import { NoteListItem } from '../molecules/note-list-item';
 import { NOTE_KINDS } from '../../api/note.contracts';
-import type { NoteListItemChildToggle } from '../molecules/note-list-item';
+import type {
+  NoteListItemChildToggle,
+  NoteListItemDropTarget
+} from '../molecules/note-list-item';
 import { SectionHeader } from '../molecules/section-header';
 import { SidebarAction } from '../molecules/sidebar-action';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
@@ -85,6 +94,15 @@ export interface NoteSidebarProps {
   onDeleteGroup: (groupId: string) => void;
   onDeleteNote: (noteId: string) => void;
   onMoveNote: (noteId: string, groupId: string | null) => void;
+  /**
+   * Places a top-level note before/after another top-level note (dropped on
+   * its row, or "Move up/down"), moving it to that note's group if needed.
+   */
+  onReorderNote: (
+    noteId: string,
+    anchorNoteId: string,
+    placement: NotePlacement
+  ) => void;
   /** Makes an ordinary child page top-level (it keeps its group). */
   onMoveNoteToTopLevel: (noteId: string, expectedVersion: number) => void;
   onExportNote: (noteId: string) => void;
@@ -144,6 +162,7 @@ export function NoteSidebar({
   onDeleteGroup,
   onDeleteNote,
   onMoveNote,
+  onReorderNote,
   onMoveNoteToTopLevel,
   onExportNote,
   onExportGroup
@@ -156,6 +175,8 @@ export function NoteSidebar({
     () => new Set()
   );
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+  /** Row a dragged note would be placed next to (manual order). */
+  const [rowDrop, setRowDrop] = useState<NoteReorder | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const revealedNoteIdRef = useRef<string | null>(null);
   /** Where focus was before the filter took it (restored when it hides). */
@@ -286,8 +307,31 @@ export function NoteSidebar({
     searchInputRef?.current?.focus();
   }
 
-  function noteMenuEntries(note: NoteSummaryDto): MenuEntry[] {
+  /**
+   * `siblingIds`: the top-level notes of the note's section in display order,
+   * when the note is one of them (it can then move up/down).
+   */
+  function noteMenuEntries(
+    note: NoteSummaryDto,
+    siblingIds?: ReadonlyArray<string>
+  ): MenuEntry[] {
     const currentGroupId = note.groupId ?? null;
+    const orderEntries: MenuEntry[] = siblingIds
+      ? (['up', 'down'] as const).map<MenuEntry>(direction => {
+          const reorder = adjacentReorder(siblingIds, note.id, direction);
+          return {
+            kind: 'item',
+            id: `move-${direction}`,
+            label: direction === 'up' ? messages.moveUp : messages.moveDown,
+            isDisabled: reorder === null,
+            onSelect: () => {
+              if (reorder) {
+                onReorderNote(note.id, reorder.anchorNoteId, reorder.placement);
+              }
+            }
+          };
+        })
+      : [];
     const topLevelEntries: MenuEntry[] =
       note.parentId === null
         ? []
@@ -300,6 +344,10 @@ export function NoteSidebar({
             }
           ];
     return [
+      ...orderEntries,
+      ...(orderEntries.length > 0
+        ? [{ kind: 'separator', id: 'order-separator' } as const]
+        : []),
       { kind: 'heading', id: 'move-heading', label: messages.moveToHeading },
       ...orderedGroups.map<MenuEntry>(group => ({
         kind: 'item',
@@ -372,10 +420,75 @@ export function NoteSidebar({
     ];
   }
 
+  /**
+   * Drop handlers of a top-level row: the upper half places the dragged note
+   * before it, the lower half after it. A dragged child page or row is not
+   * reorderable, so its drop falls back to the section (move to group).
+   */
+  function rowDropTarget(
+    note: NoteSummaryDto,
+    siblingIds: ReadonlyArray<string>
+  ): NoteListItemDropTarget {
+    return {
+      placement: rowDrop?.anchorNoteId === note.id ? rowDrop.placement : null,
+      onDragOver: event => {
+        if (!carriesNoteDrag(Array.from(event.dataTransfer.types))) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = 'move';
+        const rect = event.currentTarget.getBoundingClientRect();
+        const placement = placementFromPointer(
+          event.clientY,
+          rect.top,
+          rect.height
+        );
+        setDropTargetKey(null);
+        setRowDrop(current =>
+          current?.anchorNoteId === note.id && current.placement === placement
+            ? current
+            : { anchorNoteId: note.id, placement }
+        );
+      },
+      onDragLeave: event => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setRowDrop(current =>
+            current?.anchorNoteId === note.id ? null : current
+          );
+        }
+      },
+      onDrop: event => {
+        const noteId = readNoteDragData(event.dataTransfer);
+        const target = rowDrop?.anchorNoteId === note.id ? rowDrop : null;
+        setRowDrop(null);
+        setDropTargetKey(null);
+        const dragged = noteId
+          ? notes.find(candidate => candidate.id === noteId)
+          : undefined;
+        if (
+          !dragged ||
+          !target ||
+          dragged.parentId !== null ||
+          dragged.databaseId !== null
+        ) {
+          // Not a reorder: let the section handle it (move to group).
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (!isReorderNoOp(siblingIds, dragged.id, target)) {
+          onReorderNote(dragged.id, target.anchorNoteId, target.placement);
+        }
+      }
+    };
+  }
+
   function renderNoteItem(
     note: NoteSummaryDto,
     depth: number,
-    childToggle?: NoteListItemChildToggle
+    childToggle?: NoteListItemChildToggle,
+    siblingIds?: ReadonlyArray<string>
   ) {
     return (
       <NoteListItem
@@ -386,29 +499,44 @@ export function NoteSidebar({
         )}
         isSelected={note.id === selectedNoteId}
         menuLabel={messages.noteActions(note.title)}
-        menuEntries={noteMenuEntries(note)}
+        menuEntries={noteMenuEntries(note, siblingIds)}
         onSelect={onSelectNote}
         onSelectInNewTab={onOpenNoteInNewTab}
         depth={depth}
         childToggle={childToggle}
         icon={note.kind === NOTE_KINDS.meeting ? 'mic' : undefined}
+        dropTarget={siblingIds ? rowDropTarget(note, siblingIds) : undefined}
       />
     );
   }
 
-  function renderTreeNode(node: NoteTreeNode, depth: number) {
+  /** `siblingIds`: set for a top-level node (its section, in display order). */
+  function renderTreeNode(
+    node: NoteTreeNode,
+    depth: number,
+    siblingIds?: ReadonlyArray<string>
+  ) {
     const { note, children } = node;
     if (children.length === 0) {
-      return <li key={note.id}>{renderNoteItem(note, depth)}</li>;
+      return (
+        <li key={note.id}>
+          {renderNoteItem(note, depth, undefined, siblingIds)}
+        </li>
+      );
     }
     const isExpanded = !collapsedNoteIds.has(note.id);
     return (
       <li key={note.id}>
-        {renderNoteItem(note, depth, {
-          isExpanded,
-          label: messages.toggleSubpages(note.title),
-          onToggle: () => toggleNote(note.id)
-        })}
+        {renderNoteItem(
+          note,
+          depth,
+          {
+            isExpanded,
+            label: messages.toggleSubpages(note.title),
+            onToggle: () => toggleNote(note.id)
+          },
+          siblingIds
+        )}
         {isExpanded ? (
           <ul className="sidebar__list sidebar__list--nested">
             {children.map(child => renderTreeNode(child, depth + 1))}
@@ -435,6 +563,7 @@ export function NoteSidebar({
       onDrop: (event: DragEvent<HTMLElement>) => {
         const noteId = readNoteDragData(event.dataTransfer);
         setDropTargetKey(null);
+        setRowDrop(null);
         if (noteId) {
           event.preventDefault();
           const note = notes.find(candidate => candidate.id === noteId);
@@ -451,6 +580,7 @@ export function NoteSidebar({
     const title =
       section.kind === 'group' ? section.group.name : messages.ungrouped;
     const isCollapsed = collapsedKeys.has(key);
+    const siblingIds = section.notes.map(note => note.id);
     const classes = ['sidebar__section'];
     if (dropTargetKey === key) {
       classes.push('sidebar__section--drop-target');
@@ -490,7 +620,7 @@ export function NoteSidebar({
           <ul className="sidebar__list">
             {section.notes.map(note => {
               const node = treeNodesById.get(note.id);
-              return node ? renderTreeNode(node, 0) : null;
+              return node ? renderTreeNode(node, 0, siblingIds) : null;
             })}
           </ul>
         ) : (
@@ -640,7 +770,14 @@ export function NoteSidebar({
           onClick={onCreateGroup}
         />
       </div>
-      <div ref={contentRef} className="sidebar__content">
+      <div
+        ref={contentRef}
+        className="sidebar__content"
+        onDragEnd={() => {
+          setRowDrop(null);
+          setDropTargetKey(null);
+        }}
+      >
         {renderContent()}
       </div>
     </nav>

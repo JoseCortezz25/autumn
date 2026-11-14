@@ -11,6 +11,7 @@ import type {
   NoteSummaryDto,
   NoteTitleDto,
   NotesChangedPayload,
+  ReorderNoteRequest,
   ResolveNoteLinkResponse,
   UpdateNoteRequest
 } from './note.contracts';
@@ -43,6 +44,10 @@ export function moveNoteToGroup(
   request: MoveNoteToGroupRequest
 ): Promise<NoteDto> {
   return ipcInvoke<NoteDto>('move_note_to_group', { request });
+}
+
+export function reorderNote(request: ReorderNoteRequest): Promise<NoteDto> {
+  return ipcInvoke<NoteDto>('reorder_note', { request });
 }
 
 export function moveNoteToParent(

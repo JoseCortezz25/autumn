@@ -48,6 +48,10 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("v008_transcription.sql"),
         after_sql: None,
     },
+    Migration {
+        sql: include_str!("v009_note_positions.sql"),
+        after_sql: None,
+    },
 ];
 
 /// Schema version this build expects. The MCP process must refuse to run on mismatch.
@@ -196,10 +200,10 @@ mod tests {
     fn fresh_database_has_the_databases_schema() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(SCHEMA_VERSION, 8);
-        assert_eq!(current_version(&conn).expect("version"), 8);
+        assert_eq!(SCHEMA_VERSION, 9);
+        assert_eq!(current_version(&conn).expect("version"), 9);
         let columns = notes_columns(&conn);
-        for expected in ["parent_id", "database_id", "properties"] {
+        for expected in ["parent_id", "database_id", "properties", "position"] {
             assert!(
                 columns.iter().any(|column| column == expected),
                 "{expected}"
@@ -336,6 +340,61 @@ mod tests {
             )
             .expect("meeting row");
         assert_eq!((running_since, active_ms), (Some(20), 0));
+    }
+
+    #[test]
+    fn v8_notes_get_positions_in_their_recency_order_per_group() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 8);
+        conn.execute(
+            "INSERT INTO groups (id, name, position, created_at, updated_at) \
+             VALUES ('g', 'G', 0, 1, 1)",
+            [],
+        )
+        .expect("group");
+        // (id, group, updated_at): ties break by id ascending.
+        let notes = [
+            ("a", Some("g"), 10),
+            ("b", Some("g"), 30),
+            ("c", Some("g"), 30),
+            ("d", None, 5),
+            ("e", None, 50),
+        ];
+        for (id, group, at) in notes {
+            conn.execute(
+                "INSERT INTO notes (id, title, title_key, content, group_id, version, created_at, updated_at) \
+                 VALUES (?1, ?1, ?1, '', ?2, 1, ?3, ?3)",
+                rusqlite::params![id, group, at],
+            )
+            .expect("note");
+        }
+
+        apply_migrations(&mut conn).expect("migrate");
+
+        let order = |sql: &str| -> Vec<(String, i64)> {
+            conn.prepare(sql)
+                .expect("prepare")
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .expect("query")
+                .collect::<Result<_, _>>()
+                .expect("rows")
+        };
+        assert_eq!(
+            order("SELECT id, position FROM notes WHERE group_id = 'g' ORDER BY position"),
+            vec![("b".into(), 0), ("c".into(), 1), ("a".into(), 2)]
+        );
+        assert_eq!(
+            order("SELECT id, position FROM notes WHERE group_id IS NULL ORDER BY position"),
+            vec![("e".into(), 0), ("d".into(), 1)]
+        );
+        // Backfill never touches timestamps or versions.
+        let updated: i64 = conn
+            .query_row("SELECT updated_at FROM notes WHERE id = 'a'", [], |row| {
+                row.get(0)
+            })
+            .expect("updated_at");
+        assert_eq!(updated, 10);
     }
 
     #[test]

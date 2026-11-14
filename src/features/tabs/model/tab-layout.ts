@@ -427,6 +427,11 @@ function openNote(layout: TabLayout, noteId: string): TabLayout {
       ? layout
       : { ...layout, looseNoteId: noteId, lastNavigation: null };
   }
+  // A pane of the visible split is never replaced: the note gets its own tab.
+  if (isSplitVisible(layout) && isInSplit(layout, active.id)) {
+    const inserted = insertTab({ ...layout, lastNavigation: null }, noteId);
+    return activate(inserted.layout, inserted.tabId);
+  }
   return {
     ...setTabNote(layout, active.id, noteId),
     lastNavigation: {

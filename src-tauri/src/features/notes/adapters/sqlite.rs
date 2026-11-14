@@ -4,8 +4,8 @@ use crate::features::databases::domain::DatabaseId;
 use crate::features::groups::domain::GroupId;
 use crate::features::notes::domain::{
     Backlink, DailyNoteCount, MAX_NOTE_CONTENT_BYTES, MarkdownContent, Note, NoteGraph,
-    NoteGraphLink, NoteId, NoteKind, NoteStats, NoteSummary, NoteTitle, NoteTitleEntry,
-    SearchQuery, TimezoneOffset,
+    NoteGraphLink, NoteId, NoteKind, NotePlacement, NoteStats, NoteSummary, NoteTitle,
+    NoteTitleEntry, SearchQuery, TimezoneOffset,
 };
 use crate::features::notes::links::{
     extract_links, indexed_links, is_linkable_title, normalize_link_key, rewrite_links,
@@ -13,7 +13,7 @@ use crate::features::notes::links::{
 };
 use crate::features::notes::ports::{
     CreateNoteOutcome, MoveNoteOutcome, MoveNoteToParentOutcome, NewNote, NoteRepository,
-    UpdateNoteOutcome,
+    ReorderNoteOutcome, UpdateNoteOutcome,
 };
 use crate::ipc::error::AppError;
 use crate::persistence::Database;
@@ -97,11 +97,12 @@ struct NoteSummaryRow {
     updated_at: i64,
     parent_id: Option<String>,
     database_id: Option<String>,
+    position: i64,
 }
 
 /// Columns read by `NoteSummaryRow::from_row`, in that order.
 const SUMMARY_COLUMNS: &str =
-    "id, title, group_id, version, created_at, updated_at, parent_id, database_id, kind";
+    "id, title, group_id, version, created_at, updated_at, parent_id, database_id, kind, position";
 
 impl NoteSummaryRow {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -115,6 +116,7 @@ impl NoteSummaryRow {
             parent_id: row.get(6)?,
             database_id: row.get(7)?,
             kind: row.get(8)?,
+            position: row.get(9)?,
         })
     }
 
@@ -129,6 +131,7 @@ impl NoteSummaryRow {
             updated_at: self.updated_at,
             parent_id: self.parent_id.map(NoteId::from_stored),
             database_id: self.database_id.map(DatabaseId::from_stored),
+            position: self.position,
         })
     }
 }
@@ -179,20 +182,43 @@ pub(crate) struct NoteInsert<'a> {
     pub now: i64,
 }
 
-/// Inserts a note row and its link index.
+/// Top-level notes of one group (`NULL`: ungrouped), the set `position` orders.
+const TOP_LEVEL_IN_GROUP: &str =
+    "group_id IS ?1 AND parent_id IS NULL AND database_id IS NULL AND id <> ?2";
+
+/// Position that lists a note first among the top-level notes of `group_id`
+/// (`excluded_id` itself is ignored, so a note already there can move up).
+fn top_position(
+    conn: &Connection,
+    group_id: Option<&str>,
+    excluded_id: &str,
+) -> Result<i64, AppError> {
+    let min: Option<i64> = conn.query_row(
+        &format!("SELECT MIN(position) FROM notes WHERE {TOP_LEVEL_IN_GROUP}"),
+        params![group_id, excluded_id],
+        |row| row.get(0),
+    )?;
+    Ok(min.map_or(0, |min| min.saturating_sub(1)))
+}
+
+/// Inserts a note row and its link index. A new note is listed first in its group.
 pub(crate) fn insert_note(conn: &Connection, note: &NoteInsert<'_>) -> Result<(), AppError> {
+    let group_id = note.group_id.map(GroupId::as_str);
+    let position = top_position(conn, group_id, note.id.as_str())?;
     conn.execute(
-        "INSERT INTO notes (id, title, title_key, content, kind, group_id, parent_id, version, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8)",
+        "INSERT INTO notes (id, title, title_key, content, kind, group_id, parent_id, version, \
+         created_at, updated_at, position) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8, ?9)",
         params![
             note.id.as_str(),
             note.title.as_str(),
             normalize_link_key(note.title.as_str()),
             note.content.as_str(),
             note.kind.as_str(),
-            note.group_id.map(GroupId::as_str),
+            group_id,
             note.parent_id.map(NoteId::as_str),
-            note.now
+            note.now,
+            position
         ],
     )?;
     write_link_index(conn, note.id.as_str(), note.content.as_str())
@@ -503,15 +529,15 @@ impl NoteRepository for SqliteNoteRepository {
             }
             let mut statement = conn.prepare(
                 "SELECT n.id, n.title, n.group_id, n.version, n.created_at, n.updated_at, \
-                 n.parent_id, n.database_id, n.kind, n.content, COUNT(*) \
+                 n.parent_id, n.database_id, n.kind, n.position, n.content, COUNT(*) \
                  FROM note_links l JOIN notes n ON n.id = l.source_note_id \
                  WHERE l.target_key = ?1 AND l.source_note_id <> ?2 \
                  GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC",
             )?;
             let rows = statement.query_map(params![key, id.as_str()], |row| {
                 let summary = NoteSummaryRow::from_row(row)?;
-                let content: String = row.get(9)?;
-                let count: i64 = row.get(10)?;
+                let content: String = row.get(10)?;
+                let count: i64 = row.get(11)?;
                 Ok((summary, content, count))
             })?;
             let mut backlinks = Vec::new();
@@ -618,9 +644,12 @@ impl NoteRepository for SqliteNoteRepository {
                 return Ok(MoveNoteOutcome::GroupNotFound);
             }
             // Moving does not bump `version`: it never conflicts with content edits.
+            // The note is listed first in its new group.
+            let group_id = group_id.map(GroupId::as_str);
+            let position = top_position(&tx, group_id, id.as_str())?;
             let affected = tx.execute(
-                "UPDATE notes SET group_id = ?2, updated_at = ?3 WHERE id = ?1",
-                params![id.as_str(), group_id.map(GroupId::as_str), now],
+                "UPDATE notes SET group_id = ?2, updated_at = ?3, position = ?4 WHERE id = ?1",
+                params![id.as_str(), group_id, now, position],
             )?;
             if affected == 0 {
                 return Ok(MoveNoteOutcome::NoteNotFound);
@@ -657,14 +686,26 @@ impl NoteRepository for SqliteNoteRepository {
                     return Ok(MoveNoteToParentOutcome::IntoOwnDescendant);
                 }
             }
+            // A page that becomes top-level is listed first in its group.
+            let position = if parent_id.is_none() && current.parent_id.is_some() {
+                Some(top_position(
+                    &tx,
+                    current.group_id.as_ref().map(GroupId::as_str),
+                    id.as_str(),
+                )?)
+            } else {
+                None
+            };
             let changed = tx.execute(
-                "UPDATE notes SET parent_id = ?2, version = version + 1, updated_at = ?3 \
+                "UPDATE notes SET parent_id = ?2, version = version + 1, updated_at = ?3, \
+                 position = COALESCE(?5, position) \
                  WHERE id = ?1 AND version = ?4 AND database_id IS NULL",
                 params![
                     id.as_str(),
                     parent_id.map(NoteId::as_str),
                     now,
-                    expected_version
+                    expected_version,
+                    position
                 ],
             )?;
             if changed == 0 {
@@ -675,6 +716,63 @@ impl NoteRepository for SqliteNoteRepository {
             Ok(moved.map_or(
                 MoveNoteToParentOutcome::NoteNotFound,
                 MoveNoteToParentOutcome::Moved,
+            ))
+        })
+    }
+
+    fn reorder(
+        &self,
+        id: &NoteId,
+        anchor_id: &NoteId,
+        placement: NotePlacement,
+    ) -> Result<ReorderNoteOutcome, AppError> {
+        self.database.with_connection(|conn| {
+            let tx = conn.transaction()?;
+            let Some(note) = load_note(&tx, id.as_str())? else {
+                return Ok(ReorderNoteOutcome::NoteNotFound);
+            };
+            let Some(anchor) = load_note(&tx, anchor_id.as_str())? else {
+                return Ok(ReorderNoteOutcome::AnchorNotFound);
+            };
+            let is_top_level = |note: &Note| note.parent_id.is_none() && note.database_id.is_none();
+            if !is_top_level(&note) || !is_top_level(&anchor) {
+                return Ok(ReorderNoteOutcome::NotTopLevel);
+            }
+            let group_id = anchor.group_id.as_ref().map(GroupId::as_str);
+            let mut ordered: Vec<String> = tx
+                .prepare(&format!(
+                    "SELECT id FROM notes WHERE {TOP_LEVEL_IN_GROUP} \
+                     ORDER BY position ASC, updated_at DESC, id ASC"
+                ))?
+                .query_map(params![group_id, id.as_str()], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            let Some(anchor_index) = ordered.iter().position(|other| other == anchor_id.as_str())
+            else {
+                return Ok(ReorderNoteOutcome::AnchorNotFound);
+            };
+            let index = match placement {
+                NotePlacement::Before => anchor_index,
+                NotePlacement::After => anchor_index + 1,
+            };
+            ordered.insert(index, id.as_str().to_owned());
+            // Renumbers the whole group 0..n. Neither `version` nor
+            // `updated_at` change: ordering is not an edit (contract §3.1).
+            let mut update = tx.prepare_cached(
+                "UPDATE notes SET position = ?2 WHERE id = ?1 AND position <> ?2",
+            )?;
+            for (position, other) in ordered.iter().enumerate() {
+                update.execute(params![other, i64::try_from(position).unwrap_or(i64::MAX)])?;
+            }
+            drop(update);
+            tx.execute(
+                "UPDATE notes SET group_id = ?2 WHERE id = ?1",
+                params![id.as_str(), group_id],
+            )?;
+            let reordered = load_note(&tx, id.as_str())?;
+            tx.commit()?;
+            Ok(reordered.map_or(
+                ReorderNoteOutcome::NoteNotFound,
+                ReorderNoteOutcome::Reordered,
             ))
         })
     }

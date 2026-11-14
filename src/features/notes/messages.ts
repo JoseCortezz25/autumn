@@ -35,6 +35,8 @@ export const noteMessages = {
     deleteNote: 'Delete note',
     addSubpage: 'Add subpage',
     moveToTopLevel: 'Move to top level',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
     /** Accessible name of the chevron that shows or hides child pages. */
     toggleSubpages: (title: string) => `Toggle subpages of ${title}`,
     exportNote: 'Export as Markdown…',
@@ -79,6 +81,9 @@ export const noteMessages = {
     imageResize: 'Drag to resize (double-click to reset)',
     imageOpen: (alt: string) => (alt ? `Open image: ${alt}` : 'Open image'),
     imageOptions: 'Image size options',
+    imageCopy: 'Copy image',
+    imageCopied: 'Image copied',
+    imageCopyFailed: 'The image could not be copied',
     imageViewer: {
       title: 'Image preview',
       viewport: 'Image preview, scroll to inspect the image',
@@ -107,7 +112,8 @@ export const noteMessages = {
     },
     backToTop: 'Back to top',
     localGraph: 'Local graph',
-    updatedAt: (formatted: string) => `Edited ${formatted}`
+    updatedAt: (formatted: string) => `Edited ${formatted}`,
+    createdAt: (formatted: string) => `Created ${formatted}`
   },
   codeBlock: {
     copy: 'Copy',
@@ -135,6 +141,7 @@ export const noteMessages = {
       bold: 'Bold',
       italic: 'Italic',
       strike: 'Strikethrough',
+      underline: 'Underline',
       code: 'Inline code',
       highlight: 'Highlight',
       link: 'Link',
@@ -170,10 +177,14 @@ export const noteMessages = {
       label: 'Highlight color',
       colors: {
         yellow: 'Yellow highlight',
-        green: 'Green highlight',
-        blue: 'Blue highlight',
+        orange: 'Orange highlight',
+        red: 'Red highlight',
         pink: 'Pink highlight',
-        purple: 'Purple highlight'
+        purple: 'Purple highlight',
+        blue: 'Blue highlight',
+        teal: 'Teal highlight',
+        green: 'Green highlight',
+        gray: 'Gray highlight'
       },
       remove: 'Remove highlight',
       back: 'Back to formatting'

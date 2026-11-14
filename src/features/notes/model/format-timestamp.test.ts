@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatNoteTimestamp } from './format-timestamp';
+import { formatNoteCreatedAt, formatNoteTimestamp } from './format-timestamp';
 
 describe('formatNoteTimestamp', () => {
   const now = new Date(2026, 9, 28, 15, 0).getTime();
@@ -20,5 +20,15 @@ describe('formatNoteTimestamp', () => {
     expect(
       formatNoteTimestamp(new Date(2024, 2, 3).getTime(), now, 'en-US')
     ).toBe('Mar 3, 2024');
+  });
+});
+
+describe('formatNoteCreatedAt', () => {
+  it('shows the full date and time, even for today', () => {
+    const value = formatNoteCreatedAt(
+      new Date(2026, 10, 12, 14, 7).getTime(),
+      'en-US'
+    );
+    expect(value).toMatch(/^November 12, 2026 at 2:07\sPM$/);
   });
 });

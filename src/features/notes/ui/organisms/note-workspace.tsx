@@ -13,7 +13,10 @@ import { EDITOR_MODES } from '../../model/editor-mode';
 import type { EditorMode } from '../../model/editor-mode';
 import type { SaveStatus } from '../../model/note-document';
 import { insertAtSelection } from '../../model/text-insertion';
-import { formatNoteTimestamp } from '../../model/format-timestamp';
+import {
+  formatNoteCreatedAt,
+  formatNoteTimestamp
+} from '../../model/format-timestamp';
 import { shouldClearDefaultTitle } from '../../model/note-composition';
 import { noteMessages } from '../../messages';
 import { SaveStatusLabel } from '../atoms/save-status-label';
@@ -22,6 +25,11 @@ import { MarkdownEditor } from '../molecules/markdown-editor';
 import { NoteBreadcrumb } from '../molecules/note-breadcrumb';
 import { NotePageHeader } from '../molecules/note-page-header';
 import { BacklinksPanel } from '../molecules/backlinks-panel';
+import { ImageViewer } from '../molecules/image-viewer';
+import type {
+  ImageViewerImage,
+  ImageViewerLabels
+} from '../molecules/image-viewer';
 import type {
   MarkdownEditorHandle,
   MarkdownEditorLabels,
@@ -64,11 +72,23 @@ const EDITOR_LABELS: MarkdownEditorLabels = {
   tocTitle: messages.tocTitle,
   tocEmpty: messages.tocEmpty,
   imageResize: messages.imageResize,
+  imageOpen: messages.imageOpen,
+  imageOptions: messages.imageOptions,
+  imageCopy: {
+    copy: messages.imageCopy,
+    copied: messages.imageCopied,
+    failed: messages.imageCopyFailed
+  },
   imageWidth: messages.imageWidth,
   imageSize: messages.imageSize,
   wikilinkTitle,
   formatting: noteMessages.formatting,
   callout: noteMessages.callout
+};
+
+const IMAGE_VIEWER_LABELS: ImageViewerLabels = {
+  ...messages.imageViewer,
+  close: sharedMessages.actions.close
 };
 
 function modeOptions(
@@ -139,10 +159,17 @@ export interface NoteWorkspaceProps extends NoteWorkspaceSlots {
   isExporting: boolean;
   onModeChange: (mode: EditorMode) => void;
   onSaved: (note: NoteDto) => void;
+  /**
+   * The title shown in the page while it is typed (saved only on commit), or
+   * `null` once the page closes: lets the tab follow the title live.
+   */
+  onTitleDraftChange?: (title: string | null) => void;
   onMissing: () => void;
   onExport: () => void;
   /** Stores image files; resolves to image ids or rejects with a user-facing message. */
   onUploadImages: (files: File[]) => Promise<string[]>;
+  /** Copies a stored image to the clipboard; call it from the click itself. */
+  onCopyImage: (imageId: string) => Promise<void>;
   /** A `[[target]]` link was activated (open, or create when unresolved). */
   onOpenWikilink: (target: string) => void;
   /** A linked-mention entry was activated. */
@@ -174,9 +201,11 @@ export function NoteWorkspace({
   isExporting,
   onModeChange,
   onSaved,
+  onTitleDraftChange,
   onMissing,
   onExport,
   onUploadImages,
+  onCopyImage,
   onOpenWikilink,
   onOpenNote,
   onOpenLocalGraph,
@@ -209,10 +238,18 @@ export function NoteWorkspace({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const [viewedImage, setViewedImage] = useState<ImageViewerImage | null>(null);
 
   const isReady = state.kind === 'ready';
   const scrollerRef = useRef<HTMLDivElement>(null);
   const backToTop = useBackToTop(scrollerRef, isReady, noteId);
+
+  function handleCopyImage(src: string): Promise<void> {
+    const imageId = parseImageUri(src);
+    return imageId
+      ? onCopyImage(imageId)
+      : Promise.reject(new Error('Only stored images can be copied.'));
+  }
 
   function handleBackToTop(isKeyboard: boolean) {
     backToTop.scrollToTop();
@@ -221,6 +258,18 @@ export function NoteWorkspace({
       titleRef.current?.focus({ preventScroll: true });
     }
   }
+
+  const titleDraftChangeRef = useRef(onTitleDraftChange);
+  useEffect(() => {
+    titleDraftChangeRef.current = onTitleDraftChange;
+  });
+  const draftTitle = state.kind === 'ready' ? state.draftTitle : null;
+  useEffect(() => {
+    if (draftTitle !== null) {
+      titleDraftChangeRef.current?.(draftTitle);
+    }
+  }, [draftTitle]);
+  useEffect(() => () => titleDraftChangeRef.current?.(null), []);
 
   useEffect(() => {
     if (state.kind === 'ready') {
@@ -440,6 +489,12 @@ export function NoteWorkspace({
           <NotePageHeader
             icon={kind === NOTE_KINDS.meeting ? 'mic' : 'note'}
             titleRef={titleRef}
+            created={{
+              label: messages.createdAt(
+                formatNoteCreatedAt(state.saved.createdAt)
+              ),
+              dateTime: new Date(state.saved.createdAt).toISOString()
+            }}
             titleProps={{
               'aria-label': messages.titleLabel,
               placeholder: messages.titlePlaceholder,
@@ -506,6 +561,8 @@ export function NoteWorkspace({
                 }}
                 onOpenLink={handleOpenLink}
                 onOpenWikilink={handleOpenWikilink}
+                onOpenImage={(src, alt) => setViewedImage({ src, alt })}
+                onCopyImage={handleCopyImage}
                 onOpenNote={onOpenNote}
                 onCreateDatabase={handleCreateDatabase}
               />
@@ -558,6 +615,12 @@ export function NoteWorkspace({
           </div>
         </div>
       ) : null}
+
+      <ImageViewer
+        image={viewedImage}
+        labels={IMAGE_VIEWER_LABELS}
+        onClose={() => setViewedImage(null)}
+      />
     </div>
   );
 }

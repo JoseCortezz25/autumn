@@ -18,6 +18,7 @@ import {
   highlightMarks
 } from './highlight-syntax';
 import type { HighlightColor } from './highlight-syntax';
+import { UNDERLINE_NODES } from './underline-syntax';
 
 /**
  * Pure description of how the live preview renders a document: which Markdown
@@ -39,6 +40,7 @@ export const LIVE_PREVIEW_CLASSES = {
   emphasis: 'cm-lp-em',
   strong: 'cm-lp-strong',
   strike: 'cm-lp-strike',
+  underline: 'cm-lp-underline',
   inlineCode: 'cm-lp-inline-code',
   link: 'cm-lp-link',
   url: 'cm-lp-url',
@@ -471,7 +473,7 @@ export function planLivePreview(
 
   /**
    * Leading indentation of a nested list line, split at each ancestor
-   * marker column: every chunk draws one indent guide. Chunks are marks over
+   * marker column (one chunk per nesting level). Chunks are marks over
    * the real spaces (nothing hidden), so revealing never moves the text.
    */
   function planListIndent(node: SyntaxNode, line: { from: number }) {
@@ -521,6 +523,25 @@ export function planLivePreview(
     return node.from - start;
   }
 
+  const orderedWidths = new Map<number, number>();
+
+  /** Widest `N. ` marker (with its space) among the items of `list`, ≥ 2. */
+  function orderedMarkerUnits(list: SyntaxNode): number {
+    const cached = orderedWidths.get(list.from);
+    if (cached !== undefined) {
+      return cached;
+    }
+    let widest = 2;
+    for (const item of childrenOf(list, 'ListItem')) {
+      const mark = childrenOf(item, 'ListMark')[0];
+      if (mark) {
+        widest = Math.max(widest, withSpaces(mark.to, 1) - mark.from);
+      }
+    }
+    orderedWidths.set(list.from, widest);
+    return widest;
+  }
+
   function planListMark(node: SyntaxNode) {
     const item = node.parent;
     const list = item?.parent;
@@ -529,11 +550,12 @@ export function planLivePreview(
     const indentColumns = planListIndent(node, line);
     const markerEnd = withSpaces(node.to, 1);
     const marker = task ? childrenOf(task, 'TaskMarker')[0] : undefined;
-    // Marker width in 0.75em units: bullet 2, task 2, ordered = its chars.
+    // Marker width in 0.75em units: bullet 2, task 2, ordered = the chars of
+    // the widest number in its list, so "9." and "10." share one text column.
     const markerUnits = marker
       ? 2
       : list?.name === 'OrderedList'
-        ? Math.max(2, markerEnd - node.from)
+        ? orderedMarkerUnits(list)
         : 2;
     const hang = Math.min(MAX_HANG_UNITS, indentColumns + markerUnits);
     items.push({
@@ -720,7 +742,12 @@ export function planLivePreview(
     const hasHeader = true;
     let hasBodyText = false;
     for (let number = first.number + 1; number <= last.number; number += 1) {
-      if (doc.line(number).text.replace(/^[ \t]*>[ \t]?/, '').trim() !== '') {
+      if (
+        doc
+          .line(number)
+          .text.replace(/^[ \t]*>[ \t]?/, '')
+          .trim() !== ''
+      ) {
         hasBodyText = true;
         break;
       }
@@ -806,6 +833,13 @@ export function planLivePreview(
             node,
             'StrikethroughMark',
             LIVE_PREVIEW_CLASSES.strike
+          );
+          return undefined;
+        case UNDERLINE_NODES.underline:
+          planInlineDelimited(
+            node,
+            UNDERLINE_NODES.mark,
+            LIVE_PREVIEW_CLASSES.underline
           );
           return undefined;
         case HIGHLIGHT_NODES.highlight:
@@ -974,6 +1008,7 @@ const HEADING_SYNTAX_NODES: ReadonlySet<string> = new Set([
   'StrikethroughMark',
   'HighlightMark',
   'HighlightColor',
+  'UnderlineMark',
   'LinkMark',
   'URL',
   'LinkTitle',

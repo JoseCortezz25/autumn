@@ -26,6 +26,21 @@ export function sortNotesByRecency(
   );
 }
 
+/**
+ * Manual order of the top-level notes of a group (contract §3.1): `position`
+ * first, recency only breaks ties.
+ */
+export function sortNotesByPosition(
+  notes: ReadonlyArray<NoteSummaryDto>
+): NoteSummaryDto[] {
+  return [...notes].sort(
+    (a, b) =>
+      a.position - b.position ||
+      b.updatedAt - a.updatedAt ||
+      a.id.localeCompare(b.id)
+  );
+}
+
 export function sortGroupsByPosition<TGroup extends SectionGroup>(
   groups: ReadonlyArray<TGroup>
 ): TGroup[] {
@@ -36,7 +51,7 @@ export function sortGroupsByPosition<TGroup extends SectionGroup>(
 
 /**
  * One section per group (ordered by `position`) followed by "Ungrouped".
- * Notes inside a section are newest first. Notes pointing to an unknown group
+ * Notes inside a section follow their manual order (`position`). Notes pointing to an unknown group
  * (e.g. deleted a moment ago) fall back to "Ungrouped".
  */
 export function buildNoteSections(
@@ -47,7 +62,7 @@ export function buildNoteSections(
   const ungrouped: NoteSummaryDto[] = [];
   const knownGroupIds = new Set(groups.map(group => group.id));
 
-  for (const note of sortNotesByRecency(notes)) {
+  for (const note of sortNotesByPosition(notes)) {
     if (note.groupId && knownGroupIds.has(note.groupId)) {
       const bucket = byGroup.get(note.groupId) ?? [];
       bucket.push(note);

@@ -378,6 +378,26 @@ describe('split view', () => {
     expect(layout.split?.ratio).toBe(DEFAULT_SPLIT_RATIO);
   });
 
+  it('opens a note in a new tab instead of replacing a pane of the split', () => {
+    const split = applyTo(twoTabs(), { type: 'toggleSplit' });
+    const layout = applyTo(split, { type: 'openNote', noteId: 'c' });
+    // The pair keeps both notes; the new note gets its own tab, focused.
+    expect(noteIdsOf(layout)).toEqual(['b', 'a', 'c']);
+    expect(activeNoteId(layout)).toBe('c');
+    expect(isSplitVisible(layout)).toBe(false);
+    expect(stripItems(layout).map(item => item.kind)).toEqual(['pair', 'tab']);
+    // Back on the pair, both panes are intact.
+    const back = applyTo(layout, { type: 'activateIndex', index: 0 });
+    expect(paneNotesOf(back)).toEqual(['b', 'a']);
+  });
+
+  it('a double click from the split still yields a single new tab', () => {
+    const split = applyTo(twoTabs(), { type: 'toggleSplit' });
+    const layout = applyTo(split, ...doubleClick('c'));
+    expect(noteIdsOf(layout)).toEqual(['b', 'a', 'c']);
+    expect(activeNoteId(layout)).toBe('c');
+  });
+
   it('cannot split with fewer than two open notes', () => {
     const single = run({ type: 'openNoteInNewTab', noteId: 'a' });
     expect(canSplit(single)).toBe(false);
@@ -402,17 +422,6 @@ describe('split view', () => {
     expect(paneNotesOf(layout)).toEqual(['c', 'b']);
     expect(layout.looseNoteId).toBeNull();
     expect(noteIdsOf(layout)).toEqual(['a', 'c', 'b']);
-  });
-
-  it('routes opens to the focused pane', () => {
-    const layout = applyTo(
-      twoTabs(),
-      { type: 'toggleSplit' },
-      { type: 'openNote', noteId: 'c' }
-    );
-    // "b" was focused (the primary pane), so it is the one replaced.
-    expect(paneNotesOf(layout)).toEqual(['c', 'a']);
-    expect(activeNoteId(layout)).toBe('c');
   });
 
   it('focuses the other pane when its note is opened again', () => {

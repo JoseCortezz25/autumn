@@ -5,8 +5,8 @@ import type { DelimiterType, MarkdownConfig } from '@lezer/markdown';
 /**
  * Text highlight syntax (Obsidian-compatible): `==text==` is a default
  * (yellow) highlight and `=={green}text==` picks one of the named colors.
- * Only the five known color names form a tag; anything else after `==`
- * (`=={orange}text==`) stays part of the highlighted text, rendered in the
+ * Only the known color names form a tag; anything else after `==`
+ * (`=={magenta}text==`) stays part of the highlighted text, rendered in the
  * default color, and the source is never rewritten. Code spans and fenced
  * code never parse inline syntax, so `==` stays literal there.
  *
@@ -18,16 +18,20 @@ import type { DelimiterType, MarkdownConfig } from '@lezer/markdown';
 
 export const HIGHLIGHT_COLORS = {
   yellow: 'yellow',
-  green: 'green',
-  blue: 'blue',
+  orange: 'orange',
+  red: 'red',
   pink: 'pink',
-  purple: 'purple'
+  purple: 'purple',
+  blue: 'blue',
+  teal: 'teal',
+  green: 'green',
+  gray: 'gray'
 } as const;
 
 export type HighlightColor =
   (typeof HIGHLIGHT_COLORS)[keyof typeof HIGHLIGHT_COLORS];
 
-/** Toolbar / palette order. */
+/** Toolbar / palette order (rainbow, ending in gray). */
 export const HIGHLIGHT_COLOR_ORDER: ReadonlyArray<HighlightColor> =
   Object.values(HIGHLIGHT_COLORS);
 

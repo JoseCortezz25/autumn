@@ -187,7 +187,8 @@ describe('toPaletteNotes', () => {
           createdAt: 1,
           updatedAt: 5,
           parentId: null,
-          databaseId: null
+          databaseId: null,
+          position: 0
         },
         {
           kind: 'page',
@@ -198,7 +199,8 @@ describe('toPaletteNotes', () => {
           createdAt: 1,
           updatedAt: 7,
           parentId: null,
-          databaseId: null
+          databaseId: null,
+          position: 0
         }
       ],
       [{ id: 'g1', name: 'Work' }],

@@ -5,7 +5,7 @@ use super::service;
 use crate::app_state::AppState;
 use crate::ipc::error::{AppError, AppErrorDto};
 use crate::ipc::{ensure_main_window, run_blocking};
-use tauri::ipc::{InvokeBody, Request};
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{State, Webview};
 
 /// Header carrying the image MIME type (required).
@@ -42,6 +42,22 @@ pub async fn add_image(
     let store = state.image_store();
     run_blocking(move || {
         service::add_image(&store, note_id.as_deref(), &mime, bytes).map(ImageDto::from)
+    })
+    .await
+}
+
+/// Returns the stored bytes of an image (e.g. to copy it to the clipboard),
+/// as a raw binary response. Only ids of images stored in SQLite resolve.
+#[tauri::command]
+pub async fn read_image(
+    state: State<'_, AppState>,
+    webview: Webview,
+    image_id: String,
+) -> Result<Response, AppErrorDto> {
+    ensure_main_window(webview.label())?;
+    let store = state.image_store();
+    run_blocking(move || {
+        service::get_image(&store, &image_id).map(|image| Response::new(image.bytes))
     })
     .await
 }

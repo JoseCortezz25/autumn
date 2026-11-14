@@ -15,13 +15,17 @@ import type { LivePreviewItem, SelectionSpan } from './live-preview-plan';
 import { buildLinkTitleIndex } from '../model/link-resolution';
 import { resolveCodeLanguage } from './code-languages';
 import { highlightSyntax } from './highlight-syntax';
+import { underlineSyntax } from './underline-syntax';
 
 function stateOf(doc: string): EditorState {
   return EditorState.create({
     doc,
     extensions: [
       EditorState.lineSeparator.of('\n'),
-      markdown({ base: markdownLanguage, extensions: [highlightSyntax] })
+      markdown({
+        base: markdownLanguage,
+        extensions: [highlightSyntax, underlineSyntax]
+      })
     ]
   });
 }
@@ -383,6 +387,32 @@ describe('planLivePreview: reveal without reflow', () => {
     ]);
   });
 
+  it('gives every item of an ordered list the width of its widest number', () => {
+    const doc = Array.from({ length: 10 }, (_, i) => `${i + 1}. item`).join(
+      '\n'
+    );
+    const { items } = plan(doc);
+    const lineClasses = items
+      .filter(item => item.kind === 'line')
+      .map(item => ('className' in item ? item.className : ''));
+    // "10. " is 4 units: "1. " … "9. " get the same column, so text lines up.
+    expect(new Set(lineClasses)).toEqual(
+      new Set(['cm-lp-list-line cm-lp-hang-4'])
+    );
+    const markClasses = items
+      .filter(
+        item =>
+          item.kind === 'mark' &&
+          'className' in item &&
+          item.className.includes('cm-lp-ordered-mark')
+      )
+      .map(item => ('className' in item ? item.className : ''));
+    expect(markClasses).toHaveLength(10);
+    expect(new Set(markClasses)).toEqual(
+      new Set(['cm-lp-ordered-mark cm-lp-marker-w4'])
+    );
+  });
+
   it('keeps the code language visible as a label', () => {
     const { items } = plan('```ts\nx\n```');
     expect(marks(items, 'cm-lp-code-lang')).toHaveLength(1);
@@ -499,7 +529,7 @@ describe('planLivePreview: nested code languages', () => {
         markdown({
           base: markdownLanguage,
           codeLanguages: resolveCodeLanguage,
-          extensions: [highlightSyntax]
+          extensions: [highlightSyntax, underlineSyntax]
         })
       ]
     });
@@ -594,18 +624,23 @@ describe('planLivePreview: highlights', () => {
 
   it('renders every color and falls back to yellow for unknown names', () => {
     const doc =
-      '=={yellow}a== =={green}b== =={blue}c== =={pink}d== =={purple}e== =={orange}f==';
+      '=={yellow}a== =={orange}b== =={red}c== =={pink}d== =={purple}e== ' +
+      '=={blue}f== =={teal}g== =={green}h== =={gray}i== =={magenta}j==';
     const { state, items } = plan(doc);
     expect(highlightMarks(state, items).map(mark => mark.className)).toEqual([
       'cm-lp-highlight cm-lp-highlight--yellow',
-      'cm-lp-highlight cm-lp-highlight--green',
-      'cm-lp-highlight cm-lp-highlight--blue',
+      'cm-lp-highlight cm-lp-highlight--orange',
+      'cm-lp-highlight cm-lp-highlight--red',
       'cm-lp-highlight cm-lp-highlight--pink',
       'cm-lp-highlight cm-lp-highlight--purple',
+      'cm-lp-highlight cm-lp-highlight--blue',
+      'cm-lp-highlight cm-lp-highlight--teal',
+      'cm-lp-highlight cm-lp-highlight--green',
+      'cm-lp-highlight cm-lp-highlight--gray',
       'cm-lp-highlight cm-lp-highlight--yellow'
     ]);
     // The unknown tag is text, never hidden.
-    expect(highlightMarks(state, items)[5]?.text).toBe('{orange}f');
+    expect(highlightMarks(state, items)[9]?.text).toBe('{magenta}j');
   });
 
   it('ignores highlights inside inline code and fences', () => {
@@ -650,6 +685,34 @@ describe('planLivePreview: highlights', () => {
     expect(collectTocHeadings(state).map(heading => heading.text)).toEqual([
       'A key idea'
     ]);
+  });
+});
+
+describe('planLivePreview: underline', () => {
+  function underlined(state: EditorState, items: LivePreviewItem[]): string[] {
+    return items.flatMap(item =>
+      item.kind === 'mark' && item.className === 'cm-lp-underline'
+        ? [state.sliceDoc(item.from, item.to)]
+        : []
+    );
+  }
+
+  it('hides the `++` markers and underlines the text when unfocused', () => {
+    const { state, items } = plan('a ++under++ b');
+    expect(hiddenText(state, items)).toEqual(['++', '++']);
+    expect(underlined(state, items)).toEqual(['++under++']);
+  });
+
+  it('shows the markers while the selection touches the line', () => {
+    const { state, items } = plan('a ++under++ b', [{ from: 4, to: 4 }]);
+    expect(hiddenText(state, items)).toEqual([]);
+    expect(underlined(state, items)).toEqual(['++under++']);
+  });
+
+  it('leaves `C++` and code untouched', () => {
+    const { state, items } = plan('C++ and D++ and `++x++`');
+    expect(underlined(state, items)).toEqual([]);
+    expect(hiddenText(state, items)).toEqual(['`', '`']);
   });
 });
 
@@ -759,7 +822,9 @@ describe('planLivePreview: callouts', () => {
 
   it('keeps the header on the marker line even with the caret there', () => {
     const { items } = plan(doc, [{ from: 3, to: 3 }]);
-    expect(items.filter(item => item.kind === 'callout-header')).toHaveLength(1);
+    expect(items.filter(item => item.kind === 'callout-header')).toHaveLength(
+      1
+    );
     expect(
       items.filter(item => item.kind === 'line').map(item => item.className)
     ).toEqual([

@@ -187,7 +187,7 @@ export function SelectionToolbar({
     return (
       <div
         ref={rootRef}
-        className="selection-toolbar"
+        className="selection-toolbar selection-toolbar--menu"
         role="toolbar"
         aria-label={menu.label}
         aria-orientation="horizontal"
