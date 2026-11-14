@@ -10,6 +10,26 @@ export const MEETING_STATUSES = {
 export type MeetingStatus =
   (typeof MEETING_STATUSES)[keyof typeof MEETING_STATUSES];
 
+/**
+ * Where the meeting happens, chosen before the recording starts. `inPerson`
+ * records the microphone only; `virtual` (a call in Teams, Meet, Zoom...) also
+ * records system audio, the other participants.
+ */
+export const MEETING_KINDS = {
+  inPerson: 'inPerson',
+  virtual: 'virtual'
+} as const;
+
+export type MeetingKind = (typeof MEETING_KINDS)[keyof typeof MEETING_KINDS];
+
+/** The two tracks of a meeting: the microphone ("You") and system audio ("Others"). */
+export const AUDIO_SOURCES = {
+  microphone: 'microphone',
+  system: 'system'
+} as const;
+
+export type AudioSource = (typeof AUDIO_SOURCES)[keyof typeof AUDIO_SOURCES];
+
 /** Sent to the main window after any recording command, from the page or the popup. */
 export const MEETING_CHANGED_EVENT = 'meeting-changed';
 
@@ -21,25 +41,36 @@ export interface MeetingDto {
   id: string;
   title: string;
   status: MeetingStatus;
+  /** Stored when the recording starts; `virtual` until then. */
+  kind: MeetingKind;
   startedAt: number | null;
   endedAt: number | null;
   /** The meeting's note id, or `null` for a row whose note is gone. */
   noteId: string | null;
-  /** Recording file name only (no directory), or `null` before the first recording. */
+  /** Microphone recording file name only (no directory), or `null` before the first recording. */
   recordingFile: string | null;
+  /** System-audio file name only, or `null` when system audio is not (or was not) recorded. */
+  systemRecordingFile: string | null;
   /** Milliseconds recorded before the running segment (paused time excluded). */
   activeMs: number;
   /** Start of the running segment, or `null` while draft, paused or ended. */
   runningSince: number | null;
-  isMuted: boolean;
+  isMicrophoneMuted: boolean;
+  isSystemMuted: boolean;
   createdAt: number;
   updatedAt: number;
   version: number;
 }
 
-/** Voice-meter level, 0..1 (the loudest microphone peak since the last read). */
+/**
+ * Voice-meter levels per track since the last read, each 0..1 (0 while paused
+ * or muted). `system` is `null` when system audio is not recorded.
+ */
 export interface MeetingLevelDto {
-  level: number;
+  microphone: number;
+  system: number | null;
+  /** The call-audio track records only exact digital silence (permission). */
+  isSystemAudioSilent: boolean;
 }
 
 export interface MeetingSegmentDto {
@@ -47,6 +78,8 @@ export interface MeetingSegmentDto {
   startMs: number;
   endMs: number;
   speaker: string | null;
+  /** The track the line was heard on. */
+  source: AudioSource;
   text: string;
 }
 

@@ -1,0 +1,98 @@
+.meeting-action-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    border-color 140ms ease-out,
+    color 140ms ease-out,
+    transform 120ms ease-out;
+}
+
+.meeting-action-button--regular {
+  height: 36px;
+  padding: 0 16px 0 12px;
+  font-size: 13px;
+}
+
+.meeting-action-button--large {
+  height: 44px;
+  padding: 0 22px 0 16px;
+  font-size: 14px;
+}
+
+.meeting-action-button--block {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.meeting-action-button__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meeting-action-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.meeting-action-button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.meeting-action-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.meeting-action-button--record {
+  background: var(--color-danger);
+  color: var(--color-on-accent);
+  box-shadow: 0 1px 2px rgb(20 18 15 / 12%);
+}
+
+.meeting-action-button--record:hover:not(:disabled) {
+  background: var(--color-danger-strong);
+}
+
+.meeting-action-button--neutral {
+  border-color: var(--color-border);
+  background: var(--color-sidebar);
+  color: var(--color-text);
+}
+
+.meeting-action-button--neutral:hover:not(:disabled) {
+  background: var(--color-selected);
+}
+
+.meeting-action-button--stop {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
+
+.meeting-action-button--stop:hover:not(:disabled) {
+  border-color: var(--color-danger);
+  background: var(--color-danger-border);
+  color: var(--color-danger-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting-action-button {
+    transition: none;
+  }
+
+  .meeting-action-button:active:not(:disabled) {
+    transform: none;
+  }
+}

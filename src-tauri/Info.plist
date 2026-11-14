@@ -4,5 +4,7 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>notacion records the microphone while you take a meeting, and saves the recording on this Mac.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>notacion records the other participants of a call (the sound your Mac plays) while you take a meeting, and saves the recording on this Mac.</string>
 </dict>
 </plist>

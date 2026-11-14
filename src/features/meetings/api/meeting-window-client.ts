@@ -1,4 +1,6 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { ipcInvoke } from '@/shared/ipc/client';
+import type { PopupMode } from '../model/meeting-popup';
 
 /**
  * Starts the native drag of the calling window (the floating controls). The
@@ -11,4 +13,17 @@ export async function startMeetingPopupDragging(): Promise<void> {
   } catch {
     // The popup stays put; the next press tries again.
   }
+}
+
+/**
+ * Resizes the floating controls (the calling window) to `mode`; the sizes live
+ * in Rust. `trackCount` is the number of track rows the expanded card shows.
+ */
+export function resizeMeetingPopup(
+  mode: PopupMode,
+  trackCount: number
+): Promise<void> {
+  return ipcInvoke<void>('resize_meeting_popup', {
+    request: { mode, trackCount }
+  });
 }

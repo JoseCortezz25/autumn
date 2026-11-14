@@ -1,14 +1,64 @@
 .meeting-status-dot {
+  position: relative;
+  display: inline-block;
   flex: none;
+  border-radius: 50%;
+  background: var(--color-text-subtle);
+}
+
+.meeting-status-dot--regular {
+  width: 10px;
+  height: 10px;
+}
+
+.meeting-status-dot--small {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+}
+
+.meeting-status-dot--ready {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--color-danger);
 }
 
 .meeting-status-dot--recording {
   background: var(--color-danger);
 }
 
+/* A soft ring that breathes out from the dot while audio is being recorded. */
+.meeting-status-dot--recording::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--color-danger);
+  content: '';
+  animation: meeting-status-dot-pulse 1.6s cubic-bezier(0.25, 1, 0.5, 1)
+    infinite;
+}
+
 .meeting-status-dot--paused {
-  background: var(--color-notice-border);
+  background: var(--color-highlight-orange-text);
+}
+
+.meeting-status-dot--ended {
+  background: var(--color-text-subtle);
+}
+
+@keyframes meeting-status-dot-pulse {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  80%,
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting-status-dot--recording::after {
+    animation: none;
+    opacity: 0;
+  }
 }

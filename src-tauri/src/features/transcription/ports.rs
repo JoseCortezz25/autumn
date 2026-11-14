@@ -4,6 +4,7 @@
 
 use super::domain::{FailureCode, JobEvent, JobState};
 use super::model::ModelSpec;
+use crate::features::meetings::domain::AudioSource;
 use crate::ipc::error::AppError;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -50,17 +51,48 @@ pub enum ApplyOutcome {
     Missing,
 }
 
+/// One audio track of a meeting: its source and its file name (no directory).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordingTrack {
+    pub source: AudioSource,
+    pub file: String,
+}
+
+/// The tracks of a meeting from its stored file names, microphone first. A legacy
+/// single-file recording is the microphone track.
+pub fn recording_tracks(
+    microphone_file: Option<String>,
+    system_file: Option<String>,
+) -> Vec<RecordingTrack> {
+    [
+        (AudioSource::Microphone, microphone_file),
+        (AudioSource::System, system_file),
+    ]
+    .into_iter()
+    .filter_map(|(source, file)| file.map(|file| RecordingTrack { source, file }))
+    .collect()
+}
+
 /// The job the worker claimed, with what it needs to find the audio.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaimedJob {
     pub meeting_id: String,
-    /// Recording file name (no directory), `None` only for a row without audio.
-    pub recording_file: Option<String>,
+    /// Recorded tracks, microphone first; empty only for a row without audio.
+    pub tracks: Vec<RecordingTrack>,
 }
 
 /// One transcript line from the engine, in milliseconds of the recording.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawSegment {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub text: String,
+}
+
+/// A cleaned transcript line, tagged with the track it was heard on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptSegment {
+    pub source: AudioSource,
     pub start_ms: i64,
     pub end_ms: i64,
     pub text: String,
@@ -93,7 +125,7 @@ pub trait TranscriptionRepository: Send + Sync {
         &self,
         meeting_id: &str,
         first_position: i64,
-        segments: &[RawSegment],
+        segments: &[TranscriptSegment],
     ) -> Result<bool, AppError>;
     /// Startup: running jobs (left by a crash or quit) start over as queued.
     fn recover_interrupted(&self, now: i64) -> Result<usize, AppError>;
@@ -130,4 +162,35 @@ pub trait ModelSource: Send + Sync {
         on_progress: &dyn Fn(i64, Option<i64>),
         is_cancelled: &dyn Fn() -> bool,
     ) -> Result<PathBuf, FailureCode>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tracks_list_the_microphone_first_and_skip_missing_files() {
+        assert_eq!(
+            recording_tracks(Some("m.wav".into()), Some("m-system.wav".into())),
+            vec![
+                RecordingTrack {
+                    source: AudioSource::Microphone,
+                    file: "m.wav".into()
+                },
+                RecordingTrack {
+                    source: AudioSource::System,
+                    file: "m-system.wav".into()
+                },
+            ]
+        );
+        // A legacy recording is one microphone track.
+        assert_eq!(
+            recording_tracks(Some("legacy.wav".into()), None),
+            vec![RecordingTrack {
+                source: AudioSource::Microphone,
+                file: "legacy.wav".into()
+            }]
+        );
+        assert!(recording_tracks(None, None).is_empty());
+    }
 }

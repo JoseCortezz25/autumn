@@ -16,15 +16,15 @@ when either implementation drifts from it. Update all three together.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | File              | `notacion.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 9`                                                |
+| Schema version    | `PRAGMA user_version = 11`                                               |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for (a v1 to v8 database is refused; the
-app migrates it to v9 on its next start).
+it differs from the version it was built for (a v1 to v10 database is refused; the
+app migrates it to v11 on its next start).
 
 Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
 (`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
@@ -68,6 +68,26 @@ v9 (`v009_note_positions.sql`) adds `notes.position` (INTEGER, default 0) and th
 index `(group_id, position)`, and backfills every group (and the ungrouped set)
 `0..n` from its previous recency order (`updated_at DESC, id ASC`), so the visible
 order does not change on upgrade. See §3.1.
+
+v10 (`v010_meeting_audio_sources.sql`) records two audio sources per meeting. It
+renames `meetings.is_muted` to `is_microphone_muted` and adds `is_system_muted`
+(0 or 1) and `system_recording_file` (the system-audio WAV name only,
+`<meeting-id>-system.wav`, 1–128 characters, `NULL` when system audio was not
+recorded: every earlier meeting, or a recording whose system capture was
+unavailable). `recording_file` stays the microphone track; a legacy single-file
+recording is the microphone track. Both files share one timeline (same start, same
+pauses, same length). `meeting_segments.source` (`microphone` or `system`, default
+`microphone`, so every existing segment is a microphone line) tags each transcript
+line with its track. The transcription worker transcribes each non-silent track on
+its own, merges the lines by start time, and then writes them (still in batches of
+10, only while the job is `transcribing`).
+
+v11 (`v011_meeting_kind.sql`) adds `meetings.kind` (`in_person` or `virtual`,
+default `virtual`, so every existing meeting keeps being a call). The kind is
+chosen by the user and stored when the recording starts: a `virtual` meeting (a
+call) records the microphone and system audio; an `in_person` meeting records the
+microphone only and never opens the system capture, so its
+`system_recording_file` stays `NULL`.
 
 ## 2. Identifiers & timestamps
 

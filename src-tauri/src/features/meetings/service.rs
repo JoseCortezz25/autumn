@@ -5,19 +5,23 @@
 //! Each lifecycle event is one conditional update; the capture flags follow the
 //! stored state, changed only after the database accepted the event.
 
-use super::adapters::audio_capture::{ActiveCapture, CaptureControl};
-use super::domain::{
-    Meeting, MeetingEvent, MeetingId, MeetingStatus, invalid_transition, next_status,
+use super::adapters::audio_capture::{
+    ActiveCapture, CaptureControl, CapturePaths, OpenedCaptures, RecordingClock,
 };
-use super::ports::{MeetingDetail, MeetingRepository, NewMeeting, StatusChange};
+use super::domain::{
+    AudioSource, Meeting, MeetingEvent, MeetingId, MeetingKind, MeetingStatus, invalid_transition,
+    next_status,
+};
+use super::ports::{MeetingDetail, MeetingRepository, NewMeeting, RecordingFiles, StatusChange};
 use super::recording::{
-    ActiveRecording, MeetingRecorder, recording_file_name, safe_recording_path,
+    ActiveRecording, MeetingRecorder, TrackLevels, recording_file_name, safe_recording_path,
 };
 use crate::features::notes::domain::{NoteId, NoteTitle};
 use crate::ipc::error::AppError;
 use crate::persistence::now_millis;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 fn meeting_not_found() -> AppError {
     AppError::not_found("The meeting does not exist.")
@@ -63,39 +67,73 @@ fn apply_event(
     repository: &dyn MeetingRepository,
     id: &MeetingId,
     event: MeetingEvent,
-    recording_file: Option<&str>,
 ) -> Result<Meeting, AppError> {
     let current = repository.get(id)?.ok_or_else(meeting_not_found)?;
     if next_status(current.meeting.status, event).is_none() {
         return Err(invalid_transition(current.meeting.status, event));
     }
-    match repository.transition(id, event, now_millis(), recording_file)? {
+    match repository.transition(id, event, now_millis(), None)? {
         StatusChange::Changed(meeting) => Ok(meeting),
         StatusChange::NotFound => Err(meeting_not_found()),
         StatusChange::InvalidState(status) => Err(invalid_transition(status, event)),
     }
 }
 
-fn discard_capture(capture: ActiveCapture, path: &Path) {
-    // Finishing stops the device; the partial file is removed so no orphan remains.
-    let _ = capture.finish();
-    let _ = std::fs::remove_file(path);
+/// The two track files of a recording.
+struct TrackFiles {
+    microphone_name: String,
+    microphone_path: PathBuf,
+    system_name: String,
+    system_path: PathBuf,
 }
 
-/// Starts recording `meeting_id` to its WAV file. `open_capture` opens the input
-/// device; the app passes the real microphone adapter, tests pass a fake.
+impl TrackFiles {
+    fn for_meeting(recordings_dir: &Path, id: &MeetingId) -> Result<Self, AppError> {
+        let microphone_name = recording_file_name(id, AudioSource::Microphone);
+        let system_name = recording_file_name(id, AudioSource::System);
+        Ok(Self {
+            microphone_path: safe_recording_path(recordings_dir, &microphone_name)?,
+            system_path: safe_recording_path(recordings_dir, &system_name)?,
+            microphone_name,
+            system_name,
+        })
+    }
+
+    fn remove_all(&self) {
+        let _ = std::fs::remove_file(&self.microphone_path);
+        let _ = std::fs::remove_file(&self.system_path);
+    }
+}
+
+fn discard_captures(recording: ActiveRecording, files: &TrackFiles) {
+    // Finishing stops the devices; the partial files are removed so no orphan remains.
+    recording.clock.pause();
+    let _ = recording.microphone.finish();
+    if let Some(system) = recording.system {
+        let _ = system.finish();
+    }
+    files.remove_all();
+}
+
+/// Starts recording `meeting_id` as a meeting of `kind`: the microphone to
+/// `<id>.wav` and, for a call (`Virtual`) whose system output can be captured,
+/// system audio to `<id>-system.wav`. An in-person meeting never opens the
+/// system capture. A missing system track never fails the start; the meeting
+/// then stores no system file. `open_captures` opens the devices; the app
+/// passes the real adapter, tests a fake.
 pub fn start_recording<F>(
     repository: &dyn MeetingRepository,
     recorder: &MeetingRecorder,
     meeting_id: &str,
-    open_capture: F,
+    kind: MeetingKind,
+    open_captures: F,
 ) -> Result<Meeting, AppError>
 where
-    F: FnOnce(&Path) -> Result<ActiveCapture, AppError>,
+    F: FnOnce(&CapturePaths<'_>, &Arc<RecordingClock>) -> Result<OpenedCaptures, AppError>,
 {
     let id = MeetingId::parse(meeting_id)?;
     recorder.reserve(&id)?;
-    let result = begin_capture(repository, recorder, &id, open_capture);
+    let result = begin_capture(repository, recorder, &id, kind, open_captures);
     if result.is_err() {
         recorder.release(&id);
     }
@@ -106,10 +144,11 @@ fn begin_capture<F>(
     repository: &dyn MeetingRepository,
     recorder: &MeetingRecorder,
     id: &MeetingId,
-    open_capture: F,
+    kind: MeetingKind,
+    open_captures: F,
 ) -> Result<Meeting, AppError>
 where
-    F: FnOnce(&Path) -> Result<ActiveCapture, AppError>,
+    F: FnOnce(&CapturePaths<'_>, &Arc<RecordingClock>) -> Result<OpenedCaptures, AppError>,
 {
     let current = repository.get(id)?.ok_or_else(meeting_not_found)?;
     if current.meeting.status != MeetingStatus::Draft {
@@ -119,101 +158,161 @@ where
         ));
     }
 
-    let file_name = recording_file_name(id);
-    let path = safe_recording_path(recorder.recordings_dir(), &file_name)?;
+    let files = TrackFiles::for_meeting(recorder.recordings_dir(), id)?;
     std::fs::create_dir_all(recorder.recordings_dir())
         .map_err(|_| AppError::storage("The recordings folder could not be created."))?;
-    let capture = match open_capture(&path) {
-        Ok(capture) => capture,
+    let clock = Arc::new(RecordingClock::default());
+    let paths = CapturePaths {
+        microphone: &files.microphone_path,
+        system: kind
+            .records_system_audio()
+            .then_some(files.system_path.as_path()),
+    };
+    let opened = match open_captures(&paths, &clock) {
+        Ok(opened) => opened,
         Err(error) => {
-            let _ = std::fs::remove_file(&path);
+            files.remove_all();
             return Err(error);
         }
     };
+    // Both tracks are open: start them on the same instant.
+    clock.resume();
+    let recording = ActiveRecording {
+        meeting_id: id.clone(),
+        clock,
+        microphone: opened.microphone,
+        system: opened.system,
+    };
+    let stored_files = RecordingFiles {
+        kind,
+        microphone: files.microphone_name.clone(),
+        system: recording.system.as_ref().map(|_| files.system_name.clone()),
+    };
 
-    match repository.transition(id, MeetingEvent::Start, now_millis(), Some(&file_name)) {
+    match repository.transition(id, MeetingEvent::Start, now_millis(), Some(&stored_files)) {
         Ok(StatusChange::Changed(meeting)) => {
-            recorder.activate(ActiveRecording {
-                meeting_id: id.clone(),
-                capture,
-            })?;
+            recorder.activate(recording)?;
             Ok(meeting)
         }
         Ok(StatusChange::NotFound) => {
-            discard_capture(capture, &path);
+            discard_captures(recording, &files);
             Err(meeting_not_found())
         }
         Ok(StatusChange::InvalidState(status)) => {
-            discard_capture(capture, &path);
+            discard_captures(recording, &files);
             Err(invalid_transition(status, MeetingEvent::Start))
         }
         Err(error) => {
-            discard_capture(capture, &path);
+            discard_captures(recording, &files);
             Err(error)
         }
     }
 }
 
-/// Pauses the running recording. Samples stop being written until resume.
+/// Pauses the running recording. Both tracks stop being written until resume.
 pub fn pause_recording(
     repository: &dyn MeetingRepository,
     recorder: &MeetingRecorder,
     meeting_id: &str,
 ) -> Result<Meeting, AppError> {
     let id = MeetingId::parse(meeting_id)?;
-    let control = recorder.control_for(&id)?;
-    let meeting = apply_event(repository, &id, MeetingEvent::Pause, None)?;
-    control.set_paused(true);
+    let controls = recorder.controls_for(&id)?;
+    let meeting = apply_event(repository, &id, MeetingEvent::Pause)?;
+    controls.clock.pause();
     Ok(meeting)
 }
 
-/// Resumes a paused recording; audio is appended to the same file.
+/// Resumes a paused recording; audio is appended to the same files.
 pub fn resume_recording(
     repository: &dyn MeetingRepository,
     recorder: &MeetingRecorder,
     meeting_id: &str,
 ) -> Result<Meeting, AppError> {
     let id = MeetingId::parse(meeting_id)?;
-    let control = recorder.control_for(&id)?;
-    let meeting = apply_event(repository, &id, MeetingEvent::Resume, None)?;
-    control.set_paused(false);
+    let controls = recorder.controls_for(&id)?;
+    let meeting = apply_event(repository, &id, MeetingEvent::Resume)?;
+    controls.clock.resume();
     Ok(meeting)
 }
 
-/// Flips the microphone mute. Muted audio is written as silence, so the timeline holds.
+/// Flips the mute of one source. Muted audio is written as silence, so the track
+/// keeps its length. System audio that is not being recorded cannot be muted.
 pub fn toggle_mute(
     repository: &dyn MeetingRepository,
     recorder: &MeetingRecorder,
     meeting_id: &str,
+    source: AudioSource,
 ) -> Result<Meeting, AppError> {
     let id = MeetingId::parse(meeting_id)?;
-    let control: Arc<CaptureControl> = recorder.control_for(&id)?;
-    let meeting = apply_event(repository, &id, MeetingEvent::ToggleMute, None)?;
-    control.set_muted(meeting.is_muted);
+    let controls = recorder.controls_for(&id)?;
+    let track = controls
+        .track(source)
+        .cloned()
+        .ok_or_else(|| AppError::validation("System audio is not being recorded."))?;
+    let meeting = apply_event(repository, &id, MeetingEvent::ToggleMute(source))?;
+    track.set_muted(match source {
+        AudioSource::Microphone => meeting.is_microphone_muted,
+        AudioSource::System => meeting.is_system_muted,
+    });
     Ok(meeting)
 }
 
-/// Loudest microphone peak (0..=1) since the previous read, for the voice meter.
-/// Paused or muted audio reads as 0, matching what is written to the file. A
-/// meeting that is not the one recording (or a busy recorder) also reads as 0:
-/// the meter is cosmetic, so it never surfaces an error.
-pub fn recording_level(recorder: &MeetingRecorder, meeting_id: &str) -> Result<f32, AppError> {
-    let id = MeetingId::parse(meeting_id)?;
-    let Ok(control) = recorder.control_for(&id) else {
-        return Ok(0.0);
-    };
-    // Always clear the held peak so audio from a paused or muted span never leaks into the next read.
-    let level = control.take_level();
-    if control.is_paused() || control.is_muted() {
-        return Ok(0.0);
-    }
-    Ok(level)
+/// Voice-meter levels per track (0..=1): each track's peak since the previous
+/// read. Paused audio and a muted track read as 0, matching what is written to
+/// the files. A meeting that is not the one recording (or a busy recorder)
+/// reads as silence with no system track: the meter is cosmetic, so it never
+/// surfaces an error. Reads close together share one result (see
+/// `SHARED_LEVEL_READ_WINDOW`).
+pub fn recording_levels(
+    recorder: &MeetingRecorder,
+    meeting_id: &str,
+) -> Result<TrackLevels, AppError> {
+    recording_levels_at(recorder, meeting_id, Instant::now())
 }
 
-/// Stops `meeting_id`: finishes its capture, finalizes the file and ends the meeting.
-/// This is the one stop path for the page and the floating popup. The device is
-/// released before the database is written, so a failed write never leaves the
-/// microphone running. A stop on a meeting that already ended returns it unchanged,
+fn recording_levels_at(
+    recorder: &MeetingRecorder,
+    meeting_id: &str,
+    now: Instant,
+) -> Result<TrackLevels, AppError> {
+    let id = MeetingId::parse(meeting_id)?;
+    let Ok(controls) = recorder.controls_for(&id) else {
+        return Ok(TrackLevels {
+            microphone: 0.0,
+            system: None,
+            is_system_audio_silent: false,
+        });
+    };
+    if let Some(levels) = recorder.recent_levels(&id, now) {
+        return Ok(levels);
+    }
+    let is_paused = controls.clock.is_paused();
+    // Always clear every held peak so audio from a paused or muted span never leaks into the next read.
+    let audible = |track: &CaptureControl| {
+        let level = track.take_level();
+        if is_paused || track.is_muted() {
+            0.0
+        } else {
+            level
+        }
+    };
+    let levels = TrackLevels {
+        microphone: audible(&controls.microphone),
+        system: controls.system.as_deref().map(audible),
+        // A muted track is silence the user asked for: no warning.
+        is_system_audio_silent: controls
+            .system
+            .as_deref()
+            .is_some_and(|track| !track.is_muted() && track.is_digitally_silent()),
+    };
+    recorder.remember_levels(&id, now, levels);
+    Ok(levels)
+}
+
+/// Stops `meeting_id`: finishes its tracks, finalizes the files and ends the meeting.
+/// This is the one stop path for the page and the floating popup. The devices are
+/// released before the database is written, so a failed write never leaves a
+/// device running. A stop on a meeting that already ended returns it unchanged,
 /// and a meeting still marked recording without a capture (an earlier write failed)
 /// is ended by this call.
 pub fn stop_recording(
@@ -223,12 +322,21 @@ pub fn stop_recording(
 ) -> Result<Meeting, AppError> {
     let id = MeetingId::parse(meeting_id)?;
     let finished = match recorder.take(&id)? {
-        Some(active) => active.capture.finish(),
+        Some(active) => finish_tracks(active),
         None => Ok(()),
     };
     let meeting = end_meeting(repository, &id)?;
     finished?;
     Ok(meeting)
+}
+
+/// Freezes the clock first, so both tracks are padded to the same length, then
+/// finishes them. The microphone's error wins: it is the track that must exist.
+fn finish_tracks(active: ActiveRecording) -> Result<(), AppError> {
+    active.clock.pause();
+    let microphone = active.microphone.finish();
+    let system = active.system.map_or(Ok(()), ActiveCapture::finish);
+    microphone.and(system)
 }
 
 /// Writes the stop of a recording or paused meeting. An ended meeting is returned as stored.
@@ -307,8 +415,34 @@ mod tests {
         }
     }
 
-    fn fake_capture(_path: &Path) -> Result<ActiveCapture, AppError> {
-        Ok(ActiveCapture::detached())
+    /// A machine where system audio can be captured: every requested track opens.
+    fn fake_capture(
+        paths: &CapturePaths<'_>,
+        clock: &Arc<RecordingClock>,
+    ) -> Result<OpenedCaptures, AppError> {
+        Ok(OpenedCaptures {
+            microphone: ActiveCapture::detached(clock.clone()),
+            system: paths.system.map(|_| ActiveCapture::detached(clock.clone())),
+        })
+    }
+
+    /// System audio unavailable (old macOS, permission refused): microphone only.
+    fn microphone_only(
+        _paths: &CapturePaths<'_>,
+        clock: &Arc<RecordingClock>,
+    ) -> Result<OpenedCaptures, AppError> {
+        Ok(OpenedCaptures {
+            microphone: ActiveCapture::detached(clock.clone()),
+            system: None,
+        })
+    }
+
+    fn files(name: &str) -> RecordingFiles {
+        RecordingFiles {
+            kind: MeetingKind::Virtual,
+            microphone: name.to_owned(),
+            system: None,
+        }
     }
 
     fn temp_recordings_dir() -> std::path::PathBuf {
@@ -446,6 +580,7 @@ mod tests {
             &meetings,
             &fixture.recorder,
             meeting.id.as_str(),
+            MeetingKind::Virtual,
             fake_capture,
         )
         .expect("start");
@@ -501,6 +636,7 @@ mod tests {
             &meetings,
             &fixture.recorder,
             first.id.as_str(),
+            MeetingKind::Virtual,
             fake_capture,
         )
         .expect("first start");
@@ -508,6 +644,7 @@ mod tests {
             &meetings,
             &fixture.recorder,
             first.id.as_str(),
+            MeetingKind::Virtual,
             fake_capture,
         );
         assert_eq!(
@@ -518,6 +655,7 @@ mod tests {
             &meetings,
             &fixture.recorder,
             second.id.as_str(),
+            MeetingKind::Virtual,
             fake_capture,
         );
         assert_eq!(
@@ -538,9 +676,15 @@ mod tests {
         let id = meeting.id.as_str().to_owned();
         let recorder = &fixture.recorder;
 
-        let started = start_recording(&meetings, recorder, &id, fake_capture).expect("start");
+        let started = start_recording(&meetings, recorder, &id, MeetingKind::Virtual, fake_capture)
+            .expect("start");
         assert_eq!(started.status, MeetingStatus::Recording);
         assert_eq!(started.recording_file, Some(format!("{id}.wav")));
+        assert_eq!(
+            started.system_recording_file,
+            Some(format!("{id}-system.wav"))
+        );
+        assert!(!started.is_microphone_muted && !started.is_system_muted);
         assert_eq!(started.running_since, started.started_at);
 
         let paused = pause_recording(&meetings, recorder, &id).expect("pause");
@@ -548,8 +692,9 @@ mod tests {
         assert_eq!(paused.running_since, None);
         assert!(
             recorder
-                .control_for(&meeting.id)
-                .expect("control")
+                .controls_for(&meeting.id)
+                .expect("controls")
+                .clock
                 .is_paused()
         );
 
@@ -557,8 +702,9 @@ mod tests {
         assert_eq!(resumed.status, MeetingStatus::Recording);
         assert!(
             !recorder
-                .control_for(&meeting.id)
-                .expect("control")
+                .controls_for(&meeting.id)
+                .expect("controls")
+                .clock
                 .is_paused()
         );
 
@@ -568,7 +714,7 @@ mod tests {
         assert_eq!(stored(&meetings, &id).status, MeetingStatus::Ended);
 
         // An ended meeting cannot be recorded again.
-        let again = start_recording(&meetings, recorder, &id, fake_capture);
+        let again = start_recording(&meetings, recorder, &id, MeetingKind::Virtual, fake_capture);
         assert_eq!(code(again.expect_err("ended")), ErrorCode::ValidationFailed);
     }
 
@@ -589,7 +735,10 @@ mod tests {
             ErrorCode::ValidationFailed
         );
         assert_eq!(
-            code(toggle_mute(&meetings, recorder, &id).expect_err("draft mute")),
+            code(
+                toggle_mute(&meetings, recorder, &id, AudioSource::Microphone)
+                    .expect_err("draft mute")
+            ),
             ErrorCode::ValidationFailed
         );
         assert_eq!(
@@ -597,7 +746,8 @@ mod tests {
             ErrorCode::ValidationFailed
         );
 
-        start_recording(&meetings, recorder, &id, fake_capture).expect("start");
+        start_recording(&meetings, recorder, &id, MeetingKind::Virtual, fake_capture)
+            .expect("start");
         assert_eq!(
             code(resume_recording(&meetings, recorder, &id).expect_err("not paused")),
             ErrorCode::ValidationFailed
@@ -609,7 +759,10 @@ mod tests {
         );
         stop_recording(&meetings, recorder, &id).expect("stop");
         assert_eq!(
-            code(toggle_mute(&meetings, recorder, &id).expect_err("ended mute")),
+            code(
+                toggle_mute(&meetings, recorder, &id, AudioSource::Microphone)
+                    .expect_err("ended mute")
+            ),
             ErrorCode::ValidationFailed
         );
     }
@@ -620,7 +773,14 @@ mod tests {
         let meetings = fixture.meetings();
         let meeting = create_meeting(&meetings, "Double stop").expect("create");
         let id = meeting.id.as_str().to_owned();
-        start_recording(&meetings, &fixture.recorder, &id, fake_capture).expect("start");
+        start_recording(
+            &meetings,
+            &fixture.recorder,
+            &id,
+            MeetingKind::Virtual,
+            fake_capture,
+        )
+        .expect("start");
         let first = stop_recording(&meetings, &fixture.recorder, &id).expect("first stop");
 
         // The other window (or a page that still shows Stop) asks again: same meeting, no error.
@@ -654,12 +814,12 @@ mod tests {
             id: &MeetingId,
             event: MeetingEvent,
             now: i64,
-            recording_file: Option<&str>,
+            files: Option<&RecordingFiles>,
         ) -> Result<StatusChange, AppError> {
             if event == MeetingEvent::Stop && self.fail_next_stop.replace(false) {
                 return Err(AppError::storage("The meeting could not be saved."));
             }
-            self.inner.transition(id, event, now, recording_file)
+            self.inner.transition(id, event, now, files)
         }
 
         fn end_interrupted_recordings(&self, now: i64) -> Result<usize, AppError> {
@@ -675,9 +835,18 @@ mod tests {
         let id = meeting.id.as_str().to_owned();
         let finished = Arc::new(AtomicBool::new(false));
         let probe = finished.clone();
-        start_recording(&meetings, &fixture.recorder, &id, move |_: &Path| {
-            Ok(ActiveCapture::detached_observed(probe))
-        })
+        start_recording(
+            &meetings,
+            &fixture.recorder,
+            &id,
+            MeetingKind::Virtual,
+            move |_: &CapturePaths<'_>, clock: &Arc<RecordingClock>| {
+                Ok(OpenedCaptures {
+                    microphone: ActiveCapture::detached_observed(clock.clone(), probe),
+                    system: None,
+                })
+            },
+        )
         .expect("start");
 
         let failing = FailNextStop {
@@ -704,64 +873,259 @@ mod tests {
         let meetings = fixture.meetings();
         let meeting = create_meeting(&meetings, "Starting").expect("create");
         let id = meeting.id.as_str().to_owned();
-        start_recording(&meetings, &fixture.recorder, &id, |_: &Path| {
-            let refused = stop_recording(&meetings, &fixture.recorder, &id);
-            assert_eq!(
-                code(refused.expect_err("still starting")),
-                ErrorCode::ValidationFailed
-            );
-            assert_eq!(stored(&meetings, &id).status, MeetingStatus::Draft);
-            Ok(ActiveCapture::detached())
-        })
+        start_recording(
+            &meetings,
+            &fixture.recorder,
+            &id,
+            MeetingKind::Virtual,
+            |paths, clock| {
+                let refused = stop_recording(&meetings, &fixture.recorder, &id);
+                assert_eq!(
+                    code(refused.expect_err("still starting")),
+                    ErrorCode::ValidationFailed
+                );
+                assert_eq!(stored(&meetings, &id).status, MeetingStatus::Draft);
+                microphone_only(paths, clock)
+            },
+        )
         .expect("start");
     }
 
     #[test]
-    fn recording_level_reads_the_peak_and_is_silent_when_paused_or_muted() {
+    fn recording_levels_report_each_track_and_silence_muted_or_paused_audio() {
+        use crate::features::meetings::recording::SHARED_LEVEL_READ_WINDOW;
+
         let fixture = RecordingFixture::new();
         let meetings = fixture.meetings();
         let recorder = &fixture.recorder;
         let meeting = create_meeting(&meetings, "Meter").expect("create");
         let id = meeting.id.as_str().to_owned();
-        assert_eq!(recording_level(recorder, &id).expect("idle"), 0.0);
+        let silent = TrackLevels {
+            microphone: 0.0,
+            system: None,
+            is_system_audio_silent: false,
+        };
+        let start = Instant::now();
+        // Each read in this test is a fresh one: past the shared-read window.
+        let mut tick = 0_u32;
+        let mut read = || {
+            tick += 1;
+            recording_levels_at(recorder, &id, start + SHARED_LEVEL_READ_WINDOW * 2 * tick)
+                .expect("levels")
+        };
+        assert_eq!(read(), silent);
 
-        start_recording(&meetings, recorder, &id, fake_capture).expect("start");
-        let control = recorder.control_for(&meeting.id).expect("control");
-        control.record_level(0.4);
-        assert_eq!(recording_level(recorder, &id).expect("read"), 0.4);
-        assert_eq!(recording_level(recorder, &id).expect("reset"), 0.0);
+        start_recording(&meetings, recorder, &id, MeetingKind::Virtual, fake_capture)
+            .expect("start");
+        let controls = recorder.controls_for(&meeting.id).expect("controls");
+        let system = controls.system.clone().expect("system track");
+        let levels = |microphone: f32, system: f32| TrackLevels {
+            microphone,
+            system: Some(system),
+            is_system_audio_silent: false,
+        };
+        controls.microphone.record_level(0.4);
+        system.record_level(0.6);
+        assert_eq!(read(), levels(0.4, 0.6));
+        assert_eq!(read(), levels(0.0, 0.0), "each read drains the peaks");
 
-        control.record_level(0.7);
-        toggle_mute(&meetings, recorder, &id).expect("mute");
-        assert_eq!(recording_level(recorder, &id).expect("muted"), 0.0);
-        toggle_mute(&meetings, recorder, &id).expect("unmute");
+        // Muting one track silences it alone.
+        controls.microphone.record_level(0.4);
+        system.record_level(0.6);
+        toggle_mute(&meetings, recorder, &id, AudioSource::System).expect("mute system");
+        assert_eq!(read(), levels(0.4, 0.0));
+
+        // Digital silence is reported while the system track is unmuted only.
+        system.set_digitally_silent(true);
+        assert!(!read().is_system_audio_silent, "muted: no warning");
+        toggle_mute(&meetings, recorder, &id, AudioSource::System).expect("unmute system");
+        assert!(read().is_system_audio_silent);
+        toggle_mute(&meetings, recorder, &id, AudioSource::System).expect("mute system");
+        system.set_digitally_silent(false);
 
         pause_recording(&meetings, recorder, &id).expect("pause");
-        control.record_level(0.9);
-        assert_eq!(recording_level(recorder, &id).expect("paused"), 0.0);
+        controls.microphone.record_level(0.9);
+        assert_eq!(read(), levels(0.0, 0.0));
+        stop_recording(&meetings, recorder, &id).expect("stop");
+        assert_eq!(read(), silent);
+    }
+
+    #[test]
+    fn two_readers_within_the_window_share_one_read() {
+        use crate::features::meetings::recording::SHARED_LEVEL_READ_WINDOW;
+
+        let fixture = RecordingFixture::new();
+        let meetings = fixture.meetings();
+        let recorder = &fixture.recorder;
+        let meeting = create_meeting(&meetings, "Two meters").expect("create");
+        let id = meeting.id.as_str().to_owned();
+        start_recording(
+            &meetings,
+            recorder,
+            &id,
+            MeetingKind::InPerson,
+            fake_capture,
+        )
+        .expect("start");
+        let controls = recorder.controls_for(&meeting.id).expect("controls");
+        let start = Instant::now();
+        controls.microphone.record_level(0.5);
+        let page = recording_levels_at(recorder, &id, start).expect("page");
+        let popup = recording_levels_at(recorder, &id, start + SHARED_LEVEL_READ_WINDOW / 2)
+            .expect("popup");
+        assert_eq!(page.microphone, 0.5);
+        assert_eq!(popup, page, "the second meter sees the same peak");
+        let later =
+            recording_levels_at(recorder, &id, start + SHARED_LEVEL_READ_WINDOW).expect("later");
+        assert_eq!(later.microphone, 0.0, "a read after the window is fresh");
         stop_recording(&meetings, recorder, &id).expect("stop");
     }
 
     #[test]
-    fn mute_toggles_the_stored_state_and_the_capture_flag_without_changing_status() {
+    fn an_in_person_meeting_never_opens_the_system_capture() {
+        let fixture = RecordingFixture::new();
+        let meetings = fixture.meetings();
+        let recorder = &fixture.recorder;
+        let meeting = create_meeting(&meetings, "Room").expect("create");
+        assert_eq!(
+            meeting.kind,
+            MeetingKind::Virtual,
+            "the default before start"
+        );
+        let id = meeting.id.as_str().to_owned();
+        let asked_for_system = Arc::new(AtomicBool::new(true));
+        let probe = asked_for_system.clone();
+
+        let started = start_recording(
+            &meetings,
+            recorder,
+            &id,
+            MeetingKind::InPerson,
+            move |paths: &CapturePaths<'_>, clock: &Arc<RecordingClock>| {
+                probe.store(paths.system.is_some(), Ordering::SeqCst);
+                fake_capture(paths, clock)
+            },
+        )
+        .expect("start");
+        assert!(!asked_for_system.load(Ordering::SeqCst));
+        assert_eq!(started.kind, MeetingKind::InPerson);
+        assert_eq!(started.system_recording_file, None);
+        assert_eq!(stored(&meetings, &id).kind, MeetingKind::InPerson);
+        assert_eq!(
+            recording_levels(recorder, &id).expect("levels").system,
+            None
+        );
+        stop_recording(&meetings, recorder, &id).expect("stop");
+    }
+
+    #[test]
+    fn a_virtual_meeting_asks_for_both_captures_and_stores_its_kind() {
+        let fixture = RecordingFixture::new();
+        let meetings = fixture.meetings();
+        let meeting = create_meeting(&meetings, "Call").expect("create");
+        let id = meeting.id.as_str().to_owned();
+        let asked_for_system = Arc::new(AtomicBool::new(false));
+        let probe = asked_for_system.clone();
+        let started = start_recording(
+            &meetings,
+            &fixture.recorder,
+            &id,
+            MeetingKind::Virtual,
+            move |paths: &CapturePaths<'_>, clock: &Arc<RecordingClock>| {
+                probe.store(paths.system.is_some(), Ordering::SeqCst);
+                fake_capture(paths, clock)
+            },
+        )
+        .expect("start");
+        assert!(asked_for_system.load(Ordering::SeqCst));
+        assert_eq!(started.kind, MeetingKind::Virtual);
+        assert!(started.system_recording_file.is_some());
+        stop_recording(&meetings, &fixture.recorder, &id).expect("stop");
+    }
+
+    #[test]
+    fn each_source_mutes_independently_without_changing_status() {
         let fixture = RecordingFixture::new();
         let meetings = fixture.meetings();
         let recorder = &fixture.recorder;
         let meeting = create_meeting(&meetings, "Mute").expect("create");
         let id = meeting.id.as_str().to_owned();
-        start_recording(&meetings, recorder, &id, fake_capture).expect("start");
-        let control = recorder.control_for(&meeting.id).expect("control");
+        start_recording(&meetings, recorder, &id, MeetingKind::Virtual, fake_capture)
+            .expect("start");
+        let controls = recorder.controls_for(&meeting.id).expect("controls");
+        let system = controls.system.clone().expect("system track");
 
-        let muted = toggle_mute(&meetings, recorder, &id).expect("mute");
-        assert!(muted.is_muted);
+        let muted = toggle_mute(&meetings, recorder, &id, AudioSource::Microphone).expect("mute");
+        assert!(muted.is_microphone_muted && !muted.is_system_muted);
         assert_eq!(muted.status, MeetingStatus::Recording);
-        assert!(control.is_muted());
+        assert!(controls.microphone.is_muted() && !system.is_muted());
+
+        let both = toggle_mute(&meetings, recorder, &id, AudioSource::System).expect("mute system");
+        assert!(both.is_microphone_muted && both.is_system_muted);
+        assert!(controls.microphone.is_muted() && system.is_muted());
 
         pause_recording(&meetings, recorder, &id).expect("pause");
-        let unmuted = toggle_mute(&meetings, recorder, &id).expect("unmute while paused");
-        assert!(!unmuted.is_muted);
+        let unmuted = toggle_mute(&meetings, recorder, &id, AudioSource::Microphone)
+            .expect("unmute while paused");
+        assert!(!unmuted.is_microphone_muted && unmuted.is_system_muted);
         assert_eq!(unmuted.status, MeetingStatus::Paused);
-        assert!(!control.is_muted());
+        assert!(!controls.microphone.is_muted() && system.is_muted());
+        stop_recording(&meetings, recorder, &id).expect("stop");
+    }
+
+    #[test]
+    fn both_tracks_share_one_clock_that_pause_and_stop_freeze() {
+        let fixture = RecordingFixture::new();
+        let meetings = fixture.meetings();
+        let recorder = &fixture.recorder;
+        let meeting = create_meeting(&meetings, "Clock").expect("create");
+        let id = meeting.id.as_str().to_owned();
+        start_recording(&meetings, recorder, &id, MeetingKind::Virtual, fake_capture)
+            .expect("start");
+        let controls = recorder.controls_for(&meeting.id).expect("controls");
+        let system = controls.system.clone().expect("system track");
+        // Started together, after both tracks opened.
+        assert!(!controls.microphone.is_paused() && !system.is_paused());
+        pause_recording(&meetings, recorder, &id).expect("pause");
+        assert!(controls.microphone.is_paused() && system.is_paused());
+        resume_recording(&meetings, recorder, &id).expect("resume");
+        assert!(!controls.microphone.is_paused() && !system.is_paused());
+        stop_recording(&meetings, recorder, &id).expect("stop");
+        assert!(
+            controls.clock.is_paused(),
+            "stop freezes the clock before padding"
+        );
+    }
+
+    #[test]
+    fn a_recording_without_system_audio_stores_no_system_file_and_refuses_its_mute() {
+        let fixture = RecordingFixture::new();
+        let meetings = fixture.meetings();
+        let recorder = &fixture.recorder;
+        let meeting = create_meeting(&meetings, "Mic only").expect("create");
+        let id = meeting.id.as_str().to_owned();
+
+        let started = start_recording(
+            &meetings,
+            recorder,
+            &id,
+            MeetingKind::Virtual,
+            microphone_only,
+        )
+        .expect("start");
+        assert_eq!(started.status, MeetingStatus::Recording);
+        assert_eq!(started.recording_file, Some(format!("{id}.wav")));
+        assert_eq!(started.system_recording_file, None);
+        assert_eq!(
+            code(
+                toggle_mute(&meetings, recorder, &id, AudioSource::System)
+                    .expect_err("no system track")
+            ),
+            ErrorCode::ValidationFailed
+        );
+        assert!(!stored(&meetings, &id).is_system_muted);
+        // The microphone still works normally.
+        toggle_mute(&meetings, recorder, &id, AudioSource::Microphone).expect("mute mic");
         stop_recording(&meetings, recorder, &id).expect("stop");
     }
 
@@ -772,7 +1136,7 @@ mod tests {
         let meeting = create_meeting(&meetings, "Clock").expect("create");
         let id = &meeting.id;
         let at = |event, now| match meetings
-            .transition(id, event, now, Some("f.wav"))
+            .transition(id, event, now, Some(&files("f.wav")))
             .expect("transition")
         {
             StatusChange::Changed(meeting) => meeting,
@@ -796,9 +1160,13 @@ mod tests {
         let meeting = create_meeting(&meetings, "No mic").expect("create");
         let id = meeting.id.as_str().to_owned();
 
-        let denied = start_recording(&meetings, &fixture.recorder, &id, |_| {
-            Err(AppError::permission_denied("denied"))
-        });
+        let denied = start_recording(
+            &meetings,
+            &fixture.recorder,
+            &id,
+            MeetingKind::Virtual,
+            |_, _| Err(AppError::permission_denied("denied")),
+        );
         assert_eq!(
             code(denied.expect_err("denied")),
             ErrorCode::PermissionDenied
@@ -807,8 +1175,14 @@ mod tests {
         assert_eq!(stored_meeting.status, MeetingStatus::Draft);
         assert_eq!(stored_meeting.recording_file, None);
 
-        start_recording(&meetings, &fixture.recorder, &id, fake_capture)
-            .expect("the slot was released");
+        start_recording(
+            &meetings,
+            &fixture.recorder,
+            &id,
+            MeetingKind::Virtual,
+            fake_capture,
+        )
+        .expect("the slot was released");
     }
 
     #[test]
@@ -816,8 +1190,14 @@ mod tests {
         let fixture = RecordingFixture::new();
         let meetings = fixture.meetings();
         let unknown = MeetingId::generate();
-        let error = start_recording(&meetings, &fixture.recorder, unknown.as_str(), fake_capture)
-            .expect_err("unknown");
+        let error = start_recording(
+            &meetings,
+            &fixture.recorder,
+            unknown.as_str(),
+            MeetingKind::Virtual,
+            fake_capture,
+        )
+        .expect_err("unknown");
         assert_eq!(error.code, ErrorCode::NotFound);
         assert!(fixture.recorder.active_meeting_id().is_none());
     }
@@ -828,7 +1208,14 @@ mod tests {
         let meetings = fixture.meetings();
         let meeting = create_meeting(&meetings, "Quit mid call").expect("create");
         let id = meeting.id.as_str().to_owned();
-        start_recording(&meetings, &fixture.recorder, &id, fake_capture).expect("start");
+        start_recording(
+            &meetings,
+            &fixture.recorder,
+            &id,
+            MeetingKind::Virtual,
+            fake_capture,
+        )
+        .expect("start");
 
         finalize_active_recording(&meetings, &fixture.recorder).expect("finalize");
         assert_eq!(stored(&meetings, &id).status, MeetingStatus::Ended);
@@ -848,7 +1235,7 @@ mod tests {
                 &meeting.id,
                 MeetingEvent::Start,
                 5,
-                Some(&format!("{id}.wav")),
+                Some(&files(&format!("{id}.wav"))),
             )
             .expect("start");
 

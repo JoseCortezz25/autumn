@@ -1,0 +1,50 @@
+/*
+ * A level meter of slim rounded bars: a short history of readings scrolling
+ * right to left (newest on the right). Silent bars rest as short pills; the
+ * oldest bars fade out at the left edge.
+ */
+.meeting-track-meter {
+  --meeting-track-meter-ink: var(--color-text);
+
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 0;
+  height: 22px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px);
+  mask-image: linear-gradient(to right, transparent, #000 28px);
+}
+
+.meeting-track-meter--microphone {
+  --meeting-track-meter-ink: var(--color-track-microphone);
+}
+
+.meeting-track-meter--system {
+  --meeting-track-meter-ink: var(--color-track-system);
+}
+
+.meeting-track-meter__bar {
+  display: block;
+  flex: none;
+  width: 3px;
+  height: 100%;
+  min-height: 3px;
+  border-radius: 999px;
+  background: var(--meeting-track-meter-ink);
+  transition:
+    height 140ms cubic-bezier(0.25, 1, 0.5, 1),
+    background-color 160ms ease-out;
+}
+
+.meeting-track-meter--resting .meeting-track-meter__bar {
+  background: var(--color-border-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting-track-meter__bar {
+    transition: none;
+  }
+}

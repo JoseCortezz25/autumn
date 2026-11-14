@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "meeting-popup",
-  "description": "Capability for the floating meeting controls window only: drag the bar (core window start-dragging, no position or maximize permission), read the meeting state for its one-second poll and the voice-meter level while recording, read the theme preference, run the existing pause, resume, mute and stop commands, and hide itself. Not granted: show_meeting_popup, note or group commands, events, and any window control beyond dragging.",
+  "description": "Capability for the floating meeting controls window only: drag the bar (core window start-dragging, no position or maximize permission), read the meeting state for its one-second poll and the voice-meter level while recording, read the theme preference, run the existing pause, resume, mute and stop commands, hide itself, and switch itself between its compact and expanded size (resize_meeting_popup, sizes fixed in Rust). Not granted: show_meeting_popup, note or group commands, events, and any window control beyond dragging.",
   "windows": ["meeting-popup"],
   "permissions": [
     "core:window:allow-start-dragging",
@@ -12,6 +12,7 @@
     "allow-toggle-meeting-mute",
     "allow-stop-meeting-recording",
     "allow-get-meeting-recording-level",
-    "allow-hide-meeting-popup"
+    "allow-hide-meeting-popup",
+    "allow-resize-meeting-popup"
   ]
 }

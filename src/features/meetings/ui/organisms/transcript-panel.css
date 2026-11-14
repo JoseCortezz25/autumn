@@ -1,4 +1,17 @@
-.transcript-panel {
+.transcript-panel__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.transcript-panel__status {
+  color: var(--color-danger-text);
+  font-size: 13px;
+}
+
+.transcript-panel__lines {
   margin: 0;
   padding: 0;
   list-style: none;

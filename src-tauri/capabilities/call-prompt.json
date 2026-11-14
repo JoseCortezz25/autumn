@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "call-prompt",
+  "description": "Capability for the call-detection prompt window only: read the theme preference, record the detected call (accept_call_prompt: creates the meeting note and starts recording it as a call; only valid while Rust has a prompt open) or dismiss the prompt (dismiss_call_prompt). Not granted: the setting commands, note, group or meeting commands, events, and any window control.",
+  "windows": ["call-prompt"],
+  "permissions": [
+    "allow-get-theme",
+    "allow-accept-call-prompt",
+    "allow-dismiss-call-prompt"
+  ]
+}

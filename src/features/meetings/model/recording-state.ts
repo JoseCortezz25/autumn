@@ -1,5 +1,5 @@
 import { MEETING_STATUSES } from '../api/meeting.contracts';
-import type { MeetingStatus } from '../api/meeting.contracts';
+import type { MeetingDto, MeetingStatus } from '../api/meeting.contracts';
 
 export const PAUSE_ACTIONS = {
   pause: 'pause',
@@ -21,11 +21,38 @@ export interface ControlState {
   isEnabled: boolean;
 }
 
+export type MuteControl = ControlState & { action: MuteAction };
+
 export interface RecordingControls {
   record: ControlState;
   pause: ControlState & { action: PauseAction };
   stop: ControlState;
-  mute: ControlState & { action: MuteAction };
+  /** Mute of the microphone ("You"). */
+  microphoneMute: MuteControl;
+  /** Mute of system audio ("Others"). */
+  systemMute: MuteControl;
+}
+
+/** Per-source mute state of a meeting, as the controls need it. */
+export interface SourceMutes {
+  isMicrophoneMuted: boolean;
+  isSystemMuted: boolean;
+  /** False while recording without system audio (capture unavailable). */
+  isSystemRecorded: boolean;
+}
+
+/** The mute state of a stored meeting. */
+export function sourceMutesOf(
+  meeting: Pick<
+    MeetingDto,
+    'isMicrophoneMuted' | 'isSystemMuted' | 'systemRecordingFile'
+  >
+): SourceMutes {
+  return {
+    isMicrophoneMuted: meeting.isMicrophoneMuted,
+    isSystemMuted: meeting.isSystemMuted,
+    isSystemRecorded: meeting.systemRecordingFile !== null
+  };
 }
 
 const HIDDEN: ControlState = { isVisible: false, isEnabled: false };
@@ -34,46 +61,57 @@ const ENABLED: ControlState = { isVisible: true, isEnabled: true };
 
 /**
  * Controls per state (the Rust state machine enforces the same rules):
- * - draft: Record enabled; pause, stop and mute shown disabled.
- * - recording: Pause enabled; Stop and Mute enabled; Record hidden.
- * - paused: Resume enabled (same button as Pause); Stop and Mute enabled.
+ * - draft: Record enabled; pause, stop and both mutes shown disabled.
+ * - recording: Pause enabled; Stop and both mutes enabled; Record hidden.
+ * - paused: Resume enabled (same button as Pause); Stop and both mutes enabled.
  * - ended: nothing; the Record control is gone for good.
+ * The system-audio mute is hidden while a recording has no system track.
  */
 export function recordingControlsFor(
   status: MeetingStatus,
-  isMuted: boolean
+  mutes: SourceMutes
 ): RecordingControls {
-  const mute = {
-    action: isMuted ? MUTE_ACTIONS.unmute : MUTE_ACTIONS.mute
+  const microphoneAction = {
+    action: mutes.isMicrophoneMuted ? MUTE_ACTIONS.unmute : MUTE_ACTIONS.mute
   } as const;
+  const systemAction = {
+    action: mutes.isSystemMuted ? MUTE_ACTIONS.unmute : MUTE_ACTIONS.mute
+  } as const;
+  const liveSystemMute: MuteControl = mutes.isSystemRecorded
+    ? { ...ENABLED, ...systemAction }
+    : { ...HIDDEN, ...systemAction };
   switch (status) {
     case MEETING_STATUSES.draft:
       return {
         record: ENABLED,
         pause: { ...DISABLED, action: PAUSE_ACTIONS.pause },
         stop: DISABLED,
-        mute: { ...DISABLED, ...mute }
+        microphoneMute: { ...DISABLED, ...microphoneAction },
+        systemMute: { ...DISABLED, ...systemAction }
       };
     case MEETING_STATUSES.recording:
       return {
         record: HIDDEN,
         pause: { ...ENABLED, action: PAUSE_ACTIONS.pause },
         stop: ENABLED,
-        mute: { ...ENABLED, ...mute }
+        microphoneMute: { ...ENABLED, ...microphoneAction },
+        systemMute: liveSystemMute
       };
     case MEETING_STATUSES.paused:
       return {
         record: HIDDEN,
         pause: { ...ENABLED, action: PAUSE_ACTIONS.resume },
         stop: ENABLED,
-        mute: { ...ENABLED, ...mute }
+        microphoneMute: { ...ENABLED, ...microphoneAction },
+        systemMute: liveSystemMute
       };
     case MEETING_STATUSES.ended:
       return {
         record: HIDDEN,
         pause: { ...HIDDEN, action: PAUSE_ACTIONS.pause },
         stop: HIDDEN,
-        mute: { ...HIDDEN, ...mute }
+        microphoneMute: { ...HIDDEN, ...microphoneAction },
+        systemMute: { ...HIDDEN, ...systemAction }
       };
   }
 }

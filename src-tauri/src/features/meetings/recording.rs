@@ -1,21 +1,50 @@
 //! Recording state for meetings. The recorder owns at most one active recording
-//! (one microphone, one file at a time); it never touches the database.
+//! (a microphone track plus an optional system-audio track, on one clock); it
+//! never touches the database.
 
-use super::adapters::audio_capture::ActiveCapture;
-use super::adapters::audio_capture::CaptureControl;
-use super::domain::MeetingId;
+use super::adapters::audio_capture::{ActiveCapture, CaptureControl, RecordingClock};
+use super::domain::{AudioSource, MeetingId};
 use crate::ipc::error::AppError;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// Readers within this window of the previous level read share its result.
+/// The page and the floating popup both poll the meter (about every 110 ms);
+/// each read drains the held peaks, so without sharing they would split the
+/// peaks between them and both meters would flicker.
+pub const SHARED_LEVEL_READ_WINDOW: Duration = Duration::from_millis(80);
+
+/// Live levels of the tracks of a recording, each 0..=1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrackLevels {
+    pub microphone: f32,
+    /// `None` when system audio is not being recorded (in person, or unavailable).
+    pub system: Option<f32>,
+    /// The recorded, unmuted system track has delivered only exact digital
+    /// zeros for a while: the tap is most likely denied the "System Audio
+    /// Recording" permission. Never set for quiet but real audio.
+    pub is_system_audio_silent: bool,
+}
+
+struct LevelRead {
+    meeting_id: MeetingId,
+    at: Instant,
+    levels: TrackLevels,
+}
 
 /// Folder under the app-data directory that holds the recording files.
 pub const RECORDINGS_DIR_NAME: &str = "recordings";
 const RECORDING_EXTENSION: &str = "wav";
 const MAX_RECORDING_FILE_CHARS: usize = 128;
 
-/// `<meeting-id>.wav`: the only file name a meeting's recording can have.
-pub fn recording_file_name(meeting_id: &MeetingId) -> String {
-    format!("{}.{RECORDING_EXTENSION}", meeting_id.as_str())
+/// `<meeting-id>.wav` for the microphone and `<meeting-id>-system.wav` for system
+/// audio: the only file names a meeting's recording can have.
+pub fn recording_file_name(meeting_id: &MeetingId, source: AudioSource) -> String {
+    match source {
+        AudioSource::Microphone => format!("{}.{RECORDING_EXTENSION}", meeting_id.as_str()),
+        AudioSource::System => format!("{}-system.{RECORDING_EXTENSION}", meeting_id.as_str()),
+    }
 }
 
 /// Joins a stored file name onto the recordings folder. Only plain names made of
@@ -39,7 +68,39 @@ pub fn safe_recording_path(recordings_dir: &Path, file_name: &str) -> Result<Pat
 
 pub struct ActiveRecording {
     pub meeting_id: MeetingId,
-    pub capture: ActiveCapture,
+    /// Shared by both tracks: pausing it pauses the whole recording.
+    pub clock: Arc<RecordingClock>,
+    pub microphone: ActiveCapture,
+    /// `None` when system audio could not be opened (microphone-only recording).
+    pub system: Option<ActiveCapture>,
+}
+
+impl ActiveRecording {
+    fn controls(&self) -> RecordingControls {
+        RecordingControls {
+            clock: self.clock.clone(),
+            microphone: self.microphone.control(),
+            system: self.system.as_ref().map(ActiveCapture::control),
+        }
+    }
+}
+
+/// Handles the use cases need on a running recording: the shared pause and the
+/// per-track mute and level.
+pub struct RecordingControls {
+    pub clock: Arc<RecordingClock>,
+    pub microphone: Arc<CaptureControl>,
+    pub system: Option<Arc<CaptureControl>>,
+}
+
+impl RecordingControls {
+    /// The track of `source`, `None` for system audio that is not being recorded.
+    pub fn track(&self, source: AudioSource) -> Option<&Arc<CaptureControl>> {
+        match source {
+            AudioSource::Microphone => Some(&self.microphone),
+            AudioSource::System => self.system.as_ref(),
+        }
+    }
 }
 
 enum Slot {
@@ -52,6 +113,7 @@ enum Slot {
 pub struct MeetingRecorder {
     recordings_dir: PathBuf,
     slot: Mutex<Slot>,
+    last_level_read: Mutex<Option<LevelRead>>,
 }
 
 impl MeetingRecorder {
@@ -59,6 +121,30 @@ impl MeetingRecorder {
         Self {
             recordings_dir,
             slot: Mutex::new(Slot::Idle),
+            last_level_read: Mutex::new(None),
+        }
+    }
+
+    /// The levels read for `meeting_id` less than `SHARED_LEVEL_READ_WINDOW`
+    /// before `now`, if any.
+    pub fn recent_levels(&self, meeting_id: &MeetingId, now: Instant) -> Option<TrackLevels> {
+        let last = self.last_level_read.lock().ok()?;
+        last.as_ref()
+            .filter(|read| {
+                read.meeting_id == *meeting_id
+                    && now.saturating_duration_since(read.at) < SHARED_LEVEL_READ_WINDOW
+            })
+            .map(|read| read.levels)
+    }
+
+    /// Records a fresh level read so readers within the window share it.
+    pub fn remember_levels(&self, meeting_id: &MeetingId, now: Instant, levels: TrackLevels) {
+        if let Ok(mut last) = self.last_level_read.lock() {
+            *last = Some(LevelRead {
+                meeting_id: meeting_id.clone(),
+                at: now,
+                levels,
+            });
         }
     }
 
@@ -116,13 +202,11 @@ impl MeetingRecorder {
         }
     }
 
-    /// Pause and mute flags of the running recording of `meeting_id`.
-    pub fn control_for(&self, meeting_id: &MeetingId) -> Result<Arc<CaptureControl>, AppError> {
+    /// Pause, mute and level handles of the running recording of `meeting_id`.
+    pub fn controls_for(&self, meeting_id: &MeetingId) -> Result<RecordingControls, AppError> {
         let slot = self.lock()?;
         match &*slot {
-            Slot::Recording(active) if active.meeting_id == *meeting_id => {
-                Ok(active.capture.control())
-            }
+            Slot::Recording(active) if active.meeting_id == *meeting_id => Ok(active.controls()),
             _ => Err(not_recording()),
         }
     }
@@ -132,6 +216,15 @@ impl MeetingRecorder {
         match &*self.lock().ok()? {
             Slot::Recording(active) => Some(active.meeting_id.clone()),
             Slot::Idle | Slot::Starting(_) => None,
+        }
+    }
+
+    /// True while a recording is starting, running or paused. An unreadable
+    /// slot counts as busy, so callers err on the side of "do not interrupt".
+    pub fn is_busy(&self) -> bool {
+        match self.lock() {
+            Ok(slot) => !matches!(&*slot, Slot::Idle),
+            Err(_) => true,
         }
     }
 
@@ -159,17 +252,30 @@ mod tests {
     use super::*;
     use crate::ipc::error::ErrorCode;
 
+    fn detached_recording(id: &MeetingId) -> ActiveRecording {
+        let clock = Arc::new(RecordingClock::default());
+        ActiveRecording {
+            meeting_id: id.clone(),
+            microphone: ActiveCapture::detached(clock.clone()),
+            system: None,
+            clock,
+        }
+    }
+
     fn recorder() -> MeetingRecorder {
         MeetingRecorder::new(PathBuf::from("/unused/recordings"))
     }
 
     #[test]
-    fn recording_file_name_is_the_meeting_id_with_wav_extension() {
+    fn recording_file_names_are_the_meeting_id_per_source_and_stay_safe() {
         let id = MeetingId::parse("8f1c2d3e-4a5b-4c6d-8e7f-900112233445").expect("id");
-        assert_eq!(
-            recording_file_name(&id),
-            "8f1c2d3e-4a5b-4c6d-8e7f-900112233445.wav"
-        );
+        let microphone = recording_file_name(&id, AudioSource::Microphone);
+        let system = recording_file_name(&id, AudioSource::System);
+        assert_eq!(microphone, "8f1c2d3e-4a5b-4c6d-8e7f-900112233445.wav");
+        assert_eq!(system, "8f1c2d3e-4a5b-4c6d-8e7f-900112233445-system.wav");
+        let dir = Path::new("/data/recordings");
+        assert!(safe_recording_path(dir, &microphone).is_ok());
+        assert!(safe_recording_path(dir, &system).is_ok());
     }
 
     #[test]
@@ -240,10 +346,7 @@ mod tests {
         let id = MeetingId::generate();
         recorder.reserve(&id).expect("reserve");
         recorder
-            .activate(ActiveRecording {
-                meeting_id: id.clone(),
-                capture: ActiveCapture::detached(),
-            })
+            .activate(detached_recording(&id))
             .expect("activate");
         assert_eq!(recorder.active_meeting_id().as_ref(), Some(&id));
         assert!(

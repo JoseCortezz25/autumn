@@ -1,9 +1,11 @@
 import { ipcInvoke, ipcListen } from '@/shared/ipc/client';
 import type { UnlistenFn } from '@/shared/ipc/client';
 import type {
+  AudioSource,
   MeetingChangedPayload,
   MeetingDetailDto,
   MeetingDto,
+  MeetingKind,
   MeetingLevelDto
 } from './meeting.contracts';
 import { MEETING_CHANGED_EVENT } from './meeting.contracts';
@@ -40,9 +42,13 @@ export function hideMeetingPopup(): Promise<void> {
   return ipcInvoke<void>('hide_meeting_popup');
 }
 
-export function startMeetingRecording(meetingId: string): Promise<MeetingDto> {
+/** Starts recording a draft meeting as `kind` (stored with the meeting). */
+export function startMeetingRecording(
+  meetingId: string,
+  kind: MeetingKind
+): Promise<MeetingDto> {
   return ipcInvoke<MeetingDto>('start_meeting_recording', {
-    request: { meetingId }
+    request: { meetingId, kind }
   });
 }
 
@@ -58,9 +64,12 @@ export function resumeMeetingRecording(meetingId: string): Promise<MeetingDto> {
   });
 }
 
-export function toggleMeetingMute(meetingId: string): Promise<MeetingDto> {
+export function toggleMeetingMute(
+  meetingId: string,
+  source: AudioSource
+): Promise<MeetingDto> {
   return ipcInvoke<MeetingDto>('toggle_meeting_mute', {
-    request: { meetingId }
+    request: { meetingId, source }
   });
 }
 

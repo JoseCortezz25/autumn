@@ -56,6 +56,7 @@ pub fn run() {
         .setup(|app| {
             app_state::initialize(app)?;
             features::quick_note::register_shortcut(app.handle());
+            features::call_detection::start(app.handle());
             Ok(())
         })
         // Closing the main window finishes a running recording so its file is valid.
@@ -127,6 +128,11 @@ pub fn run() {
             features::quick_note::commands::notify_notes_changed,
             features::meeting_popup::commands::show_meeting_popup,
             features::meeting_popup::commands::hide_meeting_popup,
+            features::meeting_popup::commands::resize_meeting_popup,
+            features::call_detection::commands::get_call_detection,
+            features::call_detection::commands::set_call_detection,
+            features::call_detection::commands::accept_call_prompt,
+            features::call_detection::commands::dismiss_call_prompt,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

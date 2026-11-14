@@ -2,24 +2,31 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { MeetingTabs } from '../molecules/meeting-tabs';
 import type { MeetingTabsOption } from '../molecules/meeting-tabs';
-import { RecordingControls } from '../molecules/recording-controls';
+import { RecordingPanel } from '../molecules/recording-panel';
+import type { MeetingKindPickerOption } from '../molecules/meeting-kind-picker';
 import { TranscriptPanel } from './transcript-panel';
 import { TranscriptionSection } from './transcription-section';
 import { useMeetingForNote } from '../../hooks/use-meeting-for-note';
 import { useMeetingRecording } from '../../hooks/use-meeting-recording';
+import { useMeetingLevel } from '../../hooks/use-meeting-level';
 import { useTranscription } from '../../hooks/use-transcription';
 import { canStartTranscription } from '../../model/transcription-view';
 import { showMeetingPopup } from '../../api/meeting-client';
-import type { MeetingDto } from '../../api/meeting.contracts';
-import { MEETING_STATUSES } from '../../api/meeting.contracts';
+import type { MeetingDto, MeetingKind } from '../../api/meeting.contracts';
+import { MEETING_KINDS, MEETING_STATUSES } from '../../api/meeting.contracts';
 import { toTranscriptLines } from '../../model/transcript-view';
 import { userFacingRecordingError } from '../../model/meeting-error';
 import {
   formatElapsedTime,
-  meetingElapsedMilliseconds,
-  recordingControlsFor
+  meetingElapsedMilliseconds
 } from '../../model/recording-state';
-import { meetingMessages } from '../../messages';
+import {
+  toTrackRows,
+  tracksFor,
+  withSystemAudioSilence
+} from '../../model/meeting-tracks';
+import { voiceMeterBars } from '../../model/voice-meter';
+import { meetingMessages, meetingTrackRowLabels } from '../../messages';
 import './meeting-note-view.css';
 
 export const MEETING_TABS = {
@@ -28,6 +35,38 @@ export const MEETING_TABS = {
 } as const;
 
 export type MeetingTab = (typeof MEETING_TABS)[keyof typeof MEETING_TABS];
+
+const KIND_OPTIONS: ReadonlyArray<MeetingKindPickerOption<MeetingKind>> = [
+  {
+    value: MEETING_KINDS.virtual,
+    label: meetingMessages.kinds.virtual.label,
+    hint: meetingMessages.kinds.virtual.hint,
+    icon: 'videoCall'
+  },
+  {
+    value: MEETING_KINDS.inPerson,
+    label: meetingMessages.kinds.inPerson.label,
+    hint: meetingMessages.kinds.inPerson.hint,
+    icon: 'people'
+  }
+];
+
+const PANEL_LABELS = {
+  panel: meetingMessages.panel.label,
+  readyTitle: meetingMessages.panel.readyTitle,
+  readyHint: meetingMessages.panel.readyHint,
+  kindLegend: meetingMessages.panel.kindLegend,
+  start: meetingMessages.controls.record,
+  starting: meetingMessages.panel.starting,
+  pause: meetingMessages.controls.pause,
+  resume: meetingMessages.controls.resume,
+  stop: meetingMessages.controls.stop,
+  openPopup: meetingMessages.controls.openPopupHint,
+  tracks: meetingMessages.panel.tracksLabel,
+  elapsed: meetingMessages.elapsedLabel,
+  unavailableHint: meetingMessages.tracks.unavailableHint,
+  silentHint: meetingMessages.tracks.silentHint
+} as const;
 
 const TAB_OPTIONS: ReadonlyArray<MeetingTabsOption<MeetingTab>> = [
   {
@@ -72,7 +111,13 @@ export function MeetingNoteView({
   );
   const [tab, setTab] = useState<MeetingTab>(MEETING_TABS.notes);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // The kind picked before the start; `null` follows the stored kind.
+  const [pickedKind, setPickedKind] = useState<MeetingKind | null>(null);
   const isEnded = stored !== null && stored.status === MEETING_STATUSES.ended;
+  const levels = useMeetingLevel(
+    stored?.id ?? '',
+    stored !== null && stored.status === MEETING_STATUSES.recording
+  );
   const transcription = useTranscription(
     stored?.id ?? '',
     isEnded,
@@ -109,9 +154,14 @@ export function MeetingNoteView({
     );
   }
 
-  const controls = recordingControlsFor(stored.status, stored.isMuted);
+  const kind = pickedKind ?? stored.kind;
   const elapsed = formatElapsedTime(
     meetingElapsedMilliseconds(stored, recording.now)
+  );
+  const trackRows = toTrackRows(
+    withSystemAudioSilence(tracksFor(stored, kind), levels.isSystemAudioSilent),
+    source => voiceMeterBars(levels.history[source]),
+    meetingTrackRowLabels
   );
   const transcriptEmpty = isEnded
     ? transcription.view.kind === 'done'
@@ -130,33 +180,46 @@ export function MeetingNoteView({
       {renderWorkspace({
         headerExtra: (
           <>
-            <RecordingControls
-              statusLabel={meetingMessages.statusLabels[stored.status]}
+            <RecordingPanel
+              status={stored.status}
+              statusLabel={
+                isEnded
+                  ? meetingMessages.panel.endedTitle
+                  : meetingMessages.statusLabels[stored.status]
+              }
               elapsed={elapsed}
-              elapsedLabel={meetingMessages.elapsedLabel}
-              controls={controls}
-              labels={meetingMessages.controls}
+              kind={kind}
+              kindOptions={KIND_OPTIONS}
+              tracks={trackRows}
+              endedSummary={meetingMessages.panel.endedSummary(
+                elapsed,
+                meetingMessages.kinds[stored.kind].label
+              )}
+              labels={PANEL_LABELS}
               isPending={recording.isPending}
-              onRecord={() =>
+              canOpenPopup={
+                stored.status === MEETING_STATUSES.recording ||
+                stored.status === MEETING_STATUSES.paused
+              }
+              onKindChange={setPickedKind}
+              onStart={() =>
                 void runCommand(async () => {
-                  const started = await recording.start();
+                  const started = await recording.start(kind);
                   // The floating controls appear with the recording; a failure to show them is not fatal.
                   void showMeetingPopup(started.id).catch(() => undefined);
                   return started;
                 })
               }
-              onPauseToggle={() =>
+              onTogglePause={() =>
                 void runCommand(
-                  controls.pause.action === 'resume'
+                  stored.status === MEETING_STATUSES.paused
                     ? recording.resume
                     : recording.pause
                 )
               }
               onStop={() => void runCommand(recording.stop)}
-              onMuteToggle={() => void runCommand(recording.toggleMute)}
-              canOpenPopup={
-                stored.status === MEETING_STATUSES.recording ||
-                stored.status === MEETING_STATUSES.paused
+              onToggleMute={source =>
+                void runCommand(() => recording.toggleMute(source))
               }
               onOpenPopup={() =>
                 void showMeetingPopup(stored.id).catch(() =>
@@ -195,9 +258,15 @@ export function MeetingNoteView({
               onCancel={transcription.cancel}
             />
             <TranscriptPanel
-              lines={toTranscriptLines(detail.segments)}
+              lines={toTranscriptLines(
+                detail.segments,
+                stored.systemRecordingFile === null
+                  ? null
+                  : meetingMessages.transcript.sources
+              )}
               label={meetingMessages.transcript.label}
               emptyLabel={transcriptEmpty}
+              labels={meetingMessages.transcript}
             />
           </div>
         )

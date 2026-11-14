@@ -5,7 +5,9 @@
 //! fields, so its header says zero bytes of audio while the samples are on disk.
 //! Such files are read up to the end of the file instead of being rejected.
 
-use crate::features::transcription::audio::{downmix_to_mono, normalize_peak, resample_to_whisper};
+use crate::features::transcription::audio::{
+    downmix_to_mono, is_silent, normalize_peak, resample_to_whisper,
+};
 use crate::features::transcription::domain::FailureCode;
 use std::path::Path;
 
@@ -35,7 +37,10 @@ pub fn load_whisper_audio(path: &Path) -> Result<Vec<f32>, FailureCode> {
     }
     let mono = downmix_to_mono(&pcm.samples, pcm.channels);
     let mut audio = resample_to_whisper(&mono, pcm.sample_rate);
-    normalize_peak(&mut audio, WHISPER_PEAK_TARGET);
+    // A silent track stays silent: raising it would turn noise into "speech".
+    if !is_silent(&audio) {
+        normalize_peak(&mut audio, WHISPER_PEAK_TARGET);
+    }
     Ok(audio)
 }
 

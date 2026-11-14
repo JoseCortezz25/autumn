@@ -4,8 +4,8 @@
 
 use crate::features::transcription::domain::{FailureCode, JobEvent, JobState, next_state};
 use crate::features::transcription::ports::{
-    ApplyOutcome, ClaimedJob, RawSegment, RunningFields, TranscriptionJob, TranscriptionRepository,
-    TransitionPatch,
+    ApplyOutcome, ClaimedJob, RunningFields, TranscriptSegment, TranscriptionJob,
+    TranscriptionRepository, TransitionPatch, recording_tracks,
 };
 use crate::ipc::error::AppError;
 use crate::persistence::Database;
@@ -193,18 +193,18 @@ impl TranscriptionRepository for SqliteTranscriptionRepository {
     fn claim_next(&self, now: i64) -> Result<Option<ClaimedJob>, AppError> {
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
-            let next: Option<(String, Option<String>)> = tx
+            let next: Option<(String, Option<String>, Option<String>)> = tx
                 .query_row(
-                    "SELECT j.meeting_id, m.recording_file FROM transcription_jobs j \
-                     JOIN meetings m ON m.id = j.meeting_id \
+                    "SELECT j.meeting_id, m.recording_file, m.system_recording_file \
+                     FROM transcription_jobs j JOIN meetings m ON m.id = j.meeting_id \
                      WHERE j.state = 'queued' ORDER BY j.requested_at ASC, j.meeting_id ASC LIMIT 1",
                     [],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .optional()?;
             let claimed = match next {
                 None => None,
-                Some((meeting_id, recording_file)) => {
+                Some((meeting_id, microphone_file, system_file)) => {
                     let patch = TransitionPatch {
                         clear_segments: true,
                         ..TransitionPatch::default()
@@ -212,7 +212,7 @@ impl TranscriptionRepository for SqliteTranscriptionRepository {
                     match apply_in(&tx, &meeting_id, JobEvent::Claim, now, &patch)? {
                         ApplyOutcome::Applied(_) => Some(ClaimedJob {
                             meeting_id,
-                            recording_file,
+                            tracks: recording_tracks(microphone_file, system_file),
                         }),
                         _ => None,
                     }
@@ -261,7 +261,7 @@ impl TranscriptionRepository for SqliteTranscriptionRepository {
         &self,
         meeting_id: &str,
         first_position: i64,
-        segments: &[RawSegment],
+        segments: &[TranscriptSegment],
     ) -> Result<bool, AppError> {
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
@@ -278,13 +278,15 @@ impl TranscriptionRepository for SqliteTranscriptionRepository {
             for (offset, segment) in segments.iter().enumerate() {
                 let position = first_position + offset as i64;
                 tx.execute(
-                    "INSERT INTO meeting_segments (meeting_id, position, start_ms, end_ms, speaker, text) \
-                     VALUES (?1, ?2, ?3, ?4, NULL, ?5)",
+                    "INSERT INTO meeting_segments \
+                     (meeting_id, position, start_ms, end_ms, speaker, source, text) \
+                     VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6)",
                     params![
                         meeting_id,
                         position,
                         segment.start_ms,
                         segment.end_ms,
+                        segment.source.as_str(),
                         segment.text
                     ],
                 )?;

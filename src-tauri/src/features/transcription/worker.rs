@@ -5,14 +5,21 @@
 //! transcribing -> done. Every state change is one conditional database update
 //! (see `domain::next_state`). Cancel and failure clear the job's segments in the
 //! same transaction, so no partial transcript is ever shown or reused.
+//!
+//! A meeting has a microphone track and, when it was captured, a system-audio
+//! track. Each track is transcribed on its own; a silent track (muted the whole
+//! time, or a call with nothing played) is skipped. The lines are tagged with
+//! their source, merged by start time, and written once every track is done.
 
 use super::adapters::sqlite::SEGMENT_BATCH_SIZE;
+use super::audio::is_silent;
 use super::domain::{FailureCode, JobEvent, JobState};
 use super::model::{Hardware, ModelSpec, select_model};
 use super::ports::{
-    ApplyOutcome, ClaimedJob, EngineHooks, ModelSource, RawSegment, RunningFields, SpeechEngine,
-    TranscriptionRepository, TransitionPatch,
+    ApplyOutcome, ClaimedJob, EngineHooks, ModelSource, RawSegment, RecordingTrack, RunningFields,
+    SpeechEngine, TranscriptSegment, TranscriptionRepository, TransitionPatch,
 };
+use crate::features::meetings::domain::AudioSource;
 use crate::features::meetings::recording::safe_recording_path;
 use crate::persistence::now_millis;
 use std::path::{Path, PathBuf};
@@ -122,7 +129,7 @@ pub fn process_claimed(deps: &TranscriptionDeps, active: &ActiveSlot, job: Claim
             meeting_id: &job.meeting_id,
             cancel: &cancel,
         };
-        if let Err(code) = execute(&context, job.recording_file.as_deref())
+        if let Err(code) = execute(&context, &job.tracks)
             && code != FailureCode::Cancelled
         {
             let patch = TransitionPatch {
@@ -181,12 +188,15 @@ impl JobContext<'_> {
     }
 }
 
-fn execute(context: &JobContext<'_>, recording_file: Option<&str>) -> Result<(), FailureCode> {
-    let file_name = recording_file.ok_or(FailureCode::AudioUnreadable)?;
-    let path = safe_recording_path(&context.deps.recordings_dir, file_name)
-        .map_err(|_| FailureCode::AudioUnreadable)?;
-    let audio = (context.deps.load_audio)(&path)?;
+fn execute(context: &JobContext<'_>, tracks: &[RecordingTrack]) -> Result<(), FailureCode> {
+    let audible = audible_tracks(context, tracks)?;
     context.check_running()?;
+    if audible.is_empty() {
+        // Only silence was recorded: the transcript is empty, no model is needed.
+        context.advance(JobEvent::ModelReady, TransitionPatch::default())?;
+        context.advance(JobEvent::StartTranscription, TransitionPatch::default())?;
+        return context.advance(JobEvent::Finish, TransitionPatch::default());
+    }
 
     let model = select_model(context.deps.hardware);
     context.set_running(
@@ -199,33 +209,31 @@ fn execute(context: &JobContext<'_>, recording_file: Option<&str>) -> Result<(),
     let model_path = prepare_model(context, &model)?;
 
     context.advance(JobEvent::ModelReady, TransitionPatch::default())?;
-    let sink = Arc::new(TranscriptSink::new(context));
-    let engine_sink = sink.clone();
-    let hooks = EngineHooks {
-        on_loaded: Arc::new(move || engine_sink.on_loaded()),
-        on_progress: {
-            let sink = sink.clone();
-            Arc::new(move |percent| sink.on_progress(percent))
-        },
-        on_segment: {
-            let sink = sink.clone();
-            Arc::new(move |segment| sink.on_segment(segment))
-        },
-        is_cancelled: {
-            let sink = sink.clone();
-            Arc::new(move || sink.should_stop())
-        },
-    };
-    let language = match context.deps.engine.transcribe(&model_path, &audio, hooks) {
-        Ok(language) => language,
-        Err(code) => {
-            return Err(sink.failure().unwrap_or(if context.is_cancelled() {
-                FailureCode::Cancelled
-            } else {
-                code
-            }));
+    let sink = Arc::new(TranscriptSink::new(context, audible.len()));
+    let mut language = None;
+    for (index, track) in audible.iter().enumerate() {
+        // Read again here so only one track's samples are in memory at a time.
+        let audio = load_track(context, track)?;
+        sink.begin_track(index, track.source);
+        match context
+            .deps
+            .engine
+            .transcribe(&model_path, &audio, sink.hooks())
+        {
+            // The microphone comes first, so its language wins when both are detected.
+            Ok(detected) => language = language.or(detected),
+            Err(code) => {
+                return Err(sink.failure().unwrap_or(if context.is_cancelled() {
+                    FailureCode::Cancelled
+                } else {
+                    code
+                }));
+            }
         }
-    };
+        if sink.should_stop() {
+            break;
+        }
+    }
     sink.finish()?;
     context.advance(
         JobEvent::Finish,
@@ -234,6 +242,42 @@ fn execute(context: &JobContext<'_>, recording_file: Option<&str>) -> Result<(),
             ..TransitionPatch::default()
         },
     )
+}
+
+/// The tracks worth transcribing, microphone first. A track that cannot be read
+/// is skipped (the other one may still hold the conversation), but a job with no
+/// readable track at all fails as unreadable. Silent tracks are left out.
+fn audible_tracks(
+    context: &JobContext<'_>,
+    tracks: &[RecordingTrack],
+) -> Result<Vec<RecordingTrack>, FailureCode> {
+    let mut readable = 0;
+    let mut audible = Vec::new();
+    for track in tracks {
+        match load_track(context, track) {
+            Ok(audio) => {
+                readable += 1;
+                if !is_silent(&audio) {
+                    audible.push(track.clone());
+                }
+            }
+            Err(_) => eprintln!(
+                "[notacion] the {} track could not be read and is skipped",
+                track.source.as_str()
+            ),
+        }
+        context.check_running()?;
+    }
+    if readable == 0 {
+        return Err(FailureCode::AudioUnreadable);
+    }
+    Ok(audible)
+}
+
+fn load_track(context: &JobContext<'_>, track: &RecordingTrack) -> Result<Vec<f32>, FailureCode> {
+    let path = safe_recording_path(&context.deps.recordings_dir, &track.file)
+        .map_err(|_| FailureCode::AudioUnreadable)?;
+    (context.deps.load_audio)(&path)
 }
 
 /// Returns the verified model file, downloading it first when it is missing.
@@ -264,33 +308,79 @@ fn prepare_model(context: &JobContext<'_>, model: &ModelSpec) -> Result<PathBuf,
         .download(model, &progress, &is_cancelled)
 }
 
-/// Receives engine events for one job: moves the job to `transcribing` once the
-/// model is loaded, writes segments in batches, and records progress. Any storage
-/// problem or a cancel stops the engine through `should_stop`.
+/// Receives engine events for one job, track after track: moves the job to
+/// `transcribing` once the model is first loaded, collects the lines of each track
+/// tagged with its source, and records the overall progress. Once every track is
+/// done, `finish` merges the lines by start time and writes them in batches. Any
+/// storage problem or a cancel stops the engine through `should_stop`.
 struct TranscriptSink {
     repository: Arc<dyn TranscriptionRepository>,
     meeting_id: String,
     cancel: Arc<AtomicBool>,
     failure: Mutex<Option<FailureCode>>,
-    batch: Mutex<SegmentBatch>,
+    started: AtomicBool,
+    cursor: Mutex<TrackCursor>,
+    segments: Mutex<Vec<TranscriptSegment>>,
 }
 
-#[derive(Default)]
-struct SegmentBatch {
-    first_position: i64,
-    pending: Vec<RawSegment>,
-    written: i64,
+/// The track being transcribed and how many there are, for source tags and progress.
+#[derive(Debug, Clone, Copy)]
+struct TrackCursor {
+    index: usize,
+    count: usize,
+    source: AudioSource,
 }
 
 impl TranscriptSink {
-    fn new(context: &JobContext<'_>) -> Self {
+    fn new(context: &JobContext<'_>, track_count: usize) -> Self {
         Self {
             repository: context.deps.repository.clone(),
             meeting_id: context.meeting_id.to_owned(),
             cancel: context.cancel.clone(),
             failure: Mutex::new(None),
-            batch: Mutex::new(SegmentBatch::default()),
+            started: AtomicBool::new(false),
+            cursor: Mutex::new(TrackCursor {
+                index: 0,
+                count: track_count.max(1),
+                source: AudioSource::Microphone,
+            }),
+            segments: Mutex::new(Vec::new()),
         }
+    }
+
+    fn hooks(self: &Arc<Self>) -> EngineHooks {
+        EngineHooks {
+            on_loaded: {
+                let sink = self.clone();
+                Arc::new(move || sink.on_loaded())
+            },
+            on_progress: {
+                let sink = self.clone();
+                Arc::new(move |percent| sink.on_progress(percent))
+            },
+            on_segment: {
+                let sink = self.clone();
+                Arc::new(move |segment| sink.on_segment(segment))
+            },
+            is_cancelled: {
+                let sink = self.clone();
+                Arc::new(move || sink.should_stop())
+            },
+        }
+    }
+
+    fn begin_track(&self, index: usize, source: AudioSource) {
+        match self.cursor.lock() {
+            Ok(mut cursor) => {
+                cursor.index = index;
+                cursor.source = source;
+            }
+            Err(_) => self.stop_with(FailureCode::StorageError),
+        }
+    }
+
+    fn cursor(&self) -> Option<TrackCursor> {
+        self.cursor.lock().ok().map(|cursor| *cursor)
     }
 
     fn stop_with(&self, code: FailureCode) {
@@ -310,7 +400,11 @@ impl TranscriptSink {
         self.cancel.load(Ordering::SeqCst)
     }
 
+    /// The model loads once per track; only the first load moves the job.
     fn on_loaded(&self) {
+        if self.started.swap(true, Ordering::SeqCst) {
+            return;
+        }
         match self.repository.apply(
             &self.meeting_id,
             JobEvent::StartTranscription,
@@ -324,12 +418,16 @@ impl TranscriptSink {
     }
 
     fn on_progress(&self, percent: u8) {
+        let Some(cursor) = self.cursor() else {
+            self.stop_with(FailureCode::StorageError);
+            return;
+        };
         match self.repository.update_running(
             &self.meeting_id,
             JobState::Transcribing,
             now_millis(),
             RunningFields {
-                progress: Some(percent),
+                progress: Some(overall_progress(cursor.index, cursor.count, percent)),
                 ..RunningFields::default()
             },
         ) {
@@ -343,50 +441,63 @@ impl TranscriptSink {
         let Some(segment) = clean_segment(segment) else {
             return;
         };
-        let Ok(mut batch) = self.batch.lock() else {
+        let (Some(cursor), Ok(mut segments)) = (self.cursor(), self.segments.lock()) else {
             self.stop_with(FailureCode::StorageError);
             return;
         };
-        batch.pending.push(segment);
-        if batch.pending.len() >= SEGMENT_BATCH_SIZE {
-            self.flush(&mut batch);
-        }
+        segments.push(TranscriptSegment {
+            source: cursor.source,
+            start_ms: segment.start_ms,
+            end_ms: segment.end_ms,
+            text: segment.text,
+        });
     }
 
-    /// Writes the pending batch in one transaction. Called with the batch lock held.
-    fn flush(&self, batch: &mut SegmentBatch) {
-        if batch.pending.is_empty() {
-            return;
-        }
-        let count = batch.pending.len() as i64;
-        match self.repository.append_segments(
-            &self.meeting_id,
-            batch.first_position,
-            &batch.pending,
-        ) {
-            Ok(true) => {
-                batch.first_position += count;
-                batch.written += count;
-                batch.pending.clear();
-            }
-            Ok(false) => self.cancel.store(true, Ordering::SeqCst),
-            Err(_) => self.stop_with(FailureCode::StorageError),
-        }
-    }
-
-    /// Writes what is left after the engine returns, and reports a stored failure.
+    /// Merges every track's lines and writes them, then reports a stored failure.
     fn finish(&self) -> Result<(), FailureCode> {
         if let Some(code) = self.failure() {
             return Err(code);
         }
-        let mut batch = self.batch.lock().map_err(|_| FailureCode::StorageError)?;
-        self.flush(&mut batch);
-        match self.failure() {
-            Some(code) => Err(code),
-            None if self.should_stop() => Err(FailureCode::Cancelled),
-            None => Ok(()),
+        if self.should_stop() {
+            return Err(FailureCode::Cancelled);
         }
+        let collected = std::mem::take(
+            &mut *self
+                .segments
+                .lock()
+                .map_err(|_| FailureCode::StorageError)?,
+        );
+        let merged = merge_by_start(collected);
+        for (index, batch) in merged.chunks(SEGMENT_BATCH_SIZE).enumerate() {
+            let first_position = (index * SEGMENT_BATCH_SIZE) as i64;
+            match self
+                .repository
+                .append_segments(&self.meeting_id, first_position, batch)
+            {
+                Ok(true) => {}
+                Ok(false) => return Err(FailureCode::Cancelled),
+                Err(_) => return Err(FailureCode::StorageError),
+            }
+        }
+        Ok(())
     }
+}
+
+/// Job progress (0..=100) while track `index` of `count` is at `percent`. Each
+/// track is an equal share, so progress never goes back between tracks.
+pub fn overall_progress(index: usize, count: usize, percent: u8) -> u8 {
+    let count = count.max(1);
+    let index = index.min(count - 1);
+    let done = index * 100 + usize::from(percent.min(100));
+    u8::try_from(done / count).unwrap_or(100)
+}
+
+/// One transcript out of the per-track lines: ordered by start time. The sort is
+/// stable, so lines that start together keep the microphone (transcribed first)
+/// ahead of system audio.
+pub fn merge_by_start(mut segments: Vec<TranscriptSegment>) -> Vec<TranscriptSegment> {
+    segments.sort_by_key(|segment| segment.start_ms);
+    segments
 }
 
 /// Trims the engine text and enforces the segment limits. Empty text is dropped.
@@ -413,8 +524,10 @@ pub fn clean_segment(segment: RawSegment) -> Option<RawSegment> {
 mod tests {
     use super::*;
     use crate::features::meetings::adapters::sqlite::SqliteMeetingRepository;
-    use crate::features::meetings::domain::{MeetingEvent, MeetingId};
-    use crate::features::meetings::ports::{MeetingRepository, NewMeeting, StatusChange};
+    use crate::features::meetings::domain::{MeetingEvent, MeetingId, MeetingKind};
+    use crate::features::meetings::ports::{
+        MeetingRepository, NewMeeting, RecordingFiles, StatusChange,
+    };
     use crate::features::notes::domain::{NoteId, NoteTitle};
     use crate::features::transcription::adapters::sqlite::SqliteTranscriptionRepository;
     use crate::features::transcription::domain::next_state;
@@ -511,8 +624,13 @@ mod tests {
             }
         }
 
-        /// An ended meeting with a recording file, ready to transcribe.
+        /// An ended meeting with a microphone recording only, ready to transcribe.
         fn ended_meeting(&self, title: &str, now: i64) -> String {
+            self.ended_meeting_with(title, now, false)
+        }
+
+        /// An ended meeting, with a system-audio track when `with_system`.
+        fn ended_meeting_with(&self, title: &str, now: i64, with_system: bool) -> String {
             let meetings = SqliteMeetingRepository::new(self.database.clone());
             let id = MeetingId::generate();
             meetings
@@ -523,9 +641,17 @@ mod tests {
                     now,
                 })
                 .expect("create");
-            let file = format!("{}.wav", id.as_str());
+            let files = RecordingFiles {
+                kind: if with_system {
+                    MeetingKind::Virtual
+                } else {
+                    MeetingKind::InPerson
+                },
+                microphone: format!("{}.wav", id.as_str()),
+                system: with_system.then(|| format!("{}-system.wav", id.as_str())),
+            };
             meetings
-                .transition(&id, MeetingEvent::Start, now, Some(&file))
+                .transition(&id, MeetingEvent::Start, now, Some(&files))
                 .expect("start");
             match meetings
                 .transition(&id, MeetingEvent::Stop, now + 1, None)
@@ -538,11 +664,20 @@ mod tests {
         }
 
         fn deps(&self, engine: FakeEngine, models: FakeModels) -> TranscriptionDeps {
+            self.deps_with(Arc::new(engine), models, Arc::new(|_| Ok(speech())))
+        }
+
+        fn deps_with(
+            &self,
+            engine: Arc<dyn SpeechEngine>,
+            models: FakeModels,
+            load_audio: Arc<AudioLoader>,
+        ) -> TranscriptionDeps {
             TranscriptionDeps {
                 repository: self.repository.clone(),
-                engine: Arc::new(engine),
+                engine,
                 models: Arc::new(models),
-                load_audio: Arc::new(|_| Ok(vec![0.0; 16_000])),
+                load_audio,
                 hardware: Hardware {
                     total_memory_bytes: 16 * 1024 * 1024 * 1024,
                     physical_cores: 8,
@@ -564,6 +699,224 @@ mod tests {
         }
     }
 
+    /// One second of audible (non-silent) audio.
+    fn speech() -> Vec<f32> {
+        vec![0.1; 16_000]
+    }
+
+    fn is_system_file(path: &Path) -> bool {
+        path.to_string_lossy().ends_with("-system.wav")
+    }
+
+    /// Engine double for several tracks: call `n` emits `scripts[n]` and reports
+    /// its progress, so the job's stored progress can be checked between tracks.
+    struct ScriptedEngine {
+        scripts: Vec<Vec<RawSegment>>,
+        calls: Arc<AtomicUsize>,
+    }
+
+    impl SpeechEngine for ScriptedEngine {
+        fn transcribe(
+            &self,
+            _model_path: &Path,
+            _audio: &[f32],
+            hooks: EngineHooks,
+        ) -> Result<Option<String>, FailureCode> {
+            let call = self.calls.fetch_add(1, Ordering::SeqCst);
+            (hooks.on_loaded)();
+            for segment in self.scripts.get(call).cloned().unwrap_or_default() {
+                (hooks.on_segment)(segment);
+            }
+            (hooks.on_progress)(100);
+            Ok((call == 0).then(|| "en".to_owned()))
+        }
+    }
+
+    fn line(start_ms: i64, text: &str) -> RawSegment {
+        RawSegment {
+            start_ms,
+            end_ms: start_ms + 500,
+            text: text.to_owned(),
+        }
+    }
+
+    fn stored_lines(fixture: &Fixture, meeting_id: &str) -> Vec<(i64, i64, String, String)> {
+        fixture
+            .database
+            .with_connection(|conn| {
+                let mut statement = conn.prepare(
+                    "SELECT position, start_ms, source, text FROM meeting_segments \
+                     WHERE meeting_id = ?1 ORDER BY position",
+                )?;
+                let rows = statement
+                    .query_map([meeting_id], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .expect("lines")
+    }
+
+    #[test]
+    fn both_tracks_are_transcribed_tagged_and_merged_by_start_time() {
+        let fixture = Fixture::new();
+        let id = fixture.ended_meeting_with("Call", 1_000, true);
+        fixture.repository.request(&id, 2_000).expect("request");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = ScriptedEngine {
+            scripts: vec![
+                vec![line(0, "hello"), line(4_000, "fine, thanks")],
+                vec![line(2_000, "how are you?"), line(4_000, "great")],
+            ],
+            calls: calls.clone(),
+        };
+        let deps = fixture.deps_with(Arc::new(engine), installed(), Arc::new(|_| Ok(speech())));
+        run_next(&deps).expect("claimed");
+
+        let job = stored(&fixture, &id);
+        assert_eq!(job.state, JobState::Done);
+        assert_eq!(job.progress, 100);
+        assert_eq!(job.language.as_deref(), Some("en"));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            stored_lines(&fixture, &id),
+            vec![
+                (0, 0, "microphone".into(), "hello".into()),
+                (1, 2_000, "system".into(), "how are you?".into()),
+                (2, 4_000, "microphone".into(), "fine, thanks".into()),
+                (3, 4_000, "system".into(), "great".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_silent_track_is_skipped() {
+        let fixture = Fixture::new();
+        let id = fixture.ended_meeting_with("Headphones off", 1_000, true);
+        fixture.repository.request(&id, 2_000).expect("request");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = ScriptedEngine {
+            scripts: vec![vec![line(0, "only me")]],
+            calls: calls.clone(),
+        };
+        // Nothing played through the speakers: the system track is all zeros.
+        let load_audio: Arc<AudioLoader> = Arc::new(|path| {
+            Ok(if is_system_file(path) {
+                vec![0.0; 16_000]
+            } else {
+                speech()
+            })
+        });
+        let deps = fixture.deps_with(Arc::new(engine), installed(), load_audio);
+        run_next(&deps).expect("claimed");
+
+        assert_eq!(stored(&fixture, &id).state, JobState::Done);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            stored_lines(&fixture, &id),
+            vec![(0, 0, "microphone".into(), "only me".into())]
+        );
+    }
+
+    #[test]
+    fn an_all_silent_recording_finishes_empty_without_loading_a_model() {
+        let fixture = Fixture::new();
+        let id = fixture.ended_meeting_with("Muted", 1_000, true);
+        fixture.repository.request(&id, 2_000).expect("request");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let downloads = Arc::new(AtomicUsize::new(0));
+        let engine = ScriptedEngine {
+            scripts: vec![],
+            calls: calls.clone(),
+        };
+        let models = FakeModels {
+            installed: false,
+            download_calls: downloads.clone(),
+        };
+        let deps = fixture.deps_with(Arc::new(engine), models, Arc::new(|_| Ok(vec![0.0; 800])));
+        run_next(&deps).expect("claimed");
+
+        let job = stored(&fixture, &id);
+        assert_eq!(job.state, JobState::Done);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(downloads.load(Ordering::SeqCst), 0);
+        assert_eq!(fixture.segment_count(&id), 0);
+    }
+
+    #[test]
+    fn an_unreadable_system_track_does_not_lose_the_microphone_transcript() {
+        let fixture = Fixture::new();
+        let id = fixture.ended_meeting_with("Broken system file", 1_000, true);
+        fixture.repository.request(&id, 2_000).expect("request");
+        let engine = ScriptedEngine {
+            scripts: vec![vec![line(0, "still here")]],
+            calls: Arc::new(AtomicUsize::new(0)),
+        };
+        let load_audio: Arc<AudioLoader> = Arc::new(|path| {
+            if is_system_file(path) {
+                Err(FailureCode::AudioUnreadable)
+            } else {
+                Ok(speech())
+            }
+        });
+        let deps = fixture.deps_with(Arc::new(engine), installed(), load_audio);
+        run_next(&deps).expect("claimed");
+        assert_eq!(stored(&fixture, &id).state, JobState::Done);
+        assert_eq!(fixture.segment_count(&id), 1);
+    }
+
+    #[test]
+    fn a_job_with_no_readable_track_fails_as_unreadable() {
+        let fixture = Fixture::new();
+        let id = fixture.ended_meeting("Gone", 1_000);
+        fixture.repository.request(&id, 2_000).expect("request");
+        let engine = ScriptedEngine {
+            scripts: vec![],
+            calls: Arc::new(AtomicUsize::new(0)),
+        };
+        let deps = fixture.deps_with(
+            Arc::new(engine),
+            installed(),
+            Arc::new(|_| Err(FailureCode::AudioUnreadable)),
+        );
+        run_next(&deps).expect("claimed");
+        let job = stored(&fixture, &id);
+        assert_eq!(job.state, JobState::Failed);
+        assert_eq!(job.error_code, Some(FailureCode::AudioUnreadable));
+    }
+
+    #[test]
+    fn overall_progress_gives_each_track_an_equal_share() {
+        assert_eq!(overall_progress(0, 1, 40), 40);
+        assert_eq!(overall_progress(0, 2, 0), 0);
+        assert_eq!(overall_progress(0, 2, 100), 50);
+        assert_eq!(overall_progress(1, 2, 0), 50);
+        assert_eq!(overall_progress(1, 2, 100), 100);
+        // Out-of-range input never exceeds 100.
+        assert_eq!(overall_progress(5, 2, 250), 100);
+        assert_eq!(overall_progress(0, 0, 30), 30);
+    }
+
+    #[test]
+    fn merge_orders_by_start_and_keeps_the_microphone_first_on_ties() {
+        let segment = |source, start_ms, text: &str| TranscriptSegment {
+            source,
+            start_ms,
+            end_ms: start_ms + 1,
+            text: text.to_owned(),
+        };
+        let merged = merge_by_start(vec![
+            segment(AudioSource::Microphone, 3_000, "c"),
+            segment(AudioSource::Microphone, 9_000, "e"),
+            segment(AudioSource::System, 1_000, "a"),
+            segment(AudioSource::System, 3_000, "d"),
+            segment(AudioSource::System, 2_000, "b"),
+        ]);
+        let order: Vec<&str> = merged.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(order, vec!["a", "b", "c", "d", "e"]);
+    }
+
     fn installed() -> FakeModels {
         FakeModels {
             installed: true,
@@ -576,6 +929,15 @@ mod tests {
             start_ms: index * 1000,
             end_ms: index * 1000 + 900,
             text: format!("line {index}"),
+        }
+    }
+
+    fn tagged(segment: RawSegment) -> TranscriptSegment {
+        TranscriptSegment {
+            source: AudioSource::Microphone,
+            start_ms: segment.start_ms,
+            end_ms: segment.end_ms,
+            text: segment.text,
         }
     }
 
@@ -809,7 +1171,7 @@ mod tests {
             .expect("start");
         fixture
             .repository
-            .append_segments(&id, 0, &[segment(0)])
+            .append_segments(&id, 0, &[tagged(segment(0))])
             .expect("segment");
 
         assert_eq!(
@@ -836,7 +1198,7 @@ mod tests {
         assert!(
             !fixture
                 .repository
-                .append_segments(&id, 0, &[segment(0)])
+                .append_segments(&id, 0, &[tagged(segment(0))])
                 .expect("refused")
         );
         assert_eq!(fixture.segment_count(&id), 0);

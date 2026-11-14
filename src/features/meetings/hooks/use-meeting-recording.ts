@@ -6,7 +6,11 @@ import {
   stopMeetingRecording,
   toggleMeetingMute
 } from '../api/meeting-client';
-import type { MeetingDto } from '../api/meeting.contracts';
+import type {
+  AudioSource,
+  MeetingDto,
+  MeetingKind
+} from '../api/meeting.contracts';
 
 const CLOCK_TICK_MS = 1000;
 
@@ -14,10 +18,12 @@ export interface MeetingRecording {
   isPending: boolean;
   /** Current time, refreshed every second while the timer runs. */
   now: number;
-  start: () => Promise<MeetingDto>;
+  /** Starts recording as `kind` (in person: microphone only; virtual: both tracks). */
+  start: (kind: MeetingKind) => Promise<MeetingDto>;
   pause: () => Promise<MeetingDto>;
   resume: () => Promise<MeetingDto>;
-  toggleMute: () => Promise<MeetingDto>;
+  /** Mutes or unmutes one track; the other keeps recording. */
+  toggleMute: (source: AudioSource) => Promise<MeetingDto>;
   stop: () => Promise<MeetingDto>;
 }
 
@@ -62,10 +68,11 @@ export function useMeetingRecording(
   return {
     isPending,
     now,
-    start: () => run(startMeetingRecording),
+    start: (kind: MeetingKind) => run(id => startMeetingRecording(id, kind)),
     pause: () => run(pauseMeetingRecording),
     resume: () => run(resumeMeetingRecording),
-    toggleMute: () => run(toggleMeetingMute),
+    toggleMute: (source: AudioSource) =>
+      run(id => toggleMeetingMute(id, source)),
     stop: () => run(stopMeetingRecording)
   };
 }

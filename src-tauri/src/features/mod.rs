@@ -1,3 +1,4 @@
+pub mod call_detection;
 pub mod databases;
 pub mod export;
 pub mod groups;
