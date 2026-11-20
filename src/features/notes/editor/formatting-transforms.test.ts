@@ -28,6 +28,7 @@ import type { FormattingEdit } from './formatting-transforms';
 import { highlightSyntax } from './highlight-syntax';
 import type { HighlightColor } from './highlight-syntax';
 import { underlineSyntax } from './underline-syntax';
+import { tableEndSyntax } from './table-syntax';
 
 /**
  * Documents are written with `|` for the caret, or `«`…`»` for a selection
@@ -59,7 +60,7 @@ function stateOf(marked: string): EditorState {
       EditorState.lineSeparator.of('\n'),
       markdown({
         base: markdownLanguage,
-        extensions: [highlightSyntax, underlineSyntax]
+        extensions: [highlightSyntax, underlineSyntax, tableEndSyntax]
       })
     ]
   });

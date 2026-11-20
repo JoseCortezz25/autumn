@@ -22,6 +22,7 @@ import { autocompletion } from '@codemirror/autocomplete';
 import { codeBlockLines } from './code-block-lines';
 import { highlightSyntax } from './highlight-syntax';
 import { underlineSyntax, underlineTag } from './underline-syntax';
+import { tableEndSyntax } from './table-syntax';
 import { resolveCodeLanguage } from './code-languages';
 import {
   focusTracking,
@@ -225,7 +226,7 @@ export function createMarkdownEditorSetup(
       base: markdownLanguage,
       completeHTMLTags: false,
       codeLanguages: resolveCodeLanguage,
-      extensions: [highlightSyntax, underlineSyntax]
+      extensions: [highlightSyntax, underlineSyntax, tableEndSyntax]
     }),
     syntaxHighlighting(classHighlighter),
     syntaxHighlighting(markdownHighlighter),

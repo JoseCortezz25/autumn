@@ -1287,8 +1287,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Every column stays wide enough to read and click, even when empty. */
 .markdown-editor .cm-editor .cm-lp-table :is(th, td) {
+  min-width: 8em;
   padding: 6px 12px;
+  overflow-wrap: break-word;
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: top;

@@ -698,12 +698,19 @@ export function planLivePreview(
       addLineClasses(from, to, LIVE_PREVIEW_CLASSES.tableSource);
       return;
     }
+    // Cells come from the row text, not `TableCell` nodes: the parser emits no
+    // node for an empty cell, which would drop columns and shift the rest.
     const cellsOf = (row: SyntaxNode) =>
-      childrenOf(row, 'TableCell').map(cell =>
-        slice(cell.from, cell.to).trim()
-      );
+      splitTableRow(doc.lineAt(row.from).text);
     const header = cellsOf(headerNode);
-    const rows = childrenOf(node, 'TableRow').map(cellsOf);
+    const columns = header.length;
+    const rows = childrenOf(node, 'TableRow').map(row => {
+      const cells = cellsOf(row).slice(0, columns);
+      while (cells.length < columns) {
+        cells.push('');
+      }
+      return cells;
+    });
     const alignments = splitTableRow(delimiterText).map(parseAlignment);
     items.push({
       kind: 'table',

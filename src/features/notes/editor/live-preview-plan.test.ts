@@ -16,6 +16,7 @@ import { buildLinkTitleIndex } from '../model/link-resolution';
 import { resolveCodeLanguage } from './code-languages';
 import { highlightSyntax } from './highlight-syntax';
 import { underlineSyntax } from './underline-syntax';
+import { tableEndSyntax } from './table-syntax';
 
 function stateOf(doc: string): EditorState {
   return EditorState.create({
@@ -24,7 +25,7 @@ function stateOf(doc: string): EditorState {
       EditorState.lineSeparator.of('\n'),
       markdown({
         base: markdownLanguage,
-        extensions: [highlightSyntax, underlineSyntax]
+        extensions: [highlightSyntax, underlineSyntax, tableEndSyntax]
       })
     ]
   });
@@ -207,6 +208,30 @@ describe('planLivePreview: widgets', () => {
     const doc = '| A | B |\n| :-- | --: |\n| 1 | 2 |';
     const table = plan(doc).items.find(item => item.kind === 'table');
     expect(table).toMatchObject({ from: 0, to: doc.length, source: doc });
+  });
+
+  it('keeps empty cells so every row has one cell per column', () => {
+    const doc =
+      '| Scenario | Before | After |\n| --- | --- | --- |\n|  |  |  |\n| Normal |  | x |\n| Edge |';
+    const table = plan(doc).items.find(item => item.kind === 'table');
+    expect(table).toMatchObject({
+      table: {
+        header: ['Scenario', 'Before', 'After'],
+        rows: [
+          ['', '', ''],
+          ['Normal', '', 'x'],
+          ['Edge', '', '']
+        ]
+      }
+    });
+  });
+
+  it('keeps an empty header cell as its own column', () => {
+    const doc = '|  | B |\n| --- | --- |\n| 1 | 2 |';
+    const table = plan(doc).items.find(item => item.kind === 'table');
+    expect(table).toMatchObject({
+      table: { header: ['', 'B'], rows: [['1', '2']] }
+    });
   });
 
   it('keeps the source of a table that cannot be parsed', () => {
@@ -529,7 +554,7 @@ describe('planLivePreview: nested code languages', () => {
         markdown({
           base: markdownLanguage,
           codeLanguages: resolveCodeLanguage,
-          extensions: [highlightSyntax, underlineSyntax]
+          extensions: [highlightSyntax, underlineSyntax, tableEndSyntax]
         })
       ]
     });
@@ -872,5 +897,15 @@ describe('planLivePreview: callouts', () => {
         item => item.kind === 'line' && item.className === 'cm-lp-quote'
       )
     ).toBe(true);
+  });
+});
+
+describe('planLivePreview: text right below a table', () => {
+  it('stays out of the table and renders as its own blocks', () => {
+    const doc = '| A | B |\n| --- | --- |\n| 1 | 2 |\n**Bold**\n- item';
+    const { items } = plan(doc);
+    const table = items.find(item => item.kind === 'table');
+    expect(table).toMatchObject({ table: { rows: [['1', '2']] } });
+    expect(items.some(item => item.kind === 'bullet')).toBe(true);
   });
 });

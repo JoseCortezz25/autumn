@@ -15,6 +15,7 @@ import type { LinkResolution } from '../model/link-resolution';
 import { parseCalloutMarker, replaceCalloutMarkerLine } from '../model/callout';
 import type { CalloutMarker } from '../model/callout';
 import {
+  appendEmptyRow,
   replaceCellText,
   serializeMarkdownTable,
   unescapeTableCell
@@ -853,6 +854,34 @@ export class TableWidget extends WidgetType {
       }
     };
 
+    /** Commits the cell, adds an empty last row and focuses `column` in it. */
+    const appendRow = (target: CellTarget, column: number) => {
+      const cell = cells[target.row]?.[target.column];
+      if (writing || !cell) {
+        return;
+      }
+      const edited = replaceCellText(
+        model,
+        target.row,
+        target.column,
+        cell.textContent ?? ''
+      );
+      writing = true;
+      try {
+        writeTableSource(view, wrapper, this.source, appendEmptyRow(edited), {
+          row: cells.length,
+          column
+        });
+      } finally {
+        writing = false;
+      }
+    };
+    const lastRow = cells.length - 1;
+    /** True when every cell of the last body row is empty. */
+    const isLastRowEmpty = () =>
+      lastRow > 0 &&
+      (cells[lastRow] ?? []).every(cell => (cell.textContent ?? '') === '');
+
     const orderedCells: CellTarget[] = cells.flatMap((row, rowIndex) =>
       row.map((_cell, column) => ({ row: rowIndex, column }))
     );
@@ -867,6 +896,25 @@ export class TableWidget extends WidgetType {
       row.forEach((cell, column) => {
         const target: CellTarget = { row: rowIndex, column };
         cell.addEventListener('keydown', event => {
+          // Select-all stays inside the cell: natively it would select the
+          // whole editor, since the editor is the outer editing host.
+          if (
+            (event.metaKey || event.ctrlKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === 'a'
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            const selection = window.getSelection();
+            if (selection) {
+              const range = document.createRange();
+              range.selectNodeContents(cell);
+              selection.removeAllRanges();
+              selection.addRange(range);
+            }
+            return;
+          }
           if (event.key === 'Escape') {
             event.preventDefault();
             cell.textContent = cellValue(model, target);
@@ -876,12 +924,24 @@ export class TableWidget extends WidgetType {
           if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
             event.preventDefault();
             const below = cells[rowIndex + 1]?.[column];
+            // Enter on the last row adds a row; on an empty last row it
+            // leaves the table, so rows never pile up by accident.
+            if (!below && !isLastRowEmpty()) {
+              appendRow(target, column);
+              return;
+            }
             finish(target, below ? { row: rowIndex + 1, column } : null);
             return;
           }
           if (event.key === 'Tab') {
             const next = neighbour(target, event.shiftKey);
-            // Past the first or last cell, Tab leaves the table as usual.
+            // Tab past the last cell adds a row; Shift+Tab before the first
+            // cell leaves the table as usual.
+            if (!next && !event.shiftKey) {
+              event.preventDefault();
+              appendRow(target, 0);
+              return;
+            }
             if (!next) {
               return;
             }

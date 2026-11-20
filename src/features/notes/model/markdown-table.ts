@@ -101,3 +101,11 @@ export function replaceCellText(
     )
   };
 }
+
+/** Returns a copy of `table` with one empty row added at the end. */
+export function appendEmptyRow(table: MarkdownTable): MarkdownTable {
+  return {
+    ...table,
+    rows: [...table.rows, table.header.map(() => '')]
+  };
+}

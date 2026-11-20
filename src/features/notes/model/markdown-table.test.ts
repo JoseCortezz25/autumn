@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  appendEmptyRow,
   escapeTableCell,
   parseAlignment,
   replaceCellText,
@@ -115,5 +116,22 @@ describe('replaceCellText', () => {
   it('ignores out-of-range coordinates', () => {
     expect(replaceCellText(SAMPLE, 9, 0, 'x')).toEqual(SAMPLE);
     expect(replaceCellText(SAMPLE, 1, 9, 'x')).toEqual(SAMPLE);
+  });
+});
+
+describe('appendEmptyRow', () => {
+  it('adds one empty cell per column at the end', () => {
+    const table: MarkdownTable = {
+      header: ['A', 'B'],
+      rows: [['1', '2']],
+      alignments: [null, null]
+    };
+    expect(appendEmptyRow(table).rows).toEqual([
+      ['1', '2'],
+      ['', '']
+    ]);
+    expect(serializeMarkdownTable(appendEmptyRow(table))).toBe(
+      '| A | B |\n| --- | --- |\n| 1 | 2 |\n|  |  |'
+    );
   });
 });
