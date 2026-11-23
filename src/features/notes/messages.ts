@@ -1,6 +1,11 @@
 export const noteMessages = {
   /** Toast after "Reload notes" (Cmd/Ctrl+R). */
   reloadedNotice: 'Notes reloaded',
+  /** Entries of the export menus (note toolbar, note and group menus). */
+  exportFormats: {
+    markdown: 'Markdown (.md)',
+    pdf: 'PDF (.pdf)'
+  },
   /** Quick-note overlay (opened by a global shortcut from any app). */
   quickNote: {
     inputLabel: 'Quick note',
@@ -38,7 +43,8 @@ export const noteMessages = {
     noteActions: (title: string) => `Actions for ${title}`,
     groupActions: (name: string) => `Actions for group ${name}`,
     toggleGroup: (name: string) => `Toggle group ${name}`,
-    moveToHeading: 'Move to',
+    /** Opens the submenu of groups the note can move to. */
+    moveTo: 'Move to',
     newNoteInGroup: 'New note in this group',
     newNoteInGroupButton: (name: string) => `New note in ${name}`,
     renameGroup: 'Rename group',
@@ -46,14 +52,10 @@ export const noteMessages = {
     deleteNote: 'Delete note',
     addSubpage: 'Add subpage',
     moveToTopLevel: 'Move to top level',
-    moveUp: 'Move up',
-    moveDown: 'Move down',
     /** Accessible name of the chevron that shows or hides child pages. */
     toggleSubpages: (title: string) => `Toggle subpages of ${title}`,
-    exportNote: 'Export as Markdown…',
-    exportNotePdf: 'Export as PDF…',
-    exportGroup: 'Export group as Markdown…',
-    exportGroupPdf: 'Export group as PDF…',
+    /** Opens the submenu of export formats (`exportFormats`). */
+    exportMenu: 'Export',
     noteCount: (count: number) => `${count}`,
     loadFailed: 'Notes could not be loaded.',
     retry: 'Retry'
@@ -71,8 +73,6 @@ export const noteMessages = {
     modeRaw: (modifier: string) => `Raw Markdown (${modifier}E)`,
     modeLive: (modifier: string) => `Live preview (${modifier}E)`,
     exportMenu: 'Export note',
-    exportMarkdown: 'Markdown (.md)',
-    exportPdf: 'PDF (.pdf)',
     editorLabel: 'Note content (Markdown)',
     editorPlaceholder: 'Start writing in Markdown…',
     titleFirstHint:

@@ -4,24 +4,49 @@ import { createPortal } from 'react-dom';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import type { IconName } from '@/shared/ui/atoms/icon';
+import { placeMenu, placeSubmenu } from './menu-placement';
+import type { MenuPosition } from './menu-placement';
 import './menu-popover.css';
 
-export type MenuEntry =
-  | {
-      kind: 'item';
-      id: string;
-      label: string;
-      onSelect: () => void;
-      isDisabled?: boolean;
-      isChecked?: boolean;
-      isDanger?: boolean;
-      /** CSS color (a token) shown as a swatch before the label. */
-      swatch?: string;
-    }
+export interface MenuItemEntry {
+  kind: 'item';
+  id: string;
+  label: string;
+  onSelect: () => void;
+  /**
+   * Muted icon before the label, in the column that holds the check of a
+   * radio item (a checked item with an icon shows its check at the end).
+   */
+  icon?: IconName;
+  isDisabled?: boolean;
+  isChecked?: boolean;
+  isDanger?: boolean;
+  /** CSS color (a token) shown as a swatch before the label. */
+  swatch?: string;
+}
+
+/** Any entry but a submenu: what a submenu panel can hold. */
+export type MenuLeafEntry =
+  | MenuItemEntry
   | { kind: 'heading'; id: string; label: string }
   | { kind: 'separator'; id: string }
   /** Arbitrary content inside the menu; `close` dismisses it (focus returns to the anchor). */
   | { kind: 'custom'; id: string; render: (close: () => void) => ReactNode };
+
+/**
+ * A row that opens a second panel beside the menu. It opens on click, Enter,
+ * Space or ArrowRight (never on hover); one submenu is open at a time.
+ */
+export interface MenuSubmenuEntry {
+  kind: 'submenu';
+  id: string;
+  label: string;
+  icon?: IconName;
+  isDisabled?: boolean;
+  entries: ReadonlyArray<MenuLeafEntry>;
+}
+
+export type MenuEntry = MenuLeafEntry | MenuSubmenuEntry;
 
 export interface MenuPopoverProps {
   triggerLabel: string;
@@ -48,12 +73,62 @@ export interface MenuPopoverProps {
   onOpenChange?: (isOpen: boolean) => void;
 }
 
-interface MenuPosition {
-  top: number;
-  left: number;
+const ENABLED_ITEM_SELECTOR = '[role^="menuitem"]:not(:disabled)';
+
+function isTextField(target: EventTarget): boolean {
+  return (
+    target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+  );
 }
 
-const VIEWPORT_GUTTER = 8;
+/**
+ * ArrowUp/ArrowDown/Home/End move focus among the enabled items of the panel
+ * that handles the event. Returns whether the key was handled.
+ */
+function moveItemFocus(event: KeyboardEvent<HTMLDivElement>): boolean {
+  // A picker inside the panel owns these keys while its field has focus.
+  if (isTextField(event.target)) {
+    return false;
+  }
+  const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+  if (step === 0 && event.key !== 'Home' && event.key !== 'End') {
+    return false;
+  }
+  event.preventDefault();
+  const items = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>(
+      ENABLED_ITEM_SELECTOR
+    )
+  );
+  if (items.length === 0) {
+    return true;
+  }
+  const current = items.indexOf(document.activeElement as HTMLButtonElement);
+  const nextIndex =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? items.length - 1
+        : (current + step + items.length) % items.length;
+  items[nextIndex]?.focus();
+  return true;
+}
+
+/** Icon column of a row: its icon, or the check of a checked radio item. */
+function renderLeadingSlot(icon: IconName | undefined, isChecked: boolean) {
+  if (icon) {
+    return (
+      <span className="ui-menu__icon">
+        <Icon name={icon} size={15} />
+      </span>
+    );
+  }
+  return (
+    <span className="ui-menu__check">
+      {isChecked ? <Icon name="check" size={13} /> : null}
+    </span>
+  );
+}
 
 /** Accessible action menu anchored to an icon trigger, rendered in a portal. */
 export function MenuPopover({
@@ -71,12 +146,36 @@ export function MenuPopover({
 }: MenuPopoverProps) {
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const [position, setPosition] = useState<MenuPosition | null>(null);
+  const [openSubmenuId, setOpenSubmenuId] = useState<string | null>(null);
+  const [submenuPosition, setSubmenuPosition] = useState<MenuPosition | null>(
+    null
+  );
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const submenuRef = useRef<HTMLDivElement>(null);
+  /** Rows that open a submenu, by entry id (placement and focus return). */
+  const submenuRowsRef = useRef(new Map<string, HTMLButtonElement>());
+  /** The open submenu focuses its first item once placed (keyboard opening). */
+  const shouldFocusSubmenuRef = useRef(false);
   const menuId = useId();
+  const submenuPanelId = `${menuId}-submenu`;
   const isControlled = controlledIsOpen !== undefined;
   const isOpen = isControlled ? controlledIsOpen : internalIsOpen;
   const positionRef = anchorRef ?? triggerRef;
+
+  // However the menu closes (including from the parent), it reopens with
+  // every submenu shut.
+  if (!isOpen && openSubmenuId !== null) {
+    setOpenSubmenuId(null);
+    setSubmenuPosition(null);
+  }
+
+  const openSubmenu = isOpen
+    ? entries.find(
+        (entry): entry is MenuSubmenuEntry =>
+          entry.kind === 'submenu' && entry.id === openSubmenuId
+      )
+    : undefined;
 
   function setOpen(nextIsOpen: boolean) {
     if (!isControlled) {
@@ -93,30 +192,87 @@ export function MenuPopover({
     }
   }
 
+  function focusFirstSubmenuItem() {
+    submenuRef.current
+      ?.querySelector<HTMLButtonElement>(ENABLED_ITEM_SELECTOR)
+      ?.focus();
+  }
+
+  function showSubmenu(submenuId: string, shouldFocusItem: boolean) {
+    if (openSubmenuId === submenuId) {
+      if (shouldFocusItem) {
+        focusFirstSubmenuItem();
+      }
+      return;
+    }
+    shouldFocusSubmenuRef.current = shouldFocusItem;
+    setOpenSubmenuId(submenuId);
+    setSubmenuPosition(null);
+  }
+
+  function closeSubmenu(shouldRestoreFocus: boolean) {
+    const row =
+      openSubmenuId === null
+        ? undefined
+        : submenuRowsRef.current.get(openSubmenuId);
+    shouldFocusSubmenuRef.current = false;
+    setOpenSubmenuId(null);
+    setSubmenuPosition(null);
+    if (shouldRestoreFocus) {
+      row?.focus();
+    }
+  }
+
   useLayoutEffect(() => {
     if (!isOpen || !positionRef.current || !menuRef.current) {
       return;
     }
-    const trigger = positionRef.current.getBoundingClientRect();
     const menu = menuRef.current.getBoundingClientRect();
-    const maxLeft = window.innerWidth - menu.width - VIEWPORT_GUTTER;
-    const left = Math.max(VIEWPORT_GUTTER, Math.min(trigger.left, maxLeft));
-    const below = trigger.bottom + 4;
-    const top =
-      below + menu.height > window.innerHeight - VIEWPORT_GUTTER
-        ? Math.max(VIEWPORT_GUTTER, trigger.top - menu.height - 4)
-        : below;
-    setPosition({ top, left });
+    setPosition(
+      placeMenu(positionRef.current.getBoundingClientRect(), menu, {
+        width: window.innerWidth,
+        height: window.innerHeight
+      })
+    );
     const firstFocusable =
       role === 'dialog'
         ? menuRef.current.querySelector<HTMLElement>(
             'input, textarea, select, button:not(:disabled)'
           )
         : menuRef.current.querySelector<HTMLButtonElement>(
-            '[role^="menuitem"]:not(:disabled)'
+            ENABLED_ITEM_SELECTOR
           );
     firstFocusable?.focus();
   }, [isOpen, role]);
+
+  // Place the submenu beside its row once it is rendered (still hidden).
+  useLayoutEffect(() => {
+    if (openSubmenuId === null || !menuRef.current || !submenuRef.current) {
+      return;
+    }
+    const row = submenuRowsRef.current.get(openSubmenuId);
+    if (!row) {
+      return;
+    }
+    setSubmenuPosition(
+      placeSubmenu(
+        row.getBoundingClientRect(),
+        menuRef.current.getBoundingClientRect(),
+        submenuRef.current.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight }
+      )
+    );
+  }, [openSubmenuId]);
+
+  // Focus moves in only once the placed submenu is visible: a hidden
+  // element cannot take focus.
+  useLayoutEffect(() => {
+    if (submenuPosition === null || !shouldFocusSubmenuRef.current) {
+      return;
+    }
+    shouldFocusSubmenuRef.current = false;
+    focusFirstSubmenuItem();
+  }, [submenuPosition]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -126,6 +282,7 @@ export function MenuPopover({
       const target = event.target as Node;
       if (
         !menuRef.current?.contains(target) &&
+        !submenuRef.current?.contains(target) &&
         !triggerRef.current?.contains(target) &&
         !anchorRef?.current?.contains(target)
       ) {
@@ -161,36 +318,134 @@ export function MenuPopover({
     if (role === 'dialog') {
       return;
     }
-    // A picker inside the panel owns these keys while its field has focus.
-    const target = event.target;
-    if (
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement
-    ) {
+    if (event.key === 'ArrowRight') {
+      const submenuId =
+        event.target instanceof HTMLElement
+          ? event.target.dataset.submenuId
+          : undefined;
+      if (submenuId !== undefined) {
+        event.preventDefault();
+        showSubmenu(submenuId, true);
+      }
       return;
     }
-    const step =
-      event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-    if (step === 0 && event.key !== 'Home' && event.key !== 'End') {
+    // Moving to another row of the main panel shuts the open submenu.
+    if (moveItemFocus(event) && openSubmenuId !== null) {
+      closeSubmenu(false);
+    }
+  }
+
+  function handleSubmenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const isBackKey =
+      event.key === 'Escape' ||
+      (event.key === 'ArrowLeft' && !isTextField(event.target));
+    if (isBackKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSubmenu(true);
       return;
     }
-    event.preventDefault();
-    const items = Array.from(
-      event.currentTarget.querySelectorAll<HTMLButtonElement>(
-        '[role^="menuitem"]:not(:disabled)'
-      )
+    if (event.key === 'Tab') {
+      closeMenu(false);
+      return;
+    }
+    moveItemFocus(event);
+  }
+
+  function renderItem(entry: MenuItemEntry) {
+    const isCheckable = entry.isChecked !== undefined;
+    return (
+      <button
+        key={entry.id}
+        type="button"
+        role={isCheckable ? 'menuitemradio' : 'menuitem'}
+        aria-checked={isCheckable ? entry.isChecked : undefined}
+        disabled={entry.isDisabled}
+        className={
+          entry.isDanger
+            ? 'ui-menu__item ui-menu__item--danger'
+            : 'ui-menu__item'
+        }
+        onClick={() => {
+          closeMenu(true);
+          entry.onSelect();
+        }}
+      >
+        {renderLeadingSlot(entry.icon, entry.isChecked === true)}
+        {entry.swatch ? (
+          <span
+            className="ui-menu__swatch"
+            style={{ background: entry.swatch }}
+            aria-hidden="true"
+          />
+        ) : null}
+        <span className="ui-menu__label">{entry.label}</span>
+        {entry.icon && entry.isChecked ? (
+          <span className="ui-menu__check ui-menu__check--trailing">
+            <Icon name="check" size={13} />
+          </span>
+        ) : null}
+      </button>
     );
-    if (items.length === 0) {
-      return;
+  }
+
+  function renderLeafEntry(entry: MenuLeafEntry) {
+    if (entry.kind === 'separator') {
+      return (
+        <div key={entry.id} role="separator" className="ui-menu__separator" />
+      );
     }
-    const current = items.indexOf(document.activeElement as HTMLButtonElement);
-    const nextIndex =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? items.length - 1
-          : (current + step + items.length) % items.length;
-    items[nextIndex]?.focus();
+    if (entry.kind === 'custom') {
+      return (
+        <div key={entry.id} role="presentation" className="ui-menu__custom">
+          {entry.render(() => closeMenu(true))}
+        </div>
+      );
+    }
+    if (entry.kind === 'heading') {
+      return (
+        <div key={entry.id} role="presentation" className="ui-menu__heading">
+          {entry.label}
+        </div>
+      );
+    }
+    return renderItem(entry);
+  }
+
+  function renderSubmenuRow(entry: MenuSubmenuEntry) {
+    const isExpanded = entry.id === openSubmenuId;
+    return (
+      <button
+        key={entry.id}
+        ref={element => {
+          if (element) {
+            submenuRowsRef.current.set(entry.id, element);
+          } else {
+            submenuRowsRef.current.delete(entry.id);
+          }
+        }}
+        type="button"
+        role="menuitem"
+        aria-haspopup="menu"
+        aria-expanded={isExpanded}
+        aria-controls={isExpanded ? submenuPanelId : undefined}
+        data-submenu-id={entry.id}
+        disabled={entry.isDisabled}
+        className="ui-menu__item"
+        onClick={event => {
+          if (isExpanded) {
+            closeSubmenu(false);
+          } else {
+            // `detail` is 0 for a click made with Enter or Space.
+            showSubmenu(entry.id, event.detail === 0);
+          }
+        }}
+      >
+        {renderLeadingSlot(entry.icon, false)}
+        <span className="ui-menu__label">{entry.label}</span>
+        <Icon name="chevronRight" size={13} className="ui-menu__chevron" />
+      </button>
+    );
   }
 
   const menu = isOpen ? (
@@ -207,66 +462,32 @@ export function MenuPopover({
       }}
       onKeyDown={handleMenuKeyDown}
     >
-      {entries.map(entry => {
-        if (entry.kind === 'separator') {
-          return (
-            <div
-              key={entry.id}
-              role="separator"
-              className="ui-menu__separator"
-            />
-          );
-        }
-        if (entry.kind === 'custom') {
-          return (
-            <div key={entry.id} role="presentation" className="ui-menu__custom">
-              {entry.render(() => closeMenu(true))}
-            </div>
-          );
-        }
-        if (entry.kind === 'heading') {
-          return (
-            <div
-              key={entry.id}
-              role="presentation"
-              className="ui-menu__heading"
-            >
-              {entry.label}
-            </div>
-          );
-        }
-        const isCheckable = entry.isChecked !== undefined;
-        return (
-          <button
-            key={entry.id}
-            type="button"
-            role={isCheckable ? 'menuitemradio' : 'menuitem'}
-            aria-checked={isCheckable ? entry.isChecked : undefined}
-            disabled={entry.isDisabled}
-            className={
-              entry.isDanger
-                ? 'ui-menu__item ui-menu__item--danger'
-                : 'ui-menu__item'
-            }
-            onClick={() => {
-              closeMenu(true);
-              entry.onSelect();
-            }}
-          >
-            <span className="ui-menu__check">
-              {entry.isChecked ? <Icon name="check" size={13} /> : null}
-            </span>
-            {entry.swatch ? (
-              <span
-                className="ui-menu__swatch"
-                style={{ background: entry.swatch }}
-                aria-hidden="true"
-              />
-            ) : null}
-            <span className="ui-menu__label">{entry.label}</span>
-          </button>
-        );
-      })}
+      {entries.map(entry =>
+        entry.kind === 'submenu'
+          ? renderSubmenuRow(entry)
+          : renderLeafEntry(entry)
+      )}
+    </div>
+  ) : null;
+
+  // A sibling of the main panel (not inside it), so each panel's arrow keys
+  // only rove its own items.
+  const submenu = openSubmenu ? (
+    <div
+      key={openSubmenu.id}
+      ref={submenuRef}
+      id={submenuPanelId}
+      role="menu"
+      aria-label={openSubmenu.label}
+      className="ui-menu"
+      style={{
+        top: submenuPosition?.top ?? 0,
+        left: submenuPosition?.left ?? 0,
+        visibility: submenuPosition ? 'visible' : 'hidden'
+      }}
+      onKeyDown={handleSubmenuKeyDown}
+    >
+      {openSubmenu.entries.map(renderLeafEntry)}
     </div>
   ) : null;
 
@@ -292,7 +513,15 @@ export function MenuPopover({
           }}
         />
       ) : null}
-      {menu ? createPortal(menu, document.body) : null}
+      {menu
+        ? createPortal(
+            <>
+              {menu}
+              {submenu}
+            </>,
+            document.body
+          )
+        : null}
     </>
   );
 }

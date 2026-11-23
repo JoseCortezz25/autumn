@@ -481,7 +481,8 @@ export function NoteWorkspace({
             {
               kind: 'item',
               id: 'export-markdown',
-              label: messages.exportMarkdown,
+              label: noteMessages.exportFormats.markdown,
+              icon: 'code',
               isDisabled: isExporting,
               onSelect: () => {
                 noteDocument.flush();
@@ -491,7 +492,8 @@ export function NoteWorkspace({
             {
               kind: 'item',
               id: 'export-pdf',
-              label: messages.exportPdf,
+              label: noteMessages.exportFormats.pdf,
+              icon: 'fileDownload',
               isDisabled: isExporting,
               onSelect: () => {
                 noteDocument.flush();

@@ -16,11 +16,7 @@ import {
 } from '../../model/note-tree';
 import type { NoteTreeNode } from '../../model/note-tree';
 import { formatNoteTimestamp } from '../../model/format-timestamp';
-import {
-  adjacentReorder,
-  isReorderNoOp,
-  placementFromPointer
-} from '../../model/note-order';
+import { isReorderNoOp, placementFromPointer } from '../../model/note-order';
 import type { NoteReorder } from '../../model/note-order';
 import { selectRecentNotes } from '../../model/recent-notes';
 import type { NoteOpenTimes } from '../../model/recent-notes';
@@ -39,11 +35,15 @@ import type {
 } from '../molecules/note-list-item';
 import { SectionHeader } from '../molecules/section-header';
 import { SidebarAction } from '../molecules/sidebar-action';
+import {
+  buildGroupMenuEntries,
+  buildNoteMenuEntries
+} from './note-menu-entries';
+import type { GroupMenuActions, NoteMenuActions } from './note-menu-entries';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import { TextInput } from '@/shared/ui/atoms/text-input';
 import { Button } from '@/shared/ui/atoms/button';
-import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
 import { sharedMessages } from '@/shared/i18n/messages';
 import { carriesNoteDrag, readNoteDragData } from '@/shared/dnd/note-drag';
 import './note-sidebar.css';
@@ -109,7 +109,7 @@ export interface NoteSidebarProps {
   onMoveNote: (noteId: string, groupId: string | null) => void;
   /**
    * Places a top-level note before/after another top-level note (dropped on
-   * its row, or "Move up/down"), moving it to that note's group if needed.
+   * its row), moving it to that note's group if needed.
    */
   onReorderNote: (
     noteId: string,
@@ -220,6 +220,23 @@ export function NoteSidebar({
     [tree]
   );
   const topLevelNotes = useMemo(() => tree.map(node => node.note), [tree]);
+  const noteMenuActions: NoteMenuActions = {
+    onPinNote,
+    onUnpinNote,
+    onCreateSubpage,
+    onMoveNote,
+    onMoveNoteToTopLevel,
+    onExportNote,
+    onExportNotePdf,
+    onDeleteNote
+  };
+  const groupMenuActions: GroupMenuActions = {
+    onCreateNote,
+    onRenameGroup,
+    onExportGroup,
+    onExportGroupPdf,
+    onDeleteGroup
+  };
 
   /** Ids from a top-level note down to the listed note that shows the selection. */
   const selectedPath = useMemo(() => {
@@ -356,154 +373,6 @@ export function NoteSidebar({
   }
 
   /**
-   * `siblingIds`: the top-level notes of the note's section in display order,
-   * when the note is one of them (it can then move up/down).
-   */
-  function noteMenuEntries(
-    note: NoteSummaryDto,
-    siblingIds?: ReadonlyArray<string>
-  ): MenuEntry[] {
-    const pinEntry: MenuEntry =
-      note.pinnedAt === null
-        ? {
-            kind: 'item',
-            id: 'pin',
-            label: messages.pinNote,
-            onSelect: () => onPinNote(note.id)
-          }
-        : {
-            kind: 'item',
-            id: 'unpin',
-            label: messages.unpinNote,
-            onSelect: () => onUnpinNote(note.id)
-          };
-    const fileEntries: MenuEntry[] = [
-      {
-        kind: 'item',
-        id: 'export',
-        label: messages.exportNote,
-        onSelect: () => onExportNote(note.id)
-      },
-      {
-        kind: 'item',
-        id: 'export-pdf',
-        label: messages.exportNotePdf,
-        onSelect: () => onExportNotePdf(note.id)
-      },
-      {
-        kind: 'item',
-        id: 'delete',
-        label: messages.deleteNote,
-        isDanger: true,
-        onSelect: () => onDeleteNote(note.id)
-      }
-    ];
-    // A database row (listed only when pinned) moves with its database, not
-    // through the tree's group and parent actions.
-    if (note.databaseId !== null) {
-      return [pinEntry, { kind: 'separator', id: 'separator' }, ...fileEntries];
-    }
-    const currentGroupId = note.groupId ?? null;
-    const orderEntries: MenuEntry[] = siblingIds
-      ? (['up', 'down'] as const).map<MenuEntry>(direction => {
-          const reorder = adjacentReorder(siblingIds, note.id, direction);
-          return {
-            kind: 'item',
-            id: `move-${direction}`,
-            label: direction === 'up' ? messages.moveUp : messages.moveDown,
-            isDisabled: reorder === null,
-            onSelect: () => {
-              if (reorder) {
-                onReorderNote(note.id, reorder.anchorNoteId, reorder.placement);
-              }
-            }
-          };
-        })
-      : [];
-    const topLevelEntries: MenuEntry[] =
-      note.parentId === null
-        ? []
-        : [
-            {
-              kind: 'item',
-              id: 'move-top-level',
-              label: messages.moveToTopLevel,
-              onSelect: () => onMoveNoteToTopLevel(note.id, note.version)
-            }
-          ];
-    return [
-      ...orderEntries,
-      ...(orderEntries.length > 0
-        ? [{ kind: 'separator', id: 'order-separator' } as const]
-        : []),
-      { kind: 'heading', id: 'move-heading', label: messages.moveToHeading },
-      ...orderedGroups.map<MenuEntry>(group => ({
-        kind: 'item',
-        id: `move-${group.id}`,
-        label: group.name,
-        isChecked: currentGroupId === group.id,
-        isDisabled: currentGroupId === group.id,
-        onSelect: () => onMoveNote(note.id, group.id)
-      })),
-      {
-        kind: 'item',
-        id: 'move-ungrouped',
-        label: messages.ungrouped,
-        isChecked: currentGroupId === null,
-        isDisabled: currentGroupId === null,
-        onSelect: () => onMoveNote(note.id, null)
-      },
-      pinEntry,
-      {
-        kind: 'item',
-        id: 'add-subpage',
-        label: messages.addSubpage,
-        onSelect: () => onCreateSubpage(note.id)
-      },
-      ...topLevelEntries,
-      { kind: 'separator', id: 'separator' },
-      ...fileEntries
-    ];
-  }
-
-  function groupMenuEntries(group: SectionGroup): MenuEntry[] {
-    return [
-      {
-        kind: 'item',
-        id: 'new-note',
-        label: messages.newNoteInGroup,
-        onSelect: () => onCreateNote(group.id)
-      },
-      {
-        kind: 'item',
-        id: 'rename',
-        label: messages.renameGroup,
-        onSelect: () => onRenameGroup(group.id)
-      },
-      {
-        kind: 'item',
-        id: 'export',
-        label: messages.exportGroup,
-        onSelect: () => onExportGroup(group.id)
-      },
-      {
-        kind: 'item',
-        id: 'export-pdf',
-        label: messages.exportGroupPdf,
-        onSelect: () => onExportGroupPdf(group.id)
-      },
-      { kind: 'separator', id: 'separator' },
-      {
-        kind: 'item',
-        id: 'delete',
-        label: messages.deleteGroup,
-        isDanger: true,
-        onSelect: () => onDeleteGroup(group.id)
-      }
-    ];
-  }
-
-  /**
    * Drop handlers of a top-level row: the upper half places the dragged note
    * before it, the lower half after it. A dragged child page or row is not
    * reorderable, so its drop falls back to the section (move to group).
@@ -587,7 +456,7 @@ export function NoteSidebar({
         )}
         isSelected={note.id === selectedNoteId}
         menuLabel={messages.noteActions(note.title)}
-        menuEntries={noteMenuEntries(note, siblingIds)}
+        menuEntries={buildNoteMenuEntries(note, orderedGroups, noteMenuActions)}
         onSelect={onSelectNote}
         onSelectInNewTab={onOpenNoteInNewTab}
         depth={depth}
@@ -745,7 +614,7 @@ export function NoteSidebar({
           }
           menuEntries={
             section.kind === 'group'
-              ? groupMenuEntries(section.group)
+              ? buildGroupMenuEntries(section.group, groupMenuActions)
               : undefined
           }
           addLabel={

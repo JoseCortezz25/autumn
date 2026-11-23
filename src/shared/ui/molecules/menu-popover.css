@@ -44,11 +44,44 @@
   color: var(--color-danger-text);
 }
 
-.ui-menu__check {
+/* A submenu row stays highlighted while its panel is open. */
+.ui-menu__item[aria-expanded='true'] {
+  background: var(--color-hover);
+}
+
+/* Fixed-width leading column: an icon or a radio check, so labels line up. */
+.ui-menu__check,
+.ui-menu__icon {
   display: inline-flex;
+  flex: 0 0 auto;
   width: 16px;
   justify-content: center;
+}
+
+.ui-menu__check {
   color: var(--color-accent);
+}
+
+.ui-menu__check--trailing {
+  margin-left: auto;
+}
+
+.ui-menu__icon {
+  color: var(--color-text-muted);
+}
+
+.ui-menu__item:hover:not(:disabled) .ui-menu__icon,
+.ui-menu__item:focus-visible .ui-menu__icon,
+.ui-menu__item[aria-expanded='true'] .ui-menu__icon,
+.ui-menu__item--danger .ui-menu__icon,
+.ui-menu__item:disabled .ui-menu__icon {
+  color: inherit;
+}
+
+.ui-menu__chevron {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--color-text-muted);
 }
 
 .ui-menu__swatch {
