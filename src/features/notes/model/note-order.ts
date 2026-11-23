@@ -41,26 +41,3 @@ export function isReorderNoOp(
       : anchorIndex + 1;
   return siblingIds[neighborIndex] === noteId;
 }
-
-/** "Move up" / "Move down" of a note inside its section; `null` at the edge. */
-export function adjacentReorder(
-  siblingIds: ReadonlyArray<string>,
-  noteId: string,
-  direction: 'up' | 'down'
-): NoteReorder | null {
-  const index = siblingIds.indexOf(noteId);
-  if (index === -1) {
-    return null;
-  }
-  if (direction === 'up') {
-    return index > 0
-      ? {
-          anchorNoteId: siblingIds[index - 1],
-          placement: NOTE_PLACEMENTS.before
-        }
-      : null;
-  }
-  return index < siblingIds.length - 1
-    ? { anchorNoteId: siblingIds[index + 1], placement: NOTE_PLACEMENTS.after }
-    : null;
-}

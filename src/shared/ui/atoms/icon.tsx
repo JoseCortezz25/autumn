@@ -6,6 +6,9 @@ const ICON_PATHS = {
   home: 'M3.5 10.5L12 3.5l8.5 7M5.5 9v10.5h4.75V14.5h3.5v5h4.75V9',
   folderPlus:
     'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.5 13.5h5',
+  /** A folder with an arrow into it: "move to" a group. */
+  folderMove:
+    'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8.5 13.5h7M13 11l2.5 2.5L13 16',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
   chevronRight: 'M9 6l6 6-6 6',
   more: 'M4.5 12h1M11.5 12h1M18.5 12h1',
