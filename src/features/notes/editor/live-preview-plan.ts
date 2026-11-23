@@ -1,5 +1,5 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import type { EditorState } from '@codemirror/state';
+import type { EditorState, Line } from '@codemirror/state';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import { extractLinks } from '../model/wikilink';
 import { LINK_STATES } from '../model/link-resolution';
@@ -155,6 +155,23 @@ export const IMAGE_PLACEMENTS = {
 export type ImagePlacement =
   (typeof IMAGE_PLACEMENTS)[keyof typeof IMAGE_PLACEMENTS];
 
+/** An image row is never a thumbnail inside running text. */
+export type ImageRowPlacement = Exclude<
+  ImagePlacement,
+  typeof IMAGE_PLACEMENTS.inline
+>;
+
+/** One image of an image row, with the range of its own `![alt](src)`. */
+export interface ImageRowEntry {
+  from: number;
+  to: number;
+  src: string;
+  /** Alt text without the `|N` size part. */
+  alt: string;
+  /** Width from `![alt|N](src)` in CSS pixels, or `null` (natural). */
+  width: number | null;
+}
+
 export type LivePreviewItem =
   | { kind: 'hide'; from: number; to: number }
   | {
@@ -180,6 +197,20 @@ export type LivePreviewItem =
       /** Hanging indent (0.75em units) of the list item the image sits in. */
       indent: number;
       placement: ImagePlacement;
+    }
+  /**
+   * A line holding only 2+ images (after an optional list marker): one row
+   * of full-size images side by side. `from`/`to` is the replaced range (or
+   * the line end under a revealed line); each image keeps its own range.
+   */
+  | {
+      kind: 'image-row';
+      from: number;
+      to: number;
+      images: ImageRowEntry[];
+      /** Hanging indent (0.75em units) of the list item the row sits in. */
+      indent: number;
+      placement: ImageRowPlacement;
     }
   | {
       kind: 'table';
@@ -233,6 +264,7 @@ const REPLACING_KINDS: ReadonlySet<LivePreviewItem['kind']> = new Set([
   'task',
   'rule',
   'image',
+  'image-row',
   'table',
   'toc',
   'database',
@@ -423,16 +455,131 @@ export function planLivePreview(
     items.push({ kind: 'hide', from: marks[1].from, to: node.to });
   }
 
-  function planImage(node: SyntaxNode) {
+  /** Source, alt and `|N` width of an `Image` node (`null` without a URL). */
+  function imageEntryOf(node: SyntaxNode): ImageRowEntry | null {
     const url = childrenOf(node, 'URL')[0];
     const marks = childrenOf(node, 'LinkMark');
     if (!url || marks.length < 2) {
-      return;
+      return null;
     }
-    const src = slice(url.from, url.to);
     const { text: alt, width } = parseImageAlt(
       slice(marks[0].to, marks[1].from)
     );
+    return {
+      from: node.from,
+      to: node.to,
+      src: slice(url.from, url.to),
+      alt,
+      width
+    };
+  }
+
+  /**
+   * The row of `line` when its only content (after an optional list marker)
+   * is 2+ images separated by blanks, or `null`. Only sibling images count,
+   * and everything between them must be blank, so an image nested in other
+   * syntax (a link, emphasis, a quote, a table) never forms a row.
+   */
+  function imageRowOf(
+    node: SyntaxNode,
+    line: Line
+  ): Extract<LivePreviewItem, { kind: 'image-row' }> | null {
+    let first = node;
+    for (
+      let previous = node.prevSibling;
+      previous && previous.from >= line.from;
+      previous = previous.prevSibling
+    ) {
+      first = previous;
+    }
+    const nodes: SyntaxNode[] = [];
+    for (
+      let sibling: SyntaxNode | null = first;
+      sibling && sibling.to <= line.to;
+      sibling = sibling.nextSibling
+    ) {
+      if (sibling.name === 'Image') {
+        nodes.push(sibling);
+      }
+    }
+    if (nodes.length < 2) {
+      return null;
+    }
+    const prefix = slice(line.from, nodes[0].from);
+    const isBlankPrefix = prefix.trim() === '';
+    const listIndent = isBlankPrefix ? null : listItemIndent(prefix);
+    if (!isBlankPrefix && listIndent === null) {
+      return null;
+    }
+    const images: ImageRowEntry[] = [];
+    let end = nodes[0].from;
+    for (const imageNode of nodes) {
+      const entry = imageEntryOf(imageNode);
+      if (!entry || slice(end, imageNode.from).trim() !== '') {
+        return null;
+      }
+      images.push(entry);
+      end = imageNode.to;
+    }
+    if (slice(end, line.to).trim() !== '') {
+      return null;
+    }
+    const row = { kind: 'image-row', images, indent: listIndent ?? 0 } as const;
+    if (isLineRevealed(line.from, line.to)) {
+      return {
+        ...row,
+        from: line.to,
+        to: line.to,
+        placement: IMAGE_PLACEMENTS.afterLine
+      };
+    }
+    if (listIndent !== null) {
+      // The marker stays: only the image syntax is replaced.
+      return {
+        ...row,
+        from: images[0].from,
+        to: end,
+        placement: IMAGE_PLACEMENTS.listItem
+      };
+    }
+    return {
+      ...row,
+      from: line.from,
+      to: line.to,
+      placement: IMAGE_PLACEMENTS.replaceLine
+    };
+  }
+
+  /** Whether each line start seen so far is an image row. */
+  const imageRowLines = new Map<number, boolean>();
+
+  /**
+   * Plans the image row of the line holding `node` (once per line, on its
+   * first image). Returns whether the line is a row, so that its images are
+   * not planned one by one.
+   */
+  function planImageRow(node: SyntaxNode): boolean {
+    const line = doc.lineAt(node.from);
+    const known = imageRowLines.get(line.from);
+    if (known !== undefined) {
+      return known;
+    }
+    const row = imageRowOf(node, line);
+    imageRowLines.set(line.from, row !== null);
+    if (row) {
+      items.push(row);
+    }
+    return row !== null;
+  }
+
+  function planImage(node: SyntaxNode) {
+    if (planImageRow(node)) {
+      return;
+    }
+    const entry = imageEntryOf(node);
+    if (!entry) {
+      return;
+    }
     const line = doc.lineAt(node.from);
     const isSingleLine = doc.lineAt(node.to).number === line.number;
     const isWholeLine =
@@ -442,7 +589,7 @@ export function planLivePreview(
         ? listItemIndent(slice(line.from, node.from))
         : null;
     const isRevealed = isLineRevealed(node.from, node.to);
-    const image = { src, alt, width };
+    const image = { src: entry.src, alt: entry.alt, width: entry.width };
     if (isWholeLine || (listIndent !== null && isRevealed)) {
       items.push({
         kind: 'image',
