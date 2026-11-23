@@ -32,6 +32,9 @@ export const noteMessages = {
     toggleRecent: 'Toggle recent notes',
     noResults: 'No notes match your search.',
     emptyGroup: 'No notes',
+    /** Bottom of a group with more top-level notes than the limit. */
+    showMore: 'Show more',
+    showLess: 'Show less',
     noteActions: (title: string) => `Actions for ${title}`,
     groupActions: (name: string) => `Actions for group ${name}`,
     toggleGroup: (name: string) => `Toggle group ${name}`,
