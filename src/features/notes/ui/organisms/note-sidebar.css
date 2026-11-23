@@ -131,6 +131,13 @@
   list-style: none;
 }
 
+/* "Show more/less" under a long group: its label lines up with the note
+   titles (18px chevron slot + 10px title padding, less the button's 8px). */
+.sidebar__show-more {
+  display: flex;
+  padding: 1px 0 2px 20px;
+}
+
 .sidebar__heading {
   margin: 0;
   padding: 6px 10px;

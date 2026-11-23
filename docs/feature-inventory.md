@@ -40,6 +40,7 @@ Atajos: `⌘` en macOS equivale a `Ctrl` en Windows/Linux, salvo donde dice `Ctr
 | RF-G04 | Crear nota en grupo   | `+` al pasar el mouse sobre el grupo, palette  | Nota nueva dentro de ese grupo.                                                             |
 | RF-G05 | Colapsar/expandir     | Clic en el título del grupo                    | Se ocultan/muestran sus notas; un grupo colapsado mantiene visible su chevron.             |
 | RF-G06 | Exportar grupo        | Menú `⋯` del grupo → Export                    | Se exportan todas sus notas como archivos `.md` a la carpeta elegida.                       |
+| RF-G07 | Mostrar más/menos     | Botón "Show more" / "Show less" al final del grupo | Cada grupo muestra sus primeras 7 notas; 'Show more' muestra el resto y 'Show less' vuelve a 7. Sin botón si tiene 7 o menos. La nota abierta siempre queda visible. No aplica a la búsqueda ni a Pinned/Recent. |
 
 ## 3. Usuario — Editor
 

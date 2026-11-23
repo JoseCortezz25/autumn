@@ -219,3 +219,139 @@ describe('NoteSidebar Pinned section', () => {
     expect(sectionMarkup(renderSidebar({ notes: NOTES }), 'pinned')).toBeNull();
   });
 });
+
+describe('NoteSidebar group note limit', () => {
+  const { showMore, showLess } = noteMessages.sidebar;
+
+  /** `count` top-level notes "Note 1"… in manual order, all in `groupId`. */
+  function groupNotes(
+    count: number,
+    groupId: string | null = 'work'
+  ): NoteSummaryDto[] {
+    return Array.from({ length: count }, (_, index) =>
+      note(`note-${index + 1}`, index, {
+        title: `Note ${index + 1}`,
+        groupId,
+        position: index
+      })
+    );
+  }
+
+  function noteTitles(count: number): string[] {
+    return Array.from({ length: count }, (_, index) => `Note ${index + 1}`);
+  }
+
+  /** Markup of the group section titled `title` (header included). */
+  function groupSection(markup: string, title: string): string {
+    const start = markup.indexOf(`section-header__title">${title}<`);
+    expect(start).toBeGreaterThanOrEqual(0);
+    return markup.slice(start, markup.indexOf('</section>', start));
+  }
+
+  function toggleButton(section: string): string | null {
+    return (
+      section.match(
+        /<button[^>]*aria-controls="[^"]*"[^>]*>[^]*?<\/button>/
+      )?.[0] ?? null
+    );
+  }
+
+  it('shows the first seven top-level notes and "Show more" past the limit', () => {
+    const work = groupSection(renderSidebar({ notes: groupNotes(8) }), 'Work');
+    expect(titlesIn(work)).toEqual(noteTitles(7));
+    const button = toggleButton(work);
+    expect(button).toContain('type="button"');
+    expect(button).toContain('aria-expanded="false"');
+    expect(button).toContain(`>${showMore}<`);
+    expect(work).not.toContain(showLess);
+    // The button controls the group's list.
+    const listId = work.match(/<ul id="([^"]+)" class="sidebar__list">/)?.[1];
+    expect(listId).toBeDefined();
+    expect(button).toContain(`aria-controls="${listId}"`);
+  });
+
+  it('shows no button for a group with seven top-level notes or fewer', () => {
+    const work = groupSection(renderSidebar({ notes: groupNotes(7) }), 'Work');
+    expect(titlesIn(work)).toEqual(noteTitles(7));
+    expect(toggleButton(work)).toBeNull();
+    expect(work).not.toContain(showMore);
+  });
+
+  it('counts top-level notes only and keeps sub-notes under visible roots', () => {
+    const notes = [
+      ...groupNotes(7),
+      note('child', 50, {
+        title: 'Child',
+        parentId: 'note-1',
+        groupId: 'work'
+      })
+    ];
+    const work = groupSection(renderSidebar({ notes }), 'Work');
+    expect(titlesIn(work)).toEqual([
+      'Note 1',
+      'Child',
+      ...noteTitles(7).slice(1)
+    ]);
+    expect(toggleButton(work)).toBeNull();
+  });
+
+  it('limits the Ungrouped section too', () => {
+    const ungrouped = groupSection(
+      renderSidebar({ notes: groupNotes(9, null) }),
+      noteMessages.sidebar.ungrouped
+    );
+    expect(titlesIn(ungrouped)).toEqual(noteTitles(7));
+    expect(ungrouped).toContain(`>${showMore}<`);
+  });
+
+  it('keeps the open note visible in its place while collapsed', () => {
+    const work = groupSection(
+      renderSidebar({ notes: groupNotes(10), selectedNoteId: 'note-9' }),
+      'Work'
+    );
+    expect(titlesIn(work)).toEqual([...noteTitles(7), 'Note 9']);
+    expect(work).toMatch(/note-item--selected" data-note-id="note-9"/);
+    // Other notes are still hidden, so the button stays.
+    expect(toggleButton(work)).toContain(`>${showMore}<`);
+  });
+
+  it('keeps the root of an open sub-note visible while collapsed', () => {
+    const notes = [
+      ...groupNotes(10),
+      note('deep', 50, {
+        title: 'Deep',
+        parentId: 'note-10',
+        groupId: 'work'
+      })
+    ];
+    const work = groupSection(
+      renderSidebar({ notes, selectedNoteId: 'deep' }),
+      'Work'
+    );
+    expect(titlesIn(work)).toEqual([...noteTitles(7), 'Note 10', 'Deep']);
+  });
+
+  it('does not limit search results', () => {
+    const markup = renderSidebar({
+      notes: groupNotes(10),
+      query: 'note',
+      isSearching: true
+    });
+    expect(titlesIn(markup)).toEqual(noteTitles(10));
+    expect(markup).not.toContain(showMore);
+  });
+
+  it('does not limit the Pinned and Recent sections', () => {
+    const notes = groupNotes(9).map(entry => ({
+      ...entry,
+      pinnedAt: entry.position + 1
+    }));
+    const markup = renderSidebar({
+      notes,
+      noteOpenTimes: new Map(notes.map(entry => [entry.id, entry.position]))
+    });
+    expect(titlesIn(sectionMarkup(markup, 'pinned'))).toHaveLength(9);
+    expect(titlesIn(sectionMarkup(markup, 'recent'))).toHaveLength(9);
+    expect(titlesIn(groupSection(markup, 'Work'))).toEqual(noteTitles(7));
+  });
+});

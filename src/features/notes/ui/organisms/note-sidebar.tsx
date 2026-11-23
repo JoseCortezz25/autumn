@@ -25,6 +25,7 @@ import type { NoteReorder } from '../../model/note-order';
 import { selectRecentNotes } from '../../model/recent-notes';
 import type { NoteOpenTimes } from '../../model/recent-notes';
 import { selectPinnedNotes } from '../../model/pinned-notes';
+import { limitGroupRoots } from '../../model/group-note-limit';
 import type { HintedNote } from '../../model/note-location-hint';
 import { SIDEBAR_SECTION_STORAGE_KEYS } from '../../model/sidebar-section-collapse';
 import { useSectionCollapse } from '../../hooks/use-section-collapse';
@@ -189,6 +190,10 @@ export function NoteSidebar({
   const [collapsedKeys, setCollapsedKeys] = useState<ReadonlySet<string>>(
     () => new Set()
   );
+  /** Groups showing all their notes ("Show more"); every group starts limited. */
+  const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
   /** Child pages that the user hid (every page starts expanded). */
   const [collapsedNoteIds, setCollapsedNoteIds] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -204,6 +209,7 @@ export function NoteSidebar({
   const focusBeforeSearchRef = useRef<HTMLElement | null>(null);
   const isSearchVisible = isSearchOpen || query !== '';
   const searchId = useId();
+  const sectionListIdPrefix = useId();
   const now = Date.now();
   const orderedGroups = sortGroupsByPosition(groups);
   // Database rows are not listed: they live in their database table.
@@ -215,16 +221,22 @@ export function NoteSidebar({
   );
   const topLevelNotes = useMemo(() => tree.map(node => node.note), [tree]);
 
-  // Opening a note keeps its ancestors expanded (the note itself is visible
-  // once they are). Runs only when the selection's ancestry changes, so a
-  // child the user hid stays hidden while the note stays selected.
-  const selectedAncestorKey = useMemo(() => {
+  /** Ids from a top-level note down to the listed note that shows the selection. */
+  const selectedPath = useMemo(() => {
     const targetId = selectedNoteId
       ? revealTargetId(notes, selectedNoteId)
       : null;
-    const path = targetId ? findNotePath(tree, targetId) : null;
-    return path ? path.slice(0, -1).join(',') : '';
+    return targetId ? findNotePath(tree, targetId) : null;
   }, [notes, selectedNoteId, tree]);
+  /** Stays listed in a limited group, so the open note never disappears. */
+  const selectedRootId = selectedPath ? selectedPath[0] : null;
+
+  // Opening a note keeps its ancestors expanded (the note itself is visible
+  // once they are). Runs only when the selection's ancestry changes, so a
+  // child the user hid stays hidden while the note stays selected.
+  const selectedAncestorKey = selectedPath
+    ? selectedPath.slice(0, -1).join(',')
+    : '';
 
   useEffect(() => {
     if (selectedAncestorKey === '') {
@@ -295,6 +307,18 @@ export function NoteSidebar({
 
   function toggleSection(key: string) {
     setCollapsedKeys(previous => {
+      const next = new Set(previous);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
+
+  function toggleSectionLimit(key: string) {
+    setExpandedKeys(previous => {
       const next = new Set(previous);
       if (next.has(key)) {
         next.delete(key);
@@ -692,7 +716,15 @@ export function NoteSidebar({
     const title =
       section.kind === 'group' ? section.group.name : messages.ungrouped;
     const isCollapsed = collapsedKeys.has(key);
+    // Reorder works on the whole section, hidden notes included.
     const siblingIds = section.notes.map(note => note.id);
+    const isLimitExpanded = expandedKeys.has(key);
+    const { visibleRoots, hasToggle } = limitGroupRoots(
+      section.notes,
+      isLimitExpanded,
+      selectedRootId
+    );
+    const listId = `${sectionListIdPrefix}-${key}`;
     const classes = ['sidebar__section'];
     if (dropTargetKey === key) {
       classes.push('sidebar__section--drop-target');
@@ -729,12 +761,27 @@ export function NoteSidebar({
           onToggle={() => toggleSection(key)}
         />
         {isCollapsed ? null : section.notes.length > 0 ? (
-          <ul className="sidebar__list">
-            {section.notes.map(note => {
-              const node = treeNodesById.get(note.id);
-              return node ? renderTreeNode(node, 0, siblingIds) : null;
-            })}
-          </ul>
+          <>
+            <ul id={listId} className="sidebar__list">
+              {visibleRoots.map(note => {
+                const node = treeNodesById.get(note.id);
+                return node ? renderTreeNode(node, 0, siblingIds) : null;
+              })}
+            </ul>
+            {hasToggle ? (
+              <div className="sidebar__show-more">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-expanded={isLimitExpanded}
+                  aria-controls={listId}
+                  onClick={() => toggleSectionLimit(key)}
+                >
+                  {isLimitExpanded ? messages.showLess : messages.showMore}
+                </Button>
+              </div>
+            ) : null}
+          </>
         ) : (
           <p className="sidebar__empty">{messages.emptyGroup}</p>
         )}
