@@ -37,6 +37,7 @@ import type {
 } from '../molecules/markdown-editor';
 import { SegmentedControl } from '@/shared/ui/molecules/segmented-control';
 import type { SegmentedOption } from '@/shared/ui/molecules/segmented-control';
+import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import {
@@ -455,23 +456,32 @@ export function NoteWorkspace({
             onOpenLocalGraph();
           }}
         />
-        <IconButton
-          icon="download"
-          label={messages.exportNote}
-          disabled={isExporting}
-          onClick={() => {
-            noteDocument.flush();
-            onExport();
-          }}
-        />
-        <IconButton
-          icon="fileDownload"
-          label={messages.exportNotePdf}
-          disabled={isExporting}
-          onClick={() => {
-            noteDocument.flush();
-            onExportPdf();
-          }}
+        <MenuPopover
+          triggerIcon="download"
+          triggerSize="md"
+          triggerLabel={messages.exportMenu}
+          entries={[
+            {
+              kind: 'item',
+              id: 'export-markdown',
+              label: messages.exportMarkdown,
+              isDisabled: isExporting,
+              onSelect: () => {
+                noteDocument.flush();
+                onExport();
+              }
+            },
+            {
+              kind: 'item',
+              id: 'export-pdf',
+              label: messages.exportPdf,
+              isDisabled: isExporting,
+              onSelect: () => {
+                noteDocument.flush();
+                onExportPdf();
+              }
+            }
+          ]}
         />
         {isModeToggleHidden ? null : (
           <SegmentedControl

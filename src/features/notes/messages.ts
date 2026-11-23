@@ -59,8 +59,9 @@ export const noteMessages = {
     modeLabel: 'Editing mode',
     modeRaw: (modifier: string) => `Raw Markdown (${modifier}E)`,
     modeLive: (modifier: string) => `Live preview (${modifier}E)`,
-    exportNote: 'Export as Markdown',
-    exportNotePdf: 'Export as PDF',
+    exportMenu: 'Export note',
+    exportMarkdown: 'Markdown (.md)',
+    exportPdf: 'PDF (.pdf)',
     editorLabel: 'Note content (Markdown)',
     editorPlaceholder: 'Start writing in Markdown…',
     titleFirstHint:
