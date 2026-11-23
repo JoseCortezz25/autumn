@@ -79,7 +79,7 @@ pub fn create_note(
         now: now_millis(),
     };
     match repository.create(new_note)? {
-        CreateNoteOutcome::Created(note) => Ok(note),
+        CreateNoteOutcome::Created(note) => Ok(*note),
         CreateNoteOutcome::GroupNotFound => Err(group_not_found()),
         CreateNoteOutcome::ParentNotFound => Err(parent_not_found()),
     }
@@ -96,7 +96,7 @@ pub fn update_note(
         return Err(AppError::validation("The expected version is not valid."));
     }
     match repository.update(&id, &title, &content, input.expected_version, now_millis())? {
-        UpdateNoteOutcome::Updated(note) => Ok(note),
+        UpdateNoteOutcome::Updated(note) => Ok(*note),
         UpdateNoteOutcome::NotFound => Err(note_not_found()),
         UpdateNoteOutcome::VersionMismatch => Err(AppError::conflict(
             "The note was changed elsewhere. Reload it before saving again.",
@@ -121,7 +121,7 @@ pub fn move_note_to_group(
     let id = NoteId::parse(note_id)?;
     let group_id = parse_optional_group(group_id)?;
     match repository.move_to_group(&id, group_id.as_ref(), now_millis())? {
-        MoveNoteOutcome::Moved(note) => Ok(note),
+        MoveNoteOutcome::Moved(note) => Ok(*note),
         MoveNoteOutcome::NoteNotFound => Err(note_not_found()),
         MoveNoteOutcome::GroupNotFound => Err(group_not_found()),
     }
@@ -144,7 +144,7 @@ pub fn reorder_note(
         ));
     }
     match repository.reorder(&id, &anchor_id, placement)? {
-        ReorderNoteOutcome::Reordered(note) => Ok(note),
+        ReorderNoteOutcome::Reordered(note) => Ok(*note),
         ReorderNoteOutcome::NoteNotFound => Err(note_not_found()),
         ReorderNoteOutcome::AnchorNotFound => {
             Err(AppError::not_found("The anchor note does not exist."))
@@ -169,7 +169,7 @@ pub fn move_note_to_parent(
         return Err(AppError::validation("The expected version is not valid."));
     }
     match repository.move_to_parent(&id, expected_version, parent_id.as_ref(), now_millis())? {
-        MoveNoteToParentOutcome::Moved(note) => Ok(note),
+        MoveNoteToParentOutcome::Moved(note) => Ok(*note),
         MoveNoteToParentOutcome::NoteNotFound => Err(note_not_found()),
         MoveNoteToParentOutcome::VersionMismatch => Err(AppError::conflict(
             "The note was changed elsewhere. Reload it before saving again.",
@@ -182,6 +182,22 @@ pub fn move_note_to_parent(
             "A note cannot be moved into itself or into one of its descendants.",
         )),
     }
+}
+
+/// Pins a note to the top of the sidebar (contract §3.2). Idempotent: an
+/// already pinned note keeps its first `pinned_at`. Metadata only: `version`
+/// and `updated_at` never change, so it never conflicts with an editor's save.
+pub fn pin_note(repository: &dyn NoteRepository, note_id: &str) -> Result<Note, AppError> {
+    let id = NoteId::parse(note_id)?;
+    repository
+        .pin(&id, now_millis())?
+        .ok_or_else(note_not_found)
+}
+
+/// Removes a note's pin (contract §3.2). Idempotent, metadata only.
+pub fn unpin_note(repository: &dyn NoteRepository, note_id: &str) -> Result<Note, AppError> {
+    let id = NoteId::parse(note_id)?;
+    repository.unpin(&id)?.ok_or_else(note_not_found)
 }
 
 /// Titles of every note (oldest first) for link autocomplete and resolution.
@@ -1070,5 +1086,112 @@ mod tests {
         delete_note(&notes, host.id.as_str()).expect("delete");
         assert!(get_note(&notes, child.id.as_str()).is_err());
         assert!(get_note(&notes, grandchild.id.as_str()).is_err());
+    }
+
+    #[test]
+    fn pin_is_idempotent_metadata_that_keeps_version_and_updated_at() {
+        let (notes, _) = repositories();
+        let note = create_empty(&notes);
+        assert_eq!(note.pinned_at, None);
+
+        let pinned = pin_note(&notes, note.id.as_str()).expect("pin");
+        let pinned_at = pinned.pinned_at.expect("pinned");
+        assert!(pinned_at >= note.created_at);
+        assert_eq!(
+            (pinned.version, pinned.updated_at),
+            (note.version, note.updated_at)
+        );
+
+        // Pinning again keeps the first pin time.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let again = pin_note(&notes, note.id.as_str()).expect("pin again");
+        assert_eq!(again.pinned_at, Some(pinned_at));
+        assert_eq!(again.version, note.version);
+
+        let listed = list_notes(&notes).expect("list");
+        assert_eq!(listed[0].pinned_at, Some(pinned_at));
+        assert_eq!(listed[0].updated_at, note.updated_at);
+
+        let unpinned = unpin_note(&notes, note.id.as_str()).expect("unpin");
+        assert_eq!(unpinned.pinned_at, None);
+        assert_eq!(
+            (unpinned.version, unpinned.updated_at),
+            (note.version, note.updated_at)
+        );
+        let again = unpin_note(&notes, note.id.as_str()).expect("unpin again");
+        assert_eq!(again.pinned_at, None);
+    }
+
+    #[test]
+    fn pinning_never_conflicts_with_an_editor_save() {
+        let (notes, _) = repositories();
+        let note = create_empty(&notes);
+        pin_note(&notes, note.id.as_str()).expect("pin");
+        // The editor still holds version 1: its save must go through.
+        let saved = update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: note.id.as_str(),
+                title: "Draft",
+                content: "text".into(),
+                expected_version: note.version,
+            },
+        )
+        .expect("save after pin");
+        assert_eq!(saved.version, note.version + 1);
+        assert!(saved.pinned_at.is_some(), "a save keeps the pin");
+        unpin_note(&notes, note.id.as_str()).expect("unpin");
+        update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: note.id.as_str(),
+                title: "Draft",
+                content: "more".into(),
+                expected_version: saved.version,
+            },
+        )
+        .expect("save after unpin");
+    }
+
+    #[test]
+    fn pin_and_unpin_validate_the_id_and_require_an_existing_note() {
+        let (notes, _) = repositories();
+        for result in [pin_note(&notes, "nope"), unpin_note(&notes, "nope")] {
+            assert_eq!(
+                result.expect_err("bad id").code,
+                ErrorCode::ValidationFailed
+            );
+        }
+        let missing = NoteId::generate();
+        for result in [
+            pin_note(&notes, missing.as_str()),
+            unpin_note(&notes, missing.as_str()),
+        ] {
+            assert_eq!(result.expect_err("missing").code, ErrorCode::NotFound);
+        }
+    }
+
+    #[test]
+    fn deleting_a_note_removes_its_pin() {
+        let (notes, _) = repositories();
+        let note = create_empty(&notes);
+        let other = create_empty(&notes);
+        pin_note(&notes, note.id.as_str()).expect("pin");
+        pin_note(&notes, other.id.as_str()).expect("pin other");
+        delete_note(&notes, note.id.as_str()).expect("delete");
+
+        let pinned: Vec<NoteId> = list_notes(&notes)
+            .expect("list")
+            .into_iter()
+            .filter(|summary| summary.pinned_at.is_some())
+            .map(|summary| summary.id)
+            .collect();
+        assert_eq!(pinned, vec![other.id.clone()]);
+        assert_eq!(
+            pin_note(&notes, note.id.as_str())
+                .expect_err("deleted")
+                .code,
+            ErrorCode::NotFound
+        );
     }
 }

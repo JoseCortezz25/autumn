@@ -27,6 +27,8 @@ Atajos: `⌘` en macOS equivale a `Ctrl` en Windows/Linux, salvo donde dice `Ctr
 | RF-N07 | Mover nota a un grupo          | Menú `⋯` → Move, o arrastrar la nota (desde el panel o una pestaña) sobre un grupo   | La nota pasa al grupo destino (o a "Ungrouped").                                                                                                              |
 | RF-N08 | Exportar nota a `.md`          | Botón de descarga en la barra de la nota, menú `⋯`, palette                         | Se elige carpeta y se guarda una copia `.md` con nombre seguro (sin colisiones). La nota sigue en SQLite.                                                      |
 | RF-N09 | Volver arriba                  | Botón flecha que aparece al bajar ≥ 600 px (o 1,5 pantallas)                        | Sube al inicio de la nota con animación propia hasta llegar a 0. Rueda, trackpad o tecla la interrumpen. Sin animación si el sistema pide movimiento reducido. |
+| RF-N10 | Notas recientes                | Abrir una nota (panel, pestañas, palette, wikilink, grafo, arrastre) o modificarla   | Sección "Recent" arriba del panel: hasta 10 notas (subnotas incluidas) ordenadas por lo más nuevo entre última apertura y última edición, con pista gris (título del padre o grupo). Colapsable (se recuerda); se oculta al filtrar o si no hay notas; las borradas desaparecen. |
+| RF-N11 | Fijar notas                    | Menú `⋯` de la nota (árbol, Pinned, Recent) → Pin/Unpin note, palette (nota activa) | Sección "Pinned" arriba de "Recent": notas fijadas por orden de fijado (la nueva va al final), sin tope, con la misma pista gris. Se guarda en SQLite (`pinned_at`), sin cambiar `version` ni la fecha de edición; colapsable (se recuerda); se oculta al filtrar o si está vacía. |
 
 ## 2. Usuario — Grupos
 
@@ -137,6 +139,7 @@ Proceso separado (stdio) que comparte el mismo archivo SQLite. Solo expone estas
 | RF-M12 | `update_note`        | Destructiva | Reemplaza título/contenido                  | Exige la `version` actual; si el usuario cambió la nota entre medio, falla con `conflict` (nunca pisa en silencio). |
 | RF-M13 | `delete_note`        | Destructiva | Borra una nota                              | La nota se elimina; la app cierra su pestaña.                                                          |
 | RF-M14 | `delete_group`       | Destructiva | Borra un grupo                              | El grupo se elimina.                                                                                   |
+| RF-M15 | `pin_note` / `unpin_note` | Escritura | Fija o quita una nota de "Pinned" | Idempotente; no cambia `version` ni `updatedAt`. `list_notes`, `search_notes` y `get_note` devuelven `pinnedAt`. |
 
 ## 10. Sistema (automático)
 
@@ -182,3 +185,5 @@ Probado solo en el navegador de pruebas (WebKit con IPC simulado):
 - El select del MCP y el ancho mínimo de 620 px en Windows y Linux.
 - Entrega del evento de cambios externos dentro de la app nativa (si falla, `⌘R` lo cubre).
 - Buscar en la nota (`⌘F`): barra fija al hacer scroll, sin salto del texto al abrir/cerrar, coincidencias dentro de tablas, imágenes y enlaces en Live, y `⇧⌘F` para el filtro de notas.
+- Sección Recent: orden tras abrir notas desde cada entrada, pista con títulos largos, notas borradas por MCP desaparecen al instante y estado colapsado tras reiniciar.
+- Sección Pinned: fijar/quitar desde el menú y la palette, fijar por MCP aparece en ~1 s, y migración a v12 de una base existente.

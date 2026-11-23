@@ -16,14 +16,15 @@ pub struct NewNote {
     pub now: i64,
 }
 
+/// Note-carrying variants are boxed: a note is far larger than the other variants.
 pub enum CreateNoteOutcome {
-    Created(Note),
+    Created(Box<Note>),
     GroupNotFound,
     ParentNotFound,
 }
 
 pub enum MoveNoteToParentOutcome {
-    Moved(Note),
+    Moved(Box<Note>),
     NoteNotFound,
     VersionMismatch,
     ParentNotFound,
@@ -33,19 +34,19 @@ pub enum MoveNoteToParentOutcome {
 }
 
 pub enum UpdateNoteOutcome {
-    Updated(Note),
+    Updated(Box<Note>),
     NotFound,
     VersionMismatch,
 }
 
 pub enum MoveNoteOutcome {
-    Moved(Note),
+    Moved(Box<Note>),
     NoteNotFound,
     GroupNotFound,
 }
 
 pub enum ReorderNoteOutcome {
-    Reordered(Note),
+    Reordered(Box<Note>),
     NoteNotFound,
     AnchorNotFound,
     /// The note or the anchor is a child page or a database row.
@@ -100,4 +101,11 @@ pub trait NoteRepository {
         anchor_id: &NoteId,
         placement: NotePlacement,
     ) -> Result<ReorderNoteOutcome, AppError>;
+    /// Pins the note at `now` unless it is already pinned (its first
+    /// `pinned_at` is kept). Never bumps `version` or `updated_at`. `None`
+    /// when the note does not exist.
+    fn pin(&self, id: &NoteId, now: i64) -> Result<Option<Note>, AppError>;
+    /// Clears the pin (a no-op when not pinned). Never bumps `version` or
+    /// `updated_at`. `None` when the note does not exist.
+    fn unpin(&self, id: &NoteId) -> Result<Option<Note>, AppError>;
 }

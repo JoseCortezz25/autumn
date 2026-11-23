@@ -50,6 +50,16 @@ export function reorderNote(request: ReorderNoteRequest): Promise<NoteDto> {
   return ipcInvoke<NoteDto>('reorder_note', { request });
 }
 
+/** Pins a note to the sidebar; an already pinned note keeps its pin time. */
+export function pinNote(noteId: string): Promise<NoteDto> {
+  return ipcInvoke<NoteDto>('pin_note', { request: { noteId } });
+}
+
+/** Removes a note's pin (a no-op when it is not pinned). */
+export function unpinNote(noteId: string): Promise<NoteDto> {
+  return ipcInvoke<NoteDto>('unpin_note', { request: { noteId } });
+}
+
 export function moveNoteToParent(
   request: MoveNoteToParentRequest
 ): Promise<NoteDto> {

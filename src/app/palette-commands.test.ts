@@ -13,6 +13,7 @@ const base: PaletteCommandState = {
   isGraphOpen: false,
   isSidebarCollapsed: false,
   hasOpenNote: false,
+  isOpenNotePinned: false,
   canToggleEditorMode: false,
   editorMode: 'live',
   themeMode: 'system',
@@ -112,6 +113,27 @@ describe('buildPaletteCommands', () => {
     expect(idsOf(overGraph.actions)).not.toContain(
       PALETTE_COMMAND_IDS.findInNote
     );
+  });
+
+  it('offers Pin note or Unpin note for the open note, never at Home', () => {
+    const pinIds = [PALETTE_COMMAND_IDS.pinNote, PALETTE_COMMAND_IDS.unpinNote];
+    const pinCommands = (state: PaletteCommandState) =>
+      buildPaletteCommands(state).actions.filter(command =>
+        (pinIds as string[]).includes(command.id)
+      );
+    expect(pinCommands(base)).toEqual([]);
+    expect(pinCommands({ ...base, isOpenNotePinned: true })).toEqual([]);
+    expect(
+      pinCommands({ ...base, isHome: false, hasOpenNote: true })
+    ).toMatchObject([{ id: 'pinNote', label: 'Pin note', icon: 'pin' }]);
+    expect(
+      pinCommands({
+        ...base,
+        isHome: false,
+        hasOpenNote: true,
+        isOpenNotePinned: true
+      })
+    ).toMatchObject([{ id: 'unpinNote', label: 'Unpin note', icon: 'pin' }]);
   });
 
   it('gives Cmd+N to "New note in <group>" when the open note has a group', () => {
@@ -221,7 +243,8 @@ describe('toPaletteNotes', () => {
           updatedAt: 5,
           parentId: null,
           databaseId: null,
-          position: 0
+          position: 0,
+          pinnedAt: null
         },
         {
           kind: 'page',
@@ -233,7 +256,8 @@ describe('toPaletteNotes', () => {
           updatedAt: 7,
           parentId: null,
           databaseId: null,
-          position: 0
+          position: 0,
+          pinnedAt: null
         }
       ],
       [{ id: 'g1', name: 'Work' }],

@@ -7,6 +7,7 @@ import {
   useNotesChanged
 } from '@/features/notes/hooks/use-notes-changed';
 import { useWikilinkNavigation } from '@/features/notes/hooks/use-wikilink-navigation';
+import { useNoteOpenTimes } from '@/features/notes/hooks/use-note-open-times';
 import { GraphViewLoader } from '@/features/graph/ui/organisms/graph-view-loader';
 import { GRAPH_SCOPES } from '@/features/graph/model/graph-scope';
 import type { GraphScope } from '@/features/graph/model/graph-scope';
@@ -191,6 +192,12 @@ export function AppShell({
   );
   /** Notes on screen, left to right (empty: Home). */
   const panes = visiblePanes(layout);
+  /** Last opened times for the sidebar's Recent section, from what is on screen. */
+  const noteOpenTimes = useNoteOpenTimes({
+    notes: noteList.notes,
+    isFullList: noteList.isFullList,
+    visibleNoteIds: panes.map(pane => pane.noteId)
+  });
   const isSplitShown = isSplitVisible(layout);
   const isSplitPossible = canSplit(layout);
   const [createdNoteId, setCreatedNoteId] = useState<string | null>(null);
@@ -599,6 +606,23 @@ export function AppShell({
     }
   }
 
+  /**
+   * Pins or unpins a note (stored with the note; its version and update time
+   * stay). The list refresh shows it; while searching, the palette's catalog
+   * is refreshed too, since it decides between Pin and Unpin.
+   */
+  async function handleSetNotePinned(noteId: string, isPinned: boolean) {
+    try {
+      await (isPinned ? noteList.pin(noteId) : noteList.unpin(noteId));
+      if (noteList.isSearching) {
+        void noteCatalog.reload();
+      }
+    } catch (error: unknown) {
+      setErrorMessage(userFacingError(error));
+      refreshAll();
+    }
+  }
+
   async function handleMoveNoteToTopLevel(
     noteId: string,
     expectedVersion: number
@@ -780,6 +804,15 @@ export function AppShell({
           notesExport.exportNote(selectedNoteId);
         }
         break;
+      case PALETTE_COMMAND_IDS.pinNote:
+      case PALETTE_COMMAND_IDS.unpinNote:
+        if (selectedNoteId) {
+          void handleSetNotePinned(
+            selectedNoteId,
+            commandId === PALETTE_COMMAND_IDS.pinNote
+          );
+        }
+        break;
       case PALETTE_COMMAND_IDS.exportNotePdf:
         if (selectedNoteId) {
           notesExport.exportNotePdf(selectedNoteId);
@@ -810,6 +843,10 @@ export function AppShell({
       isGraphOpen,
       isSidebarCollapsed: sidebar.isCollapsed,
       hasOpenNote: selectedNoteId !== null,
+      isOpenNotePinned:
+        ((noteList.isSearching ? noteCatalog.notes : noteList.notes).find(
+          note => note.id === selectedNoteId
+        )?.pinnedAt ?? null) !== null,
       canToggleEditorMode: selectedNoteId !== null && !isLiveOnly,
       editorMode: selectedMode,
       themeMode: theme.mode,
@@ -1186,6 +1223,7 @@ export function AppShell({
           isSearching={noteList.isSearching}
           status={noteList.status}
           selectedNoteId={selectedNoteId}
+          noteOpenTimes={noteOpenTimes}
           searchInputRef={searchInputRef}
           isSearchOpen={isSearchOpen}
           searchToggleLabel={noteMessages.sidebar.toggleSearch(
@@ -1226,6 +1264,8 @@ export function AppShell({
           }}
           onDeleteGroup={setGroupIdPendingDelete}
           onDeleteNote={setNoteIdPendingDelete}
+          onPinNote={noteId => void handleSetNotePinned(noteId, true)}
+          onUnpinNote={noteId => void handleSetNotePinned(noteId, false)}
           onExportNote={notesExport.exportNote}
           onExportNotePdf={notesExport.exportNotePdf}
           onExportGroup={notesExport.exportGroup}

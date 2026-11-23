@@ -22,7 +22,8 @@ function note(
     updatedAt: 0,
     parentId: options.parentId ?? null,
     databaseId: options.databaseId ?? null,
-    position: 0
+    position: 0,
+    pinnedAt: null
   };
 }
 

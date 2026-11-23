@@ -267,6 +267,7 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             let created = load_note(&tx, row.id.as_str())?;
             tx.commit()?;
             created
+                .map(Box::new)
                 .map(CreateRowOutcome::Created)
                 .ok_or_else(|| AppError::internal("The created row could not be read back."))
         })
@@ -306,7 +307,9 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             }
             let updated = load_note(&tx, id.as_str())?;
             tx.commit()?;
-            Ok(updated.map_or(RowWriteOutcome::NotFound, RowWriteOutcome::Updated))
+            Ok(updated
+                .map(Box::new)
+                .map_or(RowWriteOutcome::NotFound, RowWriteOutcome::Updated))
         })
     }
 
@@ -343,7 +346,9 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             }
             let moved = load_note(&tx, id.as_str())?;
             tx.commit()?;
-            Ok(moved.map_or(MoveRowOutcome::NotFound, MoveRowOutcome::Moved))
+            Ok(moved
+                .map(Box::new)
+                .map_or(MoveRowOutcome::NotFound, MoveRowOutcome::Moved))
         })
     }
 
@@ -376,7 +381,9 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             }
             let unlinked = load_note(&tx, id.as_str())?;
             tx.commit()?;
-            Ok(unlinked.map_or(UnlinkRowOutcome::NotFound, UnlinkRowOutcome::Unlinked))
+            Ok(unlinked
+                .map(Box::new)
+                .map_or(UnlinkRowOutcome::NotFound, UnlinkRowOutcome::Unlinked))
         })
     }
 

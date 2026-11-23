@@ -75,12 +75,14 @@ describe('MCP tool surface', () => {
         'move_note_to_group',
         'move_note_to_parent',
         'move_row_to_database',
+        'pin_note',
         'rename_database',
         'rename_database_column',
         'rename_group',
         'reorder_database_columns',
         'search_notes',
         'unlink_row',
+        'unpin_note',
         'update_database_column_options',
         'update_note',
         'update_row_properties'
@@ -98,6 +100,14 @@ describe('MCP tool surface', () => {
     }
     for (const name of ['delete_note', 'delete_group']) {
       expect(byName.get(name)?.annotations?.destructiveHint).toBe(true);
+    }
+    for (const name of ['pin_note', 'unpin_note']) {
+      expect(byName.get(name)?.annotations).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true
+      });
+      expect(byName.get(name)?.inputSchema.required).toEqual(['id']);
     }
     expect(byName.get('create_note')?.annotations?.destructiveHint).toBe(false);
     expect(byName.get('get_note')?.description).toContain('notacion-image://');
@@ -205,6 +215,69 @@ describe('MCP tool surface', () => {
     expect(errorCode(await call('create_group', { name: '' }))).toBe(
       'validation_failed'
     );
+  });
+
+  test('pin_note and unpin_note are idempotent metadata visible in every read', async () => {
+    const created = structured(
+      await call('create_note', { title: 'Pinned', content: 'body' })
+    ).note as { id: string; version: number; updatedAt: number };
+    expect(
+      (
+        structured(await call('get_note', { id: created.id })).note as {
+          pinnedAt: unknown;
+        }
+      ).pinnedAt
+    ).toBeNull();
+
+    const pinned = structured(await call('pin_note', { id: created.id }))
+      .note as { pinnedAt: number; version: number; updatedAt: number };
+    expect(typeof pinned.pinnedAt).toBe('number');
+    expect([pinned.version, pinned.updatedAt]).toEqual([
+      created.version,
+      created.updatedAt
+    ]);
+    await Bun.sleep(3);
+    const again = structured(await call('pin_note', { id: created.id }))
+      .note as { pinnedAt: number };
+    expect(again.pinnedAt).toBe(pinned.pinnedAt);
+
+    const listed = structured(await call('list_notes')).notes as {
+      id: string;
+      pinnedAt: number | null;
+    }[];
+    expect(listed.find(note => note.id === created.id)?.pinnedAt).toBe(
+      pinned.pinnedAt
+    );
+    const found = structured(await call('search_notes', { query: 'body' }))
+      .results as { id: string; pinnedAt: number | null }[];
+    expect(found.map(note => note.pinnedAt)).toEqual([pinned.pinnedAt]);
+    const read = structured(await call('get_note', { id: created.id }))
+      .note as { pinnedAt: number; version: number };
+    expect([read.pinnedAt, read.version]).toEqual([pinned.pinnedAt, 1]);
+
+    // The version an editor holds still saves after a pin.
+    const saved = structured(
+      await call('update_note', {
+        id: created.id,
+        expectedVersion: created.version,
+        content: 'edited'
+      })
+    ).note as { version: number; pinnedAt: number };
+    expect([saved.version, saved.pinnedAt]).toEqual([2, pinned.pinnedAt]);
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const unpinned = structured(await call('unpin_note', { id: created.id }))
+        .note as { pinnedAt: unknown; version: number };
+      expect([unpinned.pinnedAt, unpinned.version]).toEqual([null, 2]);
+    }
+    for (const name of ['pin_note', 'unpin_note']) {
+      expect(errorCode(await call(name, { id: crypto.randomUUID() }))).toBe(
+        'not_found'
+      );
+      expect(errorCode(await call(name, { id: 'not-a-uuid' }))).toBe(
+        'validation_failed'
+      );
+    }
   });
 
   test('delete_group leaves notes ungrouped', async () => {

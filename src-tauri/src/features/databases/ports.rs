@@ -29,8 +29,9 @@ pub struct NewRow {
     pub now: i64,
 }
 
+/// Note-carrying variants are boxed: a note is far larger than the other variants.
 pub enum CreateRowOutcome {
-    Created(Note),
+    Created(Box<Note>),
     DatabaseNotFound,
 }
 
@@ -51,7 +52,7 @@ pub struct DatabaseWithRows {
 }
 
 pub enum RowWriteOutcome {
-    Updated(Note),
+    Updated(Box<Note>),
     NotFound,
     VersionMismatch,
 }
@@ -64,7 +65,7 @@ pub enum SchemaWriteOutcome {
 }
 
 pub enum MoveRowOutcome {
-    Moved(Note),
+    Moved(Box<Note>),
     NotFound,
     VersionMismatch,
     DatabaseNotFound,
@@ -73,7 +74,7 @@ pub enum MoveRowOutcome {
 }
 
 pub enum UnlinkRowOutcome {
-    Unlinked(Note),
+    Unlinked(Box<Note>),
     NotFound,
     VersionMismatch,
     NotARow,

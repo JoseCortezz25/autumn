@@ -43,6 +43,10 @@ export interface NoteListItemProps {
   childToggle?: NoteListItemChildToggle;
   /** Leading icon that tells the note's kind (a meeting shows a microphone). */
   icon?: IconName;
+  /** Quiet secondary text after the title (e.g. where a recent note lives). */
+  hint?: string;
+  /** Shows a small pin mark after the title (decorative; the menu says it). */
+  isPinned?: boolean;
   /** Makes the row a drop target for reordering notes. */
   dropTarget?: NoteListItemDropTarget;
 }
@@ -59,6 +63,8 @@ export function NoteListItem({
   depth = 0,
   childToggle,
   icon,
+  hint,
+  isPinned = false,
   dropTarget
 }: NoteListItemProps) {
   function handleDragStart(event: DragEvent<HTMLDivElement>) {
@@ -112,6 +118,10 @@ export function NoteListItem({
           <Icon name={icon} size={14} className="note-item__icon" />
         ) : null}
         <span className="note-item__title">{title}</span>
+        {isPinned ? (
+          <Icon name="pin" size={12} className="note-item__pin" />
+        ) : null}
+        {hint ? <span className="note-item__hint">{hint}</span> : null}
       </button>
       <MenuPopover
         triggerLabel={menuLabel}

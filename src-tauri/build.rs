@@ -8,6 +8,8 @@ const COMMANDS: &[&str] = &[
     "move_note_to_group",
     "move_note_to_parent",
     "reorder_note",
+    "pin_note",
+    "unpin_note",
     "list_note_titles",
     "resolve_note_link",
     "get_backlinks",

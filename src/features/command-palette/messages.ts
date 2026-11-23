@@ -29,6 +29,8 @@ export const commandPaletteMessages = {
     themeSystem: 'System theme',
     exportNote: 'Export note as Markdown…',
     exportNotePdf: 'Export note as PDF…',
+    pinNote: 'Pin note',
+    unpinNote: 'Unpin note',
     reloadNotes: 'Reload notes',
     splitView: 'Split view',
     closeSplit: 'Close split view',
@@ -49,6 +51,7 @@ export const commandPaletteMessages = {
     theme: ['appearance', 'mode', 'color'],
     exportNote: ['download', 'md', 'save'],
     exportNotePdf: ['download', 'pdf', 'print', 'save'],
+    pinNote: ['pinned', 'favorite', 'bookmark', 'star', 'sidebar'],
     reloadNotes: ['refresh', 'sync', 'update'],
     splitView: ['pane', 'side by side', 'columns', 'tab group'],
     leaves: ['autumn', 'ambient', 'animation', 'ascii', 'falling', 'fall']

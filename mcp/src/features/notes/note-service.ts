@@ -271,6 +271,28 @@ export function moveNoteToGroup(
   }
 }
 
+/**
+ * Pins a note to the top of the app's sidebar (contract §3.2). Idempotent: an
+ * already pinned note keeps its first `pinnedAt`. Metadata only: `version` and
+ * `updatedAt` never change, so it never causes a `conflict`.
+ */
+export function pinNote(repository: NoteRepository, noteId: string): Note {
+  const note = repository.setPin(parseNoteId(noteId), nowMillis());
+  if (note === null) {
+    throw noteNotFound();
+  }
+  return note;
+}
+
+/** Removes a note's pin (contract §3.2). Idempotent, metadata only. */
+export function unpinNote(repository: NoteRepository, noteId: string): Note {
+  const note = repository.setPin(parseNoteId(noteId), null);
+  if (note === null) {
+    throw noteNotFound();
+  }
+  return note;
+}
+
 /** Notes linking to `noteId`, newest updated first, with snippets. */
 export function getBacklinks(
   repository: NoteRepository,

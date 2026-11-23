@@ -171,6 +171,8 @@ pub struct Note {
     pub database_id: Option<DatabaseId>,
     /// Row values keyed by column id; keys of missing columns are kept.
     pub properties: Map<String, Value>,
+    /// When the note was pinned (Unix ms); `None` when it is not pinned.
+    pub pinned_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,6 +188,8 @@ pub struct NoteSummary {
     pub database_id: Option<DatabaseId>,
     /// Manual order among the top-level notes of its group (lower first).
     pub position: i64,
+    /// When the note was pinned (Unix ms); `None` when it is not pinned.
+    pub pinned_at: Option<i64>,
 }
 
 /// Side of the anchor note a reordered note lands on.

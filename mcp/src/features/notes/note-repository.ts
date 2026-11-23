@@ -38,6 +38,7 @@ export interface NoteRow {
   parent_id: string | null;
   database_id: string | null;
   properties: string;
+  pinned_at: number | null;
 }
 
 type NoteSummaryRow = Omit<NoteRow, 'content' | 'properties'>;
@@ -60,9 +61,9 @@ export interface NoteTitleEntry {
 }
 
 export const NOTE_COLUMNS =
-  'id, title, content, group_id, version, created_at, updated_at, parent_id, database_id, properties';
+  'id, title, content, group_id, version, created_at, updated_at, parent_id, database_id, properties, pinned_at';
 const SUMMARY_COLUMNS =
-  'id, title, group_id, version, created_at, updated_at, parent_id, database_id';
+  'id, title, group_id, version, created_at, updated_at, parent_id, database_id, pinned_at';
 const LIST_ORDER = 'ORDER BY updated_at DESC, id ASC';
 
 export type NoteListFilter =
@@ -137,7 +138,8 @@ export function toNote(row: NoteRow): Note {
     updatedAt: row.updated_at,
     parentId: row.parent_id as NoteId | null,
     databaseId: row.database_id as DatabaseId | null,
-    properties: parseProperties(row.properties)
+    properties: parseProperties(row.properties),
+    pinnedAt: row.pinned_at
   };
 }
 
@@ -172,7 +174,8 @@ function toSummary(row: NoteSummaryRow): NoteSummary {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     parentId: row.parent_id as NoteId | null,
-    databaseId: row.database_id as DatabaseId | null
+    databaseId: row.database_id as DatabaseId | null,
+    pinnedAt: row.pinned_at
   };
 }
 
@@ -424,6 +427,28 @@ export class NoteRepository {
   }
 
   /**
+   * Pins (`pinnedAt` set) or unpins (`null`) a note in one transaction and
+   * returns it; `null` when the note does not exist. Pinning keeps the first
+   * `pinned_at` of a pinned note. Neither touches `version` or `updated_at`
+   * (contract §3.2), like the Rust core's `write_pin`.
+   */
+  setPin(id: NoteId, pinnedAt: number | null): Note | null {
+    const run = this.#database.transaction((): Note | null => {
+      if (!this.#exists(id)) {
+        return null;
+      }
+      this.#database
+        .query(
+          'UPDATE notes SET pinned_at = ?2 ' +
+            'WHERE id = ?1 AND (?2 IS NULL OR pinned_at IS NULL)'
+        )
+        .run(id, pinnedAt);
+      return this.#loadOrThrow(id);
+    });
+    return run.immediate();
+  }
+
+  /**
    * Position that lists a note first among the top-level notes of `groupId`
    * (`excludedId` ignored), as the Rust core does (contract §3.1).
    */
@@ -474,7 +499,7 @@ export class NoteRepository {
     return this.#database
       .query<BacklinkRow, [string, string]>(
         'SELECT n.id, n.title, n.content, n.group_id, n.version, n.created_at, ' +
-          'n.updated_at, n.parent_id, n.database_id, COUNT(*) AS link_count ' +
+          'n.updated_at, n.parent_id, n.database_id, n.pinned_at, COUNT(*) AS link_count ' +
           'FROM note_links l JOIN notes n ON n.id = l.source_note_id ' +
           'WHERE l.target_key = ?1 AND l.source_note_id <> ?2 ' +
           'GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC'

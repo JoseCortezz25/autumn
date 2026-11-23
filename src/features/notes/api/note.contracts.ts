@@ -22,6 +22,8 @@ export interface NoteSummaryDto {
   databaseId: string | null;
   /** Manual order among the top-level notes of its group (lower first). */
   position: number;
+  /** When the note was pinned to the sidebar (epoch ms); `null`: not pinned. */
+  pinnedAt: number | null;
 }
 
 /** A full note; `position` is only listed on summaries. */

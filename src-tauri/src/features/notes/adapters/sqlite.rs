@@ -43,6 +43,7 @@ struct NoteRow {
     parent_id: Option<String>,
     database_id: Option<String>,
     properties: String,
+    pinned_at: Option<i64>,
 }
 
 impl NoteRow {
@@ -59,6 +60,7 @@ impl NoteRow {
             database_id: row.get(8)?,
             properties: row.get(9)?,
             kind: row.get(10)?,
+            pinned_at: row.get(11)?,
         })
     }
 
@@ -75,6 +77,7 @@ impl NoteRow {
             parent_id: self.parent_id.map(NoteId::from_stored),
             database_id: self.database_id.map(DatabaseId::from_stored),
             properties: parse_properties(&self.properties)?,
+            pinned_at: self.pinned_at,
         })
     }
 }
@@ -98,11 +101,12 @@ struct NoteSummaryRow {
     parent_id: Option<String>,
     database_id: Option<String>,
     position: i64,
+    pinned_at: Option<i64>,
 }
 
 /// Columns read by `NoteSummaryRow::from_row`, in that order.
-const SUMMARY_COLUMNS: &str =
-    "id, title, group_id, version, created_at, updated_at, parent_id, database_id, kind, position";
+const SUMMARY_COLUMNS: &str = "id, title, group_id, version, created_at, updated_at, parent_id, \
+     database_id, kind, position, pinned_at";
 
 impl NoteSummaryRow {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -117,6 +121,7 @@ impl NoteSummaryRow {
             database_id: row.get(7)?,
             kind: row.get(8)?,
             position: row.get(9)?,
+            pinned_at: row.get(10)?,
         })
     }
 
@@ -132,13 +137,14 @@ impl NoteSummaryRow {
             parent_id: self.parent_id.map(NoteId::from_stored),
             database_id: self.database_id.map(DatabaseId::from_stored),
             position: self.position,
+            pinned_at: self.pinned_at,
         })
     }
 }
 
 /// Full note projection, shared with the databases adapter.
 pub(crate) const SELECT_NOTE: &str = "SELECT id, title, content, group_id, version, created_at, \
-     updated_at, parent_id, database_id, properties, kind FROM notes WHERE id = ?1";
+     updated_at, parent_id, database_id, properties, kind, pinned_at FROM notes WHERE id = ?1";
 
 pub(crate) fn load_note(conn: &Connection, id: &str) -> Result<Option<Note>, AppError> {
     conn.query_row(SELECT_NOTE, params![id], NoteRow::from_row)
@@ -271,7 +277,9 @@ fn apply_update(
         propagate_rename(conn, id.as_str(), &old_title, title.as_str(), now)?;
     }
     let updated = load_note(conn, id.as_str())?;
-    Ok(updated.map_or(UpdateNoteOutcome::NotFound, UpdateNoteOutcome::Updated))
+    Ok(updated
+        .map(Box::new)
+        .map_or(UpdateNoteOutcome::NotFound, UpdateNoteOutcome::Updated))
 }
 
 /// Resolution rule (contract §9.2): the oldest note with the key.
@@ -449,6 +457,7 @@ impl NoteRepository for SqliteNoteRepository {
             let created = load_note(&tx, id.as_str())?;
             tx.commit()?;
             created
+                .map(Box::new)
                 .map(CreateNoteOutcome::Created)
                 .ok_or_else(|| AppError::internal("The created note could not be read back."))
         })
@@ -529,15 +538,15 @@ impl NoteRepository for SqliteNoteRepository {
             }
             let mut statement = conn.prepare(
                 "SELECT n.id, n.title, n.group_id, n.version, n.created_at, n.updated_at, \
-                 n.parent_id, n.database_id, n.kind, n.position, n.content, COUNT(*) \
+                 n.parent_id, n.database_id, n.kind, n.position, n.pinned_at, n.content, COUNT(*) \
                  FROM note_links l JOIN notes n ON n.id = l.source_note_id \
                  WHERE l.target_key = ?1 AND l.source_note_id <> ?2 \
                  GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC",
             )?;
             let rows = statement.query_map(params![key, id.as_str()], |row| {
                 let summary = NoteSummaryRow::from_row(row)?;
-                let content: String = row.get(10)?;
-                let count: i64 = row.get(11)?;
+                let content: String = row.get(11)?;
+                let count: i64 = row.get(12)?;
                 Ok((summary, content, count))
             })?;
             let mut backlinks = Vec::new();
@@ -656,7 +665,9 @@ impl NoteRepository for SqliteNoteRepository {
             }
             let moved = load_note(&tx, id.as_str())?;
             tx.commit()?;
-            Ok(moved.map_or(MoveNoteOutcome::NoteNotFound, MoveNoteOutcome::Moved))
+            Ok(moved
+                .map(Box::new)
+                .map_or(MoveNoteOutcome::NoteNotFound, MoveNoteOutcome::Moved))
         })
     }
 
@@ -713,7 +724,7 @@ impl NoteRepository for SqliteNoteRepository {
             }
             let moved = load_note(&tx, id.as_str())?;
             tx.commit()?;
-            Ok(moved.map_or(
+            Ok(moved.map(Box::new).map_or(
                 MoveNoteToParentOutcome::NoteNotFound,
                 MoveNoteToParentOutcome::Moved,
             ))
@@ -770,10 +781,41 @@ impl NoteRepository for SqliteNoteRepository {
             )?;
             let reordered = load_note(&tx, id.as_str())?;
             tx.commit()?;
-            Ok(reordered.map_or(
+            Ok(reordered.map(Box::new).map_or(
                 ReorderNoteOutcome::NoteNotFound,
                 ReorderNoteOutcome::Reordered,
             ))
+        })
+    }
+
+    fn pin(&self, id: &NoteId, now: i64) -> Result<Option<Note>, AppError> {
+        self.write_pin(id, Some(now))
+    }
+
+    fn unpin(&self, id: &NoteId) -> Result<Option<Note>, AppError> {
+        self.write_pin(id, None)
+    }
+}
+
+impl SqliteNoteRepository {
+    /// Pins (`Some(now)`) or unpins (`None`) a note and reads it back, in one
+    /// transaction. Pinning keeps the first `pinned_at` of a pinned note;
+    /// neither touches `version` or `updated_at` (contract §3.2). `None` when
+    /// the note does not exist.
+    fn write_pin(&self, id: &NoteId, pinned_at: Option<i64>) -> Result<Option<Note>, AppError> {
+        self.database.with_connection(|conn| {
+            let tx = conn.transaction()?;
+            if !note_exists(&tx, id.as_str())? {
+                return Ok(None);
+            }
+            tx.execute(
+                "UPDATE notes SET pinned_at = ?2 \
+                 WHERE id = ?1 AND (?2 IS NULL OR pinned_at IS NULL)",
+                params![id.as_str(), pinned_at],
+            )?;
+            let note = load_note(&tx, id.as_str())?;
+            tx.commit()?;
+            Ok(note)
         })
     }
 }

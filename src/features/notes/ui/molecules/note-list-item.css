@@ -62,6 +62,25 @@
   white-space: nowrap;
 }
 
+/* Pin mark of a pinned note, centred on the text line like the kind icon. */
+.note-item__pin {
+  flex: none;
+  align-self: center;
+  color: var(--color-text-subtle);
+}
+
+/* Secondary text (where a recent note lives); the title keeps most room. */
+.note-item__hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--color-text-subtle);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .note-item--selected .note-item__title {
   font-weight: 550;
 }

@@ -25,6 +25,7 @@ function note(overrides: Partial<NoteDto> = {}): NoteDto {
     updatedAt: 0,
     parentId: null,
     databaseId: null,
+    pinnedAt: null,
     ...overrides
   };
 }

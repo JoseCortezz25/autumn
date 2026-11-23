@@ -22,6 +22,14 @@ export const noteMessages = {
     newGroup: 'New group',
     ungrouped: 'Ungrouped',
     searchResults: 'Results',
+    /** Section of the pinned notes (top of the panel, above Recent). */
+    pinned: 'Pinned',
+    togglePinned: 'Toggle pinned notes',
+    pinNote: 'Pin note',
+    unpinNote: 'Unpin note',
+    /** Section of the notes recently opened or modified (top of the panel). */
+    recent: 'Recent',
+    toggleRecent: 'Toggle recent notes',
     noResults: 'No notes match your search.',
     emptyGroup: 'No notes',
     noteActions: (title: string) => `Actions for ${title}`,
