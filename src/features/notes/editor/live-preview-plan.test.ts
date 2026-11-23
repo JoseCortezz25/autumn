@@ -221,6 +221,179 @@ describe('planLivePreview: widgets', () => {
   });
 });
 
+describe('planLivePreview: image rows', () => {
+  const OTHER_IMAGE_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+  const first = `![left|300](notacion-image://${IMAGE_ID})`;
+  const second = `![right](notacion-image://${OTHER_IMAGE_ID})`;
+
+  /** Source range of `syntax` in `doc`, searching from `fromIndex`. */
+  function rangeOf(doc: string, syntax: string, fromIndex = 0) {
+    const from = doc.indexOf(syntax, fromIndex);
+    return { from, to: from + syntax.length };
+  }
+
+  function rowsOf(items: LivePreviewItem[]) {
+    return items.filter(item => item.kind === 'image-row');
+  }
+
+  it('renders a line of two images as one row that replaces the line', () => {
+    const doc = `Intro\n${first} ${second}\nEnd`;
+    const { items } = plan(doc);
+    expect(items.some(item => item.kind === 'image')).toBe(false);
+    expect(rowsOf(items)).toEqual([
+      {
+        kind: 'image-row',
+        from: doc.indexOf(first),
+        to: doc.indexOf('\nEnd'),
+        indent: 0,
+        placement: IMAGE_PLACEMENTS.replaceLine,
+        images: [
+          {
+            ...rangeOf(doc, first),
+            src: `notacion-image://${IMAGE_ID}`,
+            alt: 'left',
+            width: 300
+          },
+          {
+            ...rangeOf(doc, second),
+            src: `notacion-image://${OTHER_IMAGE_ID}`,
+            alt: 'right',
+            width: null
+          }
+        ]
+      }
+    ]);
+  });
+
+  it('shows the row under its source line while the caret is on it', () => {
+    const doc = `Intro\n${first} ${second}\nEnd`;
+    const lineTo = doc.indexOf('\nEnd');
+    const caret = doc.indexOf(second) + 3;
+    const { items } = plan(doc, [{ from: caret, to: caret }]);
+    expect(items.some(item => item.kind === 'image')).toBe(false);
+    expect(rowsOf(items)).toEqual([
+      expect.objectContaining({
+        from: lineTo,
+        to: lineTo,
+        indent: 0,
+        placement: IMAGE_PLACEMENTS.afterLine,
+        // Each image keeps its own source range (resize edits only its `|N`).
+        images: [
+          expect.objectContaining(rangeOf(doc, first)),
+          expect.objectContaining(rangeOf(doc, second))
+        ]
+      })
+    ]);
+  });
+
+  it('reads the width of each image from its own `|N`', () => {
+    const doc = `![a|120](notacion-image://${IMAGE_ID})  ![b](notacion-image://${IMAGE_ID}) ![c|480x200](notacion-image://${OTHER_IMAGE_ID}) `;
+    const [row] = rowsOf(plan(doc).items);
+    expect(row).toMatchObject({
+      from: 0,
+      to: doc.length,
+      placement: IMAGE_PLACEMENTS.replaceLine,
+      images: [
+        { alt: 'a', width: 120 },
+        { alt: 'b', width: null },
+        { alt: 'c', width: 480 }
+      ]
+    });
+  });
+
+  it('accepts images written with no space between them', () => {
+    const doc = `${first}${second}`;
+    expect(rowsOf(plan(doc).items)).toEqual([
+      expect.objectContaining({
+        from: 0,
+        to: doc.length,
+        images: [
+          expect.objectContaining(rangeOf(doc, first)),
+          expect.objectContaining(rangeOf(doc, second))
+        ]
+      })
+    ]);
+  });
+
+  it('plans one row per line, even inside one paragraph', () => {
+    const doc = `${first} ${second}\n${second} ${first}`;
+    const rows = rowsOf(plan(doc).items);
+    const secondLine = doc.indexOf('\n') + 1;
+    expect(rows).toEqual([
+      expect.objectContaining({ from: 0, to: secondLine - 1 }),
+      expect.objectContaining({ from: secondLine, to: doc.length })
+    ]);
+    expect(rows[1]).toMatchObject({
+      images: [
+        rangeOf(doc, second, secondLine),
+        rangeOf(doc, first, secondLine)
+      ]
+    });
+  });
+
+  it('renders a list item row next to its marker, indented when revealed', () => {
+    const doc = `- ${first} ${second}`;
+    const { items } = plan(doc);
+    expect(rowsOf(items)).toEqual([
+      expect.objectContaining({
+        from: doc.indexOf(first),
+        to: doc.length,
+        indent: 2,
+        placement: IMAGE_PLACEMENTS.listItem
+      })
+    ]);
+    // The bullet stays: only the image syntax is replaced.
+    expect(items.filter(item => item.kind === 'bullet')).toHaveLength(1);
+    const caret = doc.indexOf(second) + 3;
+    const editing = plan(doc, [{ from: caret, to: caret }]).items;
+    expect(rowsOf(editing)).toEqual([
+      expect.objectContaining({
+        from: doc.length,
+        to: doc.length,
+        indent: 2,
+        placement: IMAGE_PLACEMENTS.afterLine
+      })
+    ]);
+  });
+
+  it('keeps a single image line as one image', () => {
+    const doc = first;
+    const { items } = plan(doc);
+    expect(rowsOf(items)).toEqual([]);
+    expect(items.filter(item => item.kind === 'image')).toEqual([
+      expect.objectContaining({
+        from: 0,
+        to: doc.length,
+        width: 300,
+        placement: IMAGE_PLACEMENTS.replaceLine
+      })
+    ]);
+  });
+
+  it('keeps images mixed with text as inline thumbnails', () => {
+    for (const doc of [
+      `${first} ${second} caption`,
+      `See ${first} ${second}`,
+      `- ${first} and ${second}`
+    ]) {
+      const { items } = plan(doc);
+      expect(rowsOf(items)).toEqual([]);
+      expect(
+        items.filter(item => item.kind === 'image').map(item => item.placement)
+      ).toEqual([IMAGE_PLACEMENTS.inline, IMAGE_PLACEMENTS.inline]);
+    }
+  });
+
+  it('leaves images in tables and quotes to their own plan', () => {
+    const table = plan(`| A |\n| --- |\n| ${first} ${second} |`).items;
+    expect(rowsOf(table)).toEqual([]);
+    expect(table.some(item => item.kind === 'table')).toBe(true);
+    const quote = plan(`> ${first} ${second}`).items;
+    expect(rowsOf(quote)).toEqual([]);
+    expect(quote.filter(item => item.kind === 'image')).toHaveLength(2);
+  });
+});
+
 describe('taskToggleChange', () => {
   it('flips only the marker character', () => {
     expect(taskToggleChange('- [ ] milk', 10)).toEqual({

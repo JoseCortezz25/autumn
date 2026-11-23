@@ -975,6 +975,46 @@
   object-fit: contain;
 }
 
+/*
+ * A line of 2+ images: one row, side by side and top-aligned. Each image
+ * gets an equal share of the row; the gap matches the block image padding.
+ */
+.markdown-editor .cm-editor .cm-lp-image-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  text-indent: 0;
+}
+
+.markdown-editor .cm-editor .cm-lp-image-row--block {
+  padding: 8px 0;
+}
+
+/* Under a revealed list line: aligned with the item's text column. */
+.markdown-editor .cm-editor .cm-lp-image-row--indented {
+  padding-left: var(--lp-hang, 0px);
+}
+
+/* In a list item: the text column next to the marker (like one image). */
+.markdown-editor .cm-editor .cm-lp-image-row--list {
+  display: inline-flex;
+  width: 100%;
+  padding: 4px 0 6px;
+  vertical-align: top;
+}
+
+.markdown-editor .cm-editor .cm-lp-image--row-item {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.markdown-editor .cm-editor .cm-lp-image--row-item img {
+  display: block;
+  max-height: 480px;
+  object-fit: contain;
+}
+
 /* A `|N` width: the width wins, the column still clamps it. */
 .markdown-editor .cm-editor .cm-lp-image--sized img {
   max-height: none;
@@ -982,7 +1022,11 @@
 
 .markdown-editor
   .cm-editor
-  .cm-lp-image:not(.cm-lp-image--block, .cm-lp-image--list)
+  .cm-lp-image:not(
+    .cm-lp-image--block,
+    .cm-lp-image--list,
+    .cm-lp-image--row-item
+  )
   img {
   width: auto;
   max-height: 1.6em;

@@ -9,7 +9,7 @@ import {
   presetImageWidth
 } from './image-size';
 import type { ImageEdge, ImageSizeChoice } from './image-size';
-import type { TableData, TocEntry } from './live-preview-plan';
+import type { ImageRowEntry, TableData, TocEntry } from './live-preview-plan';
 import { collectTocHeadings, taskToggleChange } from './live-preview-plan';
 import type { LinkResolution } from '../model/link-resolution';
 import { parseCalloutMarker, replaceCalloutMarkerLine } from '../model/callout';
@@ -91,10 +91,16 @@ export const IMAGE_LAYOUTS = {
   /** A thumbnail inside running text. */
   inline: 'inline',
   /** Full size in a list item's text column, next to its marker. */
-  listItem: 'list-item'
+  listItem: 'list-item',
+  /** One image of an image row: an equal share of the row's width. */
+  rowItem: 'row-item'
 } as const;
 
 export type ImageLayout = (typeof IMAGE_LAYOUTS)[keyof typeof IMAGE_LAYOUTS];
+
+/** How an image row sits in the document: its own block, or in a list item. */
+export type ImageRowLayout =
+  typeof IMAGE_LAYOUTS.block | typeof IMAGE_LAYOUTS.listItem;
 
 /** Pointer travel (px) before a press on a resize handle becomes a drag. */
 const DRAG_THRESHOLD_PX = 3;
@@ -189,7 +195,13 @@ export class ImageWidget extends WidgetType {
     private readonly layout: ImageLayout,
     /** Hanging indent (0.75em units) of the list item it belongs to. */
     private readonly indent: number,
-    private readonly runtime: LivePreviewRuntime
+    private readonly runtime: LivePreviewRuntime,
+    /**
+     * Offset of its `![alt](src)` from the position of the widget holding
+     * it (images of a row), so a resize edits exactly this image. `null`
+     * looks the image up by `src` around the widget instead.
+     */
+    private readonly anchorOffset: number | null = null
   ) {
     super();
   }
@@ -201,7 +213,8 @@ export class ImageWidget extends WidgetType {
       other.alt === this.alt &&
       other.width === this.width &&
       other.layout === this.layout &&
-      other.indent === this.indent
+      other.indent === this.indent &&
+      other.anchorOffset === this.anchorOffset
     );
   }
 
@@ -227,6 +240,8 @@ export class ImageWidget extends WidgetType {
         return 'cm-lp-image';
       case IMAGE_LAYOUTS.listItem:
         return 'cm-lp-image cm-lp-image--list';
+      case IMAGE_LAYOUTS.rowItem:
+        return 'cm-lp-image cm-lp-image--row-item';
       case IMAGE_LAYOUTS.block:
         return this.indent > 0
           ? `cm-lp-image cm-lp-image--block cm-lp-image--indented cm-lp-hang-${this.indent}`
@@ -426,14 +441,22 @@ export class ImageWidget extends WidgetType {
       wrapper.classList.toggle(SIZED_CLASS, wasSized);
     };
     const commit = (width: number | null) => {
+      // Inside a widget, posAtDOM is the position of the widget itself.
       const pos = view.posAtDOM(wrapper);
-      const line = view.state.doc.lineAt(pos);
+      const near =
+        this.anchorOffset === null
+          ? pos
+          : Math.min(
+              Math.max(0, pos + this.anchorOffset),
+              view.state.doc.length
+            );
+      const line = view.state.doc.lineAt(near);
       const change = imageResizeChange(
         line.text,
         line.from,
         this.src,
         width,
-        pos
+        near
       );
       if (!change) {
         restore();
@@ -624,6 +647,84 @@ export class ImageWidget extends WidgetType {
   destroy(dom: HTMLElement): void {
     selectionCleanups.get(dom)?.();
     selectionCleanups.delete(dom);
+  }
+}
+
+/**
+ * 2+ images side by side, sharing the row's width. Each one is a full image
+ * widget (viewer, copy, resize); a resize rewrites only that image's `|N`,
+ * found through its offset from the row's position.
+ */
+export class ImageRowWidget extends WidgetType {
+  private readonly cells: ImageWidget[];
+
+  constructor(
+    images: readonly ImageRowEntry[],
+    /** Document position of the row widget (its decoration's `from`). */
+    anchor: number,
+    private readonly layout: ImageRowLayout,
+    /** Hanging indent (0.75em units) of the list item it belongs to. */
+    private readonly indent: number,
+    runtime: LivePreviewRuntime
+  ) {
+    super();
+    this.cells = images.map(
+      image =>
+        new ImageWidget(
+          image.src,
+          image.alt,
+          image.width,
+          IMAGE_LAYOUTS.rowItem,
+          0,
+          runtime,
+          image.from - anchor
+        )
+    );
+  }
+
+  /**
+   * Same images at the same offsets → keep the DOM. An image moved inside
+   * its line rebuilds the row, so every resize targets the right image.
+   */
+  eq(other: ImageRowWidget): boolean {
+    return (
+      other.layout === this.layout &&
+      other.indent === this.indent &&
+      other.cells.length === this.cells.length &&
+      other.cells.every((cell, index) => cell.eq(this.cells[index]))
+    );
+  }
+
+  private className(): string {
+    if (this.layout === IMAGE_LAYOUTS.listItem) {
+      return 'cm-lp-image-row cm-lp-image-row--list';
+    }
+    return this.indent > 0
+      ? `cm-lp-image-row cm-lp-image-row--block cm-lp-image-row--indented cm-lp-hang-${this.indent}`
+      : 'cm-lp-image-row cm-lp-image-row--block';
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const row = document.createElement('span');
+    row.className = this.className();
+    row.append(...this.cells.map(cell => cell.toDOM(view)));
+    return row;
+  }
+
+  ignoreEvent(event: Event): boolean {
+    return (
+      event.target instanceof Element &&
+      event.target.closest('.cm-lp-image-row') !== null
+    );
+  }
+
+  destroy(dom: HTMLElement): void {
+    this.cells.forEach((cell, index) => {
+      const wrapper = dom.children.item(index);
+      if (wrapper instanceof HTMLElement) {
+        cell.destroy(wrapper);
+      }
+    });
   }
 }
 

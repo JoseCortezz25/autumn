@@ -8,13 +8,18 @@ import {
   planLivePreview,
   planRawHighlights
 } from './live-preview-plan';
-import type { ImagePlacement, LivePreviewItem } from './live-preview-plan';
+import type {
+  ImagePlacement,
+  ImageRowPlacement,
+  LivePreviewItem
+} from './live-preview-plan';
 import {
   BulletWidget,
   CalloutHeaderWidget,
   CodeCopyWidget,
   DatabaseWidget,
   IMAGE_LAYOUTS,
+  ImageRowWidget,
   ImageWidget,
   RuleWidget,
   TableOfContentsWidget,
@@ -23,7 +28,11 @@ import {
   WikilinkWidget
 } from './live-preview-widgets';
 import { linkIndexField, setLinkIndex } from './wikilink-extension';
-import type { ImageLayout, LivePreviewRuntime } from './live-preview-widgets';
+import type {
+  ImageLayout,
+  ImageRowLayout,
+  LivePreviewRuntime
+} from './live-preview-widgets';
 
 const setFocused = StateEffect.define<boolean>();
 
@@ -66,6 +75,13 @@ function imageLayoutOf(placement: ImagePlacement): ImageLayout {
       return IMAGE_LAYOUTS.block;
   }
 }
+
+function imageRowLayoutOf(placement: ImageRowPlacement): ImageRowLayout {
+  return placement === IMAGE_PLACEMENTS.listItem
+    ? IMAGE_LAYOUTS.listItem
+    : IMAGE_LAYOUTS.block;
+}
+
 const ruleWidget = new RuleWidget();
 
 function toDecoration(
@@ -115,6 +131,22 @@ function toDecoration(
       }
       // Inline replacement (styled as a block) keeps the line in the
       // document flow, so arrow keys stop on it and reveal the source.
+      return Decoration.replace({ widget }).range(item.from, item.to);
+    }
+    case 'image-row': {
+      const widget = new ImageRowWidget(
+        item.images,
+        item.from,
+        imageRowLayoutOf(item.placement),
+        item.indent,
+        runtime
+      );
+      if (item.placement === IMAGE_PLACEMENTS.afterLine) {
+        return Decoration.widget({ widget, block: true, side: 1 }).range(
+          item.to
+        );
+      }
+      // Like a single image: an inline replacement styled as a block.
       return Decoration.replace({ widget }).range(item.from, item.to);
     }
     case 'table':
