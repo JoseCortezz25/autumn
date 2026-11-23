@@ -27,7 +27,7 @@
     "security": {
       "csp": {
         "default-src": "'self'",
-        "script-src": "'self'",
+        "script-src": "'self' 'wasm-unsafe-eval'",
         "img-src": "'self' notacion-image: http://notacion-image.localhost",
         "font-src": "'self'",
         "object-src": "'none'",
@@ -40,7 +40,7 @@
       },
       "devCsp": {
         "default-src": "'self'",
-        "script-src": "'self'",
+        "script-src": "'self' 'wasm-unsafe-eval'",
         "img-src": "'self' notacion-image: http://notacion-image.localhost",
         "font-src": "'self'",
         "object-src": "'none'",

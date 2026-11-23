@@ -60,6 +60,7 @@ export interface SettingsDialogProps {
   onCallDetectionChange: (isEnabled: boolean) => void;
   isExporting: boolean;
   onExportAll: () => void;
+  onExportAllPdf: () => void;
   shortcuts: ReadonlyArray<ShortcutHelpSection>;
   /** Content of the Stats section; mounted only while that tab is shown. */
   statsPanel: ReactNode;
@@ -76,6 +77,7 @@ export function SettingsDialog({
   onCallDetectionChange,
   isExporting,
   onExportAll,
+  onExportAllPdf,
   shortcuts,
   statsPanel,
   mcpPanel,
@@ -147,14 +149,24 @@ export function SettingsDialog({
       </div>
       <div className="settings-dialog__field">
         <span className="settings-dialog__label">{messages.exportLabel}</span>
-        <Button
-          size="sm"
-          icon="download"
-          disabled={isExporting}
-          onClick={onExportAll}
-        >
-          {messages.exportAll}
-        </Button>
+        <div className="settings-dialog__actions">
+          <Button
+            size="sm"
+            icon="download"
+            disabled={isExporting}
+            onClick={onExportAll}
+          >
+            {messages.exportAll}
+          </Button>
+          <Button
+            size="sm"
+            icon="fileDownload"
+            disabled={isExporting}
+            onClick={onExportAllPdf}
+          >
+            {messages.exportAllPdf}
+          </Button>
+        </div>
         <p className="settings-dialog__description">
           {messages.exportAllDescription}
         </p>

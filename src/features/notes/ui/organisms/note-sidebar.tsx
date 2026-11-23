@@ -106,7 +106,9 @@ export interface NoteSidebarProps {
   /** Makes an ordinary child page top-level (it keeps its group). */
   onMoveNoteToTopLevel: (noteId: string, expectedVersion: number) => void;
   onExportNote: (noteId: string) => void;
+  onExportNotePdf: (noteId: string) => void;
   onExportGroup: (groupId: string) => void;
+  onExportGroupPdf: (groupId: string) => void;
 }
 
 function sectionGroupId(section: NoteSection): string | null {
@@ -165,7 +167,9 @@ export function NoteSidebar({
   onReorderNote,
   onMoveNoteToTopLevel,
   onExportNote,
-  onExportGroup
+  onExportNotePdf,
+  onExportGroup,
+  onExportGroupPdf
 }: NoteSidebarProps) {
   const [collapsedKeys, setCollapsedKeys] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -381,6 +385,12 @@ export function NoteSidebar({
       },
       {
         kind: 'item',
+        id: 'export-pdf',
+        label: messages.exportNotePdf,
+        onSelect: () => onExportNotePdf(note.id)
+      },
+      {
+        kind: 'item',
         id: 'delete',
         label: messages.deleteNote,
         isDanger: true,
@@ -408,6 +418,12 @@ export function NoteSidebar({
         id: 'export',
         label: messages.exportGroup,
         onSelect: () => onExportGroup(group.id)
+      },
+      {
+        kind: 'item',
+        id: 'export-pdf',
+        label: messages.exportGroupPdf,
+        onSelect: () => onExportGroupPdf(group.id)
       },
       { kind: 'separator', id: 'separator' },
       {

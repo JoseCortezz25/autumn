@@ -50,6 +50,59 @@ pub struct ExportPlan {
     folders: Vec<PlannedFolder>,
 }
 
+impl ExportPlan {
+    /// Number of notes the plan writes (one file each).
+    pub fn note_count(&self) -> usize {
+        self.folders.iter().map(|folder| folder.notes.len()).sum()
+    }
+}
+
+/// The folders of a plan, created on disk, each with the notes it receives.
+/// Shared by the `.md` and PDF exports so both produce the same structure.
+pub(crate) struct ExportLayout<'a> {
+    pub folders: Vec<(ExportFolder, &'a [Note])>,
+    /// Name of the top-level folder that receives the export.
+    pub folder_name: String,
+}
+
+/// Creates the plan's folders inside `destination` (a folder the user picked):
+/// the optional root folder and one sub-folder per group. Never merges into an
+/// existing folder: taken names get ` (2)`-style suffixes.
+pub(crate) fn create_layout<'a>(
+    plan: &'a ExportPlan,
+    destination: &Path,
+) -> Result<ExportLayout<'a>, AppError> {
+    let mut picked = ExportFolder::existing(destination)?;
+    let mut root = match &plan.root_folder_name {
+        Some(name) => picked.create_subfolder(&sanitize_file_stem(name))?,
+        None => picked,
+    };
+    let mut top_level_name: Option<String> = None;
+    let mut root_notes: Option<&'a [Note]> = None;
+    let mut folders = Vec::with_capacity(plan.folders.len());
+    for planned in &plan.folders {
+        match &planned.folder_name {
+            Some(name) => {
+                let folder = root.create_subfolder(&sanitize_file_stem(name))?;
+                if plan.root_folder_name.is_none() {
+                    top_level_name = Some(folder.display_name());
+                }
+                folders.push((folder, planned.notes.as_slice()));
+            }
+            None => root_notes = Some(planned.notes.as_slice()),
+        }
+    }
+    let folder_name = top_level_name.unwrap_or_else(|| root.display_name());
+    // Notes outside any group are planned first; they go into the root.
+    if let Some(notes) = root_notes {
+        folders.insert(0, (root, notes));
+    }
+    Ok(ExportLayout {
+        folders,
+        folder_name,
+    })
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ExportReport {
     pub notes_written: u32,
@@ -227,26 +280,14 @@ pub fn write_export(
     images: &dyn ImageStore,
     destination: &Path,
 ) -> Result<ExportReport, AppError> {
-    let mut picked = ExportFolder::existing(destination)?;
-    let mut root = match &plan.root_folder_name {
-        Some(name) => picked.create_subfolder(&sanitize_file_stem(name))?,
-        None => picked,
+    let layout = create_layout(plan, destination)?;
+    let mut report = ExportReport {
+        folder_name: layout.folder_name,
+        ..ExportReport::default()
     };
-    let mut report = ExportReport::default();
-    let mut top_level_name: Option<String> = None;
-    for planned in &plan.folders {
-        match &planned.folder_name {
-            Some(name) => {
-                let mut folder = root.create_subfolder(&sanitize_file_stem(name))?;
-                if plan.root_folder_name.is_none() {
-                    top_level_name = Some(folder.display_name());
-                }
-                write_folder(&mut folder, &planned.notes, images, &mut report)?;
-            }
-            None => write_folder(&mut root, &planned.notes, images, &mut report)?,
-        }
+    for (mut folder, notes) in layout.folders {
+        write_folder(&mut folder, notes, images, &mut report)?;
     }
-    report.folder_name = top_level_name.unwrap_or_else(|| root.display_name());
     Ok(report)
 }
 

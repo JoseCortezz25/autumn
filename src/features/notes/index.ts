@@ -1,0 +1,19 @@
+/**
+ * Public surface of the notes feature for other features: the app's Markdown
+ * dialect (parser extensions and the pure helpers that read it), used by the
+ * PDF export to render notes the way the live preview shows them.
+ */
+export { highlightSyntax } from './editor/highlight-syntax';
+export type { HighlightColor } from './editor/highlight-syntax';
+export { UNDERLINE_NODES, underlineSyntax } from './editor/underline-syntax';
+export { HIGHLIGHT_NODES } from './editor/highlight-syntax';
+export { parseImageAlt } from './editor/image-size';
+export { codeInfoWord } from './editor/code-languages';
+export { highlightContent, tocEntriesOf } from './editor/live-preview-plan';
+export type { TocEntry, TocHeading } from './editor/live-preview-plan';
+export { parseAlignment, splitTableRow } from './model/markdown-table';
+export type { TableAlignment } from './model/markdown-table';
+export { calloutBodyText, parseCalloutMarker } from './model/callout';
+export type { CalloutColor } from './model/callout';
+export { extractLinks } from './model/wikilink';
+export type { WikiLink } from './model/wikilink';

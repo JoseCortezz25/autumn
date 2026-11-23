@@ -1,6 +1,7 @@
 //! Long-lived managed state and startup bootstrap.
 
 use crate::features::databases::adapters::sqlite::SqliteDatabaseRepository;
+use crate::features::export::pdf_session::PdfExportSessions;
 use crate::features::groups::adapters::sqlite::SqliteGroupRepository;
 use crate::features::images::adapters::sqlite::SqliteImageStore;
 use crate::features::meetings::adapters::sqlite::SqliteMeetingRepository;
@@ -31,6 +32,8 @@ pub struct AppState {
     database: Arc<Database>,
     meeting_recorder: Arc<MeetingRecorder>,
     transcription_worker: Arc<TranscriptionWorker>,
+    /// The PDF export in progress (in memory only; its own lock).
+    pdf_export_sessions: Arc<PdfExportSessions>,
 }
 
 impl AppState {
@@ -43,7 +46,12 @@ impl AppState {
             database,
             meeting_recorder: Arc::new(meeting_recorder),
             transcription_worker: Arc::new(transcription_worker),
+            pdf_export_sessions: Arc::new(PdfExportSessions::default()),
         }
+    }
+
+    pub fn pdf_export_sessions(&self) -> Arc<PdfExportSessions> {
+        self.pdf_export_sessions.clone()
     }
 
     pub fn transcription_repository(&self) -> SqliteTranscriptionRepository {

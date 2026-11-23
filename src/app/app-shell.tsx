@@ -753,6 +753,11 @@ export function AppShell({
           notesExport.exportNote(selectedNoteId);
         }
         break;
+      case PALETTE_COMMAND_IDS.exportNotePdf:
+        if (selectedNoteId) {
+          notesExport.exportNotePdf(selectedNoteId);
+        }
+        break;
       case PALETTE_COMMAND_IDS.reloadNotes:
         reloadNotes();
         break;
@@ -950,6 +955,7 @@ export function AppShell({
         isFreshNote={createdNoteId === noteId}
         isExporting={notesExport.isExporting}
         onExport={() => notesExport.exportNote(noteId)}
+        onExportPdf={() => notesExport.exportNotePdf(noteId)}
         onModeChange={mode => setNoteMode(noteId, mode)}
         onSaved={() => {
           requestNotesReload();
@@ -1182,7 +1188,9 @@ export function AppShell({
           onDeleteGroup={setGroupIdPendingDelete}
           onDeleteNote={setNoteIdPendingDelete}
           onExportNote={notesExport.exportNote}
+          onExportNotePdf={notesExport.exportNotePdf}
           onExportGroup={notesExport.exportGroup}
+          onExportGroupPdf={notesExport.exportGroupPdf}
           onMoveNote={(noteId, groupId) => void handleMoveNote(noteId, groupId)}
           onReorderNote={(noteId, anchorNoteId, placement) =>
             void handleReorderNote(noteId, anchorNoteId, placement)
@@ -1262,7 +1270,9 @@ export function AppShell({
               name={
                 notesExport.notice.tone === EXPORT_NOTICE_TONES.success
                   ? 'check'
-                  : 'alert'
+                  : notesExport.notice.tone === EXPORT_NOTICE_TONES.progress
+                    ? 'fileDownload'
+                    : 'alert'
               }
               size={14}
             />
@@ -1298,6 +1308,7 @@ export function AppShell({
         onCallDetectionChange={callDetectionSetting.changeEnabled}
         isExporting={notesExport.isExporting}
         onExportAll={notesExport.exportAll}
+        onExportAllPdf={notesExport.exportAllPdf}
         shortcuts={describeShortcuts(isMac)}
         statsPanel={<NoteStatsPanel revision={notesRevision} />}
         mcpPanel={<McpSetupPanel />}

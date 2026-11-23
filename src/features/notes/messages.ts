@@ -40,7 +40,9 @@ export const noteMessages = {
     /** Accessible name of the chevron that shows or hides child pages. */
     toggleSubpages: (title: string) => `Toggle subpages of ${title}`,
     exportNote: 'Export as Markdown…',
+    exportNotePdf: 'Export as PDF…',
     exportGroup: 'Export group as Markdown…',
+    exportGroupPdf: 'Export group as PDF…',
     noteCount: (count: number) => `${count}`,
     loadFailed: 'Notes could not be loaded.',
     retry: 'Retry'
@@ -58,6 +60,7 @@ export const noteMessages = {
     modeRaw: (modifier: string) => `Raw Markdown (${modifier}E)`,
     modeLive: (modifier: string) => `Live preview (${modifier}E)`,
     exportNote: 'Export as Markdown',
+    exportNotePdf: 'Export as PDF',
     editorLabel: 'Note content (Markdown)',
     editorPlaceholder: 'Start writing in Markdown…',
     titleFirstHint:

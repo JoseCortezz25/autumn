@@ -11,6 +11,12 @@
   font-weight: 600;
 }
 
+.settings-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .settings-dialog__field .ui-segmented {
   width: 100%;
 }

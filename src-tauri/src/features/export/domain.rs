@@ -1,9 +1,11 @@
-//! Export domain: file naming rules and image-link rewriting for `.md` copies.
+//! Export domain: file naming rules, image-link rewriting for `.md` copies,
+//! and the limits on PDFs rendered by the webview.
 //!
 //! Everything here is pure; the filesystem adapter asks these functions for
 //! names and the service decides what to write.
 
 use crate::features::text_rules;
+use crate::ipc::error::AppError;
 
 /// Maximum characters kept from a title or group name in a file/folder name.
 pub const MAX_FILE_STEM_CHARS: usize = 100;
@@ -16,6 +18,14 @@ pub const ALL_NOTES_FOLDER_NAME: &str = "Notacion export";
 /// Sub-folder next to the `.md` files that holds exported images.
 pub const ASSETS_FOLDER_NAME: &str = "assets";
 pub const MARKDOWN_EXTENSION: &str = "md";
+pub const PDF_EXTENSION: &str = "pdf";
+/// Largest PDF the webview may send for one note (images are embedded).
+pub const MAX_PDF_BYTES: usize = 100 * 1024 * 1024;
+/// Most notes one PDF export may plan, so a session can only create a bounded
+/// number of files (each planned note is written at most once).
+pub const MAX_PDF_EXPORT_NOTES: usize = 5_000;
+/// Every PDF file starts with this header.
+const PDF_SIGNATURE: &[u8] = b"%PDF-";
 
 const IMAGE_URI_PREFIX: &str = "notacion-image://";
 const UUID_LENGTH: usize = 36;
@@ -100,6 +110,26 @@ pub fn first_free_name(
     (1..=MAX_COLLISION_SUFFIX)
         .map(|attempt| candidate_name(stem, extension, style, attempt))
         .find(|candidate| !is_taken(candidate))
+}
+
+/// Limit check for a PDF of `len` bytes: never empty, at most [`MAX_PDF_BYTES`].
+pub fn check_pdf_size(len: usize) -> Result<(), AppError> {
+    if len == 0 {
+        return Err(AppError::validation("The PDF is empty."));
+    }
+    if len > MAX_PDF_BYTES {
+        return Err(AppError::validation("The PDF is larger than 100 MB."));
+    }
+    Ok(())
+}
+
+/// Validates a PDF sent by the webview: size limits and the `%PDF-` header.
+pub fn check_pdf_bytes(bytes: &[u8]) -> Result<(), AppError> {
+    check_pdf_size(bytes.len())?;
+    if !bytes.starts_with(PDF_SIGNATURE) {
+        return Err(AppError::validation("The file is not a PDF."));
+    }
+    Ok(())
 }
 
 /// File extension for an allow-listed image MIME type.
@@ -232,6 +262,50 @@ mod tests {
         assert_eq!(
             first_free_name("x", None, CollisionStyle::Parenthesized, |_| true),
             None
+        );
+    }
+
+    #[test]
+    fn names_pdf_files_with_the_same_collision_rules() {
+        assert_eq!(
+            candidate_name(
+                "Plan",
+                Some(PDF_EXTENSION),
+                CollisionStyle::Parenthesized,
+                1
+            ),
+            "Plan.pdf"
+        );
+        let taken: HashSet<&str> = ["plan.pdf"].into_iter().collect();
+        let name = first_free_name(
+            &sanitize_file_stem("plan: v2?"),
+            Some(PDF_EXTENSION),
+            CollisionStyle::Parenthesized,
+            |candidate| taken.contains(candidate),
+        );
+        assert_eq!(name.as_deref(), Some("plan v2.pdf"));
+        let name = first_free_name(
+            "plan",
+            Some(PDF_EXTENSION),
+            CollisionStyle::Parenthesized,
+            |c| taken.contains(c),
+        );
+        assert_eq!(name.as_deref(), Some("plan (2).pdf"));
+    }
+
+    #[test]
+    fn accepts_only_bounded_pdf_bytes() {
+        assert!(check_pdf_bytes(b"%PDF-1.3\n%%EOF").is_ok());
+        let not_pdf = check_pdf_bytes(b"<html>%PDF-").expect_err("signature");
+        assert_eq!(not_pdf.code, crate::ipc::error::ErrorCode::ValidationFailed);
+        assert!(check_pdf_bytes(b"%PDF").is_err());
+        assert!(check_pdf_bytes(b"").is_err());
+        assert!(check_pdf_size(MAX_PDF_BYTES).is_ok());
+        assert_eq!(
+            check_pdf_size(MAX_PDF_BYTES + 1)
+                .expect_err("too large")
+                .code,
+            crate::ipc::error::ErrorCode::ValidationFailed
         );
     }
 
