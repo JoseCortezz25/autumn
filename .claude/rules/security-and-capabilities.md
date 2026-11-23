@@ -37,5 +37,6 @@ Webview IPC inputs, MCP tool inputs, and note Markdown (which AI agents can writ
 
 - Sanitize HTML produced from note Markdown; never execute embedded scripts or event handlers.
 - Keep the explicit CSP in `src-tauri/tauri.conf.json` (never `"csp": null`); raw HTML in Markdown is never rendered.
+- `script-src` allows `'wasm-unsafe-eval'` only because the lazy PDF renderer (`@react-pdf/renderer`) lays out pages with yoga, which is WebAssembly. It allows compiling WebAssembly, not JS `eval`. Never add `'unsafe-eval'`.
 - Images load only from SQLite BLOBs via `notacion-image://<uuid>`; ids are validated as UUIDs, so references never resolve to filesystem paths. Only PNG/JPEG/GIF/WebP (no SVG), ≤ 10 MB, signature-checked.
 - Remote images stay blocked by the CSP.

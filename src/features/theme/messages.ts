@@ -30,7 +30,8 @@ export const themeMessages = {
       'When Teams, Zoom, Meet, FaceTime or another app starts using the microphone, Notacion asks whether to record the call. Nothing is recorded until you choose Record.',
     exportLabel: 'Export',
     exportAll: 'Export all notes…',
+    exportAllPdf: 'Export all as PDF…',
     exportAllDescription:
-      'Saves every note as a .md file in a folder you choose: one sub-folder per group, images in assets/.'
+      'Saves every note as a .md file (images in assets/) or as a PDF in a folder you choose, with one sub-folder per group.'
   }
 } as const;

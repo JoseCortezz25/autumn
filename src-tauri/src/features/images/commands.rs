@@ -4,7 +4,7 @@ use super::dto::ImageDto;
 use super::service;
 use crate::app_state::AppState;
 use crate::ipc::error::{AppError, AppErrorDto};
-use crate::ipc::{ensure_main_window, run_blocking};
+use crate::ipc::{ensure_main_window, header_value, run_blocking};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{State, Webview};
 
@@ -12,16 +12,6 @@ use tauri::{State, Webview};
 pub const MIME_HEADER: &str = "x-notacion-image-mime";
 /// Header carrying the owning note id (optional).
 pub const NOTE_ID_HEADER: &str = "x-notacion-note-id";
-
-fn header_value(request: &Request<'_>, name: &str) -> Result<Option<String>, AppError> {
-    match request.headers().get(name) {
-        None => Ok(None),
-        Some(value) => value
-            .to_str()
-            .map(|text| Some(text.to_owned()))
-            .map_err(|_| AppError::validation("A request header is not valid text.")),
-    }
-}
 
 /// Stores an image sent as a raw binary body. Returns its id for
 /// `notacion-image://<id>` references.

@@ -1,0 +1,110 @@
+import type {
+  CalloutColor,
+  HighlightColor,
+  TableAlignment
+} from '@/features/notes';
+
+/**
+ * A small document model for PDF export, built from note Markdown by
+ * `markdown-to-pdf.ts` and turned into react-pdf elements by
+ * `pdf/note-pdf-document.tsx`. It holds no UI copy and no image bytes, so it
+ * is pure and node-testable.
+ */
+
+/** How a run of text looks; inline Markdown nests into these flags. */
+export interface PdfTextStyle {
+  isBold: boolean;
+  isItalic: boolean;
+  isCode: boolean;
+  isStrike: boolean;
+  isUnderline: boolean;
+  /** `==text==` / `=={color}text==` background, or `null`. */
+  highlight: HighlightColor | null;
+  /** Target of a clickable external link, or `null`. */
+  href: string | null;
+  /** `[[Note title]]` (styled, not clickable: the target is another note). */
+  isWikilink: boolean;
+}
+
+export const PLAIN_TEXT_STYLE: PdfTextStyle = {
+  isBold: false,
+  isItalic: false,
+  isCode: false,
+  isStrike: false,
+  isUnderline: false,
+  highlight: null,
+  href: null,
+  isWikilink: false
+};
+
+export type PdfInline =
+  | { kind: 'text'; text: string; style: PdfTextStyle }
+  /** A hard line break (`\` or two spaces at the end of a line). */
+  | { kind: 'break' };
+
+/** An image reference: `![alt|N](notacion-image://<id>)`. */
+export interface PdfImageRef {
+  /** Stored image id, or `null` when the source is not an app image. */
+  imageId: string | null;
+  /** Alt text without the `|N` size part. */
+  alt: string;
+  /** Width from `|N` in CSS pixels, or `null` for the natural width. */
+  width: number | null;
+}
+
+export const PDF_TASK_STATES = {
+  open: 'open',
+  done: 'done'
+} as const;
+
+export type PdfTaskState =
+  (typeof PDF_TASK_STATES)[keyof typeof PDF_TASK_STATES];
+
+export interface PdfListItem {
+  /** Checkbox of a task item, or `null` for a plain item. */
+  taskState: PdfTaskState | null;
+  blocks: PdfBlock[];
+}
+
+/** One line of a `[TOC]` block. */
+export interface PdfTocEntry {
+  /** Nesting depth (0 = outermost). */
+  depth: number;
+  /** Outline number: `1.`, `2.1`… */
+  number: string;
+  text: string;
+  /** Anchor of the heading it links to, or `null` when it has none. */
+  anchor: string | null;
+}
+
+export type PdfBlock =
+  | {
+      kind: 'heading';
+      level: number;
+      content: PdfInline[];
+      /** Target of table-of-contents links (ATX headings only). */
+      anchor: string | null;
+    }
+  | { kind: 'paragraph'; content: PdfInline[] }
+  | {
+      kind: 'list';
+      isOrdered: boolean;
+      /** First number of an ordered list. */
+      start: number;
+      items: PdfListItem[];
+    }
+  | { kind: 'quote'; blocks: PdfBlock[] }
+  | { kind: 'callout'; color: CalloutColor; blocks: PdfBlock[] }
+  | { kind: 'code'; language: string; text: string }
+  | { kind: 'rule' }
+  | {
+      kind: 'table';
+      alignments: TableAlignment[];
+      header: PdfInline[][];
+      rows: PdfInline[][][];
+    }
+  | { kind: 'toc'; entries: PdfTocEntry[] }
+  /** One line of images: 2+ images share the line's width side by side. */
+  | { kind: 'images'; images: PdfImageRef[] }
+  /** An embedded database (rendered as a short placeholder). */
+  | { kind: 'database' };

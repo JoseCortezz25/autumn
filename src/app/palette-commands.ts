@@ -31,6 +31,7 @@ export const PALETTE_COMMAND_IDS = {
   themeDark: 'themeDark',
   themeSystem: 'themeSystem',
   exportNote: 'exportNote',
+  exportNotePdf: 'exportNotePdf',
   reloadNotes: 'reloadNotes',
   toggleSplit: 'toggleSplit',
   toggleLeaves: 'toggleLeaves'
@@ -206,6 +207,12 @@ export function buildPaletteCommands(
           label: labels.exportNote,
           icon: 'download',
           keywords: keywords.exportNote
+        },
+        {
+          id: PALETTE_COMMAND_IDS.exportNotePdf,
+          label: labels.exportNotePdf,
+          icon: 'fileDownload',
+          keywords: keywords.exportNotePdf
         }
       ]
     : [];

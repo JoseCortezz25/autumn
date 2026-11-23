@@ -3,6 +3,19 @@
 pub mod error;
 
 use error::{AppError, AppErrorDto};
+use tauri::ipc::Request;
+
+/// Text value of a request header, `None` when absent. Binary commands (raw
+/// body) carry their metadata in headers.
+pub fn header_value(request: &Request<'_>, name: &str) -> Result<Option<String>, AppError> {
+    match request.headers().get(name) {
+        None => Ok(None),
+        Some(value) => value
+            .to_str()
+            .map(|text| Some(text.to_owned()))
+            .map_err(|_| AppError::validation("A request header is not valid text.")),
+    }
+}
 
 /// Runs a synchronous (SQLite) operation on Tauri's blocking pool and maps the
 /// result into the public IPC error contract. No lock is ever held across the

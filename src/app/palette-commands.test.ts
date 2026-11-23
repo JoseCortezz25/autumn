@@ -71,6 +71,7 @@ describe('buildPaletteCommands', () => {
     });
     expect(idsOf(actions)).toContain(PALETTE_COMMAND_IDS.toggleEditorMode);
     expect(idsOf(actions)).toContain(PALETTE_COMMAND_IDS.exportNote);
+    expect(idsOf(actions)).toContain(PALETTE_COMMAND_IDS.exportNotePdf);
     const liveOnly = buildPaletteCommands({
       ...base,
       hasOpenNote: true,

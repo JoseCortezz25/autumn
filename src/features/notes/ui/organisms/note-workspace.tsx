@@ -166,6 +166,7 @@ export interface NoteWorkspaceProps extends NoteWorkspaceSlots {
   onTitleDraftChange?: (title: string | null) => void;
   onMissing: () => void;
   onExport: () => void;
+  onExportPdf: () => void;
   /** Stores image files; resolves to image ids or rejects with a user-facing message. */
   onUploadImages: (files: File[]) => Promise<string[]>;
   /** Copies a stored image to the clipboard; call it from the click itself. */
@@ -204,6 +205,7 @@ export function NoteWorkspace({
   onTitleDraftChange,
   onMissing,
   onExport,
+  onExportPdf,
   onUploadImages,
   onCopyImage,
   onOpenWikilink,
@@ -460,6 +462,15 @@ export function NoteWorkspace({
           onClick={() => {
             noteDocument.flush();
             onExport();
+          }}
+        />
+        <IconButton
+          icon="fileDownload"
+          label={messages.exportNotePdf}
+          disabled={isExporting}
+          onClick={() => {
+            noteDocument.flush();
+            onExportPdf();
           }}
         />
         {isModeToggleHidden ? null : (
