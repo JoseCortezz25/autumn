@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import type { DragEvent, KeyboardEvent, ReactNode, Ref } from 'react';
 import { useNoteDocument } from '../../hooks/use-note-document';
 import { useNoteTitles } from '../../hooks/use-note-titles';
 import { useBacklinks } from '../../hooks/use-backlinks';
@@ -84,7 +84,8 @@ const EDITOR_LABELS: MarkdownEditorLabels = {
   imageSize: messages.imageSize,
   wikilinkTitle,
   formatting: noteMessages.formatting,
-  callout: noteMessages.callout
+  callout: noteMessages.callout,
+  find: noteMessages.find
 };
 
 const IMAGE_VIEWER_LABELS: ImageViewerLabels = {
@@ -147,8 +148,18 @@ export interface NoteWorkspaceSlots {
   children?: ReactNode;
 }
 
+/** Imperative surface the app shell uses for app-wide shortcuts. */
+export interface NoteWorkspaceHandle {
+  /**
+   * Opens find in the note's editor. `false` when there is no editor to
+   * search (still loading, missing, or the body is hidden by a meeting tab).
+   */
+  openFind: () => boolean;
+}
+
 export interface NoteWorkspaceProps extends NoteWorkspaceSlots {
   noteId: string;
+  handleRef?: Ref<NoteWorkspaceHandle>;
   /** Kind of the note: a meeting shows the microphone as its page icon. */
   kind: NoteKind;
   mode: EditorMode;
@@ -191,6 +202,7 @@ function statusTone(status: SaveStatus): 'neutral' | 'busy' | 'error' {
 
 export function NoteWorkspace({
   noteId,
+  handleRef,
   kind,
   headerExtra,
   tabs,
@@ -305,6 +317,11 @@ export function NoteWorkspace({
     requestAnimationFrame(() => titleRef.current?.focus());
     // Runs once per fresh note, when it first becomes ready.
   }, [isReady, isFreshNote]);
+
+  useImperativeHandle(handleRef, () => ({
+    openFind: () =>
+      isReady && !isBodyHidden && (editorRef.current?.openFind() ?? false)
+  }));
 
   /** Inserts uploaded images at `selection` (the caret when the files arrived). */
   async function handleImageFiles(files: File[], selection: TextSelection) {

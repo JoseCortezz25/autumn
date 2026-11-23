@@ -8,7 +8,8 @@
  * `Mod-Shift-7` also works on a Spanish ISO layout (where Shift+7 types `/`)
  * and `Mod-Alt-1` works although Option+1 types `¡`/`|` on macOS. No binding
  * needs Option to produce its character. Cmd+E (raw/live), Cmd+S/\ (sidebar),
- * Cmd+N/F/G/D/P/, stay app-wide and are never bound here.
+ * Cmd+F (find in note), Cmd+Shift+F (search notes) and Cmd+N/G/D/P/, stay
+ * app-wide and are never bound here.
  */
 
 export const FORMATTING_SHORTCUT_IDS = {

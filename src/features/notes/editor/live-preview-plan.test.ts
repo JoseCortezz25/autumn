@@ -1047,3 +1047,49 @@ describe('planLivePreview: callouts', () => {
     ).toBe(true);
   });
 });
+
+describe('planLivePreview: reveal spans (active find match)', () => {
+  function planWithReveal(doc: string, reveal: SelectionSpan[]) {
+    const state = stateOf(doc);
+    return { state, items: planLivePreview(state, [], undefined, reveal) };
+  }
+
+  it('reveals hidden syntax on the line of the span while unfocused', () => {
+    const doc = 'See [docs](https://example.com/guide) now\n\n**bold** line';
+    const urlFrom = doc.indexOf('guide');
+    const { state, items } = planWithReveal(doc, [
+      { from: urlFrom, to: urlFrom + 5 }
+    ]);
+    // The link line shows its source; the other line stays rendered.
+    expect(hiddenText(state, items)).toEqual(['**', '**']);
+  });
+
+  it('shows the source of an image line the span falls on', () => {
+    const doc = `Intro\n![a cat](notacion-image://${IMAGE_ID})\nEnd`;
+    const altFrom = doc.indexOf('cat');
+    const { items } = planWithReveal(doc, [{ from: altFrom, to: altFrom + 3 }]);
+    expect(items.find(item => item.kind === 'image')).toMatchObject({
+      placement: IMAGE_PLACEMENTS.afterLine
+    });
+  });
+
+  it('shows a table as source while the span is in it, unlike a caret', () => {
+    const doc = 'Intro\n\n| A | B |\n| --- | --- |\n| found | 2 |\n\nEnd';
+    const cellFrom = doc.indexOf('found');
+    const span = { from: cellFrom, to: cellFrom + 5 };
+    const revealed = planWithReveal(doc, [span]).items;
+    expect(revealed.some(item => item.kind === 'table')).toBe(false);
+    expect(
+      revealed.filter(
+        item => item.kind === 'line' && item.className === 'cm-lp-table-source'
+      )
+    ).toHaveLength(3);
+    // The same range as a selection keeps the table rendered.
+    expect(plan(doc, [span]).items.some(item => item.kind === 'table')).toBe(
+      true
+    );
+    // A span elsewhere leaves the table alone.
+    const intro = planWithReveal(doc, [{ from: 0, to: 5 }]).items;
+    expect(intro.some(item => item.kind === 'table')).toBe(true);
+  });
+});

@@ -27,6 +27,7 @@ export const PALETTE_COMMAND_IDS = {
   newGroup: 'newGroup',
   toggleSidebar: 'toggleSidebar',
   toggleEditorMode: 'toggleEditorMode',
+  findInNote: 'findInNote',
   themeLight: 'themeLight',
   themeDark: 'themeDark',
   themeSystem: 'themeSystem',
@@ -162,6 +163,20 @@ export function buildPaletteCommands(
       ]
     : [];
 
+  // Find needs a visible editor: an open note, not covered by the graph.
+  const findCommand: PaletteCommand[] =
+    state.hasOpenNote && !state.isGraphOpen
+      ? [
+          {
+            id: PALETTE_COMMAND_IDS.findInNote,
+            label: labels.findInNote,
+            icon: 'search',
+            shortcut: shortcut(SHORTCUT_IDS.findInNote),
+            keywords: keywords.findInNote
+          }
+        ]
+      : [];
+
   const themeChoices = [
     {
       id: PALETTE_COMMAND_IDS.themeLight,
@@ -241,6 +256,7 @@ export function buildPaletteCommands(
       shortcut: shortcut(SHORTCUT_IDS.reloadNotes),
       keywords: keywords.reloadNotes
     },
+    ...findCommand,
     ...editorModeCommand,
     {
       id: PALETTE_COMMAND_IDS.toggleLeaves,

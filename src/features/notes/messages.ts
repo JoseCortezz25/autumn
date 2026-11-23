@@ -138,6 +138,16 @@ export const noteMessages = {
     /** Used when a database row's database name is not known. */
     databaseFallback: 'Database'
   },
+  /** Find in note (Cmd/Ctrl+F): the bar above the editor. */
+  find: {
+    label: 'Find in note',
+    placeholder: 'Find in note',
+    matchPosition: (current: number, total: number) => `${current} of ${total}`,
+    noResults: 'No results',
+    previous: 'Previous match',
+    next: 'Next match',
+    close: 'Close find'
+  },
   formatting: {
     toolbarLabel: 'Formatting',
     withShortcut: (label: string, shortcut: string) => `${label} (${shortcut})`,

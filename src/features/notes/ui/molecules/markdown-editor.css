@@ -1615,6 +1615,44 @@
   background: transparent;
 }
 
+/*
+ * Find in note: CodeMirror's top panel, sticky at the top of the workspace
+ * scroller while the text scrolls under it. The `FindBar` molecule fills it.
+ */
+/* Above the text (`.cm-scroller` stacks at 0), under tooltips and the drop overlay. */
+.markdown-editor .cm-editor .cm-panels {
+  z-index: 2;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: normal;
+}
+
+.markdown-editor .cm-editor .cm-panels-top {
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* A fixed height, known before React fills it, keeps the text in place. */
+.markdown-editor .cm-editor .cm-find-panel {
+  box-sizing: border-box;
+  height: 40px;
+  padding: 6px 0;
+}
+
+/* Every match is tinted; the active one is stronger and ringed. */
+.markdown-editor .cm-editor .cm-find-match {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 28%, transparent);
+}
+
+.markdown-editor .cm-editor .cm-find-match.cm-find-match-active {
+  background: color-mix(in srgb, var(--color-accent) 38%, transparent);
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .markdown-editor .cm-wikilink-chip,
   .markdown-editor .cm-mode-live .cm-lp-link,

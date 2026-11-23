@@ -33,6 +33,7 @@ export const sharedMessages = {
     actions: {
       newNote: 'New note (in the open note’s group)',
       toggleEditorMode: 'Switch raw / live editing',
+      findInNote: 'Find in note',
       focusSearch: 'Search notes',
       toggleSidebar: 'Show or hide the sidebar',
       toggleGraph: 'Graph view',

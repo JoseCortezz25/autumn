@@ -58,6 +58,7 @@ Atajos: `⌘` en macOS equivale a `Ctrl` en Windows/Linux, salvo donde dice `Ctr
 | RF-E13 | Imágenes: tamaño               | Clic en la imagen → presets 25/50/75/100 % u Original; arrastrar barras laterales o punto de esquina; doble clic = reset | Ancho entre 80 px y el ancho de la columna; se guarda como `![alt\|300](…)` (compatible Obsidian); un solo paso de deshacer. |
 | RF-E14 | Imágenes en listas             | Imagen dentro de un bullet                                                  | Se muestra con su proporción real (no aplastada).                                                                                                          |
 | RF-E15 | Enlaces externos               | Clic en un enlace (`⌘+clic` en modo edición)                                | Se abre en el navegador del sistema.                                                                                                                       |
+| RF-E16 | Buscar en la nota              | `⌘F` con una nota abierta (en split, la del panel enfocado), palette        | Barra sobre el editor: resalta todas las coincidencias (sin distinguir mayúsculas ni tildes: "nacio" encuentra "nació"), contador "3 of 12", Enter/⇧Enter siguiente/anterior (vuelve al inicio), Esc cierra y deja la coincidencia seleccionada. Raw y Live. |
 
 ## 4. Usuario — Referencias entre notas (wikilinks) y grafo
 
@@ -82,9 +83,9 @@ Atajos: `⌘` en macOS equivale a `Ctrl` en Windows/Linux, salvo donde dice `Ctr
 | RF-T07 | Split arrastrando          | Arrastrar una nota (panel o pestaña) sobre un lado de la nota abierta, o sobre un panel   | Crea el split con la nota en ese lado, o reemplaza la nota del panel. Si ya estaba en el otro panel, se intercambian.                                     |
 | RF-T08 | Restaurar sesión           | Reabrir la app                                                                             | Se restauran pestañas, pestaña activa, split y proporción. Notas que ya no existen se descartan.                                                          |
 | RF-T09 | Ir al Home                 | `⌘D`, botón Home de la barra de iconos, nombre "Notacion" del panel, palette              | Se muestra el Home; las pestañas quedan sin activa.                                                                                                        |
-| RF-T10 | Command palette            | `⌘P`                                                                                       | Buscador difuso (sin acentos) de notas recientes y comandos: Home, grafo, ajustes, nueva nota/en grupo/grupo, panel, modo editor, tema, exportar, recargar, split, hojas. Enter ejecuta, Esc cierra. |
+| RF-T10 | Command palette            | `⌘P`                                                                                       | Buscador difuso (sin acentos) de notas recientes y comandos: Home, grafo, ajustes, nueva nota/en grupo/grupo, panel, modo editor, buscar en la nota, tema, exportar, recargar, split, hojas. Enter ejecuta, Esc cierra. |
 | RF-T11 | Mostrar/ocultar panel      | `⌘S` (o `⌘\`), botón en la barra superior                                                  | Se oculta/muestra el panel de notas; la barra de iconos queda siempre visible. Sin parpadeo del contenido.                                                |
-| RF-T12 | Filtrar notas              | Lupa del panel, `⌘F`                                                                       | Aparece el filtro (busca en títulos y contenido). Esc con filtro vacío lo oculta; `×` limpia la búsqueda.                                                 |
+| RF-T12 | Filtrar notas              | Lupa del panel, `⇧⌘F` (o `⌘F` sin nota abierta)                                            | Aparece el filtro (busca en títulos y contenido). Esc con filtro vacío lo oculta; `×` limpia la búsqueda.                                                 |
 
 ## 6. Usuario — Apariencia y ambiente
 
@@ -180,3 +181,4 @@ Probado solo en el navegador de pruebas (WebKit con IPC simulado):
 - Arrastrar notas al split con el mouse real en macOS, Windows y Linux.
 - El select del MCP y el ancho mínimo de 620 px en Windows y Linux.
 - Entrega del evento de cambios externos dentro de la app nativa (si falla, `⌘R` lo cubre).
+- Buscar en la nota (`⌘F`): barra fija al hacer scroll, sin salto del texto al abrir/cerrar, coincidencias dentro de tablas, imágenes y enlaces en Live, y `⇧⌘F` para el filtro de notas.

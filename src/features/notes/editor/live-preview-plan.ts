@@ -31,7 +31,9 @@ import { UNDERLINE_NODES } from './underline-syntax';
  * the selection touches their lines; list bullets and task checkboxes only
  * while the selection touches the marker itself; wiki-links (`[[Title]]`)
  * while the selection touches the link itself. Nothing is revealed while the
- * editor is unfocused.
+ * editor is unfocused, except around the active find match, which reveals like
+ * a caret even while the find field has focus (and also shows a table it falls
+ * in as source).
  */
 
 export const LIVE_PREVIEW_CLASSES = {
@@ -321,17 +323,23 @@ function childrenOf(node: SyntaxNode, name: string): SyntaxNode[] {
 /**
  * Plans the live preview for `state`. `selection` lists the selection ranges
  * to reveal around (pass an empty list when the editor is not focused).
+ * `revealSpans` (the active find match) reveal exactly like the selection,
+ * focused or not, and also show a table they touch as source: they come from
+ * navigation, never from a click on the table, so swapping it out is safe.
  */
 export function planLivePreview(
   state: EditorState,
   selection: ReadonlyArray<SelectionSpan>,
-  resolveLink: LinkResolver = UNRESOLVED_LINKS
+  resolveLink: LinkResolver = UNRESOLVED_LINKS,
+  revealSpans: ReadonlyArray<SelectionSpan> = []
 ): LivePreviewItem[] {
   const items: LivePreviewItem[] = [];
   const doc = state.doc;
   const tree =
     ensureSyntaxTree(state, doc.length, PARSE_BUDGET_MS) ?? syntaxTree(state);
-  const lineSpans = selection.map(span => ({
+  const revealing =
+    revealSpans.length > 0 ? [...selection, ...revealSpans] : selection;
+  const lineSpans = revealing.map(span => ({
     from: doc.lineAt(span.from).from,
     to: doc.lineAt(span.to).to
   }));
@@ -724,7 +732,7 @@ export function planLivePreview(
           className: LIVE_PREVIEW_CLASSES.taskDone
         });
       }
-      if (rangesTouch(selection, node.from, marker.to)) {
+      if (rangesTouch(revealing, node.from, marker.to)) {
         items.push({
           kind: 'mark',
           from: node.from,
@@ -745,7 +753,7 @@ export function planLivePreview(
       });
       return;
     }
-    if (rangesTouch(selection, node.from, node.to)) {
+    if (rangesTouch(revealing, node.from, node.to)) {
       items.push({
         kind: 'mark',
         from: node.from,
@@ -834,14 +842,19 @@ export function planLivePreview(
     const from = doc.lineAt(node.from).from;
     const to = doc.lineAt(node.to).to;
     // Tables never reveal as source on selection: they stay editable in place.
-    // Only a table that cannot be parsed keeps its raw source.
+    // Only a table that cannot be parsed, or one holding a reveal span (the
+    // active find match), keeps its raw source.
     const headerNode = childrenOf(node, 'TableHeader')[0];
     const delimiter = headerNode
       ? doc.lineAt(headerNode.to).number + 1
       : doc.lineAt(node.from).number + 1;
     const delimiterText =
       delimiter <= doc.lines ? doc.line(delimiter).text : '';
-    if (!headerNode || !GFM_DELIMITER_ROW.test(delimiterText)) {
+    if (
+      !headerNode ||
+      !GFM_DELIMITER_ROW.test(delimiterText) ||
+      rangesTouch(revealSpans, from, to)
+    ) {
       addLineClasses(from, to, LIVE_PREVIEW_CLASSES.tableSource);
       return;
     }
@@ -1099,7 +1112,7 @@ export function planLivePreview(
     }
   });
   planTableOfContents(items, state, tree, isLineRevealed);
-  planWikilinks(items, doc.toString(), selection, resolveLink);
+  planWikilinks(items, doc.toString(), revealing, resolveLink);
   return items;
 }
 

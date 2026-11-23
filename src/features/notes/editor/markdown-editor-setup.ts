@@ -49,13 +49,19 @@ import {
   selectionToolbar
 } from './selection-toolbar-extension';
 import type { SelectionToolbarRuntime } from './selection-toolbar-extension';
+import { findInNote } from './find-in-note-extension';
+import type { FindInNoteRuntime } from './find-in-note-extension';
 
 /**
  * Callbacks and copy the React molecule keeps up to date. The editor reads
  * the latest values at call time, so it never needs to be re-created.
  */
 export interface MarkdownEditorBridge
-  extends LivePreviewRuntime, FormattingRuntime, SelectionToolbarRuntime {
+  extends
+    LivePreviewRuntime,
+    FormattingRuntime,
+    SelectionToolbarRuntime,
+    FindInNoteRuntime {
   onChange: (value: string) => void;
   onBlur: () => void;
   onImageFiles: (files: File[]) => void;
@@ -261,6 +267,8 @@ export function createMarkdownEditorSetup(
       maxRenderedOptions: 50
     }),
     selectionToolbar(bridge),
+    // Outside the mode compartment: find stays open across Raw/Live switches.
+    findInNote(bridge),
     modeCompartment.of(modeExtension(options.isLivePreview)),
     EditorView.updateListener.of(update => {
       if (!update.docChanged) {

@@ -118,11 +118,16 @@ describe('matchShortcut', () => {
     expect(matchShortcut(keyEvent('k', { metaKey: true }), MAC)).toBeNull();
   });
 
-  it('declares each key only once', () => {
-    const keys = APP_SHORTCUTS.flatMap(shortcut =>
-      shortcut.bindings.map(binding => binding.key)
+  it('declares each chord only once', () => {
+    const chords = APP_SHORTCUTS.flatMap(shortcut =>
+      shortcut.bindings.map(
+        binding =>
+          `${binding.modifier ?? SHORTCUT_MODIFIERS.primary}-${
+            binding.shift ? 'shift-' : ''
+          }${binding.key}`
+      )
     );
-    expect(new Set(keys).size).toBe(keys.length);
+    expect(new Set(chords).size).toBe(chords.length);
   });
 });
 
@@ -176,7 +181,9 @@ describe('shortcut labels', () => {
     const appChords = APP_SHORTCUTS.flatMap(shortcut =>
       shortcut.bindings.map(
         binding =>
-          `${binding.modifier === SHORTCUT_MODIFIERS.control ? 'ctrl' : 'mod'}-${binding.key}`
+          `${binding.modifier === SHORTCUT_MODIFIERS.control ? 'ctrl' : 'mod'}-${
+            binding.shift ? 'shift-' : ''
+          }${binding.key}`
       )
     );
     for (const shortcut of FORMATTING_SHORTCUTS) {
@@ -282,5 +289,71 @@ describe('falling leaves (physical Control on every OS)', () => {
         app.entries.find(entry => entry.id === SHORTCUT_IDS.toggleLeaves)?.keys
       ).toEqual(['Ctrl+L']);
     }
+  });
+});
+
+describe('find in note and notes search', () => {
+  it('finds in the note with Cmd/Ctrl+F', () => {
+    expect(matchShortcut(keyEvent('f', { metaKey: true }), MAC)).toBe(
+      SHORTCUT_IDS.findInNote
+    );
+    expect(matchShortcut(keyEvent('f', { ctrlKey: true }), OTHER)).toBe(
+      SHORTCUT_IDS.findInNote
+    );
+    // Ctrl+F on macOS is a different chord (move forward in text fields).
+    expect(matchShortcut(keyEvent('f', { ctrlKey: true }), MAC)).toBeNull();
+    expect(
+      matchShortcut(keyEvent('f', { metaKey: true, altKey: true }), MAC)
+    ).toBeNull();
+  });
+
+  it('searches every note with Cmd/Ctrl+Shift+F', () => {
+    // With Shift held, `KeyboardEvent.key` is the upper-case letter.
+    expect(
+      matchShortcut(keyEvent('F', { metaKey: true, shiftKey: true }), MAC)
+    ).toBe(SHORTCUT_IDS.focusSearch);
+    expect(
+      matchShortcut(keyEvent('F', { ctrlKey: true, shiftKey: true }), OTHER)
+    ).toBe(SHORTCUT_IDS.focusSearch);
+    expect(
+      matchShortcut(
+        keyEvent('F', { metaKey: true, shiftKey: true, altKey: true }),
+        MAC
+      )
+    ).toBeNull();
+  });
+
+  it('shows both chords in labels, key caps, aria and the help list', () => {
+    expect(shortcutLabel(SHORTCUT_IDS.findInNote, MAC)).toBe('⌘F');
+    expect(shortcutLabel(SHORTCUT_IDS.findInNote, OTHER)).toBe('Ctrl+F');
+    expect(shortcutLabel(SHORTCUT_IDS.focusSearch, MAC)).toBe('⇧⌘F');
+    expect(shortcutLabel(SHORTCUT_IDS.focusSearch, OTHER)).toBe('Ctrl+Shift+F');
+    expect(shortcutKeyCaps(SHORTCUT_IDS.focusSearch, MAC)).toEqual([
+      '⇧',
+      '⌘',
+      'F'
+    ]);
+    expect(shortcutKeyCaps(SHORTCUT_IDS.focusSearch, OTHER)).toEqual([
+      'Ctrl',
+      'Shift',
+      'F'
+    ]);
+    expect(ariaKeyShortcuts(SHORTCUT_IDS.findInNote, MAC)).toBe('Meta+F');
+    expect(ariaKeyShortcuts(SHORTCUT_IDS.focusSearch, MAC)).toBe(
+      'Meta+Shift+F'
+    );
+    expect(ariaKeyShortcuts(SHORTCUT_IDS.focusSearch, OTHER)).toBe(
+      'Control+Shift+F'
+    );
+    const [app] = describeShortcuts(MAC);
+    const keysOf = (id: string) =>
+      app.entries.find(entry => entry.id === id)?.keys;
+    expect(keysOf(SHORTCUT_IDS.findInNote)).toEqual(['⌘F']);
+    expect(keysOf(SHORTCUT_IDS.focusSearch)).toEqual(['⇧⌘F']);
+    const [otherApp] = describeShortcuts(OTHER);
+    expect(
+      otherApp.entries.find(entry => entry.id === SHORTCUT_IDS.focusSearch)
+        ?.keys
+    ).toEqual(['Ctrl+Shift+F']);
   });
 });

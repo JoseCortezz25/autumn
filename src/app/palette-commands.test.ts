@@ -82,6 +82,38 @@ describe('buildPaletteCommands', () => {
     );
   });
 
+  it('offers Find in note with Cmd/Ctrl+F only while a note is shown', () => {
+    const withNote = buildPaletteCommands({
+      ...base,
+      isHome: false,
+      hasOpenNote: true
+    });
+    expect(
+      withNote.actions.find(
+        command => command.id === PALETTE_COMMAND_IDS.findInNote
+      )
+    ).toMatchObject({ label: 'Find in note', icon: 'search', shortcut: '⌘F' });
+    expect(
+      buildPaletteCommands({
+        ...base,
+        isMac: false,
+        hasOpenNote: true
+      }).actions.find(command => command.id === PALETTE_COMMAND_IDS.findInNote)
+        ?.shortcut
+    ).toBe('Ctrl+F');
+    expect(idsOf(buildPaletteCommands(base).actions)).not.toContain(
+      PALETTE_COMMAND_IDS.findInNote
+    );
+    const overGraph = buildPaletteCommands({
+      ...base,
+      hasOpenNote: true,
+      isGraphOpen: true
+    });
+    expect(idsOf(overGraph.actions)).not.toContain(
+      PALETTE_COMMAND_IDS.findInNote
+    );
+  });
+
   it('gives Cmd+N to "New note in <group>" when the open note has a group', () => {
     const { actions } = buildPaletteCommands({
       ...base,
