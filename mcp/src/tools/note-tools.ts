@@ -11,7 +11,9 @@ import {
   listNotes,
   moveNoteToGroup,
   moveNoteToParent,
+  pinNote,
   searchNotes,
+  unpinNote,
   updateNote
 } from '../features/notes/note-service';
 import {
@@ -44,6 +46,9 @@ const LINK_NOTE =
   'A link to a title that does not exist yet is allowed and resolves once that note is created. ' +
   'Use list_notes or search_notes to find exact titles.';
 
+const PIN_NOTE =
+  '`pinnedAt` is when the note was pinned to the top of the app sidebar (null when not pinned).';
+
 const noteIdField = z
   .string()
   .describe(
@@ -61,7 +66,8 @@ export function noteToDto(note: Note): Record<string, unknown> {
     updatedAt: note.updatedAt,
     parentId: note.parentId,
     databaseId: note.databaseId,
-    properties: note.properties
+    properties: note.properties,
+    pinnedAt: note.pinnedAt
   };
 }
 
@@ -75,7 +81,8 @@ function noteToSummaryDto(note: Note | NoteSummary): Record<string, unknown> {
     createdAt: note.createdAt,
     updatedAt: note.updatedAt,
     parentId: note.parentId,
-    databaseId: note.databaseId
+    databaseId: note.databaseId,
+    pinnedAt: note.pinnedAt
   };
 }
 
@@ -85,9 +92,12 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
     name: 'list_notes',
     title: 'List notes',
     description:
-      'List note summaries (id, title, groupId, version, createdAt, updatedAt), newest updated first. ' +
+      'List note summaries (id, title, groupId, version, createdAt, updatedAt, parentId, databaseId, ' +
+      'pinnedAt), newest updated first. ' +
       'Content is NOT included; call get_note for that. Optionally filter by `groupId` or set ' +
       '`ungrouped: true` for notes without a group (not both). ' +
+      PIN_NOTE +
+      ' ' +
       TIMESTAMP_NOTE,
     inputSchema: {
       groupId: z
@@ -114,6 +124,8 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
     description:
       'Read one note with its full Markdown content and its current `version`. ' +
       'Pass that `version` as `expectedVersion` to update_note. ' +
+      PIN_NOTE +
+      ' ' +
       IMAGE_REFERENCE_NOTE +
       ' ' +
       TIMESTAMP_NOTE,
@@ -132,7 +144,8 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       `literal match: % and _ are not wildcards). At most ${MAX_SEARCH_QUERY_CHARS} characters; ` +
       `returns up to ${MAX_SEARCH_RESULTS} summaries, newest updated first, each with a short ` +
       '`snippet` around the first content match (`null` when only the title matched). ' +
-      'An empty query lists every note. Call get_note for full content.',
+      'An empty query lists every note. Call get_note for full content. ' +
+      PIN_NOTE,
     inputSchema: {
       query: z.string().describe('Text to look for in titles and content.')
     },
@@ -286,6 +299,35 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       note: noteToSummaryDto(
         moveNoteToParent(repository, id, expectedVersion, parentId)
       )
+    })
+  }),
+
+  defineTool({
+    name: 'pin_note',
+    title: 'Pin note',
+    description:
+      'Pin a note to the top of the app sidebar (its Pinned section, oldest pin first). Pinning an ' +
+      'already pinned note changes nothing and keeps its original `pinnedAt`. It is metadata only: ' +
+      'the note `version` and `updatedAt` do not change, so it never conflicts with edits. Returns ' +
+      'the note summary with `pinnedAt`.',
+    inputSchema: { id: noteIdField },
+    annotations: IDEMPOTENT_WRITE,
+    run: (repository: NoteRepository, { id }) => ({
+      note: noteToSummaryDto(pinNote(repository, id))
+    })
+  }),
+
+  defineTool({
+    name: 'unpin_note',
+    title: 'Unpin note',
+    description:
+      'Remove a note from the Pinned section of the app sidebar (`pinnedAt` becomes null). ' +
+      'Unpinning a note that is not pinned changes nothing. Metadata only: the note `version` and ' +
+      '`updatedAt` do not change. Returns the note summary.',
+    inputSchema: { id: noteIdField },
+    annotations: IDEMPOTENT_WRITE,
+    run: (repository: NoteRepository, { id }) => ({
+      note: noteToSummaryDto(unpinNote(repository, id))
     })
   }),
 

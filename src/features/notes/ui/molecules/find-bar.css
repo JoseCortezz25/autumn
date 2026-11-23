@@ -1,0 +1,29 @@
+.find-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.find-bar__icon {
+  flex: none;
+  margin-right: 2px;
+  color: var(--color-text-subtle);
+}
+
+.find-bar .find-bar__field {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+}
+
+.find-bar__count {
+  flex: none;
+  min-width: 5.5em;
+  padding: 0 4px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}

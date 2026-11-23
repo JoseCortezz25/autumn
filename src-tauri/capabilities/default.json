@@ -20,6 +20,8 @@
     "allow-move-note-to-group",
     "allow-move-note-to-parent",
     "allow-reorder-note",
+    "allow-pin-note",
+    "allow-unpin-note",
     "allow-list-note-titles",
     "allow-resolve-note-link",
     "allow-get-backlinks",

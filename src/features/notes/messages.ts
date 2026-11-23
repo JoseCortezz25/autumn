@@ -22,6 +22,14 @@ export const noteMessages = {
     newGroup: 'New group',
     ungrouped: 'Ungrouped',
     searchResults: 'Results',
+    /** Section of the pinned notes (top of the panel, above Recent). */
+    pinned: 'Pinned',
+    togglePinned: 'Toggle pinned notes',
+    pinNote: 'Pin note',
+    unpinNote: 'Unpin note',
+    /** Section of the notes recently opened or modified (top of the panel). */
+    recent: 'Recent',
+    toggleRecent: 'Toggle recent notes',
     noResults: 'No notes match your search.',
     emptyGroup: 'No notes',
     noteActions: (title: string) => `Actions for ${title}`,
@@ -59,8 +67,9 @@ export const noteMessages = {
     modeLabel: 'Editing mode',
     modeRaw: (modifier: string) => `Raw Markdown (${modifier}E)`,
     modeLive: (modifier: string) => `Live preview (${modifier}E)`,
-    exportNote: 'Export as Markdown',
-    exportNotePdf: 'Export as PDF',
+    exportMenu: 'Export note',
+    exportMarkdown: 'Markdown (.md)',
+    exportPdf: 'PDF (.pdf)',
     editorLabel: 'Note content (Markdown)',
     editorPlaceholder: 'Start writing in Markdown…',
     titleFirstHint:
@@ -136,6 +145,16 @@ export const noteMessages = {
     ellipsisLabel: 'Hidden parent pages',
     /** Used when a database row's database name is not known. */
     databaseFallback: 'Database'
+  },
+  /** Find in note (Cmd/Ctrl+F): the bar above the editor. */
+  find: {
+    label: 'Find in note',
+    placeholder: 'Find in note',
+    matchPosition: (current: number, total: number) => `${current} of ${total}`,
+    noResults: 'No results',
+    previous: 'Previous match',
+    next: 'Next match',
+    close: 'Close find'
   },
   formatting: {
     toolbarLabel: 'Formatting',

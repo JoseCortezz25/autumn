@@ -20,6 +20,7 @@ import {
 export const SHORTCUT_IDS = {
   newNote: 'newNote',
   toggleEditorMode: 'toggleEditorMode',
+  findInNote: 'findInNote',
   focusSearch: 'focusSearch',
   toggleSidebar: 'toggleSidebar',
   toggleGraph: 'toggleGraph',
@@ -60,6 +61,8 @@ export interface ShortcutBinding {
   allowsAlt?: boolean;
   /** Defaults to `primary`. */
   modifier?: ShortcutModifier;
+  /** The chord also holds Shift (`⇧⌘F`); without it, Shift must be up. */
+  shift?: boolean;
 }
 
 export interface ShortcutDefinition {
@@ -98,8 +101,16 @@ export const APP_SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
     bindings: [{ key: 'e', displayKey: 'E', ariaKey: 'E' }]
   },
   {
-    id: SHORTCUT_IDS.focusSearch,
+    id: SHORTCUT_IDS.findInNote,
+    // Find in the open note (the focused pane's editor in split view). With
+    // no note open the app shell falls back to the notes search.
     bindings: [{ key: 'f', displayKey: 'F', ariaKey: 'F' }]
+  },
+  {
+    id: SHORTCUT_IDS.focusSearch,
+    // Searching every note is the wider scope, so it adds Shift (as "find in
+    // files" does in code editors).
+    bindings: [{ key: 'f', displayKey: 'F', ariaKey: 'F', shift: true }]
   },
   {
     id: SHORTCUT_IDS.toggleSidebar,
@@ -117,9 +128,9 @@ export const APP_SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
   },
   {
     id: SHORTCUT_IDS.goHome,
-    // Cmd+H hides the app on macOS and Cmd+Shift+H is the editor highlight
-    // (app chords never take Shift), so Home uses D ("dashboard"): no
-    // editor, CodeMirror or default Tauri menu binding uses Cmd/Ctrl+D.
+    // Cmd+H hides the app on macOS and Cmd+Shift+H is the editor highlight,
+    // so Home uses D ("dashboard"): no editor, CodeMirror or default Tauri
+    // menu binding uses Cmd/Ctrl+D.
     bindings: [{ key: 'd', displayKey: 'D', ariaKey: 'D' }]
   },
   {
@@ -187,14 +198,31 @@ export function modifierLabel(isMac: boolean): string {
   return isMac ? '⌘' : 'Ctrl+';
 }
 
-/** The binding's modifier as shown to people (`⌘`, `Ctrl+`). */
+/** Whether the binding shows macOS symbols (`⇧⌘`) rather than `Ctrl+Shift+`. */
+function usesCommandSymbol(binding: ShortcutBinding, isMac: boolean): boolean {
+  return isMac && binding.modifier !== SHORTCUT_MODIFIERS.control;
+}
+
+/** The binding's modifiers as key caps (`['⇧', '⌘']`, `['Ctrl', 'Shift']`). */
+function modifierCaps(binding: ShortcutBinding, isMac: boolean): string[] {
+  const isCommand = usesCommandSymbol(binding, isMac);
+  const modifier = isCommand ? '⌘' : 'Ctrl';
+  if (!binding.shift) {
+    return [modifier];
+  }
+  // macOS lists modifiers ⌃⌥⇧⌘; elsewhere Ctrl comes first.
+  return isCommand ? ['⇧', modifier] : [modifier, 'Shift'];
+}
+
+/** The binding's modifiers as shown to people (`⌘`, `⇧⌘`, `Ctrl+Shift+`). */
 function bindingModifierLabel(
   binding: ShortcutBinding,
   isMac: boolean
 ): string {
-  return binding.modifier === SHORTCUT_MODIFIERS.control
-    ? 'Ctrl+'
-    : modifierLabel(isMac);
+  const caps = modifierCaps(binding, isMac);
+  return usesCommandSymbol(binding, isMac)
+    ? caps.join('')
+    : `${caps.join('+')}+`;
 }
 
 /** Whether the binding's modifier is Control on this platform. */
@@ -211,7 +239,11 @@ function matchesBinding(
   const hasModifier = isControl ? event.ctrlKey : event.metaKey;
   // A held foreign modifier means a different chord (e.g. Ctrl+Cmd+…).
   const hasForeignModifier = isControl ? event.metaKey : event.ctrlKey;
-  if (!hasModifier || hasForeignModifier || event.shiftKey) {
+  if (
+    !hasModifier ||
+    hasForeignModifier ||
+    event.shiftKey !== Boolean(binding.shift)
+  ) {
     return false;
   }
   if (event.altKey && !binding.allowsAlt) {
@@ -253,12 +285,7 @@ export function formatBinding(
 /** Primary binding as separate key caps (`['⌘', 'N']`, `['Ctrl', 'N']`). */
 export function shortcutKeyCaps(id: ShortcutId, isMac: boolean): string[] {
   const [primary] = definitionOf(id).bindings;
-  return primary
-    ? [
-        bindingModifierLabel(primary, isMac).replace(/\+$/, ''),
-        primary.displayKey
-      ]
-    : [];
+  return primary ? [...modifierCaps(primary, isMac), primary.displayKey] : [];
 }
 
 /** Primary binding, formatted for tooltips (`⌘B`, `Ctrl+B`). */
@@ -267,12 +294,14 @@ export function shortcutLabel(id: ShortcutId, isMac: boolean): string {
   return primary ? formatBinding(primary, isMac) : '';
 }
 
-/** Every binding as an `aria-keyshortcuts` value (`Meta+B Meta+Backslash`). */
+/** Every binding as an `aria-keyshortcuts` value (`Meta+B Meta+Shift+F`). */
 export function ariaKeyShortcuts(id: ShortcutId, isMac: boolean): string {
   return definitionOf(id)
     .bindings.map(
       binding =>
-        `${usesControl(binding, isMac) ? 'Control' : 'Meta'}+${binding.ariaKey}`
+        `${usesControl(binding, isMac) ? 'Control' : 'Meta'}+${
+          binding.shift ? 'Shift+' : ''
+        }${binding.ariaKey}`
     )
     .join(' ');
 }

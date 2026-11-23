@@ -40,6 +40,18 @@ pub struct DeleteNoteRequest {
     pub note_id: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PinNoteRequest {
+    pub note_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UnpinNoteRequest {
+    pub note_id: String,
+}
+
 /// Side of the anchor note the moved note lands on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -98,6 +110,8 @@ pub struct NoteDto {
     pub database_id: Option<String>,
     /// Additive: row values keyed by column id (always a JSON object).
     pub properties: Map<String, Value>,
+    /// Additive: when the note was pinned (Unix ms), `null` when not pinned.
+    pub pinned_at: Option<i64>,
 }
 
 impl From<Note> for NoteDto {
@@ -120,6 +134,7 @@ impl From<Note> for NoteDto {
                 .as_ref()
                 .map(|id| DatabaseId::as_str(id).to_owned()),
             properties: note.properties,
+            pinned_at: note.pinned_at,
         }
     }
 }
@@ -139,6 +154,8 @@ pub struct NoteSummaryDto {
     pub database_id: Option<String>,
     /// Additive: manual order among the top-level notes of its group.
     pub position: i64,
+    /// Additive: when the note was pinned (Unix ms), `null` when not pinned.
+    pub pinned_at: Option<i64>,
 }
 
 impl From<NoteSummary> for NoteSummaryDto {
@@ -157,6 +174,7 @@ impl From<NoteSummary> for NoteSummaryDto {
             parent_id: note.parent_id.as_ref().map(|id| id.as_str().to_owned()),
             database_id: note.database_id.as_ref().map(|id| id.as_str().to_owned()),
             position: note.position,
+            pinned_at: note.pinned_at,
         }
     }
 }
@@ -343,6 +361,7 @@ mod tests {
             parent_id: None,
             database_id: None,
             properties: Map::new(),
+            pinned_at: None,
         });
         let value = serde_json::to_value(&dto).expect("serialize");
         assert_eq!(value["groupId"], serde_json::Value::Null);
@@ -352,6 +371,76 @@ mod tests {
         assert_eq!(value["version"], 4);
         assert_eq!(value["createdAt"], 10);
         assert_eq!(value["updatedAt"], 20);
+        assert_eq!(value["pinnedAt"], serde_json::Value::Null);
+        assert!(value.get("pinned_at").is_none());
+    }
+
+    #[test]
+    fn pinned_note_dtos_carry_pinned_at_in_camel_case() {
+        let id = NoteId::generate();
+        let note = serde_json::to_value(NoteDto::from(Note {
+            id: id.clone(),
+            title: "T".into(),
+            kind: NoteKind::Page,
+            content: String::new(),
+            group_id: None,
+            version: 1,
+            created_at: 10,
+            updated_at: 20,
+            parent_id: None,
+            database_id: None,
+            properties: Map::new(),
+            pinned_at: Some(30),
+        }))
+        .expect("serialize");
+        assert_eq!(note["pinnedAt"], 30);
+
+        let summary = serde_json::to_value(NoteSummaryDto::from(NoteSummary {
+            id: id.clone(),
+            title: "T".into(),
+            kind: NoteKind::Meeting,
+            group_id: None,
+            version: 2,
+            created_at: 10,
+            updated_at: 20,
+            parent_id: None,
+            database_id: None,
+            position: -1,
+            pinned_at: Some(40),
+        }))
+        .expect("serialize");
+        assert_eq!(
+            summary,
+            json!({
+                "id": id.as_str(),
+                "title": "T",
+                "kind": "meeting",
+                "groupId": null,
+                "version": 2,
+                "createdAt": 10,
+                "updatedAt": 20,
+                "parentId": null,
+                "databaseId": null,
+                "position": -1,
+                "pinnedAt": 40
+            })
+        );
+    }
+
+    #[test]
+    fn pin_requests_parse_camel_case_and_reject_unknown_fields() {
+        let pin: PinNoteRequest =
+            serde_json::from_value(json!({ "noteId": "a" })).expect("parse pin");
+        assert_eq!(pin.note_id, "a");
+        let unpin: UnpinNoteRequest =
+            serde_json::from_value(json!({ "noteId": "b" })).expect("parse unpin");
+        assert_eq!(unpin.note_id, "b");
+        assert!(serde_json::from_value::<PinNoteRequest>(json!({ "note_id": "a" })).is_err());
+        assert!(
+            serde_json::from_value::<UnpinNoteRequest>(json!({ "noteId": "a", "pinnedAt": 1 }))
+                .is_err()
+        );
+        assert!(serde_json::from_value::<PinNoteRequest>(json!({})).is_err());
     }
 
     #[test]

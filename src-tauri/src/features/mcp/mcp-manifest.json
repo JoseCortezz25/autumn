@@ -6,7 +6,7 @@
     {
       "name": "list_notes",
       "title": "List notes",
-      "description": "List note summaries (id, title, groupId, version, createdAt, updatedAt), newest updated first. Content is NOT included; call get_note for that. Optionally filter by `groupId` or set `ungrouped: true` for notes without a group (not both). Timestamps are Unix epoch milliseconds.",
+      "description": "List note summaries (id, title, groupId, version, createdAt, updatedAt, parentId, databaseId, pinnedAt), newest updated first. Content is NOT included; call get_note for that. Optionally filter by `groupId` or set `ungrouped: true` for notes without a group (not both). `pinnedAt` is when the note was pinned to the top of the app sidebar (null when not pinned). Timestamps are Unix epoch milliseconds.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -28,7 +28,7 @@
     {
       "name": "get_note",
       "title": "Get note",
-      "description": "Read one note with its full Markdown content and its current `version`. Pass that `version` as `expectedVersion` to update_note. Note content is Markdown. Images stored in the app appear as `![alt](notacion-image://<image-id>)`; keep those references intact when rewriting content. Images cannot be uploaded through this server, and remote image URLs are not displayed by the app. Timestamps are Unix epoch milliseconds.",
+      "description": "Read one note with its full Markdown content and its current `version`. Pass that `version` as `expectedVersion` to update_note. `pinnedAt` is when the note was pinned to the top of the app sidebar (null when not pinned). Note content is Markdown. Images stored in the app appear as `![alt](notacion-image://<image-id>)`; keep those references intact when rewriting content. Images cannot be uploaded through this server, and remote image URLs are not displayed by the app. Timestamps are Unix epoch milliseconds.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -44,7 +44,7 @@
     {
       "name": "search_notes",
       "title": "Search notes",
-      "description": "Find notes whose title or content contains `query` (case-insensitive for ASCII letters, literal match: % and _ are not wildcards). At most 200 characters; returns up to 500 summaries, newest updated first, each with a short `snippet` around the first content match (`null` when only the title matched). An empty query lists every note. Call get_note for full content.",
+      "description": "Find notes whose title or content contains `query` (case-insensitive for ASCII letters, literal match: % and _ are not wildcards). At most 200 characters; returns up to 500 summaries, newest updated first, each with a short `snippet` around the first content match (`null` when only the title matched). An empty query lists every note. Call get_note for full content. `pinnedAt` is when the note was pinned to the top of the app sidebar (null when not pinned).",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -194,6 +194,38 @@
           "type": "string | null",
           "required": true,
           "description": "New parent note id, or null to make the note top-level."
+        }
+      ]
+    },
+    {
+      "name": "pin_note",
+      "title": "Pin note",
+      "description": "Pin a note to the top of the app sidebar (its Pinned section, oldest pin first). Pinning an already pinned note changes nothing and keeps its original `pinnedAt`. It is metadata only: the note `version` and `updatedAt` do not change, so it never conflicts with edits. Returns the note summary with `pinnedAt`.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Note id (UUID) as returned by list_notes, search_notes, or create_note."
+        }
+      ]
+    },
+    {
+      "name": "unpin_note",
+      "title": "Unpin note",
+      "description": "Remove a note from the Pinned section of the app sidebar (`pinnedAt` becomes null). Unpinning a note that is not pinned changes nothing. Metadata only: the note `version` and `updatedAt` do not change. Returns the note summary.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Note id (UUID) as returned by list_notes, search_notes, or create_note."
         }
       ]
     },

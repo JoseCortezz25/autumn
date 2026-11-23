@@ -40,6 +40,8 @@ export interface Note {
   databaseId: DatabaseId | null;
   /** Row values keyed by column id; keys of missing columns are kept. */
   properties: Record<string, unknown>;
+  /** When the note was pinned (Unix ms); `null` when it is not pinned. */
+  pinnedAt: number | null;
 }
 
 export interface NoteSummary {
@@ -51,6 +53,8 @@ export interface NoteSummary {
   updatedAt: number;
   parentId: NoteId | null;
   databaseId: DatabaseId | null;
+  /** When the note was pinned (Unix ms); `null` when it is not pinned. */
+  pinnedAt: number | null;
 }
 
 /** A note that links to another note (contract §9.5). */

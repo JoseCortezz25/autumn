@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import type { DragEvent, KeyboardEvent, ReactNode, Ref } from 'react';
 import { useNoteDocument } from '../../hooks/use-note-document';
 import { useNoteTitles } from '../../hooks/use-note-titles';
 import { useBacklinks } from '../../hooks/use-backlinks';
@@ -37,6 +37,7 @@ import type {
 } from '../molecules/markdown-editor';
 import { SegmentedControl } from '@/shared/ui/molecules/segmented-control';
 import type { SegmentedOption } from '@/shared/ui/molecules/segmented-control';
+import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import {
@@ -83,7 +84,8 @@ const EDITOR_LABELS: MarkdownEditorLabels = {
   imageSize: messages.imageSize,
   wikilinkTitle,
   formatting: noteMessages.formatting,
-  callout: noteMessages.callout
+  callout: noteMessages.callout,
+  find: noteMessages.find
 };
 
 const IMAGE_VIEWER_LABELS: ImageViewerLabels = {
@@ -146,8 +148,18 @@ export interface NoteWorkspaceSlots {
   children?: ReactNode;
 }
 
+/** Imperative surface the app shell uses for app-wide shortcuts. */
+export interface NoteWorkspaceHandle {
+  /**
+   * Opens find in the note's editor. `false` when there is no editor to
+   * search (still loading, missing, or the body is hidden by a meeting tab).
+   */
+  openFind: () => boolean;
+}
+
 export interface NoteWorkspaceProps extends NoteWorkspaceSlots {
   noteId: string;
+  handleRef?: Ref<NoteWorkspaceHandle>;
   /** Kind of the note: a meeting shows the microphone as its page icon. */
   kind: NoteKind;
   mode: EditorMode;
@@ -190,6 +202,7 @@ function statusTone(status: SaveStatus): 'neutral' | 'busy' | 'error' {
 
 export function NoteWorkspace({
   noteId,
+  handleRef,
   kind,
   headerExtra,
   tabs,
@@ -304,6 +317,11 @@ export function NoteWorkspace({
     requestAnimationFrame(() => titleRef.current?.focus());
     // Runs once per fresh note, when it first becomes ready.
   }, [isReady, isFreshNote]);
+
+  useImperativeHandle(handleRef, () => ({
+    openFind: () =>
+      isReady && !isBodyHidden && (editorRef.current?.openFind() ?? false)
+  }));
 
   /** Inserts uploaded images at `selection` (the caret when the files arrived). */
   async function handleImageFiles(files: File[], selection: TextSelection) {
@@ -455,23 +473,32 @@ export function NoteWorkspace({
             onOpenLocalGraph();
           }}
         />
-        <IconButton
-          icon="download"
-          label={messages.exportNote}
-          disabled={isExporting}
-          onClick={() => {
-            noteDocument.flush();
-            onExport();
-          }}
-        />
-        <IconButton
-          icon="fileDownload"
-          label={messages.exportNotePdf}
-          disabled={isExporting}
-          onClick={() => {
-            noteDocument.flush();
-            onExportPdf();
-          }}
+        <MenuPopover
+          triggerIcon="download"
+          triggerSize="md"
+          triggerLabel={messages.exportMenu}
+          entries={[
+            {
+              kind: 'item',
+              id: 'export-markdown',
+              label: messages.exportMarkdown,
+              isDisabled: isExporting,
+              onSelect: () => {
+                noteDocument.flush();
+                onExport();
+              }
+            },
+            {
+              kind: 'item',
+              id: 'export-pdf',
+              label: messages.exportPdf,
+              isDisabled: isExporting,
+              onSelect: () => {
+                noteDocument.flush();
+                onExportPdf();
+              }
+            }
+          ]}
         />
         {isModeToggleHidden ? null : (
           <SegmentedControl

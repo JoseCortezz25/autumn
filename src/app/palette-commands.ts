@@ -27,11 +27,14 @@ export const PALETTE_COMMAND_IDS = {
   newGroup: 'newGroup',
   toggleSidebar: 'toggleSidebar',
   toggleEditorMode: 'toggleEditorMode',
+  findInNote: 'findInNote',
   themeLight: 'themeLight',
   themeDark: 'themeDark',
   themeSystem: 'themeSystem',
   exportNote: 'exportNote',
   exportNotePdf: 'exportNotePdf',
+  pinNote: 'pinNote',
+  unpinNote: 'unpinNote',
   reloadNotes: 'reloadNotes',
   toggleSplit: 'toggleSplit',
   toggleLeaves: 'toggleLeaves'
@@ -64,6 +67,8 @@ export interface PaletteCommandState {
   isGraphOpen: boolean;
   isSidebarCollapsed: boolean;
   hasOpenNote: boolean;
+  /** The open (focused) note is pinned: the palette offers to unpin it. */
+  isOpenNotePinned: boolean;
   /** A note is open and the editing-mode setting allows Raw/Live. */
   canToggleEditorMode: boolean;
   editorMode: EditorMode;
@@ -162,6 +167,20 @@ export function buildPaletteCommands(
       ]
     : [];
 
+  // Find needs a visible editor: an open note, not covered by the graph.
+  const findCommand: PaletteCommand[] =
+    state.hasOpenNote && !state.isGraphOpen
+      ? [
+          {
+            id: PALETTE_COMMAND_IDS.findInNote,
+            label: labels.findInNote,
+            icon: 'search',
+            shortcut: shortcut(SHORTCUT_IDS.findInNote),
+            keywords: keywords.findInNote
+          }
+        ]
+      : [];
+
   const themeChoices = [
     {
       id: PALETTE_COMMAND_IDS.themeLight,
@@ -217,6 +236,25 @@ export function buildPaletteCommands(
       ]
     : [];
 
+  // Pin or unpin the focused note, whichever applies.
+  const pinCommand: PaletteCommand[] = state.hasOpenNote
+    ? [
+        state.isOpenNotePinned
+          ? {
+              id: PALETTE_COMMAND_IDS.unpinNote,
+              label: labels.unpinNote,
+              icon: 'pin',
+              keywords: keywords.pinNote
+            }
+          : {
+              id: PALETTE_COMMAND_IDS.pinNote,
+              label: labels.pinNote,
+              icon: 'pin',
+              keywords: keywords.pinNote
+            }
+      ]
+    : [];
+
   const actions: PaletteCommand[] = [
     ...newNoteCommands,
     ...newMeetingCommand,
@@ -241,6 +279,7 @@ export function buildPaletteCommands(
       shortcut: shortcut(SHORTCUT_IDS.reloadNotes),
       keywords: keywords.reloadNotes
     },
+    ...findCommand,
     ...editorModeCommand,
     {
       id: PALETTE_COMMAND_IDS.toggleLeaves,
@@ -250,6 +289,7 @@ export function buildPaletteCommands(
       keywords: keywords.leaves
     },
     ...themeCommands,
+    ...pinCommand,
     ...exportCommand
   ];
 

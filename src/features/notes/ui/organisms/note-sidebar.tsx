@@ -22,6 +22,13 @@ import {
   placementFromPointer
 } from '../../model/note-order';
 import type { NoteReorder } from '../../model/note-order';
+import { selectRecentNotes } from '../../model/recent-notes';
+import type { NoteOpenTimes } from '../../model/recent-notes';
+import { selectPinnedNotes } from '../../model/pinned-notes';
+import type { HintedNote } from '../../model/note-location-hint';
+import { SIDEBAR_SECTION_STORAGE_KEYS } from '../../model/sidebar-section-collapse';
+import { useSectionCollapse } from '../../hooks/use-section-collapse';
+import type { SectionCollapse } from '../../hooks/use-section-collapse';
 import { noteMessages } from '../../messages';
 import { NoteListItem } from '../molecules/note-list-item';
 import { NOTE_KINDS } from '../../api/note.contracts';
@@ -49,15 +56,17 @@ export interface NoteSidebarProps {
   isSearching: boolean;
   status: NoteListStatus;
   selectedNoteId: string | null;
+  /** When each note was last opened here: ranks the Recent section. */
+  noteOpenTimes: NoteOpenTimes;
   searchInputRef?: RefObject<HTMLInputElement | null>;
   /**
-   * The filter input is revealed (⌘F). It also stays visible while a query is
+   * The filter input is revealed (⇧⌘F). It also stays visible while a query is
    * set; Escape on an empty query or leaving it empty hides it again.
    */
   isSearchOpen: boolean;
   /** Tooltip of the header magnifier that reveals/hides the filter. */
   searchToggleLabel: string;
-  /** `aria-keyshortcuts` of the magnifier (Cmd/Ctrl+F). */
+  /** `aria-keyshortcuts` of the magnifier (Cmd/Ctrl+Shift+F). */
   searchKeyShortcuts: string;
   /** Tooltip of the app name button (it goes Home). */
   homeLabel: string;
@@ -93,6 +102,9 @@ export interface NoteSidebarProps {
   onRenameGroup: (groupId: string) => void;
   onDeleteGroup: (groupId: string) => void;
   onDeleteNote: (noteId: string) => void;
+  /** Pins the note to the Pinned section (stored with the note). */
+  onPinNote: (noteId: string) => void;
+  onUnpinNote: (noteId: string) => void;
   onMoveNote: (noteId: string, groupId: string | null) => void;
   /**
    * Places a top-level note before/after another top-level note (dropped on
@@ -137,6 +149,7 @@ export function NoteSidebar({
   isSearching,
   status,
   selectedNoteId,
+  noteOpenTimes,
   searchInputRef,
   isSearchOpen,
   searchToggleLabel,
@@ -163,6 +176,8 @@ export function NoteSidebar({
   onRenameGroup,
   onDeleteGroup,
   onDeleteNote,
+  onPinNote,
+  onUnpinNote,
   onMoveNote,
   onReorderNote,
   onMoveNoteToTopLevel,
@@ -181,6 +196,8 @@ export function NoteSidebar({
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
   /** Row a dragged note would be placed next to (manual order). */
   const [rowDrop, setRowDrop] = useState<NoteReorder | null>(null);
+  const pinnedSection = useSectionCollapse(SIDEBAR_SECTION_STORAGE_KEYS.pinned);
+  const recentSection = useSectionCollapse(SIDEBAR_SECTION_STORAGE_KEYS.recent);
   const contentRef = useRef<HTMLDivElement>(null);
   const revealedNoteIdRef = useRef<string | null>(null);
   /** Where focus was before the filter took it (restored when it hides). */
@@ -254,8 +271,11 @@ export function NoteSidebar({
       );
     }
     const frame = requestAnimationFrame(() => {
+      // Its row in the tree, not a copy in Pinned or Recent.
       contentRef.current
-        ?.querySelector(`[data-note-id="${CSS.escape(revealNoteId)}"]`)
+        ?.querySelector(
+          `.sidebar__section:not(.sidebar__section--shortcuts) [data-note-id="${CSS.escape(revealNoteId)}"]`
+        )
         ?.scrollIntoView({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
@@ -319,6 +339,46 @@ export function NoteSidebar({
     note: NoteSummaryDto,
     siblingIds?: ReadonlyArray<string>
   ): MenuEntry[] {
+    const pinEntry: MenuEntry =
+      note.pinnedAt === null
+        ? {
+            kind: 'item',
+            id: 'pin',
+            label: messages.pinNote,
+            onSelect: () => onPinNote(note.id)
+          }
+        : {
+            kind: 'item',
+            id: 'unpin',
+            label: messages.unpinNote,
+            onSelect: () => onUnpinNote(note.id)
+          };
+    const fileEntries: MenuEntry[] = [
+      {
+        kind: 'item',
+        id: 'export',
+        label: messages.exportNote,
+        onSelect: () => onExportNote(note.id)
+      },
+      {
+        kind: 'item',
+        id: 'export-pdf',
+        label: messages.exportNotePdf,
+        onSelect: () => onExportNotePdf(note.id)
+      },
+      {
+        kind: 'item',
+        id: 'delete',
+        label: messages.deleteNote,
+        isDanger: true,
+        onSelect: () => onDeleteNote(note.id)
+      }
+    ];
+    // A database row (listed only when pinned) moves with its database, not
+    // through the tree's group and parent actions.
+    if (note.databaseId !== null) {
+      return [pinEntry, { kind: 'separator', id: 'separator' }, ...fileEntries];
+    }
     const currentGroupId = note.groupId ?? null;
     const orderEntries: MenuEntry[] = siblingIds
       ? (['up', 'down'] as const).map<MenuEntry>(direction => {
@@ -369,6 +429,7 @@ export function NoteSidebar({
         isDisabled: currentGroupId === null,
         onSelect: () => onMoveNote(note.id, null)
       },
+      pinEntry,
       {
         kind: 'item',
         id: 'add-subpage',
@@ -377,25 +438,7 @@ export function NoteSidebar({
       },
       ...topLevelEntries,
       { kind: 'separator', id: 'separator' },
-      {
-        kind: 'item',
-        id: 'export',
-        label: messages.exportNote,
-        onSelect: () => onExportNote(note.id)
-      },
-      {
-        kind: 'item',
-        id: 'export-pdf',
-        label: messages.exportNotePdf,
-        onSelect: () => onExportNotePdf(note.id)
-      },
-      {
-        kind: 'item',
-        id: 'delete',
-        label: messages.deleteNote,
-        isDanger: true,
-        onSelect: () => onDeleteNote(note.id)
-      }
+      ...fileEntries
     ];
   }
 
@@ -500,11 +543,16 @@ export function NoteSidebar({
     };
   }
 
+  /**
+   * `shortcut`: a row of the Pinned or Recent section (flat, with the hint of
+   * where the note lives; the Pinned section needs no pin mark).
+   */
   function renderNoteItem(
     note: NoteSummaryDto,
     depth: number,
     childToggle?: NoteListItemChildToggle,
-    siblingIds?: ReadonlyArray<string>
+    siblingIds?: ReadonlyArray<string>,
+    shortcut?: { hint: string; isPinMarkHidden: boolean }
   ) {
     return (
       <NoteListItem
@@ -521,8 +569,56 @@ export function NoteSidebar({
         depth={depth}
         childToggle={childToggle}
         icon={note.kind === NOTE_KINDS.meeting ? 'mic' : undefined}
+        hint={shortcut?.hint}
+        isPinned={note.pinnedAt !== null && shortcut?.isPinMarkHidden !== true}
         dropTarget={siblingIds ? rowDropTarget(note, siblingIds) : undefined}
       />
+    );
+  }
+
+  /**
+   * Pinned or Recent, above the groups: flat rows (sub-notes included) that
+   * open exactly like the tree's, each with a hint of where the note lives.
+   * Hidden when empty.
+   */
+  function renderShortcutSection(
+    section: {
+      kind: 'pinned' | 'recent';
+      title: string;
+      toggleLabel: string;
+      collapse: SectionCollapse;
+    },
+    entries: ReadonlyArray<HintedNote>
+  ) {
+    if (entries.length === 0) {
+      return null;
+    }
+    const { isCollapsed } = section.collapse;
+    return (
+      <section
+        className={`sidebar__section sidebar__section--shortcuts sidebar__section--${section.kind}`}
+        aria-label={section.title}
+      >
+        <SectionHeader
+          title={section.title}
+          countLabel={messages.noteCount(entries.length)}
+          isCollapsed={isCollapsed}
+          toggleLabel={section.toggleLabel}
+          onToggle={section.collapse.toggle}
+        />
+        {isCollapsed ? null : (
+          <ul className="sidebar__list">
+            {entries.map(({ note, hint }) => (
+              <li key={note.id}>
+                {renderNoteItem(note, 0, undefined, undefined, {
+                  hint,
+                  isPinMarkHidden: section.kind === 'pinned'
+                })}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     );
   }
 
@@ -674,7 +770,31 @@ export function NoteSidebar({
         <p className="sidebar__message">{messages.noResults}</p>
       );
     }
-    return buildNoteSections(topLevelNotes, orderedGroups).map(renderSection);
+    // Like the groups, Pinned and Recent are hidden while filtering (the
+    // results replace them all).
+    return (
+      <>
+        {renderShortcutSection(
+          {
+            kind: 'pinned',
+            title: messages.pinned,
+            toggleLabel: messages.togglePinned,
+            collapse: pinnedSection
+          },
+          selectPinnedNotes(notes, groups)
+        )}
+        {renderShortcutSection(
+          {
+            kind: 'recent',
+            title: messages.recent,
+            toggleLabel: messages.toggleRecent,
+            collapse: recentSection
+          },
+          selectRecentNotes(notes, noteOpenTimes, groups)
+        )}
+        {buildNoteSections(topLevelNotes, orderedGroups).map(renderSection)}
+      </>
+    );
   }
 
   return (

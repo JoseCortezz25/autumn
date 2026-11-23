@@ -156,7 +156,7 @@ pub fn create_database_row(
         now: now_millis(),
     };
     match repository.create_row(row)? {
-        CreateRowOutcome::Created(note) => Ok(note),
+        CreateRowOutcome::Created(note) => Ok(*note),
         CreateRowOutcome::DatabaseNotFound => Err(database_not_found()),
     }
 }
@@ -200,7 +200,7 @@ pub fn update_row_properties(
         properties,
         now_millis(),
     )? {
-        RowWriteOutcome::Updated(note) => Ok(note),
+        RowWriteOutcome::Updated(note) => Ok(*note),
         RowWriteOutcome::NotFound => Err(note_not_found()),
         RowWriteOutcome::VersionMismatch => Err(version_conflict()),
     }
@@ -216,7 +216,7 @@ pub fn move_row_to_database(
     let target = DatabaseId::parse(target_database_id)?;
     validate_expected_version(expected_version)?;
     match repository.move_row(&id, expected_version, &target, now_millis())? {
-        MoveRowOutcome::Moved(note) => Ok(note),
+        MoveRowOutcome::Moved(note) => Ok(*note),
         MoveRowOutcome::NotFound => Err(note_not_found()),
         MoveRowOutcome::VersionMismatch => Err(version_conflict()),
         MoveRowOutcome::DatabaseNotFound => Err(database_not_found()),
@@ -234,7 +234,7 @@ pub fn unlink_row(
     let id = NoteId::parse(note_id)?;
     validate_expected_version(expected_version)?;
     match repository.unlink_row(&id, expected_version, now_millis())? {
-        UnlinkRowOutcome::Unlinked(note) => Ok(note),
+        UnlinkRowOutcome::Unlinked(note) => Ok(*note),
         UnlinkRowOutcome::NotFound => Err(note_not_found()),
         UnlinkRowOutcome::VersionMismatch => Err(version_conflict()),
         UnlinkRowOutcome::NotARow => Err(not_a_row()),

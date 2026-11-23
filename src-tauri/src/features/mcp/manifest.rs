@@ -94,6 +94,8 @@ mod tests {
             "update_note",
             "delete_note",
             "delete_group",
+            "pin_note",
+            "unpin_note",
         ] {
             assert!(names.contains(&expected), "missing {expected}");
         }

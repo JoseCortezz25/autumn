@@ -60,6 +60,10 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("v011_meeting_kind.sql"),
         after_sql: None,
     },
+    Migration {
+        sql: include_str!("v012_note_pins.sql"),
+        after_sql: None,
+    },
 ];
 
 /// Schema version this build expects. The MCP process must refuse to run on mismatch.
@@ -208,10 +212,16 @@ mod tests {
     fn fresh_database_has_the_databases_schema() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(SCHEMA_VERSION, 11);
-        assert_eq!(current_version(&conn).expect("version"), 11);
+        assert_eq!(SCHEMA_VERSION, 12);
+        assert_eq!(current_version(&conn).expect("version"), 12);
         let columns = notes_columns(&conn);
-        for expected in ["parent_id", "database_id", "properties", "position"] {
+        for expected in [
+            "parent_id",
+            "database_id",
+            "properties",
+            "position",
+            "pinned_at",
+        ] {
             assert!(
                 columns.iter().any(|column| column == expected),
                 "{expected}"
@@ -494,7 +504,7 @@ mod tests {
         .expect("meeting");
 
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(current_version(&conn).expect("version"), 11);
+        assert_eq!(current_version(&conn).expect("version"), SCHEMA_VERSION);
 
         let (kind, system_file, system_muted, version): (String, Option<String>, i64, i64) = conn
             .query_row(
@@ -519,6 +529,38 @@ mod tests {
                 [meeting_id],
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn v11_notes_start_unpinned_and_keep_their_version_and_timestamps() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 11);
+        let note_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES (?1, 'Old', 'old', 'body', 7, 10, 20)",
+            [note_id],
+        )
+        .expect("v11 note");
+
+        apply_migrations(&mut conn).expect("migrate");
+        assert_eq!(current_version(&conn).expect("version"), 12);
+
+        let (pinned_at, version, updated_at): (Option<i64>, i64, i64) = conn
+            .query_row(
+                "SELECT pinned_at, version, updated_at FROM notes WHERE id = ?1",
+                [note_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("note");
+        assert_eq!((pinned_at, version, updated_at), (None, 7, 20));
+        conn.execute("UPDATE notes SET pinned_at = 30 WHERE id = ?1", [note_id])
+            .expect("a pin time is accepted");
+        assert!(
+            conn.execute("UPDATE notes SET pinned_at = -1 WHERE id = ?1", [note_id],)
+                .is_err()
         );
     }
 

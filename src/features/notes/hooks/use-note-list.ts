@@ -5,8 +5,10 @@ import {
   listNotes,
   moveNoteToGroup,
   moveNoteToParent,
+  pinNote,
   reorderNote,
-  searchNotes
+  searchNotes,
+  unpinNote
 } from '../api/note-client';
 import type {
   CreateNoteRequest,
@@ -22,6 +24,12 @@ export interface NoteList {
   query: string;
   status: NoteListStatus;
   isSearching: boolean;
+  /**
+   * `notes` holds every note (the last load had no filter), so an id missing
+   * from it was deleted. `isSearching` flips as soon as the query changes,
+   * before the matching load lands, so it cannot tell this on its own.
+   */
+  isFullList: boolean;
   refresh: () => Promise<void>;
   setQuery: (query: string) => void;
   create: (request: CreateNoteRequest) => Promise<NoteDto>;
@@ -35,6 +43,9 @@ export interface NoteList {
     anchorNoteId: string,
     placement: NotePlacement
   ) => Promise<void>;
+  /** Pins a note to the sidebar (metadata: no version or `updatedAt` change). */
+  pin: (noteId: string) => Promise<void>;
+  unpin: (noteId: string) => Promise<void>;
 }
 
 /** Note summaries for the sidebar (all notes, or search results). */
@@ -42,6 +53,8 @@ export function useNoteList(): NoteList {
   const [notes, setNotes] = useState<NoteSummaryDto[]>([]);
   const [query, setQueryState] = useState('');
   const [status, setStatus] = useState<NoteListStatus>('loading');
+  /** Query of the load that produced `notes`. */
+  const [listedQuery, setListedQuery] = useState('');
   const queryRef = useRef('');
   const requestTokenRef = useRef(0);
 
@@ -54,6 +67,7 @@ export function useNoteList(): NoteList {
           : await listNotes();
       if (token === requestTokenRef.current) {
         setNotes(result);
+        setListedQuery(nextQuery);
         setStatus('ready');
       }
     } catch {
@@ -113,17 +127,30 @@ export function useNoteList(): NoteList {
     await refresh();
   }
 
+  async function pin(noteId: string): Promise<void> {
+    await pinNote(noteId);
+    await refresh();
+  }
+
+  async function unpin(noteId: string): Promise<void> {
+    await unpinNote(noteId);
+    await refresh();
+  }
+
   return {
     notes,
     query,
     status,
     isSearching: query.trim().length > 0,
+    isFullList: status === 'ready' && listedQuery.trim().length === 0,
     refresh,
     setQuery,
     create,
     remove,
     moveToGroup,
     moveToTopLevel,
-    reorder
+    reorder,
+    pin,
+    unpin
   };
 }

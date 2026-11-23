@@ -5,8 +5,9 @@ use super::domain::NoteSummary;
 use super::dto::{
     BacklinkDto, CreateNoteRequest, DeleteNoteRequest, GetBacklinksRequest, GetNoteRequest,
     GetNoteStatsRequest, MoveNoteToGroupRequest, MoveNoteToParentRequest, NoteDto, NoteGraphDto,
-    NotePlacementDto, NoteStatsDto, NoteSummaryDto, NoteTitleDto, ReorderNoteRequest,
-    ResolveNoteLinkRequest, ResolveNoteLinkResponse, SearchNotesRequest, UpdateNoteRequest,
+    NotePlacementDto, NoteStatsDto, NoteSummaryDto, NoteTitleDto, PinNoteRequest,
+    ReorderNoteRequest, ResolveNoteLinkRequest, ResolveNoteLinkResponse, SearchNotesRequest,
+    UnpinNoteRequest, UpdateNoteRequest,
 };
 use super::service::{self, CreateNoteInput, UpdateNoteInput};
 use crate::app_state::AppState;
@@ -144,6 +145,28 @@ pub async fn move_note_to_parent(
         .map(NoteDto::from)
     })
     .await
+}
+
+/// Pins a note to the sidebar. Metadata only: `version` and `updated_at`
+/// stay, so an open editor never gets a `conflict` from it. The UI re-reads
+/// the list afterwards, as for every command it sends.
+#[tauri::command]
+pub async fn pin_note(
+    state: State<'_, AppState>,
+    request: PinNoteRequest,
+) -> Result<NoteDto, AppErrorDto> {
+    let repository = state.note_repository();
+    run_blocking(move || service::pin_note(&repository, &request.note_id).map(NoteDto::from)).await
+}
+
+#[tauri::command]
+pub async fn unpin_note(
+    state: State<'_, AppState>,
+    request: UnpinNoteRequest,
+) -> Result<NoteDto, AppErrorDto> {
+    let repository = state.note_repository();
+    run_blocking(move || service::unpin_note(&repository, &request.note_id).map(NoteDto::from))
+        .await
 }
 
 #[tauri::command]

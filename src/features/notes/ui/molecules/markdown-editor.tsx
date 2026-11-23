@@ -46,7 +46,18 @@ import type { FormatState } from '../../editor/formatting-transforms';
 import type { SlashCommandId } from '../../editor/slash-commands';
 import type { ImageSizeChoice } from '../../editor/image-size';
 import { setToolbarFocus } from '../../editor/selection-toolbar-extension';
+import {
+  closeFindPanel,
+  goToMatch,
+  openFindPanel,
+  updateFindQuery
+} from '../../editor/find-in-note-extension';
+import type { FindSummary } from '../../editor/find-in-note-extension';
+import { FIND_DIRECTIONS } from '../../editor/find-navigation';
+import type { FindDirection } from '../../editor/find-navigation';
 import { SelectionToolbar } from './selection-toolbar';
+import { FindBar } from './find-bar';
+import type { FindBarLabels } from './find-bar';
 import type {
   SelectionToolbarButton,
   SelectionToolbarMenu
@@ -64,6 +75,11 @@ export interface MarkdownEditorHandle {
   getSelection: () => TextSelection;
   /** Replaces the document with `nextValue` as a user edit, caret at `cursor`. */
   applyEdit: (nextValue: string, cursor: number) => void;
+  /**
+   * Opens find in this note and focuses its field (refocuses and selects the
+   * field when it is already open). `false` when the editor is not mounted.
+   */
+  openFind: () => boolean;
 }
 
 /** Toolbar actions; each also has a formatting shortcut of the same id. */
@@ -104,6 +120,7 @@ export interface MarkdownEditorLabels {
   callout: CalloutHeaderLabels & { placeholder: string };
   wikilinkTitle: (target: string, resolution: LinkResolution) => string;
   formatting: MarkdownEditorFormattingLabels;
+  find: FindBarLabels;
 }
 
 interface ToolbarButtonSpec {
@@ -219,6 +236,11 @@ interface ToolbarState {
   formats: FormatState;
 }
 
+interface FindPanelState {
+  host: HTMLElement;
+  summary: FindSummary;
+}
+
 export interface MarkdownEditorProps {
   value: string;
   /** `true` renders Markdown inline while typing; `false` edits raw source. */
@@ -280,6 +302,10 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   const bridgeRef = useRef<MarkdownEditorBridge | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [toolbar, setToolbar] = useState<ToolbarState | null>(null);
+  const [findPanel, setFindPanel] = useState<FindPanelState | null>(null);
+  const findInputRef = useRef<HTMLInputElement>(null);
+  /** Find was opened before its field rendered: focus it once it mounts. */
+  const isFindFocusPendingRef = useRef(false);
 
   useEffect(() => {
     propsRef.current = props;
@@ -389,6 +415,14 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
           // A replaced toolbar may report its removal after the new one mounted.
           return current?.host === host ? null : current;
         });
+      },
+      onFindPanelChange: ({ host, summary }) => {
+        setFindPanel(current => {
+          if (summary) {
+            return { host, summary };
+          }
+          return current?.host === host ? null : current;
+        });
       }
     };
   }
@@ -458,6 +492,16 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     }
   }, [linkIndex]);
 
+  // The find field mounts a render after the panel opens; focus it then.
+  useEffect(() => {
+    const input = findInputRef.current;
+    if (isFindFocusPendingRef.current && input) {
+      isFindFocusPendingRef.current = false;
+      input.focus();
+      input.select();
+    }
+  });
+
   useImperativeHandle(handleRef, () => ({
     focus: () => viewRef.current?.focus(),
     getSelection: () => {
@@ -478,8 +522,45 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         userEvent: 'input'
       });
       view.focus();
+    },
+    openFind: () => {
+      const view = viewRef.current;
+      if (!view || !openFindPanel(view)) {
+        return false;
+      }
+      const input = findInputRef.current;
+      if (input) {
+        input.focus();
+        input.select();
+      } else {
+        isFindFocusPendingRef.current = true;
+      }
+      return true;
     }
   }));
+
+  function handleFindQueryChange(query: string) {
+    const view = viewRef.current;
+    if (view) {
+      updateFindQuery(view, query);
+    }
+  }
+
+  function handleFindStep(direction: FindDirection) {
+    const view = viewRef.current;
+    if (view) {
+      goToMatch(view, direction);
+    }
+  }
+
+  /** Escape or close: the editor gets focus back with the active match selected. */
+  function handleFindClose() {
+    const view = viewRef.current;
+    if (view) {
+      closeFindPanel(view);
+      view.focus();
+    }
+  }
 
   function handleToolbarAction(id: string) {
     const view = viewRef.current;
@@ -570,6 +651,22 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
               }
             />,
             toolbar.host
+          )
+        : null}
+      {findPanel
+        ? createPortal(
+            <FindBar
+              query={findPanel.summary.query}
+              matchCount={findPanel.summary.matchCount}
+              activeIndex={findPanel.summary.activeIndex}
+              labels={props.labels.find}
+              inputRef={findInputRef}
+              onQueryChange={handleFindQueryChange}
+              onNext={() => handleFindStep(FIND_DIRECTIONS.next)}
+              onPrevious={() => handleFindStep(FIND_DIRECTIONS.previous)}
+              onClose={handleFindClose}
+            />,
+            findPanel.host
           )
         : null}
     </>

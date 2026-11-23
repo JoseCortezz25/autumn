@@ -7,12 +7,16 @@ import {
   useNotesChanged
 } from '@/features/notes/hooks/use-notes-changed';
 import { useWikilinkNavigation } from '@/features/notes/hooks/use-wikilink-navigation';
+import { useNoteOpenTimes } from '@/features/notes/hooks/use-note-open-times';
 import { GraphViewLoader } from '@/features/graph/ui/organisms/graph-view-loader';
 import { GRAPH_SCOPES } from '@/features/graph/model/graph-scope';
 import type { GraphScope } from '@/features/graph/model/graph-scope';
 import { NoteSidebar } from '@/features/notes/ui/organisms/note-sidebar';
 import { NoteWorkspace } from '@/features/notes/ui/organisms/note-workspace';
-import type { NoteWorkspaceSlots } from '@/features/notes/ui/organisms/note-workspace';
+import type {
+  NoteWorkspaceHandle,
+  NoteWorkspaceSlots
+} from '@/features/notes/ui/organisms/note-workspace';
 import type { NoteKind } from '@/features/notes/api/note.contracts';
 import { buildNoteBreadcrumb } from '@/features/notes/model/note-breadcrumb';
 import { useWorkspaceDatabases } from '@/features/databases';
@@ -163,7 +167,7 @@ export function AppShell({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sidebar = useSidebarCollapse();
   const panelId = useId();
-  /** The sidebar filter input is revealed (⌘F). */
+  /** The sidebar filter input is revealed (⇧⌘F, or ⌘F with no note open). */
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   usePreventFileNavigation();
   useFlushPendingEdits();
@@ -178,6 +182,8 @@ export function AppShell({
   const tabsId = useId();
   /** Note of the focused tab or pane: the sidebar highlights it, commands act on it. */
   const selectedNoteId = activeNoteId(layout);
+  /** Mounted note pages by note id (one pane per visible note): Cmd/Ctrl+F. */
+  const workspaceHandlesRef = useRef(new Map<string, NoteWorkspaceHandle>());
 
   const { databases } = useWorkspaceDatabases(selectedNoteId);
   const databaseNames = useMemo(
@@ -186,6 +192,12 @@ export function AppShell({
   );
   /** Notes on screen, left to right (empty: Home). */
   const panes = visiblePanes(layout);
+  /** Last opened times for the sidebar's Recent section, from what is on screen. */
+  const noteOpenTimes = useNoteOpenTimes({
+    notes: noteList.notes,
+    isFullList: noteList.isFullList,
+    visibleNoteIds: panes.map(pane => pane.noteId)
+  });
   const isSplitShown = isSplitVisible(layout);
   const isSplitPossible = canSplit(layout);
   const [createdNoteId, setCreatedNoteId] = useState<string | null>(null);
@@ -594,6 +606,23 @@ export function AppShell({
     }
   }
 
+  /**
+   * Pins or unpins a note (stored with the note; its version and update time
+   * stay). The list refresh shows it; while searching, the palette's catalog
+   * is refreshed too, since it decides between Pin and Unpin.
+   */
+  async function handleSetNotePinned(noteId: string, isPinned: boolean) {
+    try {
+      await (isPinned ? noteList.pin(noteId) : noteList.unpin(noteId));
+      if (noteList.isSearching) {
+        void noteCatalog.reload();
+      }
+    } catch (error: unknown) {
+      setErrorMessage(userFacingError(error));
+      refreshAll();
+    }
+  }
+
   async function handleMoveNoteToTopLevel(
     noteId: string,
     expectedVersion: number
@@ -675,17 +704,35 @@ export function AppShell({
     void noteList.refresh();
   }
 
+  function focusNotesSearch() {
+    sidebar.setCollapsed(false);
+    setIsSearchOpen(true);
+    requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    });
+  }
+
+  /**
+   * Find in the focused pane's note (its editor). Without an editor to search
+   * (Home, the graph over the panes, a note still loading or showing a
+   * meeting tab) it falls back to the notes search.
+   */
+  function openFindInNote() {
+    const workspace =
+      selectedNoteId !== null && !isGraphOpen
+        ? workspaceHandlesRef.current.get(selectedNoteId)
+        : undefined;
+    if (!workspace?.openFind()) {
+      focusNotesSearch();
+    }
+  }
+
   useAppShortcuts({
     [SHORTCUT_IDS.newNote]: handleNewNote,
     [SHORTCUT_IDS.toggleEditorMode]: toggleSelectedEditorMode,
-    [SHORTCUT_IDS.focusSearch]: () => {
-      sidebar.setCollapsed(false);
-      setIsSearchOpen(true);
-      requestAnimationFrame(() => {
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
-      });
-    },
+    [SHORTCUT_IDS.findInNote]: openFindInNote,
+    [SHORTCUT_IDS.focusSearch]: focusNotesSearch,
     [SHORTCUT_IDS.toggleSidebar]: sidebar.toggle,
     [SHORTCUT_IDS.openSettings]: () => setIsSettingsOpen(true),
     [SHORTCUT_IDS.toggleGraph]: () => toggleGraph(),
@@ -743,6 +790,10 @@ export function AppShell({
       case PALETTE_COMMAND_IDS.toggleEditorMode:
         toggleSelectedEditorMode();
         break;
+      case PALETTE_COMMAND_IDS.findInNote:
+        // After the palette dialog closed and handed focus back.
+        requestAnimationFrame(openFindInNote);
+        break;
       case PALETTE_COMMAND_IDS.themeLight:
       case PALETTE_COMMAND_IDS.themeDark:
       case PALETTE_COMMAND_IDS.themeSystem:
@@ -751,6 +802,15 @@ export function AppShell({
       case PALETTE_COMMAND_IDS.exportNote:
         if (selectedNoteId) {
           notesExport.exportNote(selectedNoteId);
+        }
+        break;
+      case PALETTE_COMMAND_IDS.pinNote:
+      case PALETTE_COMMAND_IDS.unpinNote:
+        if (selectedNoteId) {
+          void handleSetNotePinned(
+            selectedNoteId,
+            commandId === PALETTE_COMMAND_IDS.pinNote
+          );
         }
         break;
       case PALETTE_COMMAND_IDS.exportNotePdf:
@@ -783,6 +843,10 @@ export function AppShell({
       isGraphOpen,
       isSidebarCollapsed: sidebar.isCollapsed,
       hasOpenNote: selectedNoteId !== null,
+      isOpenNotePinned:
+        ((noteList.isSearching ? noteCatalog.notes : noteList.notes).find(
+          note => note.id === selectedNoteId
+        )?.pinnedAt ?? null) !== null,
       canToggleEditorMode: selectedNoteId !== null && !isLiveOnly,
       editorMode: selectedMode,
       themeMode: theme.mode,
@@ -942,6 +1006,18 @@ export function AppShell({
       <NoteWorkspace
         key={noteId}
         noteId={noteId}
+        handleRef={handle => {
+          const handles = workspaceHandlesRef.current;
+          if (!handle) {
+            return undefined;
+          }
+          handles.set(noteId, handle);
+          return () => {
+            if (handles.get(noteId) === handle) {
+              handles.delete(noteId);
+            }
+          };
+        }}
         kind={kind}
         {...slots}
         breadcrumb={buildNoteBreadcrumb(
@@ -1147,6 +1223,7 @@ export function AppShell({
           isSearching={noteList.isSearching}
           status={noteList.status}
           selectedNoteId={selectedNoteId}
+          noteOpenTimes={noteOpenTimes}
           searchInputRef={searchInputRef}
           isSearchOpen={isSearchOpen}
           searchToggleLabel={noteMessages.sidebar.toggleSearch(
@@ -1187,6 +1264,8 @@ export function AppShell({
           }}
           onDeleteGroup={setGroupIdPendingDelete}
           onDeleteNote={setNoteIdPendingDelete}
+          onPinNote={noteId => void handleSetNotePinned(noteId, true)}
+          onUnpinNote={noteId => void handleSetNotePinned(noteId, false)}
           onExportNote={notesExport.exportNote}
           onExportNotePdf={notesExport.exportNotePdf}
           onExportGroup={notesExport.exportGroup}

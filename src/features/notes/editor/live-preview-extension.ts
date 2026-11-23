@@ -1,5 +1,5 @@
 import { syntaxTree } from '@codemirror/language';
-import { StateEffect, StateField } from '@codemirror/state';
+import { Facet, StateEffect, StateField } from '@codemirror/state';
 import type { EditorState, Extension, Range } from '@codemirror/state';
 import { Decoration, EditorView } from '@codemirror/view';
 import type { DecorationSet } from '@codemirror/view';
@@ -11,7 +11,8 @@ import {
 import type {
   ImagePlacement,
   ImageRowPlacement,
-  LivePreviewItem
+  LivePreviewItem,
+  SelectionSpan
 } from './live-preview-plan';
 import {
   BulletWidget,
@@ -53,6 +54,34 @@ const focusField = StateField.define<boolean>({
 export function isEditorFocused(state: EditorState): boolean {
   return state.field(focusField, false) ?? false;
 }
+
+function sameSpans(
+  a: ReadonlyArray<SelectionSpan>,
+  b: ReadonlyArray<SelectionSpan>
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (span, index) => span.from === b[index].from && span.to === b[index].to
+    )
+  );
+}
+
+/**
+ * Ranges other extensions ask the live preview to show as source, focused or
+ * not (find-in-note provides its active match, so it is never hidden while the
+ * find field has focus). Unlike the selection, they also open a table as
+ * source. Equal inputs keep the same value, so a rebuild happens only when the
+ * ranges actually change.
+ */
+export const livePreviewReveal = Facet.define<
+  ReadonlyArray<SelectionSpan>,
+  ReadonlyArray<SelectionSpan>
+>({
+  combine: values => (values.length === 1 ? values[0] : values.flat()),
+  compareInput: sameSpans,
+  compare: sameSpans
+});
 
 /** Lives outside the mode compartment so focus survives mode switches. */
 export const focusTracking: Extension = [
@@ -206,9 +235,12 @@ function buildDecorations(
       }))
     : [];
   const linkIndex = state.field(linkIndexField, false);
-  const ranges = planLivePreview(state, selection, linkIndex?.resolve).map(
-    item => toDecoration(item, runtime)
-  );
+  const ranges = planLivePreview(
+    state,
+    selection,
+    linkIndex?.resolve,
+    state.facet(livePreviewReveal)
+  ).map(item => toDecoration(item, runtime));
   return Decoration.set(ranges, true);
 }
 
@@ -226,11 +258,15 @@ export function livePreview(runtime: LivePreviewRuntime): Extension {
       );
       const hasTreeChange =
         syntaxTree(transaction.state) !== syntaxTree(transaction.startState);
+      const hasRevealChange =
+        transaction.state.facet(livePreviewReveal) !==
+        transaction.startState.facet(livePreviewReveal);
       if (
         transaction.docChanged ||
         transaction.selection ||
         hasFocusChange ||
-        hasTreeChange
+        hasTreeChange ||
+        hasRevealChange
       ) {
         return buildDecorations(transaction.state, runtime);
       }

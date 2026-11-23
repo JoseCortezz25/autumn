@@ -26,6 +26,8 @@ export type MenuEntry =
 export interface MenuPopoverProps {
   triggerLabel: string;
   triggerIcon?: IconName;
+  /** Size of the icon trigger; `md` matches toolbar icon buttons. */
+  triggerSize?: 'sm' | 'md';
   entries: ReadonlyArray<MenuEntry>;
   /** Extra class for the trigger (e.g. reveal-on-hover styling by the parent). */
   triggerClassName?: string;
@@ -57,6 +59,7 @@ const VIEWPORT_GUTTER = 8;
 export function MenuPopover({
   triggerLabel,
   triggerIcon = 'more',
+  triggerSize = 'sm',
   entries,
   triggerClassName,
   panelClassName,
@@ -274,7 +277,7 @@ export function MenuPopover({
           ref={triggerRef}
           icon={triggerIcon}
           label={triggerLabel}
-          size="sm"
+          size={triggerSize}
           className={triggerClassName}
           aria-haspopup={role === 'dialog' ? 'dialog' : 'menu'}
           aria-expanded={isOpen}

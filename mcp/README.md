@@ -24,6 +24,8 @@ its writes within about a second and refreshes.
 | `update_note`        | write       | Replace title and/or content. Requires `expectedVersion`; a stale version fails with `conflict`. |
 | `append_to_note`     | write       | Append text on a new line, read and write in one transaction.                                    |
 | `move_note_to_group` | write       | Move to a group or to Ungrouped (`groupId: null`). Does not change `version`.                    |
+| `pin_note`           | write       | Pin to the app sidebar (idempotent; keeps the first `pinnedAt`). Does not change `version`.      |
+| `unpin_note`         | write       | Remove the pin (idempotent). Does not change `version`.                                          |
 | `create_group`       | write       | New group at the end of the sidebar.                                                             |
 | `rename_group`       | write       | Rename a group (names are unique ignoring case).                                                 |
 | `get_backlinks`      | read        | Notes that reference a note through `[[its title]]`, with a snippet around the link.             |

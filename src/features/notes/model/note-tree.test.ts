@@ -21,7 +21,8 @@ function page(
     updatedAt,
     parentId: options.parentId ?? null,
     databaseId: options.databaseId ?? null,
-    position: options.position ?? 0
+    position: options.position ?? 0,
+    pinnedAt: null
   };
 }
 

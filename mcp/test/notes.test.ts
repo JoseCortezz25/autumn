@@ -11,7 +11,9 @@ import {
   getNote,
   listNotes,
   moveNoteToGroup,
+  pinNote,
   searchNotes,
+  unpinNote,
   updateNote
 } from '../src/features/notes/note-service';
 import type { ErrorCode } from '../src/shared/app-error';
@@ -407,5 +409,74 @@ describe('search_notes', () => {
     expect(result).not.toHaveProperty('content');
     const [titleOnly] = searchNotes(notes, 'groceries');
     expect(titleOnly?.snippet).toBeNull();
+  });
+});
+
+describe('note pins (contract §3.2)', () => {
+  test('a new note is unpinned', () => {
+    const note = createNote(notes, { title: 'Fresh' });
+    expect(note.pinnedAt).toBeNull();
+    expect(listNotes(notes)[0]?.pinnedAt).toBeNull();
+  });
+
+  test('pin keeps its first time and never touches version or updatedAt', async () => {
+    const note = createNote(notes, { title: 'Keep' });
+    await tick();
+    const pinned = pinNote(notes, note.id);
+    expect(pinned.pinnedAt).not.toBeNull();
+    expect(pinned.pinnedAt ?? 0).toBeGreaterThanOrEqual(note.createdAt);
+    expect([pinned.version, pinned.updatedAt]).toEqual([
+      note.version,
+      note.updatedAt
+    ]);
+    await tick();
+    expect(pinNote(notes, note.id).pinnedAt).toBe(pinned.pinnedAt);
+    expect(getNote(notes, note.id).pinnedAt).toBe(pinned.pinnedAt);
+    expect(searchNotes(notes, 'Keep')[0]?.pinnedAt).toBe(pinned.pinnedAt);
+  });
+
+  test('unpin is idempotent and keeps version and updatedAt', () => {
+    const note = createNote(notes, { title: 'Drop' });
+    pinNote(notes, note.id);
+    const unpinned = unpinNote(notes, note.id);
+    expect(unpinned.pinnedAt).toBeNull();
+    expect(unpinNote(notes, note.id).pinnedAt).toBeNull();
+    expect([unpinned.version, unpinned.updatedAt]).toEqual([
+      note.version,
+      note.updatedAt
+    ]);
+  });
+
+  test('a save with the version read before the pin still succeeds', () => {
+    const note = createNote(notes, { title: 'Editing' });
+    pinNote(notes, note.id);
+    const saved = updateNote(notes, {
+      noteId: note.id,
+      expectedVersion: note.version,
+      content: 'saved'
+    });
+    expect(saved.version).toBe(note.version + 1);
+    expect(saved.pinnedAt).not.toBeNull();
+  });
+
+  test('pin and unpin validate the id and need an existing note', () => {
+    for (const action of [pinNote, unpinNote]) {
+      expectAppError(() => action(notes, 'nope'), 'validation_failed');
+      expectAppError(() => action(notes, crypto.randomUUID()), 'not_found');
+    }
+  });
+
+  test('deleting a note removes its pin', () => {
+    const doomed = createNote(notes, { title: 'Doomed' });
+    const kept = createNote(notes, { title: 'Kept' });
+    pinNote(notes, doomed.id);
+    pinNote(notes, kept.id);
+    deleteNote(notes, doomed.id);
+    expect(
+      listNotes(notes)
+        .filter(note => note.pinnedAt !== null)
+        .map(note => note.id)
+    ).toEqual([kept.id]);
+    expectAppError(() => pinNote(notes, doomed.id), 'not_found');
   });
 });

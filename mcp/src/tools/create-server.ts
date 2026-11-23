@@ -27,6 +27,8 @@ const SERVER_INSTRUCTIONS =
   '`![alt|300](notacion-image://<image-id>)` shows an image 300px wide (height follows the ' +
   'aspect ratio). Read before writing: update_note needs ' +
   'the `version` from get_note and fails with `conflict` if the note changed meanwhile. ' +
+  'pin_note and unpin_note pin a note to the top of the app sidebar without changing its ' +
+  '`version`. ' +
   'delete_note and delete_group are permanent. Errors carry a stable `code`: validation_failed, ' +
   'not_found, conflict, storage_error, internal_error.';
 

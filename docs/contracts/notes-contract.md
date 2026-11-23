@@ -16,15 +16,15 @@ when either implementation drifts from it. Update all three together.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | File              | `notacion.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 11`                                               |
+| Schema version    | `PRAGMA user_version = 12`                                               |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for (a v1 to v10 database is refused; the
-app migrates it to v11 on its next start).
+it differs from the version it was built for (a v1 to v11 database is refused; the
+app migrates it to v12 on its next start).
 
 Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
 (`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
@@ -89,6 +89,10 @@ call) records the microphone and system audio; an `in_person` meeting records th
 microphone only and never opens the system capture, so its
 `system_recording_file` stays `NULL`.
 
+v12 (`v012_note_pins.sql`) adds `notes.pinned_at` (INTEGER, Unix epoch ms, `NULL`
+when the note is not pinned, never negative). Every existing note starts unpinned;
+no `version` or `updated_at` changes. See §3.2.
+
 ## 2. Identifiers & timestamps
 
 - All ids (`notes.id`, `groups.id`, `images.id`) are lowercase hyphenated UUID
@@ -110,6 +114,7 @@ microphone only and never opens the system capture, so its
 | `database_id`| `NULL` (ordinary page) or the id of the database this note is a row of. `ON DELETE SET NULL`. Set together with `parent_id` (§10). |
 | `properties` | JSON object keyed by column id (§10.3). Always an object; `'{}'` by default. |
 | `kind`       | `page` (default) or `meeting`. A `meeting` note has exactly one `meetings` row (§1, v7). |
+| `pinned_at`  | `NULL` (not pinned) or when the note was pinned (Unix ms, ≥ 0). Metadata: see §3.2. |
 
 ### 3.1 Manual order
 
@@ -130,6 +135,25 @@ them by `position ASC, updated_at DESC, id ASC`.
   note adopts the anchor's `group_id`, is placed before/after the anchor, and the
   top-level notes of that group are renumbered `0..n`. A reorder changes neither
   `version` nor `updated_at`.
+
+### 3.2 Pins
+
+Any note (page, meeting, child page or database row) can be pinned to the top of
+the app's sidebar. The app lists pinned notes by `pinned_at ASC, id ASC`, so a new
+pin goes last and the list stays stable.
+
+- **Pin** (`pin_note { noteId }`, app and MCP): in one transaction, sets
+  `pinned_at` to "now" when it is `NULL`. Pinning an already pinned note keeps its
+  first `pinned_at`, so the call is idempotent.
+- **Unpin** (`unpin_note { noteId }`, app and MCP): in one transaction, sets
+  `pinned_at = NULL`. Unpinning a note that is not pinned changes nothing.
+- Both validate the id (UUID, `validation_failed`) and fail with `not_found` when
+  the note does not exist. Both return the note.
+- Pinning is metadata, not an edit: neither changes `version` or `updated_at`, so
+  it never causes a `conflict` for a writer holding the previous `version`, and it
+  does not change any recency order. Title/content updates and moves keep the pin.
+- Deleting a note deletes its pin with it. List and read results (`list_notes`,
+  `search_notes`, `get_note`) include `pinnedAt` (`null` when not pinned).
 
 Search: case-insensitive substring match on title or content (`LIKE` with `%`,
 `_`, `\` escaped, `ESCAPE '\'`); query trimmed, at most 200 characters; at most
