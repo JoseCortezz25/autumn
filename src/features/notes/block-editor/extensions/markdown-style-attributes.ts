@@ -1,0 +1,126 @@
+import { Extension } from '@tiptap/core';
+import {
+  BLOCK_MARKS,
+  BLOCK_NODES,
+  MARKDOWN_STYLE_DEFAULTS
+} from './block-schema';
+
+/**
+ * Attributes that remember how a block was written in Markdown (bullet
+ * marker, ordered delimiter and numbering, tight or loose list, fence and
+ * info string, rule marker, emphasis delimiter, link style, line break
+ * style). They are not rendered to the DOM (only `tight`, which the
+ * stylesheet uses for spacing), so they never reach the clipboard HTML.
+ * The block editor writes an edited block back with the same style.
+ */
+
+function hiddenAttribute<TValue>(defaultValue: TValue) {
+  return { default: defaultValue, rendered: false, keepOnSplit: true };
+}
+
+/** Tight lists and quotes have no blank line between their blocks. */
+function tightAttribute(defaultValue: boolean) {
+  return {
+    default: defaultValue,
+    keepOnSplit: true,
+    parseHTML: (element: HTMLElement) =>
+      element.getAttribute('data-tight') !== 'false',
+    renderHTML: (attributes: Record<string, unknown>) => ({
+      'data-tight': attributes.tight === false ? 'false' : 'true'
+    })
+  };
+}
+
+export const MarkdownStyleAttributes = Extension.create({
+  name: 'markdownStyleAttributes',
+
+  addGlobalAttributes() {
+    return [
+      {
+        types: [BLOCK_MARKS.bold],
+        attributes: {
+          delimiter: hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.boldDelimiter)
+        }
+      },
+      {
+        types: [BLOCK_MARKS.italic],
+        attributes: {
+          delimiter: hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.italicDelimiter)
+        }
+      },
+      {
+        types: [BLOCK_MARKS.link],
+        attributes: {
+          markdownStyle: hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.linkStyle)
+        }
+      },
+      {
+        types: [BLOCK_NODES.hardBreak],
+        attributes: {
+          marker: hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.breakMarker)
+        }
+      },
+      {
+        types: [BLOCK_NODES.bulletList, BLOCK_NODES.taskList],
+        attributes: {
+          marker: hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.bulletMarker),
+          indent: hiddenAttribute(0),
+          tight: tightAttribute(true)
+        }
+      },
+      {
+        types: [BLOCK_NODES.orderedList],
+        attributes: {
+          delimiter: hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.orderedDelimiter),
+          numbering: hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.orderedNumbering),
+          indent: hiddenAttribute(0),
+          tight: tightAttribute(true)
+        }
+      },
+      {
+        // `null`, or mark names (outermost first, comma separated) when the
+        // source nests marks over the same text in another order.
+        types: [BLOCK_NODES.paragraph, BLOCK_NODES.heading],
+        attributes: { markOrder: hiddenAttribute<string | null>(null) }
+      },
+      {
+        // `tight`: no blank line between the blocks of one item. `lazy`:
+        // the item's paragraph continues on unindented lines.
+        // `blankLinesBefore`: blank lines between the previous item and this
+        // one when they differ from the list's (`null`: the list's).
+        types: [BLOCK_NODES.listItem, BLOCK_NODES.taskItem],
+        attributes: {
+          tight: hiddenAttribute(true),
+          lazy: hiddenAttribute(false),
+          blankLinesBefore: hiddenAttribute<number | null>(null)
+        }
+      },
+      {
+        types: [BLOCK_NODES.blockquote],
+        attributes: { tight: tightAttribute(false) }
+      },
+      {
+        types: [BLOCK_NODES.codeBlock],
+        attributes: {
+          fence: hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.fence),
+          info: {
+            ...hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.fenceInfo),
+            // Shows the language in the block's top row (CSS).
+            rendered: true,
+            parseHTML: () => null,
+            renderHTML: (attributes: Record<string, unknown>) =>
+              typeof attributes.language === 'string' && attributes.language
+                ? { 'data-language': attributes.language }
+                : {}
+          }
+        }
+      },
+      {
+        types: [BLOCK_NODES.horizontalRule],
+        attributes: {
+          marker: hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.ruleMarker)
+        }
+      }
+    ];
+  }
+});

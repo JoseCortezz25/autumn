@@ -1,0 +1,393 @@
+import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model';
+import {
+  BLOCK_MARKS,
+  BLOCK_NODES,
+  DEFAULT_MARK_NESTING,
+  LINK_STYLES,
+  LIST_NUMBERING,
+  MARKDOWN_STYLE_DEFAULTS
+} from '../extensions/block-schema';
+
+/**
+ * Block editor node → Markdown (LF line breaks), the inverse of
+ * `block-markdown-parser.ts`. Text is written as is (it is what Live shows,
+ * escapes included); structure and marks are written in the style kept in
+ * the node attributes, so a block that was not changed renders to its
+ * source exactly and an edited block keeps its markers, fences and
+ * delimiters.
+ */
+
+const TRAILING_BLANKS = /[ \t]+$/;
+const LEADING_BLANKS = /^[ \t]+/;
+
+function stringAttr(
+  attrs: Record<string, unknown>,
+  name: string,
+  fallback: string
+): string {
+  const value = attrs[name];
+  return typeof value === 'string' ? value : fallback;
+}
+
+interface InlinePiece {
+  text: string;
+  marks: ReadonlyArray<Mark>;
+  /** A line break or whitespace-only text: never opens a mark. */
+  isGap: boolean;
+}
+
+function isCodeMark(mark: Mark): boolean {
+  return mark.type.name === BLOCK_MARKS.code;
+}
+
+/**
+ * Emphasis-like delimiters only work next to non-blank text (CommonMark
+ * flanking rules); code spans and link brackets may hold blanks.
+ */
+function needsFlankingText(mark: Mark): boolean {
+  return !isCodeMark(mark) && mark.type.name !== BLOCK_MARKS.link;
+}
+
+function inlinePieces(
+  node: ProseMirrorNode,
+  isSingleLine: boolean
+): InlinePiece[] {
+  const pieces: InlinePiece[] = [];
+  node.forEach(child => {
+    if (child.type.name === BLOCK_NODES.hardBreak) {
+      const marker = stringAttr(
+        child.attrs,
+        'marker',
+        MARKDOWN_STYLE_DEFAULTS.breakMarker
+      );
+      pieces.push({
+        text: isSingleLine ? ' ' : `${marker}\n`,
+        marks: child.marks,
+        isGap: true
+      });
+      return;
+    }
+    const text = child.isText ? (child.text ?? '') : child.textContent;
+    pieces.push({
+      text,
+      marks: child.marks,
+      isGap: text.trim() === '' && !child.marks.some(isCodeMark)
+    });
+  });
+  return pieces;
+}
+
+/** Consecutive pieces from `index` that carry `mark`. */
+function runOf(
+  pieces: ReadonlyArray<InlinePiece>,
+  index: number,
+  mark: Mark
+): InlinePiece[] {
+  const run: InlinePiece[] = [];
+  for (let at = index; at < pieces.length; at += 1) {
+    if (!mark.isInSet(pieces[at].marks)) {
+      break;
+    }
+    run.push(pieces[at]);
+  }
+  return run;
+}
+
+interface OpenMark {
+  mark: Mark;
+  close: string;
+}
+
+/** Opening and closing delimiters of `mark` for the run starting at `index`. */
+function delimitersOf(
+  mark: Mark,
+  pieces: ReadonlyArray<InlinePiece>,
+  index: number
+): [string, string] {
+  const { attrs } = mark;
+  switch (mark.type.name) {
+    case BLOCK_MARKS.bold: {
+      const delimiter = stringAttr(
+        attrs,
+        'delimiter',
+        MARKDOWN_STYLE_DEFAULTS.boldDelimiter
+      );
+      return [delimiter, delimiter];
+    }
+    case BLOCK_MARKS.italic: {
+      const delimiter = stringAttr(
+        attrs,
+        'delimiter',
+        MARKDOWN_STYLE_DEFAULTS.italicDelimiter
+      );
+      return [delimiter, delimiter];
+    }
+    case BLOCK_MARKS.code: {
+      const delimiter = stringAttr(
+        attrs,
+        'delimiter',
+        MARKDOWN_STYLE_DEFAULTS.codeDelimiter
+      );
+      return [delimiter, delimiter];
+    }
+    case BLOCK_MARKS.strike:
+      return ['~~', '~~'];
+    case BLOCK_MARKS.underline:
+      return ['++', '++'];
+    case BLOCK_MARKS.highlight: {
+      const color = attrs.color;
+      return [typeof color === 'string' ? `=={${color}}` : '==', '=='];
+    }
+    case BLOCK_MARKS.link: {
+      const href = stringAttr(attrs, 'href', '');
+      const style = attrs.markdownStyle;
+      const text = runOf(pieces, index, mark)
+        .map(piece => piece.text)
+        .join('');
+      if (text === href && style === LINK_STYLES.autolink) {
+        return ['<', '>'];
+      }
+      if (text === href && style === LINK_STYLES.bare) {
+        return ['', ''];
+      }
+      const title = attrs.title;
+      return [
+        '[',
+        `](${href}${typeof title === 'string' ? ` "${title}"` : ''})`
+      ];
+    }
+    default:
+      return ['', ''];
+  }
+}
+
+/**
+ * Opening order: longer runs outside, code always innermost, and marks over
+ * the same text in `nesting` order (the textblock's `markOrder`).
+ */
+function openingOrder(
+  marks: ReadonlyArray<Mark>,
+  pieces: ReadonlyArray<InlinePiece>,
+  index: number,
+  nesting: ReadonlyArray<string>
+): Mark[] {
+  const rank = (mark: Mark) => {
+    const position = nesting.indexOf(mark.type.name);
+    return position === -1 ? nesting.length : position;
+  };
+  return [...marks].sort((left, right) => {
+    if (isCodeMark(left) !== isCodeMark(right)) {
+      return isCodeMark(left) ? 1 : -1;
+    }
+    const lengthDifference =
+      runOf(pieces, index, right).length - runOf(pieces, index, left).length;
+    return lengthDifference !== 0 ? lengthDifference : rank(left) - rank(right);
+  });
+}
+
+/**
+ * Inline content as Markdown. Marks are nested properly across text nodes;
+ * spaces at the edge of a mark go outside its delimiters (`**a **b` would
+ * not be bold); line breaks and blank text never open a mark.
+ */
+function renderInline(node: ProseMirrorNode, isSingleLine = false): string {
+  const pieces = inlinePieces(node, isSingleLine);
+  const markOrder = node.attrs.markOrder;
+  const nesting: ReadonlyArray<string> =
+    typeof markOrder === 'string' ? markOrder.split(',') : DEFAULT_MARK_NESTING;
+  const stack: OpenMark[] = [];
+  let out = '';
+  /** Output position after the last delimiter written. */
+  let delimiterEnd = 0;
+
+  const closeTo = (depth: number) => {
+    while (stack.length > depth) {
+      const open = stack.pop();
+      if (!open) {
+        break;
+      }
+      const tail = needsFlankingText(open.mark)
+        ? TRAILING_BLANKS.exec(out.slice(delimiterEnd))
+        : null;
+      if (tail) {
+        out = `${out.slice(0, out.length - tail[0].length)}${open.close}${tail[0]}`;
+        delimiterEnd = out.length - tail[0].length;
+      } else {
+        out += open.close;
+        delimiterEnd = out.length;
+      }
+    }
+  };
+
+  pieces.forEach((piece, index) => {
+    const next = pieces[index + 1];
+    // A gap keeps only the marks that continue after it.
+    const wanted = piece.isGap
+      ? stack
+          .map(open => open.mark)
+          .filter(
+            mark =>
+              mark.isInSet(piece.marks) &&
+              next !== undefined &&
+              mark.isInSet(next.marks)
+          )
+      : piece.marks;
+    let keep = 0;
+    while (keep < stack.length && stack[keep].mark.isInSet(wanted)) {
+      keep += 1;
+    }
+    closeTo(keep);
+    let text = piece.text;
+    if (!piece.isGap) {
+      const opening = openingOrder(
+        wanted.filter(mark => !stack.some(open => open.mark.eq(mark))),
+        pieces,
+        index,
+        nesting
+      );
+      for (const mark of opening) {
+        if (needsFlankingText(mark)) {
+          const lead = LEADING_BLANKS.exec(text);
+          if (lead) {
+            out += lead[0];
+            text = text.slice(lead[0].length);
+          }
+        }
+        const [open, close] = delimitersOf(mark, pieces, index);
+        out += open;
+        delimiterEnd = out.length;
+        stack.push({ mark, close });
+      }
+    }
+    out += text;
+  });
+  closeTo(0);
+  return out;
+}
+
+function prefixLines(
+  text: string,
+  first: string,
+  rest: string,
+  blank: string
+): string {
+  return text
+    .split('\n')
+    .map((line, index) => {
+      if (index === 0) {
+        return line === '' ? first.trimEnd() : `${first}${line}`;
+      }
+      return line === '' ? blank : `${rest}${line}`;
+    })
+    .join('\n');
+}
+
+function renderChildren(node: ProseMirrorNode, isTight: boolean): string {
+  const parts: string[] = [];
+  node.forEach(child => {
+    parts.push(renderNode(child));
+  });
+  return parts.join(isTight ? '\n' : '\n\n');
+}
+
+function renderListItem(
+  item: ProseMirrorNode,
+  marker: string,
+  indent: number
+): string {
+  const head =
+    item.type.name === BLOCK_NODES.taskItem
+      ? `${marker} [${item.attrs.checked ? 'x' : ' '}]`
+      : marker;
+  return prefixLines(
+    renderChildren(item, item.attrs.tight !== false),
+    `${' '.repeat(indent)}${head} `,
+    // A lazy item's continuation lines are not indented.
+    item.attrs.lazy === true ? '' : ' '.repeat(indent + marker.length + 1),
+    ''
+  );
+}
+
+function renderList(list: ProseMirrorNode): string {
+  const isTight = list.attrs.tight !== false;
+  const isOrdered = list.type.name === BLOCK_NODES.orderedList;
+  const start = typeof list.attrs.start === 'number' ? list.attrs.start : 1;
+  const delimiter = stringAttr(
+    list.attrs,
+    'delimiter',
+    MARKDOWN_STYLE_DEFAULTS.orderedDelimiter
+  );
+  const isRepeated = list.attrs.numbering === LIST_NUMBERING.repeat;
+  const bullet = stringAttr(
+    list.attrs,
+    'marker',
+    MARKDOWN_STYLE_DEFAULTS.bulletMarker
+  );
+  const indent = typeof list.attrs.indent === 'number' ? list.attrs.indent : 0;
+  const listGap = isTight ? 0 : 1;
+  let out = '';
+  list.forEach((item, _offset, index) => {
+    const marker = isOrdered
+      ? `${isRepeated ? start : start + index}${delimiter}`
+      : bullet;
+    if (index > 0) {
+      const gap = item.attrs.blankLinesBefore;
+      out += '\n'.repeat(1 + (typeof gap === 'number' ? gap : listGap));
+    }
+    out += renderListItem(item, marker, indent);
+  });
+  return out;
+}
+
+function renderCodeBlock(node: ProseMirrorNode): string {
+  const fence = stringAttr(node.attrs, 'fence', MARKDOWN_STYLE_DEFAULTS.fence);
+  const info = stringAttr(node.attrs, 'info', '');
+  const language =
+    typeof node.attrs.language === 'string' ? node.attrs.language : '';
+  // The info string wins unless the language was changed in the editor.
+  const opening =
+    info.trim().split(/\s+/)[0] === language || language === ''
+      ? info
+      : language;
+  const text = node.textContent;
+  return `${fence}${opening}\n${text === '' ? '' : `${text}\n`}${fence}`;
+}
+
+function renderNode(node: ProseMirrorNode): string {
+  switch (node.type.name) {
+    case BLOCK_NODES.paragraph:
+      return renderInline(node);
+    case BLOCK_NODES.heading: {
+      const level = typeof node.attrs.level === 'number' ? node.attrs.level : 1;
+      const text = renderInline(node, true);
+      return `${'#'.repeat(level)}${text === '' ? '' : ` ${text}`}`;
+    }
+    case BLOCK_NODES.blockquote:
+      return prefixLines(
+        renderChildren(node, node.attrs.tight === true),
+        '> ',
+        '> ',
+        '>'
+      );
+    case BLOCK_NODES.bulletList:
+    case BLOCK_NODES.orderedList:
+    case BLOCK_NODES.taskList:
+      return renderList(node);
+    case BLOCK_NODES.codeBlock:
+      return renderCodeBlock(node);
+    case BLOCK_NODES.horizontalRule:
+      return stringAttr(
+        node.attrs,
+        'marker',
+        MARKDOWN_STYLE_DEFAULTS.ruleMarker
+      );
+    default:
+      // `markdownSource` and anything unknown: its text as written.
+      return node.textContent;
+  }
+}
+
+/** Markdown (LF line breaks) of one top-level block editor node. */
+export function renderBlockMarkdown(node: ProseMirrorNode): string {
+  return renderNode(node);
+}

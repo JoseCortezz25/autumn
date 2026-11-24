@@ -147,6 +147,8 @@ export interface SerializeBlocksOptions<TNode> {
 /** A content node of the current document and how it is written. */
 interface OutputBlock<TNode> {
   node: TNode;
+  /** Index of the node in the serialized `nodes`. */
+  position: number;
   /** Block index of the node object itself (an untouched block). */
   identity: number | undefined;
   /** Source block this node stands in for, when the order is unchanged. */
@@ -229,6 +231,25 @@ function staysApart(left: string, separator: string, right: string): boolean {
   );
 }
 
+/** Where one written node landed in the serialized Markdown. */
+export interface WrittenBlock {
+  /** Index of the node in the serialized `nodes`. */
+  position: number;
+  /** Offset of the block's first character. */
+  from: number;
+  /** Offset just after the block's last character. */
+  to: number;
+}
+
+export interface SerializedBlocks {
+  markdown: string;
+  /**
+   * Every node written as text, in document order. Spacers and nodes that
+   * render to nothing are blank lines and are not listed.
+   */
+  written: WrittenBlock[];
+}
+
 /**
  * Writes the document back as Markdown. Untouched blocks, and the text
  * between untouched neighbours, are reused byte for byte; only new or
@@ -239,30 +260,40 @@ export function serializeBlocks<TNode extends object>(
   sourceMap: BlockSourceMap<TNode>,
   options: SerializeBlocksOptions<TNode>
 ): string {
+  return serializeBlocksDetailed(nodes, sourceMap, options).markdown;
+}
+
+/** `serializeBlocks`, plus where each written node is in the output. */
+export function serializeBlocksDetailed<TNode extends object>(
+  nodes: ReadonlyArray<TNode>,
+  sourceMap: BlockSourceMap<TNode>,
+  options: SerializeBlocksOptions<TNode>
+): SerializedBlocks {
   const { segmented } = sourceMap;
   const { blocks, separators, lineEnding } = segmented;
   const original = segmented.blocks.length > 0;
 
   let leadingSpacers = 0;
   let items: OutputBlock<TNode>[] = [];
-  for (const node of nodes) {
+  nodes.forEach((node, position) => {
     if (options.isSpacer(node)) {
       if (items.length === 0) {
         leadingSpacers += 1;
       } else {
         items[items.length - 1].spacersAfter += 1;
       }
-      continue;
+      return;
     }
     items.push({
       node,
+      position,
       identity: sourceMap.indexOf(node),
       slot: undefined,
       text: '',
       isVerbatim: false,
       spacersAfter: 0
     });
-  }
+  });
 
   // Untouched blocks still in source order anchor the alignment.
   let anchor = -1;
@@ -322,13 +353,13 @@ export function serializeBlocks<TNode extends object>(
   items = written;
 
   if (items.length === 0) {
-    if (
-      !original &&
-      leadingSpacers === emptyNoteSpacerCount(segmented.trailing)
-    ) {
-      return joinSegments(segmented);
-    }
-    return leadingSpacers <= 1 ? '' : lineEnding.repeat(leadingSpacers);
+    const markdown =
+      !original && leadingSpacers === emptyNoteSpacerCount(segmented.trailing)
+        ? joinSegments(segmented)
+        : leadingSpacers <= 1
+          ? ''
+          : lineEnding.repeat(leadingSpacers);
+    return { markdown, written: [] };
   }
 
   const parts: string[] = [
@@ -336,8 +367,16 @@ export function serializeBlocks<TNode extends object>(
       ? segmented.leading
       : lineEnding.repeat(leadingSpacers)
   ];
+  let length = parts[0].length;
+  const ranges: WrittenBlock[] = [];
   items.forEach((item, position) => {
     parts.push(item.text);
+    ranges.push({
+      position: item.position,
+      from: length,
+      to: length + item.text.length
+    });
+    length += item.text.length;
     const next = items[position + 1];
     if (!next) {
       return;
@@ -355,11 +394,12 @@ export function serializeBlocks<TNode extends object>(
       (countLineBreaks(separator) > 1 ||
         (item.isVerbatim && next.isVerbatim) ||
         staysApart(item.text, separator, next.text));
-    parts.push(
+    const gap =
       separator !== undefined && isSameSpacing && isSafe
         ? separator
-        : lineEnding.repeat(2 + item.spacersAfter)
-    );
+        : lineEnding.repeat(2 + item.spacersAfter);
+    parts.push(gap);
+    length += gap.length;
   });
 
   const trailingSpacers = items[items.length - 1].spacersAfter;
@@ -370,5 +410,5 @@ export function serializeBlocks<TNode extends object>(
   } else if (original && countLineBreaks(segmented.trailing) > 0) {
     parts.push(lineEnding);
   }
-  return parts.join('');
+  return { markdown: parts.join(''), written: ranges };
 }
