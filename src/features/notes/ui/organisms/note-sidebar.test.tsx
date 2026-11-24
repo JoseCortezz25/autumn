@@ -199,10 +199,18 @@ describe('NoteSidebar Pinned section', () => {
   it('marks pinned rows outside the Pinned section only', () => {
     const markup = renderSidebar({ notes: pinnedNotes });
     expect(sectionMarkup(markup, 'pinned')).not.toContain('note-item__pin');
-    // Recent lists the pages (not the row): Projects and Ideas are pinned.
-    expect(
-      sectionMarkup(markup, 'recent')?.match(/note-item__pin/g)
-    ).toHaveLength(2);
+    // The tree lists the pages (not the row): Projects and Ideas are pinned.
+    const tree = markup.slice(markup.indexOf('section-header__title">Work<'));
+    expect(tree.match(/note-item__pin/g)).toHaveLength(2);
+  });
+
+  it('leaves pinned notes out of Recent', () => {
+    const recent = sectionMarkup(
+      renderSidebar({ notes: pinnedNotes }),
+      'recent'
+    );
+    expect(titlesIn(recent)).toEqual(['Inbox']);
+    expect(recent).not.toContain('note-item__pin');
   });
 
   it('is hidden while filtering and when nothing is pinned', () => {
@@ -342,9 +350,10 @@ describe('NoteSidebar group note limit', () => {
   });
 
   it('does not limit the Pinned and Recent sections', () => {
-    const notes = groupNotes(9).map(entry => ({
+    // Nine pinned notes for Pinned and nine more for Recent (it skips pins).
+    const notes = groupNotes(18).map(entry => ({
       ...entry,
-      pinnedAt: entry.position + 1
+      pinnedAt: entry.position < 9 ? entry.position + 1 : null
     }));
     const markup = renderSidebar({
       notes,

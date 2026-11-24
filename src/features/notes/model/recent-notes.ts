@@ -95,7 +95,8 @@ export function keepOpenTimesOfNotes(
 
 /**
  * The most recent notes, newest first (ties: last update, then id). Only notes
- * in `notes` are listed, so open times of deleted notes never show.
+ * in `notes` are listed, so open times of deleted notes never show. Pinned
+ * notes are left out: the Pinned section already shows them.
  */
 export function selectRecentNotes(
   notes: ReadonlyArray<NoteSummaryDto>,
@@ -104,7 +105,7 @@ export function selectRecentNotes(
   limit: number = MAX_RECENT_NOTES
 ): HintedNote[] {
   const recent = notes
-    .filter(isListedInTree)
+    .filter(note => isListedInTree(note) && note.pinnedAt === null)
     .map(note => ({ note, recency: noteRecency(note, openTimes) }))
     .sort(
       (a, b) =>

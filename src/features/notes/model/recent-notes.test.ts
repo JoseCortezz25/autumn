@@ -21,6 +21,7 @@ function note(
     parentId?: string | null;
     databaseId?: string | null;
     kind?: NoteSummaryDto['kind'];
+    pinnedAt?: number | null;
   } = {}
 ): NoteSummaryDto {
   return {
@@ -34,7 +35,7 @@ function note(
     parentId: options.parentId ?? null,
     databaseId: options.databaseId ?? null,
     position: 0,
-    pinnedAt: null
+    pinnedAt: options.pinnedAt ?? null
   };
 }
 
@@ -110,6 +111,20 @@ describe('selectRecentNotes', () => {
       GROUPS
     );
     expect(ids(recent)).toEqual(['meeting', 'child', 'parent']);
+  });
+
+  it('leaves out pinned notes and fills the limit with the next ones', () => {
+    const recent = selectRecentNotes(
+      [
+        note('pinned', 30, { pinnedAt: 1 }),
+        note('newer', 20),
+        note('older', 10)
+      ],
+      opens({ pinned: 99 }),
+      GROUPS,
+      2
+    );
+    expect(ids(recent)).toEqual(['newer', 'older']);
   });
 
   it('is empty when there are no notes', () => {
