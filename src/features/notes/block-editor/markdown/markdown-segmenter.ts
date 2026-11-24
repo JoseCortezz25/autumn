@@ -1,0 +1,548 @@
+import type { SyntaxNode } from '@lezer/common';
+import { parseDatabaseFence } from '@/features/databases';
+import { parseCalloutMarker } from '../../model/callout';
+import { extractLinks } from '../../model/wikilink';
+import { detectLineEnding } from './line-endings';
+import type { LineEnding } from './line-endings';
+import { noteMarkdownParser } from './note-markdown-parser';
+
+/**
+ * Splits a note into its top-level Markdown blocks without losing a byte.
+ *
+ * A block is a run of whole lines holding one top-level node of the note
+ * dialect (`note-markdown-parser.ts`): a paragraph, a heading, a whole list,
+ * a quote/callout, a code fence, a table... Everything between blocks is
+ * blank: the separators keep those line breaks and blank lines exactly, and
+ * `leading` / `trailing` keep what comes before the first block and after the
+ * last one. `joinSegments(segmentMarkdown(source)) === source` for every
+ * string.
+ */
+
+export const BLOCK_KINDS = {
+  paragraph: 'paragraph',
+  heading: 'heading',
+  setextHeading: 'setext-heading',
+  bulletList: 'bullet-list',
+  orderedList: 'ordered-list',
+  blockquote: 'blockquote',
+  callout: 'callout',
+  fencedCode: 'fenced-code',
+  indentedCode: 'indented-code',
+  database: 'database',
+  table: 'table',
+  horizontalRule: 'horizontal-rule',
+  tableOfContents: 'table-of-contents',
+  image: 'image',
+  imageRow: 'image-row',
+  html: 'html',
+  linkReference: 'link-reference',
+  unknown: 'unknown'
+} as const;
+
+export type BlockKind = (typeof BLOCK_KINDS)[keyof typeof BLOCK_KINDS];
+
+/**
+ * Constructs found inside a block. They tell the block editor which blocks
+ * it can edit natively and which must stay Markdown source (see
+ * `docs/block-editor/parity.md`, syntax inventory).
+ */
+export const BLOCK_FEATURES = {
+  emphasis: 'emphasis',
+  strong: 'strong',
+  strikethrough: 'strikethrough',
+  highlight: 'highlight',
+  underline: 'underline',
+  inlineCode: 'inline-code',
+  link: 'link',
+  referenceLink: 'reference-link',
+  autolink: 'autolink',
+  bareUrl: 'bare-url',
+  image: 'image',
+  wikilink: 'wikilink',
+  hardBreak: 'hard-break',
+  escape: 'escape',
+  entity: 'entity',
+  inlineHtml: 'inline-html',
+  subscript: 'subscript',
+  superscript: 'superscript',
+  emojiShortcode: 'emoji-shortcode',
+  task: 'task',
+  mixedTaskList: 'mixed-task-list',
+  nestedList: 'nested-list',
+  tocLine: 'toc-line'
+} as const;
+
+export type BlockFeature = (typeof BLOCK_FEATURES)[keyof typeof BLOCK_FEATURES];
+
+const FEATURE_ORDER: ReadonlyArray<BlockFeature> =
+  Object.values(BLOCK_FEATURES);
+
+export interface MarkdownBlock {
+  kind: BlockKind;
+  /**
+   * The block's lines, from the start of its first line to the end of its
+   * last non-blank line. The line break after it is not part of it (for a
+   * CRLF line, the `\r` stays in the separator).
+   */
+  source: string;
+  /** Offset of `source` in the note. */
+  from: number;
+  /** Offset just after `source` in the note. */
+  to: number;
+  /** Constructs inside the block, in `BLOCK_FEATURES` order. */
+  features: ReadonlyArray<BlockFeature>;
+}
+
+export interface SegmentedMarkdown {
+  /** Blank lines before the first block (empty when the note has no blocks). */
+  leading: string;
+  blocks: MarkdownBlock[];
+  /**
+   * `separators[i]` joins `blocks[i]` and `blocks[i + 1]`: the line break that
+   * ends `blocks[i]` plus any blank lines. Always holds at least one line
+   * break and nothing but spaces, tabs and line breaks.
+   */
+  separators: string[];
+  /** Everything after the last block (the whole note when it has no blocks). */
+  trailing: string;
+  /** Dominant line ending, used for text the block editor writes again. */
+  lineEnding: LineEnding;
+}
+
+const HEADING_NODES: ReadonlySet<string> = new Set([
+  'ATXHeading1',
+  'ATXHeading2',
+  'ATXHeading3',
+  'ATXHeading4',
+  'ATXHeading5',
+  'ATXHeading6'
+]);
+
+const SETEXT_HEADING_NODES: ReadonlySet<string> = new Set([
+  'SetextHeading1',
+  'SetextHeading2'
+]);
+
+const HTML_BLOCK_NODES: ReadonlySet<string> = new Set([
+  'HTMLBlock',
+  'CommentBlock',
+  'ProcessingInstructionBlock'
+]);
+
+/** Kinds whose text is literal: a `[TOC]` line inside them stays text. */
+const LITERAL_KINDS: ReadonlySet<BlockKind> = new Set([
+  BLOCK_KINDS.fencedCode,
+  BLOCK_KINDS.indentedCode,
+  BLOCK_KINDS.database,
+  BLOCK_KINDS.html
+]);
+
+/** Inline nodes that map one-to-one onto a feature. */
+const INLINE_FEATURES: Readonly<Record<string, BlockFeature>> = {
+  Emphasis: BLOCK_FEATURES.emphasis,
+  StrongEmphasis: BLOCK_FEATURES.strong,
+  Strikethrough: BLOCK_FEATURES.strikethrough,
+  Highlight: BLOCK_FEATURES.highlight,
+  Underline: BLOCK_FEATURES.underline,
+  InlineCode: BLOCK_FEATURES.inlineCode,
+  Autolink: BLOCK_FEATURES.autolink,
+  HardBreak: BLOCK_FEATURES.hardBreak,
+  Escape: BLOCK_FEATURES.escape,
+  Entity: BLOCK_FEATURES.entity,
+  HTMLTag: BLOCK_FEATURES.inlineHtml,
+  Comment: BLOCK_FEATURES.inlineHtml,
+  ProcessingInstruction: BLOCK_FEATURES.inlineHtml,
+  Subscript: BLOCK_FEATURES.subscript,
+  Superscript: BLOCK_FEATURES.superscript,
+  Emoji: BLOCK_FEATURES.emojiShortcode,
+  Task: BLOCK_FEATURES.task
+};
+
+const LIST_NODES: ReadonlySet<string> = new Set(['BulletList', 'OrderedList']);
+
+/** A `URL` under any other node is a bare (GFM extended) autolink. */
+const URL_OWNER_NODES: ReadonlySet<string> = new Set([
+  'Link',
+  'Image',
+  'Autolink',
+  'LinkReference'
+]);
+
+/** Same rule as the live preview: a line holding only `[TOC]` (any case). */
+const TOC_LINE = /^[ \t]*\[toc\][ \t]*$/i;
+
+const BLANK_LINE = /^[ \t\r]*$/;
+
+/** A line range of the note that holds one block. */
+interface BlockRange {
+  from: number;
+  to: number;
+  node: SyntaxNode | null;
+}
+
+function lineStartOf(source: string, pos: number): number {
+  return pos === 0 ? 0 : source.lastIndexOf('\n', pos - 1) + 1;
+}
+
+function lineEndOf(source: string, pos: number): number {
+  const newline = source.indexOf('\n', pos);
+  return newline === -1 ? source.length : newline;
+}
+
+function isBlank(text: string): boolean {
+  return BLANK_LINE.test(text);
+}
+
+/**
+ * End of the last non-blank line of the range `[from, pos's line end)`,
+ * without the `\r` of a CRLF break.
+ */
+function contentEndOf(source: string, from: number, pos: number): number {
+  let end = lineEndOf(source, pos);
+  for (;;) {
+    const start = lineStartOf(source, end);
+    if (start <= from || !isBlank(source.slice(start, end))) {
+      break;
+    }
+    end = start - 1;
+  }
+  if (end > from && source[end - 1] === '\r' && source[end] === '\n') {
+    end -= 1;
+  }
+  return end;
+}
+
+/** Ranges of the non-blank lines in `[from, to)` (both at line starts). */
+function strayRanges(source: string, from: number, to: number): BlockRange[] {
+  const ranges: BlockRange[] = [];
+  let runStart = -1;
+  let runEnd = -1;
+  for (let start = from; start < to;) {
+    const end = Math.min(lineEndOf(source, start), to);
+    if (!isBlank(source.slice(start, end))) {
+      if (runStart === -1) {
+        runStart = start;
+      }
+      runEnd = end;
+    } else if (runStart !== -1) {
+      ranges.push({
+        from: runStart,
+        to: contentEndOf(source, runStart, runEnd),
+        node: null
+      });
+      runStart = -1;
+    }
+    start = end + 1;
+  }
+  if (runStart !== -1) {
+    ranges.push({
+      from: runStart,
+      to: contentEndOf(source, runStart, runEnd),
+      node: null
+    });
+  }
+  return ranges;
+}
+
+/**
+ * Line ranges of the top-level nodes. Nodes sharing a line merge into one
+ * range (with no node, so it becomes an `unknown` block); non-blank text
+ * outside every node becomes its own `unknown` range. Neither happens with
+ * the current grammar; both keep the segmentation lossless if it changes.
+ */
+function blockRanges(source: string, top: SyntaxNode): BlockRange[] {
+  const merged: BlockRange[] = [];
+  for (let node = top.firstChild; node; node = node.nextSibling) {
+    const from = lineStartOf(source, node.from);
+    // An unclosed fence runs to the end of the note, line break included.
+    const last =
+      node.to > from && source[node.to - 1] === '\n' ? node.to - 1 : node.to;
+    const range: BlockRange = {
+      from,
+      to: contentEndOf(source, from, Math.max(last, from)),
+      node
+    };
+    const previous = merged[merged.length - 1];
+    if (previous && range.from <= previous.to) {
+      previous.to = Math.max(previous.to, range.to);
+      previous.node = null;
+    } else {
+      merged.push(range);
+    }
+  }
+  const ranges: BlockRange[] = [];
+  let cursor = 0;
+  for (const range of merged) {
+    ranges.push(...strayRanges(source, cursor, range.from), range);
+    cursor = lineEndOf(source, range.to) + 1;
+  }
+  ranges.push(...strayRanges(source, cursor, source.length));
+  return ranges;
+}
+
+/** CommonMark link label matching: case-insensitive, inner blanks collapsed. */
+function normalizeLabel(label: string): string {
+  return label.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/** Labels of every link reference definition in the note. */
+function definedLabels(source: string, top: SyntaxNode): ReadonlySet<string> {
+  const labels = new Set<string>();
+  const cursor = top.cursor();
+  do {
+    if (cursor.name === 'LinkReference') {
+      const label = cursor.node.getChild('LinkLabel');
+      if (label) {
+        labels.add(normalizeLabel(source.slice(label.from + 1, label.to - 1)));
+      }
+    }
+  } while (cursor.next());
+  return labels;
+}
+
+function childrenNamed(node: SyntaxNode, name: string): SyntaxNode[] {
+  const found: SyntaxNode[] = [];
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    if (child.name === name) {
+      found.push(child);
+    }
+  }
+  return found;
+}
+
+/**
+ * Whether a link or image without a URL uses a defined reference
+ * (`[text][label]`, `[label][]`, `[label]`). Without a definition the
+ * brackets are literal text.
+ */
+function isReferenceLink(
+  node: SyntaxNode,
+  source: string,
+  labels: ReadonlySet<string>
+): boolean {
+  if (labels.size === 0 || node.getChild('URL')) {
+    return false;
+  }
+  const marks = childrenNamed(node, 'LinkMark');
+  const label = node.getChild('LinkLabel');
+  const text =
+    marks.length >= 2 ? source.slice(marks[0].to, marks[1].from) : '';
+  const labelText =
+    label && label.to - label.from > 2
+      ? source.slice(label.from + 1, label.to - 1)
+      : text;
+  return labels.has(normalizeLabel(labelText));
+}
+
+/** Adds the list features of a `BulletList` / `OrderedList` node. */
+function addListFeatures(list: SyntaxNode, into: Set<BlockFeature>): void {
+  const items = childrenNamed(list, 'ListItem');
+  let tasks = 0;
+  for (const item of items) {
+    if (item.getChild('Task')) {
+      tasks += 1;
+    }
+    if (item.getChild('BulletList') || item.getChild('OrderedList')) {
+      into.add(BLOCK_FEATURES.nestedList);
+    }
+  }
+  if (tasks > 0 && tasks < items.length) {
+    into.add(BLOCK_FEATURES.mixedTaskList);
+  }
+}
+
+function collectNodeFeatures(
+  node: SyntaxNode,
+  source: string,
+  labels: ReadonlySet<string>,
+  into: Set<BlockFeature>
+): void {
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    const feature = INLINE_FEATURES[child.name];
+    if (feature) {
+      into.add(feature);
+    }
+    if (child.name === 'Link' || child.name === 'Image') {
+      if (child.getChild('URL')) {
+        into.add(
+          child.name === 'Image' ? BLOCK_FEATURES.image : BLOCK_FEATURES.link
+        );
+      } else if (isReferenceLink(child, source, labels)) {
+        into.add(BLOCK_FEATURES.referenceLink);
+      }
+    }
+    if (child.name === 'URL' && !URL_OWNER_NODES.has(node.name)) {
+      into.add(BLOCK_FEATURES.bareUrl);
+    }
+    if (LIST_NODES.has(child.name)) {
+      addListFeatures(child, into);
+    }
+    collectNodeFeatures(child, source, labels, into);
+  }
+}
+
+function blockFeatures(
+  range: BlockRange,
+  kind: BlockKind,
+  text: string,
+  source: string,
+  labels: ReadonlySet<string>
+): BlockFeature[] {
+  const found = new Set<BlockFeature>();
+  if (range.node) {
+    if (LIST_NODES.has(range.node.name)) {
+      addListFeatures(range.node, found);
+    }
+    collectNodeFeatures(range.node, source, labels, found);
+  }
+  if (extractLinks(text).length > 0) {
+    found.add(BLOCK_FEATURES.wikilink);
+  }
+  if (
+    kind !== BLOCK_KINDS.tableOfContents &&
+    !LITERAL_KINDS.has(kind) &&
+    text.split('\n').some(line => TOC_LINE.test(line.replace(/\r$/, '')))
+  ) {
+    found.add(BLOCK_FEATURES.tocLine);
+  }
+  return FEATURE_ORDER.filter(feature => found.has(feature));
+}
+
+/**
+ * Number of images when a one-line paragraph holds only images (with URLs)
+ * separated by blanks, otherwise 0. One image is an image block; two or more
+ * are an image row, as the live preview renders them.
+ */
+function imageOnlyCount(
+  node: SyntaxNode,
+  source: string,
+  text: string
+): number {
+  if (text.includes('\n')) {
+    return 0;
+  }
+  let count = 0;
+  let cursor = node.from;
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    if (
+      child.name !== 'Image' ||
+      !child.getChild('URL') ||
+      source.slice(cursor, child.from).trim() !== ''
+    ) {
+      return 0;
+    }
+    count += 1;
+    cursor = child.to;
+  }
+  return source.slice(cursor, node.to).trim() === '' ? count : 0;
+}
+
+function paragraphKind(node: SyntaxNode, source: string, text: string) {
+  if (!text.includes('\n') && TOC_LINE.test(text.replace(/\r$/, ''))) {
+    return BLOCK_KINDS.tableOfContents;
+  }
+  const images = imageOnlyCount(node, source, text);
+  if (images === 1) {
+    return BLOCK_KINDS.image;
+  }
+  return images > 1 ? BLOCK_KINDS.imageRow : BLOCK_KINDS.paragraph;
+}
+
+function firstLineOf(text: string): string {
+  const newline = text.indexOf('\n');
+  return (newline === -1 ? text : text.slice(0, newline)).replace(/\r$/, '');
+}
+
+function blockKind(
+  node: SyntaxNode | null,
+  source: string,
+  text: string
+): BlockKind {
+  if (!node) {
+    return BLOCK_KINDS.unknown;
+  }
+  const { name } = node;
+  if (HEADING_NODES.has(name)) {
+    return BLOCK_KINDS.heading;
+  }
+  if (SETEXT_HEADING_NODES.has(name)) {
+    return BLOCK_KINDS.setextHeading;
+  }
+  if (HTML_BLOCK_NODES.has(name)) {
+    return BLOCK_KINDS.html;
+  }
+  switch (name) {
+    case 'Paragraph':
+      return paragraphKind(node, source, text);
+    case 'BulletList':
+      return BLOCK_KINDS.bulletList;
+    case 'OrderedList':
+      return BLOCK_KINDS.orderedList;
+    case 'Blockquote':
+      return parseCalloutMarker(firstLineOf(text))
+        ? BLOCK_KINDS.callout
+        : BLOCK_KINDS.blockquote;
+    case 'FencedCode':
+      return parseDatabaseFence(text)
+        ? BLOCK_KINDS.database
+        : BLOCK_KINDS.fencedCode;
+    case 'CodeBlock':
+      return BLOCK_KINDS.indentedCode;
+    case 'Table':
+      return BLOCK_KINDS.table;
+    case 'HorizontalRule':
+      return BLOCK_KINDS.horizontalRule;
+    case 'LinkReference':
+      return BLOCK_KINDS.linkReference;
+    default:
+      return BLOCK_KINDS.unknown;
+  }
+}
+
+/** Splits `source` into blocks, separators, leading and trailing text. */
+export function segmentMarkdown(source: string): SegmentedMarkdown {
+  const lineEnding = detectLineEnding(source);
+  const top = noteMarkdownParser.parse(source).topNode;
+  const ranges = blockRanges(source, top);
+  if (ranges.length === 0) {
+    return {
+      leading: '',
+      blocks: [],
+      separators: [],
+      trailing: source,
+      lineEnding
+    };
+  }
+  const labels = definedLabels(source, top);
+  const blocks = ranges.map((range): MarkdownBlock => {
+    const text = source.slice(range.from, range.to);
+    const kind = blockKind(range.node, source, text);
+    return {
+      kind,
+      source: text,
+      from: range.from,
+      to: range.to,
+      features: blockFeatures(range, kind, text, source, labels)
+    };
+  });
+  const separators = blocks
+    .slice(1)
+    .map((block, index) => source.slice(blocks[index].to, block.from));
+  return {
+    leading: source.slice(0, blocks[0].from),
+    blocks,
+    separators,
+    trailing: source.slice(blocks[blocks.length - 1].to),
+    lineEnding
+  };
+}
+
+/** Rebuilds the note text from its segments (the inverse of `segmentMarkdown`). */
+export function joinSegments(segmented: SegmentedMarkdown): string {
+  const parts: string[] = [segmented.leading];
+  segmented.blocks.forEach((block, index) => {
+    parts.push(block.source, segmented.separators[index] ?? '');
+  });
+  parts.push(segmented.trailing);
+  return parts.join('');
+}
