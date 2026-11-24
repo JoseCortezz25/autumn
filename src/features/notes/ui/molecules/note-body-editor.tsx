@@ -87,12 +87,18 @@ export function NoteBodyEditor(props: MarkdownEditorProps) {
           value={value}
           ariaLabel={props.ariaLabel}
           placeholder={props.placeholder}
-          labels={{ taskCheckbox: props.labels.taskCheckbox }}
+          labels={props.labels}
+          linkIndex={props.linkIndex}
+          resolveImageSource={props.resolveImageSource}
           isAutoFocused={isFocusPendingRef.current}
           onChange={props.onChange}
           onBlur={props.onBlur}
           onImageFiles={props.onImageFiles}
           onOpenLink={props.onOpenLink}
+          onOpenWikilink={props.onOpenWikilink}
+          onOpenImage={props.onOpenImage}
+          onCopyImage={props.onCopyImage}
+          onOpenNote={props.onOpenNote}
           onUnsupported={handleUnsupported}
         />
       ) : (

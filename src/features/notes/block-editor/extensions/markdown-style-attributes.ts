@@ -14,8 +14,8 @@ import {
  * The block editor writes an edited block back with the same style.
  */
 
-function hiddenAttribute<TValue>(defaultValue: TValue) {
-  return { default: defaultValue, rendered: false, keepOnSplit: true };
+function hiddenAttribute<TValue>(defaultValue: TValue, keepOnSplit = true) {
+  return { default: defaultValue, rendered: false, keepOnSplit };
 }
 
 /** Tight lists and quotes have no blank line between their blocks. */
@@ -84,6 +84,18 @@ export const MarkdownStyleAttributes = Extension.create({
         attributes: { markOrder: hiddenAttribute<string | null>(null) }
       },
       {
+        // `indent`: spaces before `#`. `closing`: what follows the text
+        // (trailing spaces, closing `#`s). `setext`: the `===` / `---`
+        // underline of a heading written that way. Never copied to the
+        // second half of a split heading.
+        types: [BLOCK_NODES.heading],
+        attributes: {
+          indent: hiddenAttribute('', false),
+          closing: hiddenAttribute('', false),
+          setext: hiddenAttribute('', false)
+        }
+      },
+      {
         // `tight`: no blank line between the blocks of one item. `lazy`:
         // the item's paragraph continues on unindented lines.
         // `blankLinesBefore`: blank lines between the previous item and this
@@ -96,6 +108,16 @@ export const MarkdownStyleAttributes = Extension.create({
         }
       },
       {
+        // A checked box written `[X]` keeps its capital.
+        types: [BLOCK_NODES.taskItem],
+        attributes: {
+          checkMark: hiddenAttribute(
+            MARKDOWN_STYLE_DEFAULTS.taskCheckMark,
+            false
+          )
+        }
+      },
+      {
         types: [BLOCK_NODES.blockquote],
         attributes: { tight: tightAttribute(false) }
       },
@@ -103,6 +125,14 @@ export const MarkdownStyleAttributes = Extension.create({
         types: [BLOCK_NODES.codeBlock],
         attributes: {
           fence: hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.fence),
+          // Indented by 4 spaces instead of fenced (styled apart).
+          indented: {
+            ...hiddenAttribute(false),
+            rendered: true,
+            parseHTML: () => false,
+            renderHTML: (attributes: Record<string, unknown>) =>
+              attributes.indented === true ? { 'data-indented': 'true' } : {}
+          },
           info: {
             ...hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.fenceInfo),
             // Shows the language in the block's top row (CSS).

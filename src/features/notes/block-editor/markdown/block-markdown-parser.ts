@@ -1,6 +1,10 @@
 import type { JSONContent } from '@tiptap/core';
 import type { SyntaxNode } from '@lezer/common';
 import { isHighlightColor } from '../../editor/highlight-syntax';
+import { parseCalloutMarker } from '../../model/callout';
+import { parseMarkdownTable } from '../../model/markdown-table';
+import { extractLinks } from '../../model/wikilink';
+import type { WikiLink } from '../../model/wikilink';
 import {
   BLOCK_MARKS,
   BLOCK_NODES,
@@ -42,18 +46,29 @@ import { noteMarkdownParser } from './note-markdown-parser';
 const NATIVE_KINDS: ReadonlySet<BlockKind> = new Set([
   BLOCK_KINDS.paragraph,
   BLOCK_KINDS.heading,
+  BLOCK_KINDS.setextHeading,
   BLOCK_KINDS.bulletList,
   BLOCK_KINDS.orderedList,
   BLOCK_KINDS.blockquote,
+  BLOCK_KINDS.callout,
   BLOCK_KINDS.fencedCode,
-  BLOCK_KINDS.horizontalRule
+  BLOCK_KINDS.indentedCode,
+  BLOCK_KINDS.database,
+  BLOCK_KINDS.table,
+  BLOCK_KINDS.horizontalRule,
+  BLOCK_KINDS.tableOfContents,
+  BLOCK_KINDS.image,
+  BLOCK_KINDS.imageRow
 ]);
 
-/** Constructs that keep their whole block as Markdown source (for now). */
+/**
+ * Constructs that keep their whole block as Markdown source: HTML is never
+ * rendered, reference links resolve against definitions elsewhere in the
+ * note, a `[TOC]` line inside a paragraph or list is rendered by Live in
+ * place, and a list mixing tasks and plain items has no editor node.
+ */
 const FALLBACK_FEATURES: ReadonlySet<BlockFeature> = new Set([
   BLOCK_FEATURES.referenceLink,
-  BLOCK_FEATURES.image,
-  BLOCK_FEATURES.wikilink,
   BLOCK_FEATURES.inlineHtml,
   BLOCK_FEATURES.mixedTaskList,
   BLOCK_FEATURES.tocLine
@@ -79,7 +94,6 @@ interface MarkJson {
 }
 
 const INLINE_NODES_NEVER_NATIVE: ReadonlySet<string> = new Set([
-  'Image',
   'HTMLTag',
   'Comment',
   'ProcessingInstruction'
@@ -147,9 +161,80 @@ interface InlineContext {
   out: JSONContent[];
   /** `outer>inner` mark name pairs, as nested in the source. */
   nesting: Set<string>;
+  /** Every wiki-link of `source` (the app's grammar, `model/wikilink.ts`). */
+  links: ReadonlyArray<WikiLink>;
 }
 
-/** Inline content of `parent` between `from` and `to`. */
+function contains(
+  outer: { from: number; to: number },
+  inner: { from: number; to: number }
+): boolean {
+  return outer.from <= inner.from && inner.to <= outer.to;
+}
+
+function overlaps(
+  left: { from: number; to: number },
+  right: { from: number; to: number }
+): boolean {
+  return left.from < right.to && right.from < left.to;
+}
+
+/** The wiki-link chip for `link`, written as it is in the source. */
+function wikilinkNode(
+  context: InlineContext,
+  link: WikiLink,
+  marks: ReadonlyArray<MarkJson>
+): JSONContent {
+  const { source } = context;
+  const hasAlias = source[link.targetTo] === '|';
+  const node: JSONContent = {
+    type: BLOCK_NODES.wikilink,
+    attrs: {
+      target: source.slice(link.targetFrom, link.targetTo),
+      alias: hasAlias ? source.slice(link.targetTo + 1, link.to - 2) : null
+    }
+  };
+  if (marks.length > 0) {
+    node.marks = [...marks];
+  }
+  return node;
+}
+
+/**
+ * Literal source between `from` and `to` (shown as typed in Live), with the
+ * wiki-links inside it as chips.
+ */
+function pushLiteral(
+  context: InlineContext,
+  from: number,
+  to: number,
+  marks: ReadonlyArray<MarkJson>
+): void {
+  let cursor = from;
+  for (const link of context.links) {
+    if (link.from < from || link.to > to) {
+      continue;
+    }
+    pushText(context.out, context.source.slice(cursor, link.from), marks);
+    context.out.push(wikilinkNode(context, link, marks));
+    cursor = link.to;
+  }
+  pushText(context.out, context.source.slice(cursor, to), marks);
+}
+
+interface InlineItem {
+  from: number;
+  to: number;
+  child: SyntaxNode | null;
+  link: WikiLink | null;
+}
+
+/**
+ * Inline content of `parent` between `from` and `to`. Wiki-links (not in the
+ * Markdown grammar) take precedence over what lezer parsed inside them
+ * (`[[x]]` holds a `[x]` link node); one crossing a syntax node's edge makes
+ * the block unsupported.
+ */
 function parseInlineRange(
   context: InlineContext,
   parent: SyntaxNode,
@@ -163,17 +248,51 @@ function parseInlineRange(
       context.nesting.add(`${outer.type}>${inner.type}`);
     }
   });
-  let cursor = from;
+  const range = { from, to };
+  const links = context.links.filter(link => overlaps(link, range));
+  if (links.some(link => !contains(range, link))) {
+    unsupported();
+  }
+  const items: InlineItem[] = [];
+  const children: SyntaxNode[] = [];
   for (let child = parent.firstChild; child; child = child.nextSibling) {
     if (child.to <= from || child.from >= to) {
       continue;
     }
-    if (child.from < cursor || child.to > to) {
+    if (child.from < from || child.to > to) {
       unsupported();
     }
-    pushText(out, source.slice(cursor, child.from), marks);
-    parseInlineNode(context, child, marks);
-    cursor = child.to;
+    children.push(child);
+    if (links.some(link => contains(link, child))) {
+      // Inside a wiki-link: the chip stands for it.
+      continue;
+    }
+    if (links.some(link => overlaps(link, child) && !contains(child, link))) {
+      unsupported();
+    }
+    items.push({ from: child.from, to: child.to, child, link: null });
+  }
+  for (const link of links) {
+    const isNested = children.some(
+      child => contains(child, link) && !contains(link, child)
+    );
+    if (!isNested) {
+      items.push({ from: link.from, to: link.to, child: null, link });
+    }
+  }
+  items.sort((left, right) => left.from - right.from);
+  let cursor = from;
+  for (const item of items) {
+    if (item.from < cursor) {
+      unsupported();
+    }
+    pushText(out, source.slice(cursor, item.from), marks);
+    if (item.link) {
+      out.push(wikilinkNode(context, item.link, marks));
+    } else if (item.child) {
+      parseInlineNode(context, item.child, marks);
+    }
+    cursor = item.to;
   }
   pushText(out, source.slice(cursor, to), marks);
 }
@@ -218,7 +337,7 @@ function parseLink(
   const url = node.getChild('URL');
   if (!url) {
     // `[text]` without a definition (references are fallback blocks).
-    pushText(context.out, source.slice(node.from, node.to), marks);
+    pushLiteral(context, node.from, node.to, marks);
     return;
   }
   const brackets = childrenNamed(node, 'LinkMark');
@@ -243,6 +362,46 @@ function parseLink(
     ...marks,
     linkMark(href, title, LINK_STYLES.inline)
   ]);
+}
+
+/** `![alt](src)` or `![alt](src "title")` (alt kept with its `|N` size). */
+function parseImage(
+  context: InlineContext,
+  node: SyntaxNode,
+  marks: ReadonlyArray<MarkJson>
+): void {
+  const { source } = context;
+  const url = node.getChild('URL');
+  if (!url) {
+    // `![alt]()` and `![[link]]`: literal text, as in Live.
+    pushLiteral(context, node.from, node.to, marks);
+    return;
+  }
+  const brackets = childrenNamed(node, 'LinkMark');
+  if (brackets.length !== 4) {
+    unsupported();
+  }
+  const [open, close] = brackets;
+  const alt = source.slice(open.to, close.from);
+  const src = source.slice(url.from, url.to);
+  const titleNode = node.getChild('LinkTitle');
+  const rawTitle = titleNode ? source.slice(titleNode.from, titleNode.to) : '';
+  if (src.startsWith('<') || (titleNode && !/^"[^"]*"$/.test(rawTitle))) {
+    unsupported();
+  }
+  const title = titleNode ? rawTitle.slice(1, -1) : null;
+  const expected = `![${alt}](${src}${title === null ? '' : ` "${title}"`})`;
+  if (expected !== source.slice(node.from, node.to)) {
+    unsupported();
+  }
+  const image: JSONContent = {
+    type: BLOCK_NODES.image,
+    attrs: { alt, src, title }
+  };
+  if (marks.length > 0) {
+    image.marks = [...marks];
+  }
+  context.out.push(image);
 }
 
 function parseInlineNode(
@@ -317,6 +476,9 @@ function parseInlineNode(
     case 'Link':
       parseLink(context, node, marks);
       return;
+    case 'Image':
+      parseImage(context, node, marks);
+      return;
     case 'Autolink': {
       const url = node.getChild('URL');
       const href = url ? source.slice(url.from, url.to) : '';
@@ -348,7 +510,7 @@ function parseInlineNode(
         unsupported();
       }
       // Escapes, entities, `~sub~`, `^sup^`, `:emoji:`: literal, as in Live.
-      pushText(out, source.slice(node.from, node.to), marks);
+      pushLiteral(context, node.from, node.to, marks);
   }
 }
 
@@ -391,10 +553,16 @@ interface InlineContent {
 function inlineContent(
   source: string,
   parent: SyntaxNode,
-  from: number
+  from: number,
+  to: number = source.length
 ): InlineContent {
-  const context: InlineContext = { source, out: [], nesting: new Set() };
-  parseInlineRange(context, parent, from, source.length, []);
+  const context: InlineContext = {
+    source,
+    out: [],
+    nesting: new Set(),
+    links: extractLinks(source)
+  };
+  parseInlineRange(context, parent, from, to, []);
   return { content: context.out, markOrder: markOrderOf(context.nesting) };
 }
 
@@ -419,25 +587,72 @@ function parseParagraph(source: string): JSONContent {
 }
 
 const ATX_HEADING = /^ATXHeading([1-6])$/;
+const SETEXT_HEADING = /^SetextHeading([12])$/;
+const MARKER_INDENT = /^ {0,3}$/;
 
+/**
+ * `## Title`, with up to 3 spaces before it (`indent`) and whatever follows
+ * the text kept as written (`closing`: trailing spaces, closing `#`s).
+ */
 function parseHeading(source: string): JSONContent {
   const node = onlyNode(source);
   const level = ATX_HEADING.exec(node.name);
   const marks = childrenNamed(node, 'HeaderMark');
-  if (!level || marks.length !== 1 || marks[0].from !== 0) {
+  if (!level || marks.length < 1 || marks.length > 2) {
+    unsupported();
+  }
+  const indent = source.slice(0, marks[0].from);
+  if (!MARKER_INDENT.test(indent)) {
     unsupported();
   }
   const after = marks[0].to;
-  let inline: InlineContent = { content: [], markOrder: null };
-  if (after < source.length) {
-    if (source[after] !== ' ') {
-      unsupported();
-    }
-    inline = inlineContent(source, node, after + 1);
+  if (after < source.length && source[after] !== ' ') {
+    unsupported();
+  }
+  const contentFrom = Math.min(after + 1, source.length);
+  let contentTo = marks.length === 2 ? marks[1].from : source.length;
+  while (contentTo > contentFrom && /[ \t]/.test(source[contentTo - 1])) {
+    contentTo -= 1;
+  }
+  const isEmpty = contentTo <= contentFrom;
+  const inline: InlineContent = isEmpty
+    ? { content: [], markOrder: null }
+    : inlineContent(source, node, contentFrom, contentTo);
+  return {
+    type: BLOCK_NODES.heading,
+    attrs: {
+      level: Number(level[1]),
+      markOrder: inline.markOrder,
+      indent,
+      closing: source.slice(isEmpty ? after : contentTo)
+    },
+    content: inline.content
+  };
+}
+
+/** `Title` over a `===` (h1) or `---` (h2) line, kept as written (`setext`). */
+function parseSetextHeading(source: string): JSONContent {
+  const node = onlyNode(source);
+  const level = SETEXT_HEADING.exec(node.name);
+  const mark = node.getChild('HeaderMark');
+  if (!level || !mark) {
+    unsupported();
+  }
+  const underlineStart = lineStartOf(source, mark.from);
+  if (underlineStart === 0) {
+    unsupported();
+  }
+  const inline = inlineContent(source, node, 0, underlineStart - 1);
+  if (inline.content.length === 0) {
+    unsupported();
   }
   return {
     type: BLOCK_NODES.heading,
-    attrs: { level: Number(level[1]), markOrder: inline.markOrder },
+    attrs: {
+      level: Number(level[1]),
+      markOrder: inline.markOrder,
+      setext: source.slice(underlineStart)
+    },
     content: inline.content
   };
 }
@@ -472,6 +687,61 @@ function parseFence(source: string): JSONContent {
     },
     content: text === '' ? [] : [{ type: BLOCK_NODES.text, text }]
   };
+}
+
+const INDENTED_CODE_PREFIX = '    ';
+
+/** Code indented by exactly 4 spaces on every non-blank line. */
+function parseIndentedCode(source: string): JSONContent {
+  if (onlyNode(source).name !== 'CodeBlock') {
+    unsupported();
+  }
+  const lines = source.split('\n').map(line => {
+    if (line === '') {
+      return '';
+    }
+    if (!line.startsWith(INDENTED_CODE_PREFIX)) {
+      unsupported();
+    }
+    return line.slice(INDENTED_CODE_PREFIX.length);
+  });
+  const text = lines.join('\n');
+  return {
+    type: BLOCK_NODES.codeBlock,
+    attrs: { language: null, fence: '', info: '', indented: true },
+    content: [{ type: BLOCK_NODES.text, text }]
+  };
+}
+
+/** A GFM table: plain cell text, alignments, and the table as written. */
+function parseTable(source: string): JSONContent {
+  if (onlyNode(source).name !== 'Table') {
+    unsupported();
+  }
+  const table = parseMarkdownTable(source);
+  if (!table) {
+    return unsupported();
+  }
+  return {
+    type: BLOCK_NODES.table,
+    attrs: { ...table, markdown: source }
+  };
+}
+
+/** A `[TOC]` line alone, kept as written. */
+function parseTableOfContents(source: string): JSONContent {
+  if (source.includes('\n')) {
+    unsupported();
+  }
+  return { type: BLOCK_NODES.tableOfContents, attrs: { marker: source } };
+}
+
+/** A `notacion-database` fence (the segmenter checked it), kept as written. */
+function parseDatabase(source: string): JSONContent {
+  if (onlyNode(source).name !== 'FencedCode') {
+    unsupported();
+  }
+  return { type: BLOCK_NODES.databaseEmbed, attrs: { markdown: source } };
 }
 
 interface NestedBlocks {
@@ -522,12 +792,59 @@ function parseQuote(source: string): JSONContent {
   };
 }
 
+/**
+ * `> [!callout …]` and its body lines (all `> ` or all `>`), optionally a
+ * blank `>` line first. The marker line is kept as written.
+ */
+function parseCallout(source: string): JSONContent {
+  if (onlyNode(source).name !== 'Blockquote') {
+    unsupported();
+  }
+  const [marker, ...body] = source.split('\n');
+  if (!parseCalloutMarker(marker)) {
+    unsupported();
+  }
+  const written = body.filter(line => line !== '>');
+  const bodyPrefix =
+    written.length > 0 &&
+    written.every(line => line.startsWith('>') && !line.startsWith('> '))
+      ? '>'
+      : '> ';
+  const inner = body
+    .map(line => {
+      if (line === '>') {
+        return '';
+      }
+      if (!line.startsWith(bodyPrefix)) {
+        unsupported();
+      }
+      return line.slice(bodyPrefix.length);
+    })
+    .join('\n');
+  const isSpaced = body.length > 1 && body[0] === '>';
+  const { content, isLoose } = parseNestedBlocks(
+    isSpaced ? inner.slice(1) : inner
+  );
+  return {
+    type: BLOCK_NODES.callout,
+    attrs: {
+      marker,
+      bodyPrefix,
+      isSpaced,
+      tight: content.length > 1 && !isLoose
+    },
+    content: content.length > 0 ? content : [{ type: BLOCK_NODES.paragraph }]
+  };
+}
+
 interface ParsedListItem {
   marker: string;
   /** Spaces before the marker. */
   indent: number;
   /** `null` for a plain item. */
   checked: boolean | null;
+  /** How a checked box is written: `x` or `X`. */
+  checkMark: string;
   content: JSONContent[];
   isLoose: boolean;
   /** The item's paragraph continues on unindented (lazy) lines. */
@@ -567,6 +884,7 @@ function parseListItem(source: string, item: SyntaxNode): ParsedListItem {
   const lineEnd = lineEndOf(source, mark.to);
   let contentStart = itemContentStart(source, mark.to, lineEnd);
   let checked: boolean | null = null;
+  let checkMark = 'x';
   const task = item.getChild('Task');
   if (task) {
     const box = task.getChild('TaskMarker');
@@ -574,10 +892,13 @@ function parseListItem(source: string, item: SyntaxNode): ParsedListItem {
       unsupported();
     }
     const boxText = source.slice(box.from, box.to);
-    if (boxText !== '[ ]' && boxText !== '[x]') {
+    if (boxText !== '[ ]' && boxText !== '[x]' && boxText !== '[X]') {
       unsupported();
     }
-    checked = boxText === '[x]';
+    checked = boxText !== '[ ]';
+    if (boxText === '[X]') {
+      checkMark = 'X';
+    }
     contentStart = itemContentStart(source, box.to, lineEnd);
   }
   const itemEnd = lineEndOf(
@@ -613,7 +934,7 @@ function parseListItem(source: string, item: SyntaxNode): ParsedListItem {
   if (isLazy && content.length !== 1) {
     unsupported();
   }
-  return { marker, indent, checked, content, isLoose, isLazy };
+  return { marker, indent, checked, checkMark, content, isLoose, isLazy };
 }
 
 function orderedNumbering(numbers: ReadonlyArray<number>): ListNumbering {
@@ -684,7 +1005,11 @@ function parseList(source: string): JSONContent {
       isTaskList
         ? {
             type: BLOCK_NODES.taskItem,
-            attrs: { checked: item.checked, ...itemAttrs(item, index) },
+            attrs: {
+              checked: item.checked,
+              checkMark: item.checkMark,
+              ...itemAttrs(item, index)
+            },
             content: item.content
           }
         : {
@@ -703,14 +1028,29 @@ function parseBlockOrThrow(block: MarkdownBlock): JSONContent {
   switch (block.kind) {
     case BLOCK_KINDS.paragraph:
       return parseParagraph(block.source);
+    case BLOCK_KINDS.image:
+    case BLOCK_KINDS.imageRow:
+      return parseParagraph(block.source);
     case BLOCK_KINDS.heading:
       return parseHeading(block.source);
+    case BLOCK_KINDS.setextHeading:
+      return parseSetextHeading(block.source);
     case BLOCK_KINDS.horizontalRule:
       return parseRule(block.source);
     case BLOCK_KINDS.fencedCode:
       return parseFence(block.source);
+    case BLOCK_KINDS.indentedCode:
+      return parseIndentedCode(block.source);
+    case BLOCK_KINDS.database:
+      return parseDatabase(block.source);
+    case BLOCK_KINDS.table:
+      return parseTable(block.source);
+    case BLOCK_KINDS.tableOfContents:
+      return parseTableOfContents(block.source);
     case BLOCK_KINDS.blockquote:
       return parseQuote(block.source);
+    case BLOCK_KINDS.callout:
+      return parseCallout(block.source);
     case BLOCK_KINDS.bulletList:
     case BLOCK_KINDS.orderedList:
       return parseList(block.source);

@@ -1,5 +1,13 @@
 import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
+  parseMarkdownTable,
+  serializeMarkdownTable
+} from '../../model/markdown-table';
+import { databaseFenceOf } from '../extensions/database-node';
+import { imageMarkdown } from '../extensions/image-node';
+import { tableModelOf } from '../extensions/table-node';
+import { wikilinkMarkdown } from '../extensions/wikilink-node';
+import {
   BLOCK_MARKS,
   BLOCK_NODES,
   DEFAULT_MARK_NESTING,
@@ -36,6 +44,18 @@ interface InlinePiece {
   isGap: boolean;
 }
 
+/** The Markdown of an inline atom (wiki-link, image), or `null`. */
+export function inlineAtomMarkdown(node: ProseMirrorNode): string | null {
+  switch (node.type.name) {
+    case BLOCK_NODES.wikilink:
+      return wikilinkMarkdown(node);
+    case BLOCK_NODES.image:
+      return imageMarkdown(node);
+    default:
+      return null;
+  }
+}
+
 function isCodeMark(mark: Mark): boolean {
   return mark.type.name === BLOCK_MARKS.code;
 }
@@ -67,7 +87,9 @@ function inlinePieces(
       });
       return;
     }
-    const text = child.isText ? (child.text ?? '') : child.textContent;
+    const text = child.isText
+      ? (child.text ?? '')
+      : (inlineAtomMarkdown(child) ?? child.textContent);
     pieces.push({
       text,
       marks: child.marks,
@@ -295,9 +317,14 @@ function renderListItem(
   marker: string,
   indent: number
 ): string {
+  const checkMark = stringAttr(
+    item.attrs,
+    'checkMark',
+    MARKDOWN_STYLE_DEFAULTS.taskCheckMark
+  );
   const head =
     item.type.name === BLOCK_NODES.taskItem
-      ? `${marker} [${item.attrs.checked ? 'x' : ' '}]`
+      ? `${marker} [${item.attrs.checked ? checkMark : ' '}]`
       : marker;
   return prefixLines(
     renderChildren(item, item.attrs.tight !== false),
@@ -339,8 +366,18 @@ function renderList(list: ProseMirrorNode): string {
   return out;
 }
 
+const INDENTED_CODE_PREFIX = '    ';
+
 function renderCodeBlock(node: ProseMirrorNode): string {
-  const fence = stringAttr(node.attrs, 'fence', MARKDOWN_STYLE_DEFAULTS.fence);
+  if (node.attrs.indented === true && node.textContent !== '') {
+    return node.textContent
+      .split('\n')
+      .map(line => (line === '' ? '' : `${INDENTED_CODE_PREFIX}${line}`))
+      .join('\n');
+  }
+  const fence =
+    stringAttr(node.attrs, 'fence', MARKDOWN_STYLE_DEFAULTS.fence) ||
+    MARKDOWN_STYLE_DEFAULTS.fence;
   const info = stringAttr(node.attrs, 'info', '');
   const language =
     typeof node.attrs.language === 'string' ? node.attrs.language : '';
@@ -353,15 +390,80 @@ function renderCodeBlock(node: ProseMirrorNode): string {
   return `${fence}${opening}\n${text === '' ? '' : `${text}\n`}${fence}`;
 }
 
+/** The underline of a setext heading of `level`, in the style it had. */
+function setextUnderline(underline: string, level: number): string {
+  const character = level === 1 ? '=' : '-';
+  return underline.trim().startsWith(character)
+    ? underline
+    : underline.replace(/[=-]/g, character);
+}
+
+function renderHeading(node: ProseMirrorNode): string {
+  const level = typeof node.attrs.level === 'number' ? node.attrs.level : 1;
+  const setext = stringAttr(node.attrs, 'setext', '');
+  if (setext !== '' && level <= 2 && node.childCount > 0) {
+    return `${renderInline(node)}\n${setextUnderline(setext, level)}`;
+  }
+  const text = renderInline(node, true);
+  return `${stringAttr(node.attrs, 'indent', '')}${'#'.repeat(level)}${
+    text === '' ? '' : ` ${text}`
+  }${stringAttr(node.attrs, 'closing', '')}`;
+}
+
+/** The table as written while its cells are unchanged, else regenerated. */
+function renderTable(node: ProseMirrorNode): string {
+  const table = tableModelOf(node);
+  const written = stringAttr(node.attrs, 'markdown', '');
+  const original = written === '' ? null : parseMarkdownTable(written);
+  return original !== null && JSON.stringify(original) === JSON.stringify(table)
+    ? written
+    : serializeMarkdownTable(table);
+}
+
+/** Whether a callout holds only one empty paragraph (no body lines). */
+function isEmptyCalloutBody(node: ProseMirrorNode): boolean {
+  const first = node.firstChild;
+  return (
+    node.childCount === 1 &&
+    first !== null &&
+    first.type.name === BLOCK_NODES.paragraph &&
+    first.childCount === 0
+  );
+}
+
+function renderCallout(node: ProseMirrorNode): string {
+  const marker = stringAttr(
+    node.attrs,
+    'marker',
+    MARKDOWN_STYLE_DEFAULTS.calloutMarker
+  );
+  const prefix = stringAttr(
+    node.attrs,
+    'bodyPrefix',
+    MARKDOWN_STYLE_DEFAULTS.calloutBodyPrefix
+  );
+  const spacing = node.attrs.isSpaced === true ? '\n>' : '';
+  if (isEmptyCalloutBody(node)) {
+    return `${marker}${spacing}`;
+  }
+  const body = renderChildren(node, node.attrs.tight === true);
+  return `${marker}${spacing}\n${prefixLines(body, prefix, prefix, '>')}`;
+}
+
 function renderNode(node: ProseMirrorNode): string {
   switch (node.type.name) {
     case BLOCK_NODES.paragraph:
       return renderInline(node);
-    case BLOCK_NODES.heading: {
-      const level = typeof node.attrs.level === 'number' ? node.attrs.level : 1;
-      const text = renderInline(node, true);
-      return `${'#'.repeat(level)}${text === '' ? '' : ` ${text}`}`;
-    }
+    case BLOCK_NODES.heading:
+      return renderHeading(node);
+    case BLOCK_NODES.table:
+      return renderTable(node);
+    case BLOCK_NODES.callout:
+      return renderCallout(node);
+    case BLOCK_NODES.tableOfContents:
+      return stringAttr(node.attrs, 'marker', '[TOC]');
+    case BLOCK_NODES.databaseEmbed:
+      return databaseFenceOf(node);
     case BLOCK_NODES.blockquote:
       return prefixLines(
         renderChildren(node, node.attrs.tight === true),

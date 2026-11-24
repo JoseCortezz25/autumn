@@ -68,12 +68,52 @@ describe('native blocks render back to their exact source', () => {
   });
 });
 
-describe('blocks that stay Markdown source', () => {
+describe('Phase 3 constructs render back to their exact source', () => {
+  const image = 'notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f';
   it.each([
     ['closing heading marks', '## Title ##'],
+    ['indented heading', '  ### Indented'],
+    ['heading trailing spaces', '## Title  '],
+    ['empty heading with a space', '# '],
+    ['uppercase task', '- [X] done\n- [ ] open'],
+    ['setext heading', 'Title\n==='],
+    ['setext heading 2', 'Sub *title*\n---'],
+    ['indented code', '    code\n\n    more'],
+    ['wikilinks', 'See [[Note]], [[Note|alias]] and [[ spaced ]].'],
+    ['wikilink in bold', '**[[Note]]** and ==[[x|y]]=='],
+    ['embed-style wikilink', 'an embed ![[Embedded note]] here'],
+    ['triple brackets', '[[[Inner]]]'],
+    ['escaped wikilink', '\\[[Not a link]]'],
+    ['image', `![alt|300](${image})`],
+    ['titled image', `![t](${image} "A title")`],
+    ['image row', `![a|240](${image}) ![b](${image})`],
+    ['inline image', `Text ![x](${image}) after`],
+    ['remote image', '![cat](https://example.com/c.png)'],
+    ['image in a link', `[![a](${image})](https://example.com)`],
+    ['image in a list', `- ![a](${image})\n- text`],
+    ['table', '| a | b |\n| :- | -: |\n| 1 | 2 |'],
+    ['compact table', '|Compact|Table|\n|-|:-:|\n|1|2|'],
+    [
+      'callout',
+      '> [!callout blue lightbulb]\n> Body **bold**.\n> Second line.'
+    ],
+    ['bare callout', '> [!CALLOUT Purple Pin]'],
+    ['spaced callout', '> [!callout teal check]\n>\n> - a\n> - b'],
+    ['callout without spaces', '>[!callout gray info]\n>No space.'],
+    ['toc', '  [toc]  '],
+    [
+      'database',
+      '~~~notacion-database\n8d2e3f4a-5b6c-4d7e-9f80-a1b2c3d4e5f6\n~~~'
+    ]
+  ])('%s', (_, source) => {
+    expect(roundTrip(source)).toBe(source);
+  });
+});
+
+describe('blocks that stay Markdown source', () => {
+  it.each([
     ['unclosed fence', '```js\nconst a = 1;'],
     ['ordered task list', '1. [ ] task'],
-    ['uppercase task', '- [X] done'],
     ['heading in a list item', '- # heading'],
     ['reference-style link title', "[t](https://a.b 'single')"],
     ['angle-bracket link', '[t](<https://a.b>)'],
@@ -87,14 +127,12 @@ describe('blocks that stay Markdown source', () => {
   });
 
   it.each([
-    ['image', '![alt](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)'],
-    ['wikilink', 'See [[Note]]'],
     ['inline HTML', 'a <b>b</b>'],
-    ['table', '| a |\n| - |\n| 1 |'],
-    ['callout', '> [!callout blue]\n> body'],
-    ['toc', '[TOC]'],
-    ['setext heading', 'Title\n==='],
-    ['indented code', '    code']
+    ['HTML block', '<div>\nx\n</div>'],
+    ['reference definition', '[ref]: https://a.b'],
+    ['toc inside a paragraph', 'a\n[TOC]\nb'],
+    ['mixed task list', '- [ ] a\n- b'],
+    ['tab-indented code', '\tcode']
   ])('%s is never native', (_, source) => {
     expect(parse(source)).toBeNull();
   });

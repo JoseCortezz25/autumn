@@ -6,7 +6,11 @@ import { LINK_STATES } from '../model/link-resolution';
 import type { LinkResolution } from '../model/link-resolution';
 import { parseImageAlt } from './image-size';
 import { codeInfoWord } from './code-languages';
-import { parseAlignment, splitTableRow } from '../model/markdown-table';
+import {
+  GFM_DELIMITER_ROW,
+  parseAlignment,
+  splitTableRow
+} from '../model/markdown-table';
 import type { TableAlignment } from '../model/markdown-table';
 import { parseCalloutMarker } from '../model/callout';
 import type { CalloutMarker } from '../model/callout';
@@ -101,9 +105,6 @@ export function highlightContent(
 }
 
 /** Resolves a link target; injected so the plan stays pure. */
-/** A GFM delimiter row: `| :--- | :---: | ---: |`. */
-const GFM_DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
-
 export type LinkResolver = (target: string) => LinkResolution;
 
 const UNRESOLVED_LINKS: LinkResolver = () => ({
@@ -1207,12 +1208,19 @@ function collectSyntaxRanges(node: SyntaxNode, into: TextSubstitution[]) {
   }
 }
 
+/** Read access to the text a syntax tree was parsed from. */
+export interface TocTextSource {
+  slice: (from: number, to: number) => string;
+  /** Start of the line holding `pos`. */
+  lineStart: (pos: number) => number;
+}
+
 /**
  * Plain text of a heading: its source minus Markdown syntax marks, with
  * wiki-links shown as their alias (or target), like the rendered chips.
  */
-function plainTextOf(state: EditorState, node: SyntaxNode): string {
-  const source = state.sliceDoc(node.from, node.to);
+function plainTextOf(text: TocTextSource, node: SyntaxNode): string {
+  const source = text.slice(node.from, node.to);
   const links: TextSubstitution[] = extractLinks(source).map(link => ({
     from: node.from + link.from,
     to: node.from + link.to,
@@ -1226,16 +1234,16 @@ function plainTextOf(state: EditorState, node: SyntaxNode): string {
       mark => !links.some(link => link.from < mark.to && link.to > mark.from)
     )
   ].sort((a, b) => a.from - b.from);
-  let text = '';
+  let plain = '';
   let pos = node.from;
   for (const substitution of substitutions) {
     if (substitution.from < pos) {
       continue;
     }
-    text += state.sliceDoc(pos, substitution.from) + substitution.text;
+    plain += text.slice(pos, substitution.from) + substitution.text;
     pos = substitution.to;
   }
-  return text + state.sliceDoc(pos, node.to);
+  return plain + text.slice(pos, node.to);
 }
 
 /**
@@ -1248,6 +1256,17 @@ export function collectTocHeadings(
   tree: Tree = ensureSyntaxTree(state, state.doc.length, PARSE_BUDGET_MS) ??
     syntaxTree(state)
 ): TocHeading[] {
+  return collectTocHeadingsInTree(tree, {
+    slice: (from, to) => state.sliceDoc(from, to),
+    lineStart: pos => state.doc.lineAt(pos).from
+  });
+}
+
+/** `collectTocHeadings` for any text parsed with the note dialect. */
+export function collectTocHeadingsInTree(
+  tree: Tree,
+  text: TocTextSource
+): TocHeading[] {
   const headings: TocHeading[] = [];
   tree.iterate({
     enter: ref => {
@@ -1259,12 +1278,12 @@ export function collectTocHeadings(
       if (!level) {
         return undefined;
       }
-      const text = plainTextOf(state, ref.node).replace(/\s+/g, ' ').trim();
-      if (text) {
+      const plain = plainTextOf(text, ref.node).replace(/\s+/g, ' ').trim();
+      if (plain) {
         headings.push({
           level: Number(level[1]),
-          text,
-          from: state.doc.lineAt(ref.from).from
+          text: plain,
+          from: text.lineStart(ref.from)
         });
       }
       return false;

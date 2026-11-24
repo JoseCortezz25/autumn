@@ -98,7 +98,8 @@
 }
 
 .block-editor .block-editor__content > .block-editor__spacer + *,
-.block-editor .block-editor__content > .block-editor__tight {
+.block-editor .block-editor__content > .block-editor__tight,
+.block-editor .block-editor__content > .ProseMirror-gapcursor:first-child + * {
   margin-top: 0;
 }
 
@@ -508,4 +509,192 @@
 .block-editor .block-editor__source {
   color: var(--color-text-subtle);
   white-space: pre-wrap;
+}
+
+/*
+ * Rendered nodes (wiki-links, images, tables, the table of contents) reuse
+ * the Live editor's widget styles (markdown-editor.css matches them inside
+ * `.block-editor` too); the rules below only adapt them to the block
+ * editor's DOM.
+ */
+
+/* A selected atom (arrow keys onto it), while the editor has focus. */
+.block-editor
+  .block-editor__content.ProseMirror-focused
+  > .ProseMirror-selectednode {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+  outline-offset: 2px;
+  border-radius: var(--radius-md);
+}
+
+.block-editor .ProseMirror-focused .cm-wikilink-chip.ProseMirror-selectednode {
+  background: var(--color-accent-soft);
+}
+
+/* Chips inside a highlight take its text color (AA contrast). */
+.block-editor .block-editor__highlight .cm-wikilink-chip {
+  color: inherit;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+/*
+ * Images. A block image is a block inside its paragraph; the paragraph's
+ * trailing caret line (ProseMirror's hack after an atom) adds no height.
+ */
+.block-editor .block-editor__image-line > br.ProseMirror-trailingBreak,
+.block-editor .block-editor__image-line > img.ProseMirror-separator {
+  display: none;
+}
+
+.block-editor .ProseMirror-focused .cm-lp-image.ProseMirror-selectednode img {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* The table of contents is a list of buttons, not a bulleted list. */
+.block-editor .block-editor__content ul.cm-lp-toc-list > li::before {
+  content: none;
+}
+
+/*
+ * Indented code: Live shows its lines tinted, with the indentation, not a
+ * fenced box.
+ */
+.block-editor .block-editor__content pre[data-indented='true'] {
+  padding: 0 16px 0 calc(16px + 4ch);
+  border: 0;
+  border-radius: 0;
+}
+
+/* Whitespace between the images of a row takes no room. */
+.block-editor .block-editor__image-gap {
+  font-size: 0;
+}
+
+/*
+ * A row of 2+ images: equal shares of the line, side by side and
+ * top-aligned, 8px apart (the Live editor's flex row).
+ */
+.block-editor .block-editor__content .cm-lp-image.cm-lp-image--row-item {
+  --image-row-gap: 8px;
+  display: inline-block;
+  box-sizing: border-box;
+  width: calc(
+    (100% - (var(--image-row-count, 1) - 1) * var(--image-row-gap)) /
+      var(--image-row-count, 1)
+  );
+  margin-left: var(--image-row-gap);
+  padding: 8px 0;
+  vertical-align: top;
+}
+
+.block-editor
+  .block-editor__content
+  .cm-lp-image.block-editor__image-row-item--first {
+  margin-left: 0;
+}
+
+/* Like Live's image-row line: one line of space above and below the row. */
+.block-editor .block-editor__content > .block-editor__image-line--row {
+  padding: calc(16px * var(--block-line)) 0;
+}
+
+/* In a list item, rows and single images sit next to the marker. */
+.block-editor .block-editor__content li .cm-lp-image.cm-lp-image--row-item {
+  padding: 4px 0 6px;
+}
+
+/* Autocomplete popup (`[[` titles): CodeMirror's tooltip base rules. */
+.block-editor .cm-tooltip {
+  position: fixed;
+  z-index: 100;
+  box-sizing: border-box;
+}
+
+.block-editor .cm-tooltip[hidden] {
+  display: none;
+}
+
+.block-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  margin: 0;
+  padding: 0;
+  overflow: hidden auto;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.block-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  cursor: pointer;
+}
+
+/*
+ * Callouts: the Live editor's tinted box. The header (icon left, pencil
+ * right) sits over the first body line; body text hangs past the icon.
+ * Blank quoted lines in a callout collapse in Live, so body blocks have no
+ * gap between them.
+ */
+.block-editor .block-editor__callout {
+  --callout-tint: var(--color-highlight-gray-bg);
+  --callout-pad: 9px;
+  position: relative;
+  padding: var(--callout-pad) 15.5px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--callout-tint) 55%, transparent);
+  color: var(--color-text);
+  font-size: 15.5px;
+  line-height: 1.7;
+}
+
+.block-editor .block-editor__callout--blue {
+  --callout-tint: var(--color-highlight-blue-bg);
+}
+
+.block-editor .block-editor__callout--green {
+  --callout-tint: var(--color-highlight-green-bg);
+}
+
+.block-editor .block-editor__callout--yellow {
+  --callout-tint: var(--color-highlight-yellow-bg);
+}
+
+.block-editor .block-editor__callout--pink {
+  --callout-tint: var(--color-highlight-pink-bg);
+}
+
+.block-editor .block-editor__callout--purple {
+  --callout-tint: var(--color-highlight-purple-bg);
+}
+
+.block-editor .block-editor__callout-header {
+  position: absolute;
+  top: var(--callout-pad);
+  left: 15.5px;
+  right: 15.5px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: 1.7em;
+  pointer-events: none;
+}
+
+.block-editor
+  .block-editor__callout-header
+  :is(.callout-header__control, .callout-header__icon) {
+  pointer-events: auto;
+}
+
+.block-editor .block-editor__callout:hover .callout-header__control {
+  opacity: 1;
+}
+
+.block-editor .block-editor__callout-body {
+  padding-left: 28px;
+}
+
+.block-editor .block-editor__callout-body > * + * {
+  margin-top: 0;
+}
+
+.block-editor .block-editor__callout-body strong {
+  font-weight: 700;
 }

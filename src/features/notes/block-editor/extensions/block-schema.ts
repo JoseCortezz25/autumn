@@ -20,6 +20,18 @@ export const BLOCK_NODES = {
   listItem: 'listItem',
   taskList: 'taskList',
   taskItem: 'taskItem',
+  /** `[[target|alias]]`: an inline chip. */
+  wikilink: 'wikilink',
+  /** `![alt|N](src "title")`: an inline image (block-sized on its own line). */
+  image: 'image',
+  /** A GFM table, edited cell by cell as plain text (like Live). */
+  table: 'table',
+  /** `> [!callout <color> <icon>]` and its body. */
+  callout: 'callout',
+  /** A `[TOC]` line. */
+  tableOfContents: 'tableOfContents',
+  /** A `notacion-database` fence: the embedded database table. */
+  databaseEmbed: 'databaseEmbed',
   markdownSource: 'markdownSource'
 } as const;
 
@@ -92,5 +104,11 @@ export const MARKDOWN_STYLE_DEFAULTS = {
   orderedNumbering: LIST_NUMBERING.increment,
   fence: '```',
   fenceInfo: '',
-  ruleMarker: '---'
+  ruleMarker: '---',
+  /** A checked task box: `[x]`. */
+  taskCheckMark: 'x',
+  /** Body lines of a callout start with `> `. */
+  calloutBodyPrefix: '> ',
+  /** A callout the editor creates (the slash menu's `/callout`). */
+  calloutMarker: '> [!callout gray info]'
 } as const;

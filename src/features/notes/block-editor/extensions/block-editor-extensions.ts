@@ -3,6 +3,17 @@ import { StarterKit } from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { BlockEditorKeymap } from './block-editor-keymap';
 import { BlockPlaceholder } from './block-placeholder';
+import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
+import type { BlockEditorRuntime } from './block-editor-runtime';
+import { CalloutNode } from './callout-node';
+import { DatabaseNode } from './database-node';
+import { ImageNode } from './image-node';
+import { TableNode } from './table-node';
+import { TableOfContentsNode } from './table-of-contents-node';
+import { WikilinkNode } from './wikilink-node';
+import { WikilinkSuggestion } from './wikilink-suggestion';
+import { EMPTY_LINK_TITLE_INDEX } from '../../model/link-resolution';
+import type { LinkTitleIndex } from '../../model/link-resolution';
 import { HighlightMark } from './highlight-mark';
 import { InlineCodeMark } from './inline-code-mark';
 import { MarkdownSourceNode } from './markdown-source-node';
@@ -17,6 +28,10 @@ export interface BlockEditorExtensionOptions {
   taskCheckboxLabel?: string;
   /** The note the editor is created with (its source map is built on init). */
   initialMarkdown?: SegmentedMarkdown;
+  /** Copy, URL policy and callbacks of the rendered nodes. */
+  runtime?: BlockEditorRuntime;
+  /** Note titles the editor starts with (link styles, `[[` autocomplete). */
+  linkIndex?: LinkTitleIndex;
 }
 
 /**
@@ -34,6 +49,7 @@ export interface BlockEditorExtensionOptions {
 export function createBlockEditorExtensions(
   options: BlockEditorExtensionOptions = {}
 ): Extensions {
+  const runtime = options.runtime ?? HEADLESS_BLOCK_EDITOR_RUNTIME;
   return [
     StarterKit.configure({
       code: false,
@@ -58,6 +74,18 @@ export function createBlockEditorExtensions(
     }),
     InlineCodeMark,
     HighlightMark,
+    WikilinkNode.configure({
+      runtime,
+      linkIndex: options.linkIndex ?? EMPTY_LINK_TITLE_INDEX
+    }),
+    WikilinkSuggestion,
+    ImageNode.configure({ runtime }),
+    TableNode,
+    CalloutNode.configure({ runtime }),
+    DatabaseNode.configure({ runtime }),
+    // Reads the note's Markdown: listed before the sync, so its plugin runs
+    // after it.
+    TableOfContentsNode.configure({ runtime }),
     MarkdownSourceNode,
     MarkdownStyleAttributes,
     BlockEditorKeymap,

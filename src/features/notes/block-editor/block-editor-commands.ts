@@ -1,10 +1,19 @@
 import { Fragment, Slice } from '@tiptap/pm/model';
 import type { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
-import { TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
-import { currentSerialization } from './extensions/markdown-sync';
-import { loadBlockDocument } from './markdown/block-document';
-import { renderBlockMarkdown } from './markdown/block-markdown-renderer';
+import { ReplaceStep } from '@tiptap/pm/transform';
+import { BLOCK_NODES } from './extensions/block-schema';
+import {
+  currentSerialization,
+  replaceMarkdownTransaction
+} from './extensions/markdown-sync';
+import { isSpacerNode, loadBlockDocument } from './markdown/block-document';
+import type { SerializedBlocks } from './markdown/block-source-map';
+import {
+  inlineAtomMarkdown,
+  renderBlockMarkdown
+} from './markdown/block-markdown-renderer';
 import { LINE_ENDINGS, withLineEnding } from './markdown/line-endings';
 
 /**
@@ -23,9 +32,159 @@ export interface MarkdownCaret {
   index: number;
 }
 
+/** A private-use character no note can hold: marks a position in a render. */
+const SENTINEL = '\uE000';
+
+/**
+ * Offset in `source` (any line endings) of the `lfOffset`-th character of
+ * its LF form.
+ */
+function sourceOffsetOf(source: string, lfOffset: number): number {
+  let lf = 0;
+  let index = 0;
+  while (lf < lfOffset && index < source.length) {
+    if (source[index] === '\r' && source[index + 1] === '\n') {
+      index += 1;
+    }
+    index += 1;
+    lf += 1;
+  }
+  return index;
+}
+
+/**
+ * The note's Markdown offset of document position `position`, when it lies
+ * in text: the block is rendered with a marker character at that position,
+ * and the result must be the block's Markdown plus the marker. `null`
+ * elsewhere (inside a table, an image row's gap...).
+ */
+export function markdownOffsetAt(
+  state: EditorState,
+  position: number
+): number | null {
+  const serialized = currentSerialization(state);
+  const $position = state.doc.resolve(position);
+  if (!serialized || !$position.parent.isTextblock || $position.depth === 0) {
+    return null;
+  }
+  const index = $position.index(0);
+  const block = serialized.written.find(entry => entry.position === index);
+  if (!block) {
+    return isSpacerNode(state.doc.child(index))
+      ? spacerOffset(serialized, index)
+      : null;
+  }
+  const written = serialized.markdown.slice(block.from, block.to);
+  if (written.includes(SENTINEL)) {
+    return null;
+  }
+  try {
+    const marked = state.tr.insert(position, state.schema.text(SENTINEL));
+    const rendered = renderBlockMarkdown(marked.doc.child(index));
+    const at = rendered.indexOf(SENTINEL);
+    if (
+      at === -1 ||
+      `${rendered.slice(0, at)}${rendered.slice(at + 1)}` !==
+        withLineEnding(written, LINE_ENDINGS.lf)
+    ) {
+      return null;
+    }
+    return block.from + sourceOffsetOf(written, at);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The Markdown offset of the blank line a spacer (empty paragraph) stands
+ * for: spacer `i` after a block is the line after `i + 2` line breaks (the
+ * first blank line is the usual separator); before the first block, the
+ * line after `i` line breaks.
+ */
+function spacerOffset(serialized: SerializedBlocks, index: number): number {
+  const previous = [...serialized.written]
+    .reverse()
+    .find(entry => entry.position < index);
+  const start = previous ? previous.to : 0;
+  let breaks = previous ? index - previous.position + 1 : index;
+  let offset = start;
+  while (breaks > 0) {
+    const next = serialized.markdown.indexOf('\n', offset);
+    if (next === -1) {
+      return serialized.markdown.length;
+    }
+    offset = next + 1;
+    breaks -= 1;
+  }
+  return offset;
+}
+
+/**
+ * The selection as Markdown offsets (the Live editor's selection), when
+ * both ends are in text; `null` otherwise.
+ */
+export function markdownSelection(
+  state: EditorState
+): { start: number; end: number } | null {
+  const { from, to } = state.selection;
+  const start = markdownOffsetAt(state, from);
+  const end = from === to ? start : markdownOffsetAt(state, to);
+  return start === null || end === null ? null : { start, end };
+}
+
+const IMAGE_URI = /notacion-image:\/\/[0-9a-fA-F-]+/g;
+
+/**
+ * Loads `markdown` (the note with Markdown inserted, e.g. pasted images) as
+ * a user edit: only the blocks that changed are replaced. The caret goes
+ * after the last inserted image (past its line break, where Live puts it),
+ * or to the end of the changed blocks.
+ */
+export function insertionTransaction(
+  state: EditorState,
+  markdown: string,
+  inserted: string
+): Transaction {
+  const transaction = replaceMarkdownTransaction(state, markdown);
+  const step = transaction.steps[0];
+  if (!(step instanceof ReplaceStep)) {
+    return transaction.scrollIntoView();
+  }
+  const from = step.from;
+  const to = from + step.slice.size;
+  const sources = new Set(inserted.match(IMAGE_URI) ?? []);
+  let caret: number | null = null;
+  transaction.doc.nodesBetween(from, to, (node, position, parent) => {
+    if (
+      node.type.name === BLOCK_NODES.image &&
+      sources.has(String(node.attrs.src)) &&
+      parent
+    ) {
+      const after = position + node.nodeSize;
+      const next = transaction.doc.resolve(after).nodeAfter;
+      caret =
+        next?.type.name === BLOCK_NODES.hardBreak
+          ? after + next.nodeSize
+          : after;
+    }
+    return true;
+  });
+  const target = transaction.doc.resolve(
+    Math.min(caret ?? to, transaction.doc.content.size)
+  );
+  return transaction
+    .setSelection(TextSelection.near(target, caret === null ? -1 : 1))
+    .scrollIntoView();
+}
+
 /** The caret as a Markdown offset: the end of its top-level block. */
 export function markdownCaret(state: EditorState): MarkdownCaret {
-  const index = state.selection.$head.index(0);
+  const { selection } = state;
+  // A selected block (table, image...): its own block, not the next one.
+  const index =
+    selection instanceof NodeSelection
+      ? selection.$from.index(0)
+      : selection.$head.index(0);
   const written = currentSerialization(state)?.written ?? [];
   let offset = 0;
   for (const block of written) {
@@ -80,7 +239,7 @@ export function sliceMarkdown(slice: Slice): string {
   slice.content.forEach(node => {
     blocks.push(
       node.isInline
-        ? (node.text ?? node.textContent)
+        ? (node.text ?? inlineAtomMarkdown(node) ?? node.textContent)
         : renderBlockMarkdown(node)
     );
   });
