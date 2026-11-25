@@ -1,12 +1,33 @@
 import { Extension, markInputRule } from '@tiptap/core';
 import type { KeyboardShortcutCommand } from '@tiptap/core';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
+import { indentLess, indentMore } from '@codemirror/commands';
 import {
   FORMATTING_SHORTCUTS,
   FORMATTING_SHORTCUT_IDS
 } from '../../editor/formatting-shortcuts';
 import type { FormattingShortcutId } from '../../editor/formatting-shortcuts';
+import { INLINE_FORMATS, LIST_KINDS } from '../../editor/formatting-transforms';
+import {
+  toggleBlockquoteFormat,
+  toggleHeadingFormat,
+  toggleHighlightFormat,
+  toggleInlineFormat,
+  toggleListFormat,
+  toggleSourceTasks
+} from '../block-formatting';
+import {
+  LINE_DIRECTIONS,
+  copyLine,
+  deleteLine,
+  moveLine
+} from '../block-lines';
+import { runSourceTransform, sourceCommands } from '../source-text-bridge';
+import type { BlockEditorRuntime } from './block-editor-runtime';
+import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import { BLOCK_MARKS, BLOCK_NODES } from './block-schema';
+import { startLinkEdit } from './link-field';
+import { focusSelectionToolbar } from './selection-toolbar';
 
 /** `++text++` typed with its closing `++` (no HTML `<u>`). */
 const UNDERLINE_INPUT_PATTERN = /(?:^|[^+])(\+\+(?!\s)([^+]+?)(?<!\s)\+\+)$/;
@@ -60,41 +81,98 @@ export function toggleTouchedTasks(
 }
 
 /**
- * The formatting shortcuts of the Raw/Live editor (`FORMATTING_SHORTCUTS`,
- * also listed in Settings → Shortcuts) bound to the block editor's marks and
- * nodes. Runs before the defaults of the individual extensions.
+ * Tiptap's own formatting chords the Raw/Live editor never had (code
+ * block, quote, strike, paragraph, headings 4–6): swallowed, so the block
+ * editor binds exactly the shortcuts Settings → Shortcuts lists.
  */
-export const BlockEditorKeymap = Extension.create({
+const UNLISTED_CHORDS = [
+  'Mod-Alt-c',
+  'Mod-Shift-b',
+  'Mod-Shift-s',
+  'Mod-Alt-0',
+  'Mod-Alt-4',
+  'Mod-Alt-5',
+  'Mod-Alt-6'
+];
+
+/**
+ * The formatting shortcuts of the Raw/Live editor (`FORMATTING_SHORTCUTS`,
+ * also listed in Settings → Shortcuts) bound to the block editor's
+ * formatting commands (`block-formatting.ts`, Live's semantics). Every
+ * formatting chord is handled, so WebKit never runs its own rich-text
+ * command; `⌘Enter` off a task falls through to the line break default.
+ */
+export const BlockEditorKeymap = Extension.create<{
+  runtime: BlockEditorRuntime;
+}>({
   name: 'blockEditorKeymap',
 
   priority: 1000,
 
+  addOptions() {
+    return { runtime: HEADLESS_BLOCK_EDITOR_RUNTIME };
+  },
+
   addKeyboardShortcuts() {
     const { editor } = this;
+    const { runtime } = this.options;
     const ids = FORMATTING_SHORTCUT_IDS;
+    const handled =
+      (run: () => unknown): KeyboardShortcutCommand =>
+      () => {
+        run();
+        return true;
+      };
     const commands: Partial<
       Record<FormattingShortcutId, KeyboardShortcutCommand>
     > = {
-      [ids.bold]: () => editor.commands.toggleBold(),
-      [ids.italic]: () => editor.commands.toggleItalic(),
-      [ids.strike]: () => editor.commands.toggleStrike(),
-      [ids.underline]: () => editor.commands.toggleUnderline(),
-      [ids.code]: () => editor.commands.toggleInlineCode(),
-      [ids.highlight]: () => editor.commands.toggleHighlight(),
-      [ids.heading1]: () => editor.commands.toggleHeading({ level: 1 }),
-      [ids.heading2]: () => editor.commands.toggleHeading({ level: 2 }),
-      [ids.heading3]: () => editor.commands.toggleHeading({ level: 3 }),
-      [ids.bulletList]: () => editor.commands.toggleBulletList(),
-      [ids.orderedList]: () => editor.commands.toggleOrderedList(),
-      [ids.taskList]: () => editor.commands.toggleTaskList(),
-      [ids.quote]: () => editor.commands.toggleBlockquote(),
-      // Off a task, `⌘Enter` falls through to the line break default.
+      [ids.bold]: handled(() =>
+        toggleInlineFormat(editor, INLINE_FORMATS.bold)
+      ),
+      [ids.italic]: handled(() =>
+        toggleInlineFormat(editor, INLINE_FORMATS.italic)
+      ),
+      [ids.strike]: handled(() =>
+        toggleInlineFormat(editor, INLINE_FORMATS.strike)
+      ),
+      [ids.underline]: handled(() =>
+        toggleInlineFormat(editor, INLINE_FORMATS.underline)
+      ),
+      [ids.code]: handled(() =>
+        toggleInlineFormat(editor, INLINE_FORMATS.code)
+      ),
+      [ids.highlight]: handled(() => toggleHighlightFormat(editor)),
+      [ids.link]: handled(() =>
+        startLinkEdit(editor, runtime.formattingLabels.linkUrlPlaceholder)
+      ),
+      [ids.heading1]: handled(() => toggleHeadingFormat(editor, 1)),
+      [ids.heading2]: handled(() => toggleHeadingFormat(editor, 2)),
+      [ids.heading3]: handled(() => toggleHeadingFormat(editor, 3)),
+      [ids.bulletList]: handled(() =>
+        toggleListFormat(editor, LIST_KINDS.bullet)
+      ),
+      [ids.orderedList]: handled(() =>
+        toggleListFormat(editor, LIST_KINDS.ordered)
+      ),
+      [ids.taskList]: handled(() => toggleListFormat(editor, LIST_KINDS.task)),
+      [ids.quote]: handled(() => toggleBlockquoteFormat(editor)),
       [ids.toggleTask]: () =>
         toggleTouchedTasks(editor.state, transaction =>
           editor.view.dispatch(transaction)
-        )
+        ) || toggleSourceTasks(editor),
+      [ids.focusToolbar]: () => focusSelectionToolbar(editor.view)
     };
-    const bindings: Record<string, KeyboardShortcutCommand> = {};
+    // The Live editor's line commands (CodeMirror defaults).
+    const bindings: Record<string, KeyboardShortcutCommand> = {
+      'Alt-ArrowUp': () => moveLine(editor, LINE_DIRECTIONS.up),
+      'Alt-ArrowDown': () => moveLine(editor, LINE_DIRECTIONS.down),
+      'Shift-Alt-ArrowUp': () => copyLine(editor, LINE_DIRECTIONS.up),
+      'Shift-Alt-ArrowDown': () => copyLine(editor, LINE_DIRECTIONS.down),
+      'Mod-Shift-k': () => deleteLine(editor)
+    };
+    for (const chord of UNLISTED_CHORDS) {
+      bindings[chord] = () => true;
+    }
     for (const shortcut of FORMATTING_SHORTCUTS) {
       const command = commands[shortcut.id];
       if (command) {
@@ -109,5 +187,48 @@ export const BlockEditorKeymap = Extension.create({
     return underline
       ? [markInputRule({ find: UNDERLINE_INPUT_PATTERN, type: underline })]
       : [];
+  }
+});
+
+/**
+ * Tab and Shift+Tab never move focus out of the note (as in Live): after
+ * the list keys (nest / un-nest an item) and the code keys, they indent or
+ * outdent source text and are swallowed elsewhere. `⌘]` / `⌘[` do the same
+ * as Tab / Shift+Tab (CodeMirror's indent / outdent line).
+ */
+export const TabFocusGuard = Extension.create({
+  name: 'tabFocusGuard',
+
+  priority: 1,
+
+  addKeyboardShortcuts() {
+    const { editor } = this;
+    const indent = (direction: 1 | -1) => () => {
+      if (direction > 0) {
+        if (
+          editor.commands.sinkListItem(BLOCK_NODES.listItem) ||
+          editor.commands.sinkListItem(BLOCK_NODES.taskItem)
+        ) {
+          return true;
+        }
+      } else if (
+        editor.commands.liftListItem(BLOCK_NODES.listItem) ||
+        editor.commands.liftListItem(BLOCK_NODES.taskItem)
+      ) {
+        return true;
+      }
+      runSourceTransform(
+        editor.state,
+        transaction => editor.view.dispatch(transaction),
+        sourceCommands(direction > 0 ? indentMore : indentLess)
+      );
+      return true;
+    };
+    return {
+      Tab: () => true,
+      'Shift-Tab': () => true,
+      'Mod-]': indent(1),
+      'Mod-[': indent(-1)
+    };
   }
 });

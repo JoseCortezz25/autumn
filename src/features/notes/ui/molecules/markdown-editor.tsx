@@ -3,7 +3,6 @@ import type { ChangeEvent, Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { EditorSelection, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import type { IconName } from '@/shared/ui/atoms/icon';
 import {
   createMarkdownEditorSetup,
   externalSync,
@@ -24,26 +23,19 @@ import { mountCalloutHeader } from '../mount-callout-header';
 import type { CalloutHeaderLabels } from './callout-header';
 import { readStyleNonce } from '../../editor/style-nonce';
 import {
-  FORMATTING_ACTIONS,
   formattingCommand,
   highlightCommand,
   removeHighlightCommand
 } from '../../editor/formatting-commands';
-import {
-  HIGHLIGHT_COLOR_ORDER,
-  isHighlightColor
-} from '../../editor/highlight-syntax';
-import type { HighlightColor } from '../../editor/highlight-syntax';
-import type { FormattingAction } from '../../editor/formatting-commands';
-import {
-  ariaShortcutKey,
-  formatShortcutKey,
-  formattingShortcutKey,
-  isApplePlatform
-} from '../../editor/formatting-shortcuts';
-import type { FormattingShortcutId } from '../../editor/formatting-shortcuts';
+import { isApplePlatform } from '../../editor/formatting-shortcuts';
 import type { FormatState } from '../../editor/formatting-transforms';
-import type { SlashCommandId } from '../../editor/slash-commands';
+import {
+  HIGHLIGHT_REMOVE_ID,
+  highlightColorOfAction,
+  isToolbarAction,
+  selectionToolbarGroups
+} from '../selection-toolbar-layout';
+import type { MarkdownEditorFormattingLabels } from '../selection-toolbar-layout';
 import type { ImageSizeChoice } from '../../editor/image-size';
 import { setToolbarFocus } from '../../editor/selection-toolbar-extension';
 import {
@@ -58,10 +50,7 @@ import type { FindDirection } from '../../editor/find-navigation';
 import { SelectionToolbar } from './selection-toolbar';
 import { FindBar } from './find-bar';
 import type { FindBarLabels } from './find-bar';
-import type {
-  SelectionToolbarButton,
-  SelectionToolbarMenu
-} from './selection-toolbar';
+import type { SelectionToolbarButton } from './selection-toolbar';
 import './markdown-editor.css';
 
 export interface TextSelection {
@@ -82,23 +71,7 @@ export interface MarkdownEditorHandle {
   openFind: () => boolean;
 }
 
-/** Toolbar actions; each also has a formatting shortcut of the same id. */
-type ToolbarAction = FormattingAction & FormattingShortcutId;
-
-export interface MarkdownEditorFormattingLabels {
-  toolbarLabel: string;
-  withShortcut: (label: string, shortcut: string) => string;
-  actions: Record<ToolbarAction, string>;
-  highlightColors: {
-    label: string;
-    colors: Record<HighlightColor, string>;
-    remove: string;
-    back: string;
-  };
-  slashCommands: Record<SlashCommandId, string>;
-  tableHeader: (column: number) => string;
-  linkUrlPlaceholder: string;
-}
+export type { MarkdownEditorFormattingLabels };
 
 export interface MarkdownEditorLabels {
   codeBlock: CodeBlockLabels;
@@ -121,112 +94,6 @@ export interface MarkdownEditorLabels {
   wikilinkTitle: (target: string, resolution: LinkResolution) => string;
   formatting: MarkdownEditorFormattingLabels;
   find: FindBarLabels;
-}
-
-interface ToolbarButtonSpec {
-  action: ToolbarAction;
-  icon: IconName;
-  isActive: (formats: FormatState) => boolean;
-  /** Opens the highlight color swatches instead of acting directly. */
-  hasColorMenu?: boolean;
-}
-
-/** Toolbar ids of the highlight menu choices. */
-const HIGHLIGHT_OPTION_PREFIX = 'highlight-color:';
-const HIGHLIGHT_REMOVE_ID = 'highlight-remove';
-
-function highlightMenu(
-  labels: MarkdownEditorFormattingLabels['highlightColors'],
-  active: HighlightColor | null
-): SelectionToolbarMenu {
-  const swatches = HIGHLIGHT_COLOR_ORDER.map(color => ({
-    id: `${HIGHLIGHT_OPTION_PREFIX}${color}`,
-    label: labels.colors[color],
-    isActive: active === color,
-    swatch: color
-  }));
-  return {
-    label: labels.label,
-    backLabel: labels.back,
-    options: active
-      ? [
-          ...swatches,
-          {
-            id: HIGHLIGHT_REMOVE_ID,
-            label: labels.remove,
-            isActive: false,
-            icon: 'close'
-          }
-        ]
-      : swatches
-  };
-}
-
-const TOOLBAR_LAYOUT: ReadonlyArray<ReadonlyArray<ToolbarButtonSpec>> = [
-  [
-    { action: FORMATTING_ACTIONS.bold, icon: 'bold', isActive: f => f.bold },
-    {
-      action: FORMATTING_ACTIONS.italic,
-      icon: 'italic',
-      isActive: f => f.italic
-    },
-    {
-      action: FORMATTING_ACTIONS.strike,
-      icon: 'strikethrough',
-      isActive: f => f.strike
-    },
-    {
-      action: FORMATTING_ACTIONS.underline,
-      icon: 'underline',
-      isActive: f => f.underline
-    },
-    { action: FORMATTING_ACTIONS.code, icon: 'code', isActive: f => f.code },
-    {
-      action: FORMATTING_ACTIONS.highlight,
-      icon: 'highlighter',
-      isActive: f => f.highlight !== null,
-      hasColorMenu: true
-    },
-    { action: FORMATTING_ACTIONS.link, icon: 'link', isActive: f => f.link }
-  ],
-  [
-    {
-      action: FORMATTING_ACTIONS.heading1,
-      icon: 'heading1',
-      isActive: f => f.heading === 1
-    },
-    {
-      action: FORMATTING_ACTIONS.heading2,
-      icon: 'heading2',
-      isActive: f => f.heading === 2
-    },
-    {
-      action: FORMATTING_ACTIONS.heading3,
-      icon: 'heading3',
-      isActive: f => f.heading === 3
-    }
-  ],
-  [
-    { action: FORMATTING_ACTIONS.quote, icon: 'quote', isActive: f => f.quote },
-    {
-      action: FORMATTING_ACTIONS.bulletList,
-      icon: 'listBullet',
-      isActive: f => f.bullet
-    },
-    {
-      action: FORMATTING_ACTIONS.taskList,
-      icon: 'listTask',
-      isActive: f => f.task
-    }
-  ]
-];
-
-const TOOLBAR_ACTIONS: ReadonlySet<string> = new Set(
-  TOOLBAR_LAYOUT.flat().map(spec => spec.action)
-);
-
-function isToolbarAction(id: string): id is ToolbarAction {
-  return TOOLBAR_ACTIONS.has(id);
 }
 
 const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp';
@@ -568,11 +435,9 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     if (!view || !bridge) {
       return;
     }
-    const color = id.startsWith(HIGHLIGHT_OPTION_PREFIX)
-      ? id.slice(HIGHLIGHT_OPTION_PREFIX.length)
-      : null;
+    const color = highlightColorOfAction(id);
     const command =
-      color !== null && isHighlightColor(color)
+      color !== null
         ? highlightCommand(color)
         : id === HIGHLIGHT_REMOVE_ID
           ? removeHighlightCommand
@@ -603,25 +468,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   const isMac = isApplePlatform();
   const formattingLabels = props.labels.formatting;
   const toolbarGroups: SelectionToolbarButton[][] | null = toolbar
-    ? TOOLBAR_LAYOUT.map(group =>
-        group.map(spec => {
-          const key = formattingShortcutKey(spec.action);
-          return {
-            id: spec.action,
-            label: formattingLabels.actions[spec.action],
-            shortcut: key ? formatShortcutKey(key, isMac) : '',
-            ariaKeyShortcuts: key ? ariaShortcutKey(key, isMac) : '',
-            icon: spec.icon,
-            isActive: spec.isActive(toolbar.formats),
-            menu: spec.hasColorMenu
-              ? highlightMenu(
-                  formattingLabels.highlightColors,
-                  toolbar.formats.highlight
-                )
-              : undefined
-          };
-        })
-      )
+    ? selectionToolbarGroups(toolbar.formats, formattingLabels, isMac)
     : null;
 
   return (

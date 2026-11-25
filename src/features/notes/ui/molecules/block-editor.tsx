@@ -5,15 +5,25 @@ import {
   useRef,
   useState
 } from 'react';
-import type { Ref } from 'react';
+import type { ChangeEvent, Ref } from 'react';
+import { createPortal } from 'react-dom';
 import { EditorContent, useEditor } from '@tiptap/react';
 import type { Editor } from '@tiptap/react';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
-import { mountDatabaseBlock } from '@/features/databases';
+import { buildDatabaseBlock, mountDatabaseBlock } from '@/features/databases';
 import { blockEditorSchema } from '../../block-editor/block-editor-schema';
 import {
+  removeHighlightFormat,
+  toggleBlockquoteFormat,
+  toggleHeadingFormat,
+  toggleHighlightFormat,
+  toggleInlineFormat,
+  toggleListFormat
+} from '../../block-editor/block-formatting';
+import {
+  insertBlocksAtCaret,
   insertMarkdownBlocks,
   insertionTransaction,
   markdownCaret,
@@ -22,8 +32,24 @@ import {
   sliceMarkdown
 } from '../../block-editor/block-editor-commands';
 import { createBlockEditorExtensions } from '../../block-editor/extensions/block-editor-extensions';
-import type { BlockEditorRuntime } from '../../block-editor/extensions/block-editor-runtime';
+import type {
+  BlockEditorRuntime,
+  BlockLinkFieldChange,
+  BlockToolbarChange
+} from '../../block-editor/extensions/block-editor-runtime';
 import { BLOCK_MARKS } from '../../block-editor/extensions/block-schema';
+import {
+  closeFindInBlocks,
+  openFindInBlocks,
+  setFindQuery,
+  stepFind
+} from '../../block-editor/extensions/find-in-note';
+import {
+  cancelLinkEdit,
+  commitLinkEdit,
+  startLinkEdit
+} from '../../block-editor/extensions/link-field';
+import { setToolbarFocus } from '../../block-editor/extensions/selection-toolbar';
 import {
   currentMarkdown,
   replaceMarkdownTransaction
@@ -33,18 +59,35 @@ import {
   setWikilinkIndex
 } from '../../block-editor/extensions/wikilink-node';
 import { loadBlockDocument } from '../../block-editor/markdown/block-document';
+import type { FindSummary } from '../../editor/find-in-note-extension';
+import { FIND_DIRECTIONS } from '../../editor/find-navigation';
+import type { FindDirection } from '../../editor/find-navigation';
+import type { FormattingLabels } from '../../editor/formatting-commands';
+import { isApplePlatform } from '../../editor/formatting-shortcuts';
+import { INLINE_FORMATS, LIST_KINDS } from '../../editor/formatting-transforms';
 import type { ImageSizeChoice } from '../../editor/image-size';
-import type { CalloutHeaderHostOptions } from '../../editor/live-preview-widgets';
+import type {
+  CalloutHeaderHostOptions,
+  CodeBlockLabels
+} from '../../editor/live-preview-widgets';
 import type {
   LinkResolution,
   LinkTitleIndex
 } from '../../model/link-resolution';
 import { mountCalloutHeader } from '../mount-callout-header';
+import {
+  HIGHLIGHT_REMOVE_ID,
+  highlightColorOfAction,
+  selectionToolbarGroups
+} from '../selection-toolbar-layout';
+import { FindBar } from './find-bar';
+import { LinkUrlField } from './link-url-field';
 import type {
   MarkdownEditorHandle,
   MarkdownEditorLabels,
   TextSelection
 } from './markdown-editor';
+import { SelectionToolbar } from './selection-toolbar';
 import './block-editor.css';
 
 export interface BlockEditorProps {
@@ -73,6 +116,8 @@ export interface BlockEditorProps {
   onCopyImage?: (src: string) => Promise<void>;
   /** Opens a note (from an embedded database row). */
   onOpenNote: (noteId: string) => void;
+  /** Creates the database a `/database` command inserts; rejects when it cannot. */
+  onCreateDatabase: () => Promise<string>;
   /**
    * The note cannot be written back byte for byte by the block editor
    * (checked on load and after every external reload): the parent must show
@@ -80,6 +125,8 @@ export interface BlockEditorProps {
    */
   onUnsupported: () => void;
 }
+
+const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp';
 
 function imageFilesOf(data: DataTransfer | null): File[] {
   return Array.from(data?.files ?? []).filter(file =>
@@ -115,8 +162,20 @@ function handedSelection(view: EditorView): HandedSelection {
  * A class instance on purpose: Tiptap deep-merges plain option objects
  * (which would read every getter once), but keeps instances by reference.
  */
+/** What the editing UI (toolbar, link field, find, `/image`, `/database`) reports to the component. */
+interface BlockEditorUi {
+  onRequestImage: () => void;
+  onRequestDatabase: () => void;
+  onSelectionToolbarChange: (change: BlockToolbarChange) => void;
+  onLinkFieldChange: (change: BlockLinkFieldChange) => void;
+  onFindChange: (summary: FindSummary | null) => void;
+}
+
 class PropsRuntime implements BlockEditorRuntime {
-  constructor(private readonly propsRef: { current: BlockEditorProps }) {}
+  constructor(
+    private readonly propsRef: { current: BlockEditorProps },
+    private readonly uiRef: { current: BlockEditorUi }
+  ) {}
 
   private get labels(): MarkdownEditorLabels {
     return this.propsRef.current.labels;
@@ -183,6 +242,70 @@ class PropsRuntime implements BlockEditorRuntime {
     mountDatabaseBlock(host, databaseId, {
       onOpenNote: noteId => this.propsRef.current.onOpenNote(noteId)
     });
+
+  get codeBlock(): CodeBlockLabels {
+    return this.labels.codeBlock;
+  }
+
+  get formattingLabels(): FormattingLabels {
+    const labels = this.labels.formatting;
+    return {
+      tableHeader: labels.tableHeader,
+      calloutPlaceholder: this.labels.callout.placeholder,
+      linkUrlPlaceholder: labels.linkUrlPlaceholder,
+      slashCommands: labels.slashCommands
+    };
+  }
+
+  onRequestImage = () => this.uiRef.current.onRequestImage();
+
+  onRequestDatabase = () => this.uiRef.current.onRequestDatabase();
+
+  onSelectionToolbarChange = (change: BlockToolbarChange) =>
+    this.uiRef.current.onSelectionToolbarChange(change);
+
+  onLinkFieldChange = (change: BlockLinkFieldChange) =>
+    this.uiRef.current.onLinkFieldChange(change);
+
+  onFindChange = (summary: FindSummary | null) =>
+    this.uiRef.current.onFindChange(summary);
+}
+
+/** The scroller around the editor, and where its text was, before find opens or closes. */
+interface TextPosition {
+  scroller: HTMLElement;
+  textTop: number;
+}
+
+function scrollParentOf(element: HTMLElement): HTMLElement | null {
+  for (
+    let current = element.parentElement;
+    current;
+    current = current.parentElement
+  ) {
+    const { overflowY } = getComputedStyle(current);
+    if (overflowY === 'auto' || overflowY === 'scroll') {
+      return current;
+    }
+  }
+  return null;
+}
+
+/**
+ * Where the text is when the editor's top is scrolled out of view: the
+ * sticky find bar then overlays the text instead of pushing it down (Live's
+ * `keepTextInPlace`). `null` at the top of the note.
+ */
+function textPositionOf(editorElement: HTMLElement): TextPosition | null {
+  const scroller = scrollParentOf(editorElement);
+  if (
+    !scroller ||
+    editorElement.getBoundingClientRect().top >=
+      scroller.getBoundingClientRect().top
+  ) {
+    return null;
+  }
+  return { scroller, textTop: editorElement.getBoundingClientRect().top };
 }
 
 function linkHrefAt(view: EditorView, position: number): string | null {
@@ -209,6 +332,58 @@ export function BlockEditor(props: BlockEditorProps) {
   const syncedValueRef = useRef(value);
   /** The selection handed out by `getSelection`, for `applyEdit`. */
   const selectionRef = useRef<HandedSelection | null>(null);
+  const editorRef = useRef<Editor | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const findInputRef = useRef<HTMLInputElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  /** Find was opened before its field rendered: focus it once it mounts. */
+  const isFindFocusPendingRef = useRef(false);
+  /** Text position to restore after the find bar appears or goes away. */
+  const textPositionRef = useRef<TextPosition | null>(null);
+  const [toolbar, setToolbar] = useState<{
+    host: HTMLElement;
+    formats: NonNullable<BlockToolbarChange['formats']>;
+  } | null>(null);
+  const [linkField, setLinkField] = useState<{
+    host: HTMLElement;
+    href: string;
+  } | null>(null);
+  const [findSummary, setFindSummary] = useState<FindSummary | null>(null);
+  const uiRef = useRef<BlockEditorUi>({
+    onRequestImage: () => fileInputRef.current?.click(),
+    onRequestDatabase: () => {
+      propsRef.current
+        .onCreateDatabase()
+        .then(databaseId => {
+          const current = editorRef.current;
+          if (current && !current.isDestroyed) {
+            current.view.dispatch(
+              insertBlocksAtCaret(current.state, buildDatabaseBlock(databaseId))
+            );
+          }
+        })
+        // The workspace reports the failure; nothing is inserted.
+        .catch(() => undefined);
+    },
+    onSelectionToolbarChange: ({ host, formats }) =>
+      setToolbar(current => {
+        if (formats) {
+          return { host, formats };
+        }
+        return current?.host === host ? null : current;
+      }),
+    onLinkFieldChange: ({ host, href }) =>
+      setLinkField(href === null ? null : { host, href }),
+    onFindChange: summary => {
+      const element = contentRef.current;
+      setFindSummary(current => {
+        if ((current === null) !== (summary === null) && element) {
+          textPositionRef.current = textPositionOf(element);
+        }
+        return summary;
+      });
+    }
+  });
 
   useEffect(() => {
     propsRef.current = props;
@@ -222,7 +397,7 @@ export function BlockEditor(props: BlockEditorProps) {
         placeholder: props.placeholder,
         taskCheckboxLabel: props.labels.taskCheckbox,
         initialMarkdown: loaded.segmented,
-        runtime: new PropsRuntime(propsRef),
+        runtime: new PropsRuntime(propsRef, uiRef),
         linkIndex: props.linkIndex
       })
     };
@@ -242,7 +417,8 @@ export function BlockEditor(props: BlockEditorProps) {
           'aria-label': props.ariaLabel,
           'aria-multiline': 'true',
           role: 'textbox',
-          spellcheck: 'true'
+          spellcheck: 'true',
+          autocapitalize: 'sentences'
         },
         handleClick: (view, position, event) => {
           if (!(event.metaKey || event.ctrlKey)) {
@@ -258,6 +434,7 @@ export function BlockEditor(props: BlockEditorProps) {
         },
         handlePaste: (view, event) => {
           const files = imageFilesOf(event.clipboardData);
+          // Text is pasted by the `MarkdownPaste` extension.
           if (files.length === 0) {
             return false;
           }
@@ -292,6 +469,8 @@ export function BlockEditor(props: BlockEditorProps) {
     },
     []
   );
+
+  editorRef.current = editor;
 
   // The round-trip guard, on the editor's own document: an untouched note
   // must write back exactly as stored. Never saves.
@@ -339,11 +518,169 @@ export function BlockEditor(props: BlockEditorProps) {
     }
   }, [linkIndex, editor]);
 
-  useImperativeHandle(handleRef, () => blockEditorHandle(editor, selectionRef));
+  // The find field mounts a render after find opens; focus it then.
+  useEffect(() => {
+    const input = findInputRef.current;
+    if (isFindFocusPendingRef.current && input) {
+      isFindFocusPendingRef.current = false;
+      input.focus();
+      input.select();
+    }
+  });
 
+  // Opening or closing the bar never moves the text on screen when scrolled.
+  const isFindOpen = findSummary !== null;
+  useLayoutEffect(() => {
+    const position = textPositionRef.current;
+    textPositionRef.current = null;
+    const element = contentRef.current;
+    if (position && element) {
+      position.scroller.scrollTop +=
+        element.getBoundingClientRect().top - position.textTop;
+    }
+  }, [isFindOpen]);
+
+  useImperativeHandle(handleRef, () => ({
+    ...blockEditorHandle(editor, selectionRef),
+    openFind: () => {
+      if (!openFindInBlocks(editor.view)) {
+        return false;
+      }
+      const input = findInputRef.current;
+      if (input) {
+        input.focus();
+        input.select();
+      } else {
+        isFindFocusPendingRef.current = true;
+      }
+      return true;
+    }
+  }));
+
+  function handleFindStep(direction: FindDirection) {
+    stepFind(editor.view, direction);
+  }
+
+  /** Escape or close: the editor gets focus back with the active match selected. */
+  function handleFindClose() {
+    closeFindInBlocks(editor.view);
+    editor.view.focus();
+  }
+
+  function handleToolbarAction(id: string) {
+    const color = highlightColorOfAction(id);
+    const actions: Record<string, () => unknown> = {
+      [HIGHLIGHT_REMOVE_ID]: () => removeHighlightFormat(editor),
+      bold: () => toggleInlineFormat(editor, INLINE_FORMATS.bold),
+      italic: () => toggleInlineFormat(editor, INLINE_FORMATS.italic),
+      strike: () => toggleInlineFormat(editor, INLINE_FORMATS.strike),
+      underline: () => toggleInlineFormat(editor, INLINE_FORMATS.underline),
+      code: () => toggleInlineFormat(editor, INLINE_FORMATS.code),
+      link: () =>
+        startLinkEdit(
+          editor,
+          propsRef.current.labels.formatting.linkUrlPlaceholder
+        ),
+      heading1: () => toggleHeadingFormat(editor, 1),
+      heading2: () => toggleHeadingFormat(editor, 2),
+      heading3: () => toggleHeadingFormat(editor, 3),
+      quote: () => toggleBlockquoteFormat(editor),
+      bulletList: () => toggleListFormat(editor, LIST_KINDS.bullet),
+      taskList: () => toggleListFormat(editor, LIST_KINDS.task)
+    };
+    const action = color
+      ? () => toggleHighlightFormat(editor, color)
+      : actions[id];
+    if (!action) {
+      return;
+    }
+    const hadToolbarFocus = Boolean(
+      toolbar?.host.contains(document.activeElement)
+    );
+    action();
+    if (hadToolbarFocus && id !== 'link') {
+      editor.view.focus();
+    }
+  }
+
+  function handleImageInput(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (files.length === 0) {
+      return;
+    }
+    const selection = handedSelection(editor.view);
+    selectionRef.current = selection;
+    propsRef.current.onImageFiles(files, {
+      start: selection.start,
+      end: selection.end
+    });
+  }
+
+  const { labels } = props;
+  const formattingLabels = labels.formatting;
   return (
     <div className="block-editor">
-      <EditorContent editor={editor} />
+      {findSummary ? (
+        <div className="block-editor__find">
+          <FindBar
+            query={findSummary.query}
+            matchCount={findSummary.matchCount}
+            activeIndex={findSummary.activeIndex}
+            labels={labels.find}
+            inputRef={findInputRef}
+            onQueryChange={query => setFindQuery(editor.view, query)}
+            onNext={() => handleFindStep(FIND_DIRECTIONS.next)}
+            onPrevious={() => handleFindStep(FIND_DIRECTIONS.previous)}
+            onClose={handleFindClose}
+          />
+        </div>
+      ) : null}
+      <div ref={contentRef} className="block-editor__body">
+        <EditorContent editor={editor} />
+      </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={IMAGE_ACCEPT}
+        multiple
+        hidden
+        tabIndex={-1}
+        onChange={handleImageInput}
+      />
+      {toolbar
+        ? createPortal(
+            <SelectionToolbar
+              label={formattingLabels.toolbarLabel}
+              groups={selectionToolbarGroups(
+                toolbar.formats,
+                formattingLabels,
+                isApplePlatform()
+              )}
+              tooltip={formattingLabels.withShortcut}
+              onAction={handleToolbarAction}
+              onEscape={() => editor.view.focus()}
+              onFocusChange={isFocused =>
+                setToolbarFocus(editor.view, isFocused)
+              }
+            />,
+            toolbar.host
+          )
+        : null}
+      {linkField
+        ? createPortal(
+            <LinkUrlField
+              initialValue={linkField.href}
+              label={formattingLabels.actions.link}
+              placeholder={formattingLabels.linkUrlPlaceholder}
+              onCommit={(url, shouldReturnFocus) =>
+                commitLinkEdit(editor.view, url, shouldReturnFocus)
+              }
+              onCancel={() => cancelLinkEdit(editor.view)}
+            />,
+            linkField.host
+          )
+        : null}
     </div>
   );
 }
@@ -390,8 +727,7 @@ function blockEditorHandle(
       editor.view.dispatch(transaction);
       editor.commands.focus();
     },
-    // Find in note is not in the block editor yet: `⌘F` falls back to the
-    // sidebar search.
+    // Replaced by the component (it owns the find field).
     openFind: () => false
   };
 }

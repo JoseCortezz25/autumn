@@ -117,73 +117,73 @@
 }
 
 /*
- * Fenced-code syntax colors (both modes). Scoped to code body lines
- * (`cm-code-line`), so Markdown styling elsewhere is untouched; blocks in
- * an unknown language have no tokens and stay plain monospace.
+ * Fenced-code syntax colors (both modes, and the block editor's code
+ * blocks). Scoped to code body lines (`cm-code-line`) and code blocks, so
+ * Markdown styling elsewhere is untouched; blocks in an unknown language
+ * have no tokens and stay plain monospace.
  */
 .markdown-editor .cm-mode-raw .cm-code-line {
   background: var(--color-code-bg);
 }
 
-.markdown-editor
-  .cm-code-line
+:is(.markdown-editor .cm-code-line, .block-editor pre)
   :is(.tok-keyword, .tok-variableName2, .tok-modifier) {
   color: var(--color-syntax-keyword);
   font-weight: 400;
 }
 
-.markdown-editor .cm-code-line :is(.tok-string, .tok-string2, .tok-inserted) {
+:is(.markdown-editor .cm-code-line, .block-editor pre)
+  :is(.tok-string, .tok-string2, .tok-inserted) {
   color: var(--color-syntax-string);
 }
 
-.markdown-editor
-  .cm-code-line
+:is(.markdown-editor .cm-code-line, .block-editor pre)
   :is(.tok-number, .tok-bool, .tok-atom, .tok-literal) {
   color: var(--color-syntax-number);
 }
 
-.markdown-editor .cm-code-line .tok-comment {
+:is(.markdown-editor .cm-code-line, .block-editor pre) .tok-comment {
   color: var(--color-syntax-comment);
   font-style: italic;
 }
 
-.markdown-editor .cm-code-line .tok-variableName {
+:is(.markdown-editor .cm-code-line, .block-editor pre) .tok-variableName {
   color: var(--color-syntax-variable);
 }
 
-.markdown-editor
-  .cm-code-line
+:is(.markdown-editor .cm-code-line, .block-editor pre)
   :is(.tok-function, .tok-definition, .tok-macroName) {
   color: var(--color-syntax-function);
 }
 
-.markdown-editor
-  .cm-code-line
+:is(.markdown-editor .cm-code-line, .block-editor pre)
   :is(.tok-typeName, .tok-className, .tok-namespace) {
   color: var(--color-syntax-type);
 }
 
-.markdown-editor .cm-code-line .tok-propertyName {
+:is(.markdown-editor .cm-code-line, .block-editor pre) .tok-propertyName {
   color: var(--color-syntax-property);
 }
 
-.markdown-editor .cm-code-line .tok-operator {
+:is(.markdown-editor .cm-code-line, .block-editor pre) .tok-operator {
   color: var(--color-syntax-operator);
 }
 
-.markdown-editor .cm-code-line .tok-punctuation {
+:is(.markdown-editor .cm-code-line, .block-editor pre) .tok-punctuation {
   color: var(--color-syntax-punctuation);
 }
 
-.markdown-editor .cm-code-line :is(.tok-meta, .tok-tagName) {
+:is(.markdown-editor .cm-code-line, .block-editor pre)
+  :is(.tok-meta, .tok-tagName) {
   color: var(--color-syntax-tag);
 }
 
-.markdown-editor .cm-code-line .tok-attributeName {
+:is(.markdown-editor .cm-code-line, .block-editor pre) .tok-attributeName {
   color: var(--color-syntax-attribute);
 }
 
-.markdown-editor .cm-code-line :is(.tok-invalid, .tok-deleted) {
+:is(.markdown-editor .cm-code-line, .block-editor pre)
+  :is(.tok-invalid, .tok-deleted) {
   color: var(--color-danger-text);
 }
 
@@ -1689,13 +1689,14 @@
 }
 
 /* Every match is tinted; the active one is stronger and ringed. */
-.markdown-editor .cm-editor .cm-find-match {
+:is(.markdown-editor .cm-editor, .block-editor) .cm-find-match {
   border-radius: 2px;
   background: color-mix(in srgb, var(--color-accent) 16%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 28%, transparent);
 }
 
-.markdown-editor .cm-editor .cm-find-match.cm-find-match-active {
+:is(.markdown-editor .cm-editor, .block-editor)
+  .cm-find-match.cm-find-match-active {
   background: color-mix(in srgb, var(--color-accent) 38%, transparent);
   box-shadow: 0 0 0 2px var(--color-accent);
 }

@@ -3,7 +3,7 @@ import { tooltipSpaceOf } from '../../editor/tooltip-space';
 
 /**
  * The floating option list of the block editor's autocompletes (`[[` note
- * titles; the `/` block menu reuses it), drawn like the Live editor's
+ * titles and the `/` block menu), drawn like the Live editor's
  * CodeMirror completion tooltip (same classes, so the same stylesheet):
  * below the anchor, flipped above near the bottom edge, kept inside the
  * pane, keyboard-driven by the editor (the list never takes focus).
@@ -13,6 +13,32 @@ export interface SuggestionMenuItem {
   label: string;
   /** Right-aligned hint (a shortcut). */
   detail?: string;
+  /** `from, to` pairs of the label's characters the query matched. */
+  matched?: ReadonlyArray<number>;
+}
+
+/** The label, with the matched characters in their own spans (as CodeMirror draws them). */
+function labelElement(item: SuggestionMenuItem): HTMLElement {
+  const label = document.createElement('span');
+  label.className = 'cm-completionLabel';
+  const matched = item.matched ?? [];
+  let offset = 0;
+  for (let index = 0; index + 1 < matched.length; index += 2) {
+    const from = matched[index];
+    const to = matched[index + 1];
+    if (from > offset) {
+      label.append(item.label.slice(offset, from));
+    }
+    const span = document.createElement('span');
+    span.className = 'cm-completionMatchedText';
+    span.textContent = item.label.slice(from, to);
+    label.append(span);
+    offset = to;
+  }
+  if (offset < item.label.length) {
+    label.append(item.label.slice(offset));
+  }
+  return label;
 }
 
 /** Gap (px) between the text line and the list. */
@@ -83,10 +109,7 @@ export class SuggestionMenu {
           option.id = this.optionId(index);
           option.dataset.index = String(index);
           option.setAttribute('role', 'option');
-          const label = document.createElement('span');
-          label.className = 'cm-completionLabel';
-          label.textContent = item.label;
-          option.append(label);
+          option.append(labelElement(item));
           if (item.detail) {
             const detail = document.createElement('span');
             detail.className = 'cm-completionDetail';

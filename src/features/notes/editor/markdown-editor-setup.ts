@@ -16,12 +16,13 @@ import {
 import type { Extension } from '@codemirror/state';
 import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view';
 import { editorTooltipSpace } from './tooltip-space';
-import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight';
+import { classHighlighter } from '@lezer/highlight';
 import type { SyntaxNode } from '@lezer/common';
 import { autocompletion } from '@codemirror/autocomplete';
 import { codeBlockLines } from './code-block-lines';
 import { highlightSyntax } from './highlight-syntax';
-import { underlineSyntax, underlineTag } from './underline-syntax';
+import { underlineSyntax } from './underline-syntax';
+import { codeHighlighter, markdownHighlighter } from './code-highlighters';
 import { resolveCodeLanguage } from './code-languages';
 import {
   focusTracking,
@@ -72,33 +73,6 @@ export interface MarkdownEditorBridge
 export function linkIndexEffect(index: LinkTitleIndex) {
   return setLinkIndex.of(index);
 }
-
-/**
- * Markdown-specific token classes on top of `classHighlighter` (raw-mode
- * styling: heading levels, strike, underline, quotes, rules, code, syntax
- * marks).
- */
-const markdownHighlighter = tagHighlighter([
-  { tag: tags.heading1, class: 'tok-h1' },
-  { tag: tags.heading2, class: 'tok-h2' },
-  { tag: tags.heading3, class: 'tok-h3' },
-  { tag: tags.strikethrough, class: 'tok-strikethrough' },
-  { tag: underlineTag, class: 'tok-underline' },
-  { tag: tags.contentSeparator, class: 'tok-hr' },
-  { tag: tags.monospace, class: 'tok-monospace' },
-  { tag: tags.processingInstruction, class: 'tok-mark' }
-]);
-
-/**
- * Code-token classes `classHighlighter` lacks (function names, HTML tags and
- * attributes), so fenced code in other languages can color them apart.
- */
-const codeHighlighter = tagHighlighter([
-  { tag: tags.function(tags.variableName), class: 'tok-function' },
-  { tag: tags.function(tags.propertyName), class: 'tok-function' },
-  { tag: tags.tagName, class: 'tok-tagName' },
-  { tag: tags.attributeName, class: 'tok-attributeName' }
-]);
 
 /** Marks transactions that mirror external state (never echoed as edits). */
 export const externalSync = Annotation.define<boolean>();

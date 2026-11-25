@@ -1,6 +1,25 @@
+import type { FormattingLabels } from '../../editor/formatting-commands';
+import type { FormatState } from '../../editor/formatting-transforms';
 import type { ImageFrameRuntime } from '../../editor/image-frame';
-import type { CalloutHeaderHostOptions } from '../../editor/live-preview-widgets';
+import type {
+  CalloutHeaderHostOptions,
+  CodeBlockLabels
+} from '../../editor/live-preview-widgets';
 import type { LinkResolution } from '../../model/link-resolution';
+import type { FindSummary } from '../../editor/find-in-note-extension';
+
+/** The selection toolbar's host and the formats at the selection (`null`: hidden). */
+export interface BlockToolbarChange {
+  host: HTMLElement;
+  formats: FormatState | null;
+}
+
+/** The `⌘K` link field's host and the link being edited (`null`: closed). */
+export interface BlockLinkFieldChange {
+  host: HTMLElement;
+  /** The URL shown in the field when it opens. */
+  href: string | null;
+}
 
 /**
  * What the block editor's rendered nodes (images, wiki-links, callouts, the
@@ -28,6 +47,20 @@ export interface BlockEditorRuntime extends ImageFrameRuntime {
   ) => () => void;
   /** Mounts the embedded database table into `host`; returns its unmount function. */
   mountDatabaseBlock: (host: HTMLElement, databaseId: string) => () => void;
+  /** Copy of a fenced code block's copy button. */
+  codeBlock: CodeBlockLabels;
+  /** Copy for inserted Markdown (tables, callouts, links) and the `/` menu. */
+  formattingLabels: FormattingLabels;
+  /** `/image`: opens the image file picker (files come back as an image paste). */
+  onRequestImage: () => void;
+  /** `/database`: creates a database for this note and inserts its block. */
+  onRequestDatabase: () => void;
+  /** The selection toolbar appeared, changed or went away. */
+  onSelectionToolbarChange: (change: BlockToolbarChange) => void;
+  /** The `⌘K` link field opened or closed. */
+  onLinkFieldChange: (change: BlockLinkFieldChange) => void;
+  /** Find in note opened, closed or changed its count (`null`: closed). */
+  onFindChange: (summary: FindSummary | null) => void;
 }
 
 const noop = () => undefined;
@@ -55,5 +88,39 @@ export const HEADLESS_BLOCK_EDITOR_RUNTIME: BlockEditorRuntime = {
   tocTitle: '',
   tocEmptyLabel: '',
   mountCalloutHeader: () => noop,
-  mountDatabaseBlock: () => noop
+  mountDatabaseBlock: () => noop,
+  codeBlock: {
+    copy: '',
+    copied: '',
+    copyFailed: '',
+    copyLabel: language => language,
+    languageFallback: ''
+  },
+  formattingLabels: {
+    tableHeader: column => String(column),
+    calloutPlaceholder: '',
+    linkUrlPlaceholder: '',
+    slashCommands: {
+      heading1: 'heading1',
+      heading2: 'heading2',
+      heading3: 'heading3',
+      bulletList: 'bulletList',
+      orderedList: 'orderedList',
+      taskList: 'taskList',
+      quote: 'quote',
+      codeBlock: 'codeBlock',
+      table: 'table',
+      divider: 'divider',
+      tableOfContents: 'tableOfContents',
+      image: 'image',
+      wikilink: 'wikilink',
+      database: 'database',
+      callout: 'callout'
+    }
+  },
+  onRequestImage: noop,
+  onRequestDatabase: noop,
+  onSelectionToolbarChange: noop,
+  onLinkFieldChange: noop,
+  onFindChange: noop
 };

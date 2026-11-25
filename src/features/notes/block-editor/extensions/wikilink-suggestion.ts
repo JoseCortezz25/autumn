@@ -278,10 +278,13 @@ export const WikilinkSuggestion = Extension.create({
             const active = activeSuggestion(view.state);
             const titles = active ? suggestionTitles(view.state, active) : [];
             if (!active || titles.length === 0) {
-              shownKey = null;
-              view.dom.removeAttribute('aria-activedescendant');
-              view.dom.removeAttribute('aria-controls');
-              menu.hide();
+              // Only clears what it set: the `/` menu shares these attributes.
+              if (shownKey !== null) {
+                shownKey = null;
+                view.dom.removeAttribute('aria-activedescendant');
+                view.dom.removeAttribute('aria-controls');
+                menu.hide();
+              }
               return;
             }
             const key = JSON.stringify(titles.map(entry => entry.id));

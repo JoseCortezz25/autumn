@@ -1,11 +1,18 @@
 import type { Extensions } from '@tiptap/core';
 import { StarterKit } from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
-import { BlockEditorKeymap } from './block-editor-keymap';
+import { BlockEditorKeymap, TabFocusGuard } from './block-editor-keymap';
 import { BlockPlaceholder } from './block-placeholder';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import type { BlockEditorRuntime } from './block-editor-runtime';
 import { CalloutNode } from './callout-node';
+import { CodeBlocks } from './code-blocks';
+import { FindInNote } from './find-in-note';
+import { LinkFieldExtension } from './link-field';
+import { ListMarkers } from './list-markers';
+import { MarkdownPaste } from './markdown-paste';
+import { SelectionToolbarExtension } from './selection-toolbar';
+import { SlashMenu } from './slash-menu';
 import { DatabaseNode } from './database-node';
 import { ImageNode } from './image-node';
 import { TableNode } from './table-node';
@@ -35,10 +42,32 @@ export interface BlockEditorExtensionOptions {
 }
 
 /**
+ * A task item whose checkbox is not a Tab stop (Live: toggled with a click
+ * or `⌘Enter`, never focused by Tab).
+ */
+const TaskItemWithoutTabStop = TaskItem.extend({
+  addNodeView() {
+    const createView = this.parent?.();
+    if (!createView) {
+      return null;
+    }
+    return props => {
+      const view = createView(props);
+      if (view.dom instanceof HTMLElement) {
+        view.dom.querySelector('input')?.setAttribute('tabindex', '-1');
+      }
+      return view;
+    };
+  }
+});
+
+/**
  * The block editor's schema and behaviour: StarterKit's blocks and marks,
  * task lists, highlight, inline code that combines with other marks, the
  * `markdownSource` fallback block, the Markdown style attributes, the
- * app's formatting shortcuts and the Markdown sync (`markdown-sync.ts`).
+ * app's formatting shortcuts, the editing UI (`/` menu, selection toolbar,
+ * `⌘K` link field, find in note, code blocks, list markers) and the
+ * Markdown sync (`markdown-sync.ts`).
  *
  * Deliberately off: StarterKit's trailing node (it would add an empty
  * paragraph, i.e. a blank line, after a final list or code block), link
@@ -66,7 +95,7 @@ export function createBlockEditorExtensions(
       }
     }),
     TaskList,
-    TaskItem.configure({
+    TaskItemWithoutTabStop.configure({
       nested: true,
       a11y: options.taskCheckboxLabel
         ? { checkboxLabel: () => options.taskCheckboxLabel ?? '' }
@@ -88,7 +117,15 @@ export function createBlockEditorExtensions(
     TableOfContentsNode.configure({ runtime }),
     MarkdownSourceNode,
     MarkdownStyleAttributes,
-    BlockEditorKeymap,
+    BlockEditorKeymap.configure({ runtime }),
+    SlashMenu.configure({ runtime }),
+    SelectionToolbarExtension.configure({ runtime }),
+    LinkFieldExtension.configure({ runtime }),
+    FindInNote.configure({ runtime }),
+    CodeBlocks.configure({ runtime }),
+    ListMarkers,
+    MarkdownPaste,
+    TabFocusGuard,
     BlockPlaceholder.configure({ text: options.placeholder ?? '' }),
     MarkdownSync.configure({ initial: options.initialMarkdown ?? null })
   ];

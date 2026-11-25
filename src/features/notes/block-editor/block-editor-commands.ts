@@ -1,6 +1,6 @@
 import { Fragment, Slice } from '@tiptap/pm/model';
 import type { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
-import { NodeSelection, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { ReplaceStep } from '@tiptap/pm/transform';
 import { BLOCK_NODES } from './extensions/block-schema';
@@ -244,4 +244,37 @@ export function sliceMarkdown(slice: Slice): string {
     );
   });
   return blocks.join(slice.content.firstChild?.isInline ? '' : '\n\n');
+}
+
+/**
+ * Puts `markdown` (one or more blocks) at the caret's top-level block: in
+ * place of it when it is an empty line, otherwise after it (Live inserts
+ * the `/database` fence on the emptied line at the caret).
+ */
+export function insertBlocksAtCaret(
+  state: EditorState,
+  markdown: string
+): Transaction {
+  const index = state.selection.$from.index(0);
+  const nodes = markdownToNodes(markdown.trim(), state.schema);
+  let position = 0;
+  for (let at = 0; at < index && at < state.doc.childCount; at += 1) {
+    position += state.doc.child(at).nodeSize;
+  }
+  const current = index < state.doc.childCount ? state.doc.child(index) : null;
+  const transaction = state.tr;
+  if (current && isSpacerNode(current)) {
+    transaction.replaceWith(
+      position,
+      position + current.nodeSize,
+      Fragment.fromArray(nodes)
+    );
+  } else {
+    position += current?.nodeSize ?? 0;
+    transaction.insert(position, Fragment.fromArray(nodes));
+  }
+  const end = position + nodes.reduce((sum, node) => sum + node.nodeSize, 0);
+  return transaction
+    .setSelection(Selection.near(transaction.doc.resolve(end), 1))
+    .scrollIntoView();
 }

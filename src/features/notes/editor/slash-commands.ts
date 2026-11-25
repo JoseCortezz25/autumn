@@ -54,7 +54,8 @@ export interface SlashQuery {
   query: string;
 }
 
-const SLASH_PATTERN = /^[ \t]*\/([\p{L}\p{N}-]*)$/u;
+/** A line holding only `/query` before the caret (leading spaces/tabs allowed). */
+export const SLASH_PATTERN = /^[ \t]*\/([\p{L}\p{N}-]*)$/u;
 
 /**
  * The `/query` before `pos` when it is the only thing on its line (leading

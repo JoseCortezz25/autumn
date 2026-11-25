@@ -296,7 +296,11 @@ const SLASH_SHORTCUTS: Partial<Record<SlashCommandId, FormattingShortcutId>> = {
   quote: 'quote'
 };
 
-function slashDetail(id: SlashCommandId, isMac: boolean): string | undefined {
+/** The shortcut a `/` menu entry shows on its right (`⌥⌘1`), if any. */
+export function slashDetail(
+  id: SlashCommandId,
+  isMac: boolean
+): string | undefined {
   const shortcutId = SLASH_SHORTCUTS[id];
   const shortcut = shortcutId
     ? FORMATTING_SHORTCUTS.find(entry => entry.id === shortcutId)

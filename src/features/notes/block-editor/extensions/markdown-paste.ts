@@ -1,0 +1,67 @@
+import { Extension } from '@tiptap/core';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
+import { markdownSlice } from '../block-editor-commands';
+import { BLOCK_MARKS, LINK_STYLES } from './block-schema';
+
+/**
+ * Pasting text, as in the Live editor (where every paste is plain text):
+ * - the clipboard's plain text is read as Markdown into blocks, also when
+ *   it holds rich text (HTML is never used) and without Tiptap's paste
+ *   rules (they would turn pasted URLs into links the text does not have);
+ * - a URL (`http(s)://`, `mailto:`, `xmpp:`, `www.`) pasted over a
+ *   selection inside one block links it (`[text](url)`; `www.` gets
+ *   `https://`), CodeMirror's `pasteURLAsLink`;
+ * - code and Markdown kept as source take the text as is (ProseMirror).
+ * Image files are handled by the editor component before this.
+ */
+
+const PASTED_URL = /^(https?:\/\/|mailto:|xmpp:|www\.)\S+$/;
+
+function pasteText(view: EditorView, event: ClipboardEvent): boolean {
+  const text = event.clipboardData?.getData('text/plain') ?? '';
+  const { selection } = view.state;
+  if (text === '' || selection.$from.parent.type.spec.code) {
+    return false;
+  }
+  const url = text.trim();
+  const link = view.state.schema.marks[BLOCK_MARKS.link];
+  if (
+    link &&
+    PASTED_URL.test(url) &&
+    !selection.empty &&
+    selection.$from.sameParent(selection.$to) &&
+    selection.$from.parent.type.allowsMarkType(link)
+  ) {
+    const href = url.startsWith('www.') ? `https://${url}` : url;
+    view.dispatch(
+      view.state.tr.addMark(
+        selection.from,
+        selection.to,
+        link.create({ href, markdownStyle: LINK_STYLES.inline })
+      )
+    );
+    return true;
+  }
+  view.dispatch(
+    view.state.tr
+      .replaceSelection(markdownSlice(text, view.state.schema))
+      .scrollIntoView()
+  );
+  return true;
+}
+
+export const MarkdownPaste = Extension.create({
+  name: 'markdownPaste',
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('markdownPaste'),
+        props: {
+          handlePaste: (view, event) => pasteText(view, event)
+        }
+      })
+    ];
+  }
+});

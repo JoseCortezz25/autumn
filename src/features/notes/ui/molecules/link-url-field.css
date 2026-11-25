@@ -1,0 +1,22 @@
+.link-url-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(360px, 70vw);
+  padding: 4px 6px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
+}
+
+.link-url-field__icon {
+  flex: none;
+  color: var(--color-text-subtle);
+}
+
+.link-url-field .link-url-field__input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+}

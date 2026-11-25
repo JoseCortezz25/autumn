@@ -1,9 +1,11 @@
 import { Node } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { closeHistory } from '@tiptap/pm/history';
-import type { EditorView, NodeView } from '@tiptap/pm/view';
+import type { Decoration, EditorView, NodeView } from '@tiptap/pm/view';
 import { createTableGrid, focusTableCell } from '../../editor/table-grid';
-import type { CellTarget } from '../../editor/table-grid';
+import type { CellTarget, TableGrid } from '../../editor/table-grid';
+import { findCellsOf } from './find-in-note';
+import type { FindCellMatch } from './find-in-note';
 import type { MarkdownTable, TableAlignment } from '../../model/markdown-table';
 import { BLOCK_NODES } from './block-schema';
 
@@ -39,11 +41,98 @@ export function tableModelOf(node: ProseMirrorNode): MarkdownTable {
 }
 
 /**
- * Cell focus to restore once a commit re-creates the table's view. Keyed by
- * the view and the table position, so only that table consumes it.
+ * Cell focus to restore once a commit (or an insertion) creates the table's
+ * view. Keyed by the view and the table position, so only that table
+ * consumes it. `selectsText`: the cell's text is selected (typing replaces
+ * it), otherwise the caret goes to its end.
  */
-let pendingFocus: (CellTarget & { view: EditorView; position: number }) | null =
-  null;
+let pendingFocus:
+  | (CellTarget & {
+      view: EditorView;
+      position: number;
+      selectsText?: boolean;
+    })
+  | null = null;
+
+/**
+ * Focuses a cell of the table that will be drawn at `position` (the `/`
+ * menu's new table: its first header cell, text selected).
+ */
+export function requestTableCellFocus(
+  view: EditorView,
+  position: number,
+  target: CellTarget,
+  selectsText: boolean
+): void {
+  pendingFocus = { ...target, view, position, selectsText };
+}
+
+/** Selects the whole text of `cell` (focusing it). */
+function selectCellText(cell: HTMLElement | undefined): void {
+  if (!cell) {
+    return;
+  }
+  cell.focus();
+  const selection = window.getSelection();
+  const range = document.createRange();
+  range.selectNodeContents(cell);
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+const FIND_MATCH_CLASS = 'cm-find-match';
+const FIND_ACTIVE_CLASS = 'cm-find-match-active';
+
+/**
+ * Shows find matches inside the grid's cells (`<mark>`-like spans around
+ * the matched text), the active one ringed. A cell being edited keeps its
+ * plain text; cells without matches get their plain text back.
+ */
+function showFindCells(
+  grid: TableGrid,
+  table: MarkdownTable,
+  matches: ReadonlyArray<FindCellMatch>
+): void {
+  grid.cells.forEach((cells, row) => {
+    cells.forEach((cell, column) => {
+      const text =
+        (row === 0 ? table.header : table.rows[row - 1])?.[column] ?? '';
+      const inCell = matches
+        .filter(match => match.row === row && match.column === column)
+        .sort((left, right) => left.offset - right.offset);
+      const isMarked = cell.dataset.findMarked === 'true';
+      if (
+        cell === document.activeElement ||
+        (!isMarked && inCell.length === 0)
+      ) {
+        return;
+      }
+      if (inCell.length === 0) {
+        delete cell.dataset.findMarked;
+        cell.textContent = text;
+        return;
+      }
+      cell.dataset.findMarked = 'true';
+      const pieces: Array<string | HTMLElement> = [];
+      let offset = 0;
+      for (const match of inCell) {
+        pieces.push(text.slice(offset, match.offset));
+        const mark = document.createElement('span');
+        mark.className = match.isActive
+          ? `${FIND_MATCH_CLASS} ${FIND_ACTIVE_CLASS}`
+          : FIND_MATCH_CLASS;
+        mark.textContent = text.slice(
+          match.offset,
+          match.offset + match.length
+        );
+        pieces.push(mark);
+        offset = match.offset + match.length;
+      }
+      pieces.push(text.slice(offset));
+      cell.replaceChildren(...pieces.filter(piece => piece !== ''));
+    });
+  });
+}
 
 function sameTable(left: MarkdownTable, right: MarkdownTable): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
@@ -54,22 +143,34 @@ class TableNodeView implements NodeView {
 
   private node: ProseMirrorNode;
 
+  private readonly grid: TableGrid;
+
   constructor(
     node: ProseMirrorNode,
     private readonly view: EditorView,
-    private readonly getPos: () => number | undefined
+    private readonly getPos: () => number | undefined,
+    decorations: ReadonlyArray<Decoration>
   ) {
     this.node = node;
     const grid = createTableGrid({
       table: tableModelOf(node),
       commit: (next, focus) => this.commit(next, focus)
     });
+    this.grid = grid;
     this.dom = grid.dom;
+    showFindCells(grid, tableModelOf(node), findCellsOf(decorations));
     const position = getPos();
     if (pendingFocus?.view === view && pendingFocus.position === position) {
-      const { row, column } = pendingFocus;
+      const { row, column, selectsText } = pendingFocus;
       pendingFocus = null;
-      requestAnimationFrame(() => focusTableCell(grid.cells[row]?.[column]));
+      requestAnimationFrame(() => {
+        const cell = grid.cells[row]?.[column];
+        if (selectsText) {
+          selectCellText(cell);
+        } else {
+          focusTableCell(cell);
+        }
+      });
     }
   }
 
@@ -93,7 +194,10 @@ class TableNodeView implements NodeView {
     return true;
   }
 
-  update(node: ProseMirrorNode): boolean {
+  update(
+    node: ProseMirrorNode,
+    decorations: ReadonlyArray<Decoration>
+  ): boolean {
     if (
       node.type !== this.node.type ||
       !sameTable(tableModelOf(node), tableModelOf(this.node))
@@ -101,6 +205,7 @@ class TableNodeView implements NodeView {
       return false;
     }
     this.node = node;
+    showFindCells(this.grid, tableModelOf(node), findCellsOf(decorations));
     return true;
   }
 
@@ -158,6 +263,7 @@ export const TableNode = Node.create({
   },
 
   addNodeView() {
-    return ({ node, view, getPos }) => new TableNodeView(node, view, getPos);
+    return ({ node, view, getPos, decorations }) =>
+      new TableNodeView(node, view, getPos, decorations);
   }
 });
