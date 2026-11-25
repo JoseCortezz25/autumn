@@ -14,6 +14,7 @@ import {
 } from '../editor/highlight-syntax';
 import type { HighlightColor } from '../editor/highlight-syntax';
 import type { SlashCommandId } from '../editor/slash-commands';
+import type { BlockMenuLabels } from './block-menu-layout';
 import type {
   SelectionToolbarButton,
   SelectionToolbarMenu
@@ -42,6 +43,7 @@ export interface MarkdownEditorFormattingLabels {
   slashCommands: Record<SlashCommandId, string>;
   tableHeader: (column: number) => string;
   linkUrlPlaceholder: string;
+  blockMenu: BlockMenuLabels;
 }
 
 interface ToolbarButtonSpec {

@@ -23,6 +23,10 @@ export interface MenuItemEntry {
   isDanger?: boolean;
   /** CSS color (a token) shown as a swatch before the label. */
   swatch?: string;
+  /** Keyboard shortcut shown at the end of the row (`⌥↑`). */
+  shortcut?: string;
+  /** The same shortcut for assistive technology (`aria-keyshortcuts`). */
+  ariaKeyShortcuts?: string;
 }
 
 /** Any entry but a submenu: what a submenu panel can hold. */
@@ -157,6 +161,8 @@ export function MenuPopover({
   const submenuRowsRef = useRef(new Map<string, HTMLButtonElement>());
   /** The open submenu focuses its first item once placed (keyboard opening). */
   const shouldFocusSubmenuRef = useRef(false);
+  /** The menu focuses its first item once placed (it is hidden until then). */
+  const shouldFocusMenuRef = useRef(false);
   const menuId = useId();
   const submenuPanelId = `${menuId}-submenu`;
   const isControlled = controlledIsOpen !== undefined;
@@ -228,12 +234,22 @@ export function MenuPopover({
       return;
     }
     const menu = menuRef.current.getBoundingClientRect();
+    shouldFocusMenuRef.current = true;
     setPosition(
       placeMenu(positionRef.current.getBoundingClientRect(), menu, {
         width: window.innerWidth,
         height: window.innerHeight
       })
     );
+  }, [isOpen, role]);
+
+  // Focus moves in once the placed menu is visible: until then it is
+  // `visibility: hidden`, and a hidden element cannot take focus.
+  useLayoutEffect(() => {
+    if (position === null || !shouldFocusMenuRef.current || !menuRef.current) {
+      return;
+    }
+    shouldFocusMenuRef.current = false;
     const firstFocusable =
       role === 'dialog'
         ? menuRef.current.querySelector<HTMLElement>(
@@ -243,7 +259,7 @@ export function MenuPopover({
             ENABLED_ITEM_SELECTOR
           );
     firstFocusable?.focus();
-  }, [isOpen, role]);
+  }, [position, role]);
 
   // Place the submenu beside its row once it is rendered (still hidden).
   useLayoutEffect(() => {
@@ -360,6 +376,7 @@ export function MenuPopover({
         type="button"
         role={isCheckable ? 'menuitemradio' : 'menuitem'}
         aria-checked={isCheckable ? entry.isChecked : undefined}
+        aria-keyshortcuts={entry.ariaKeyShortcuts}
         disabled={entry.isDisabled}
         className={
           entry.isDanger
@@ -380,6 +397,11 @@ export function MenuPopover({
           />
         ) : null}
         <span className="ui-menu__label">{entry.label}</span>
+        {entry.shortcut ? (
+          <span className="ui-menu__shortcut" aria-hidden="true">
+            {entry.shortcut}
+          </span>
+        ) : null}
         {entry.icon && entry.isChecked ? (
           <span className="ui-menu__check ui-menu__check--trailing">
             <Icon name="check" size={13} />

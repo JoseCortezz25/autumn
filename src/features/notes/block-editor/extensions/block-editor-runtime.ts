@@ -22,6 +22,15 @@ export interface BlockLinkFieldChange {
 }
 
 /**
+ * The block handle's host and the block it is shown for (`null`: hidden).
+ * The block is a top-level block or a list item (`block-units.ts`).
+ */
+export interface BlockHandleChange {
+  host: HTMLElement;
+  unitPosition: number | null;
+}
+
+/**
  * What the block editor's rendered nodes (images, wiki-links, callouts, the
  * table of contents, embedded databases) need from the app: copy, URL policy
  * and callbacks. The React molecule passes an object whose getters read its
@@ -61,6 +70,10 @@ export interface BlockEditorRuntime extends ImageFrameRuntime {
   onLinkFieldChange: (change: BlockLinkFieldChange) => void;
   /** Find in note opened, closed or changed its count (`null`: closed). */
   onFindChange: (summary: FindSummary | null) => void;
+  /** The block handle (⋮⋮ and "+") moved to another block or hid. */
+  onBlockHandleChange: (change: BlockHandleChange) => void;
+  /** `⇧F10` / the menu key: opens the block menu of the block at `unitPosition`. */
+  onBlockMenuRequest: (unitPosition: number) => void;
 }
 
 const noop = () => undefined;
@@ -122,5 +135,7 @@ export const HEADLESS_BLOCK_EDITOR_RUNTIME: BlockEditorRuntime = {
   onRequestDatabase: noop,
   onSelectionToolbarChange: noop,
   onLinkFieldChange: noop,
-  onFindChange: noop
+  onFindChange: noop,
+  onBlockHandleChange: noop,
+  onBlockMenuRequest: noop
 };

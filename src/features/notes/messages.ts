@@ -215,7 +215,36 @@ export const noteMessages = {
       back: 'Back to formatting'
     },
     tableHeader: (column: number) => `Column ${column}`,
-    linkUrlPlaceholder: 'url'
+    linkUrlPlaceholder: 'url',
+    /** The block handle at the left of a block and its menu (block editor). */
+    blockMenu: {
+      /** "+": adds an empty block (Option/Alt-click: above). */
+      add: 'Add a block below',
+      addTitle: (isMac: boolean) =>
+        `Click to add a block below\n${isMac ? 'Option' : 'Alt'}-click to add a block above`,
+      /** ⋮⋮: drags the block; a click opens the block menu. */
+      handle: 'Block options',
+      handleTitle: (shortcut: string) =>
+        `Drag to move\nClick or press ${shortcut} to open the menu`,
+      menu: 'Block options',
+      turnInto: 'Turn into',
+      kinds: {
+        text: 'Text',
+        heading1: 'Heading 1',
+        heading2: 'Heading 2',
+        heading3: 'Heading 3',
+        bulletList: 'Bulleted list',
+        orderedList: 'Numbered list',
+        taskList: 'Task list',
+        quote: 'Quote',
+        codeBlock: 'Code block',
+        callout: 'Callout'
+      },
+      duplicate: 'Duplicate',
+      moveUp: 'Move up',
+      moveDown: 'Move down',
+      delete: 'Delete'
+    }
   },
   callout: {
     /** Body text of a new callout, selected so typing replaces it. */

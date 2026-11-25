@@ -5,7 +5,7 @@ The note editor's **Live** mode (CodeMirror 6 with an Obsidian-style live previe
 - **Part A — Behaviors** (sections 1–22): every behavior the current editor has, one row each, to check one by one.
 - **Part B — Syntax inventory** (section 23): every Markdown construct a note can contain, where it is parsed, and how the block editor keeps it.
 - **Part C — Losslessness design** (section 24): how notes go from Markdown to blocks and back byte for byte, and what Phase 2 must know.
-- **Part D — Block editor status** (section 25): what the block editor (Phases 2, 3a and 3b) edits natively, what stays Markdown source, the round-trip guard, the rendered nodes, the editing UI, and the gaps left for Phase 4.
+- **Part D — Block editor status** (section 25): what the block editor (Phases 2, 3a, 3b and 4) edits natively, what stays Markdown source, the round-trip guard, the rendered nodes, the editing UI, the block UX, and the gaps left for Phase 5.
 
 Markdown stays the storage format: SQLite `notes.content`, the MCP server, `.md`/PDF export, backlinks and search keep reading the same text.
 
@@ -586,7 +586,7 @@ Code: `src/features/notes/block-editor/markdown/`.
 
 # Part D — Block editor status
 
-## 25. The block editor in Live mode (Phases 2, 3a and 3b)
+## 25. The block editor in Live mode (Phases 2, 3a, 3b and 4)
 
 Live mode opens a note in the Tiptap block editor (`src/features/notes/ui/molecules/block-editor.tsx`, chosen by `note-body-editor.tsx`); Raw stays the CodeMirror source editor. Code: `src/features/notes/block-editor/` (`extensions/`, `markdown/`).
 
@@ -698,7 +698,62 @@ Tests: `block-editor-slash.test.ts` (including the ranking compared with the rea
 
 ### 25.7 Known gaps for Phase 4
 
+Phase 4 (§25.8) closed the block UX items below; what remains is listed in §25.9.
+
 - Block UX (drag handle ⋮⋮, the "+" button, the block menu, drag to reorder). The line keys (§25.6) already move, duplicate and delete the block under the caret, keeping each block's Markdown as written (same node objects); Phase 4 can reuse `block-editor/block-lines.ts` for its menu entries. The selection toolbar, slash menu and `⌘K` field own floating hosts next to `view.dom` (`.block-editor__toolbar-host`, `.block-editor__link-host`, the suggestion list); a drag handle should stay out of their way and must not move focus out of the editor (the toolbar hides on blur).
 - The `/` menu and the "+" button should share `applySlashCommand` (`extensions/slash-menu.ts`): it takes a `/query` range; a "+" entry can pass an empty paragraph's range.
 - Still Markdown source: mixed task lists, tasks in ordered lists, HTML.
 - Not yet verified by hand in the desktop app: everything in the last paragraph of §25.6, plus the Phase 3a items of §25.5.
+
+### 25.8 Phase 4: block UX
+
+Hovering a block, or the gutter at its left, shows **"+"** and **⋮⋮** next to its first line (Notion's block handle). Every top-level block has one, and so does every list item at any depth (bulleted, numbered and task items, also in quotes and callouts); a list is never a unit of its own, its items are. The handle never shows in a read-only editor, and Raw mode has no block editor.
+
+| Area | Code | Notes |
+| --- | --- | --- |
+| Units and moves | `block-editor/block-units.ts` | `blockUnitAt`, `caretUnit`; move up/down, duplicate, delete, "+" insertion, `dropTargetsFor`, `moveUnitTransaction`. `block-lines.ts` (the line keys) now uses the same swap/copy/delete helpers. |
+| Turn into | `block-editor/block-turn-into.ts` | `turnIntoChoices`, `turnUnitInto`; the formatting commands (`block-formatting.ts`) where they exist. |
+| Handle, hover, drag | `extensions/block-handle.ts` | Plugin: hover → host placement, selected/dragged decorations, pointer drag with drop line, ghost and auto-scroll, `⇧F10`. |
+| UI | `ui/molecules/block-handle.tsx` (molecule: two `IconButton`s), `ui/block-menu-layout.ts` (menu entries), `ui/molecules/block-editor.tsx` (portals, `MenuPopover`) | Copy in `messages.ts` (`formatting.blockMenu`). |
+| Shared UI | `MenuPopover`: `shortcut` / `ariaKeyShortcuts` on items; `Icon`: `arrowDown` | |
+
+**Drag and drop.** Pressing ⋮⋮ and moving the pointer 4 px starts a drag: the block dims, a copy follows the pointer, a 3 px accent line shows where it will land, the note scrolls near the pane's top and bottom edges, Escape cancels, and the drop is one undo step (`closeHistory`). Where it can land (`dropTargetsFor`):
+
+- a top-level block: between top-level blocks, or between two items of a top-level list, which splits the list around it (an ordered list's second half keeps its numbers: `3)` stays `3)`). An empty line or a list never splits a list;
+- a list item (with its nested items): into any list at any depth (not inside itself), converted between task and plain items when the list's kind differs; or to the top level as a list of its own, styled like the list it comes from (a numbered item keeps its number). Gaps right next to a list that Markdown would join it with (same bullet character, or same ordered delimiter; a task list is a bullet list) are not offered: that list's own first/last gap is;
+- gaps that would change nothing are not offered. Several lines at the same height (the end of a nested list and the gap after its parent item) are told apart by the pointer's `x`: the deepest one starting left of the pointer.
+
+**Losslessness.** Every move puts the node object itself in its new place (`tr.delete` + `tr.insert` of the same node, or a list rebuilt around the same item objects), so the source map (§24.1 rule 2) still knows a moved top-level block and writes it verbatim; only the separators around it are written anew (one blank line). A drop is refused (no drop line there) when the moved block would not stay a Markdown block of its own (`staysOwnBlock`: an indented code block right after a list would become part of the item). A list item is re-rendered inside its list (lists are one block, §24.3 item 6): its text, marks, checkbox, nested items and style attributes are kept; its marker and number follow the list it lands in; `blankLinesBefore` is reset to the new list's spacing. Nothing is serialized or parsed on drop.
+
+**"+".** Click: an empty line below the block, with the `/` menu open on it (no `/` is typed; letters typed on the line filter the menu, as after `/`; a typed `/` turns it into the usual menu). Option/Alt-click: above. An empty line is used as it is. Next to a list item, "+" adds an empty item of the same list (the `/` menu never opens in lists, as in Live). The commands are `applySlashCommand`'s (§25.6), on the line's range.
+
+**Block menu.** Click ⋮⋮ (or right-click it, or `⇧F10` / the menu key with the caret in the block): the block is shown selected (tinted) and a `MenuPopover` opens under the handle with keyboard focus on its first item: **Turn into** (a submenu, current kind checked) · Duplicate `⌥⇧↓` · Move up `⌥↑` · Move down `⌥↓` · Delete `⇧⌘K` (shortcuts as `formatShortcutKey` writes them, read from the bound keys). Turn into offers only what makes sense: a paragraph or heading → text, headings 1–3, bulleted / numbered / task list, quote, code block, callout; a list item → text, headings 1–3, the three list kinds; a quote or callout → text (its blocks unwrapped), quote, callout (the same blocks rewrapped); a code block → text; nothing for tables, dividers, `[TOC]`, embeds, image lines and Markdown kept as source. Move up/down are disabled at the edge of the block's parent. Escape, Tab or a click elsewhere closes the menu; the editor gets the focus back with its caret where it was. Every action is one undo step.
+
+**Keyboard.** Everything the handle does has a key from the text: `⌥↑`/`⌥↓` move, `⇧⌥↑`/`⇧⌥↓` duplicate, `⌘⇧K` delete (§25.6, the same block or list item), `⌘⌥1–3`, `⌘⇧8/7/9`, `⌘⇧.` turn into headings, lists and quote, `/` (or `Ctrl+Space`) on an empty line inserts a block, and `⇧F10` (or the menu key) opens the block menu of the block at the caret for everything else (text, code block, callout). The handle's buttons are **not Tab stops** (`tabIndex=-1`, they never take focus: their `mousedown` is prevented): Tab never leaves the note in the block editor (§25.6), so a handle in the Tab order could not be reached from the text anyway, and two extra stops per block would flood the page for screen-reader and keyboard users. `⇧F10` follows the context-menu convention the database column headers already use. The buttons have accessible names ("Add a block below", "Block options"), `title` tooltips (Notion's "Click to add below / Option-click to add above", "Drag to move / Click or press ⇧F10 to open the menu"), and ⋮⋮ has `aria-haspopup="menu"`, `aria-expanded` and `aria-keyshortcuts="Shift+F10"`. Menu items carry `aria-keyshortcuts`.
+
+**Not in the way.** The handle sits in the left gutter (a fixed host next to `view.dom`, below the toolbar, the `⌘K` field and menus in z-order). It hides while the selection toolbar shows, while the `⌘K` field is open, under the sticky find bar, over an autocomplete list or an image's size toolbar, and while any other menu is open (callout pickers, database menus); typing hides it until the pointer moves. In a narrow gutter (the narrow layout's 18 px padding) the buttons stack, ⋮⋮ on the first line and "+" below it, kept inside the pane. Colors are theme tokens (light and dark checked).
+
+**Why not `@tiptap/extension-drag-handle`.** It is installed (3.35) but not used: it imports `@tiptap/extension-collaboration`, `@tiptap/y-tiptap` and `yjs` at module level (collaboration code the app does not need in its bundle), and it relies on HTML drag and drop with ProseMirror's default drop (`dropPoint` + slice fitting + the drop cursor), which cannot express the list rules above or refuse an unsafe drop. Pointer events (with the press's `mousedown` prevented) keep the focus and the caret in the text, need no `dataTransfer`, and can be driven in tests. Both packages (`@tiptap/extension-drag-handle`, `@tiptap/extension-drag-handle-react`) can be removed.
+
+Behavior changes and intentional differences from Notion:
+
+- Lists are Markdown lists: a block dropped between list items splits the list; changing one item's list kind ("Turn into → Numbered list") changes the whole list (P-FMT-11); a dropped item takes the marker of its new list.
+- Blocks cannot be dropped into quotes, callouts or a list item's body (only list items go into lists); there is no horizontal "drag right to nest" (`Tab` / `⌘]` nest). Notion has both.
+- One block at a time: no multi-block selection or drag.
+- "+" next to a list item adds an item, not a text block with the `/` menu; an abandoned "+" leaves its empty line (Notion does too): one blank line in the Markdown until something is typed.
+- Turn into → code block keeps the block's inline Markdown as the code (`**x**` stays `**x**`, chips as `[[x]]`, nothing is lost); code → text reads the code as Markdown.
+- Two lists of the same kind that end up next to each other after a move (a paragraph dragged away from between them) stay two lists in the editor; Markdown reads them as one loose list when the note opens again (the same happens with `⌥↑/↓` and delete since Phase 3b).
+- Ordered items moved out of their list keep their number (`2. b` alone); Notion renumbers from 1.
+
+Bugs found and fixed on the way: `MenuPopover` focused its first item while the panel was still `visibility: hidden` (before its position is set), which Chromium and WebKit refuse, so keyboard focus never entered any menu opened with it; it now focuses once placed, like its submenus. `IconButton`'s browser default padding squeezed 16 px icons inside the handle's 20 px buttons (fixed with `padding: 0` there; the shared atom's own sizes are unchanged).
+
+Tests: `block-editor-blocks.test.ts` (units, every drop case byte for byte: drag up/down, first/last block, CRLF, table, callout, image row, database embed, into a list (split), out of a list, numbered items, an item between lists with its nested items, task ⇄ plain, nested item to its parent level, offered and refused gaps, one undo step; every top-level block of every fixture (LF and CRLF) dropped first and last, and every list item dropped at its first and last offered gap, with every other block kept as written, the note still safe for the block editor and undo restoring it; menu actions; Turn into; "+"), `extensions/block-handle.test.ts` (placement, compact gutter, drop-line choice, hover hit-testing with laid-out boxes, read-only, selected block, pointer drag with the line, threshold, Escape, a list item dragged between lists, `⇧F10`), and the component tests in `ui/molecules/block-editor.test.tsx` (names, tooltips and no Tab stops, the menu and its shortcuts, Duplicate, Turn into from the submenu, Move up disabled for a first item, `⇧F10` and Escape back to the caret, "+" with the `/` menu and focus kept, Option/Alt-click, drag without a menu click, hidden under the toolbar). Verified by hand in a temporary page served by the dev server (headless Chromium, real pointer and key events, wide and narrow layouts, light and dark): hover on blocks, nested items and the gutter, the menu and submenu by mouse and keyboard, Turn into, drag to the top with auto-scroll, an item dragged into a numbered list, "+" with the filtered `/` menu, the handle hidden under the toolbar and under the callout color menu, `⇧F10` and Escape. Not driven in the desktop app: hover and drag need the real pointer, which would take over the Mac in use; WebKit pointer behavior is therefore unverified by hand.
+
+### 25.9 Known gaps for Phase 5 (columns)
+
+- **Units.** A column layout will be a new top-level node holding columns of blocks. `blockUnitAt` knows two kinds (top-level block, list item); blocks inside a column need a third kind (a column's child) so the handle, the menu and the line keys act on them, and `caretUnit` / `lineUnitOf` must stop at the column the way `lineUnitOf` already stops at quotes and callouts.
+- **Drop targets.** `dropTargetsFor` offers top-level gaps and list gaps; columns need column gaps (between a column's blocks) and side targets (left/right of a block to create or extend a column layout). `pickDropSlot` chooses by `y` and, among lines at one height, by `x`; side targets need a vertical drop line and a hit test on `x` first. `DropSlot` has `left`/`right` for a horizontal line only.
+- **Losslessness.** The source map is top-level only (§24): a block moved into or out of a column is inside a new or changed top-level node, so it is re-rendered (like list items today). Native blocks render back exactly, but the column layout's own Markdown (its fence or marker) must round-trip, and `staysOwnBlock` (which checks the top-level node holding the moved block) is the place to refuse drops that would merge blocks.
+- **Placement.** `unitAnchor` takes a block's left edge (a list item's marker column) and its first line; a block in a right-hand column has its handle in the gap between columns, which may be narrower than the handle (the compact stacked form, 18 px, exists for that). `isHandleBlocked` and the `.block-editor__handle-host` z-order rules apply unchanged.
+- **Menu.** "Turn into" for a column's blocks can reuse `turnIntoChoices`; Move up/down within a column are `swapWithSibling` on the column node.
+- Still Markdown source: mixed task lists, tasks in ordered lists, HTML (§25.1).

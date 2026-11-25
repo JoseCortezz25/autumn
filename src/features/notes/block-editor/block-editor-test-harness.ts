@@ -192,3 +192,103 @@ export function elementIn<TElement extends Element>(
   }
   return found;
 }
+
+/** Left and right edges of the laid-out blocks (`layOutBlocks`). */
+export const LAYOUT_LEFT = 200;
+export const LAYOUT_RIGHT = 800;
+
+/** Gives `element` a fixed box (happy-dom has no layout). */
+export function setRect(
+  element: Element,
+  box: { top: number; bottom: number; left?: number; right?: number }
+) {
+  const left = box.left ?? LAYOUT_LEFT;
+  const right = box.right ?? LAYOUT_RIGHT;
+  const rect = {
+    top: box.top,
+    bottom: box.bottom,
+    left,
+    right,
+    width: right - left,
+    height: box.bottom - box.top,
+    x: left,
+    y: box.top,
+    toJSON: () => ({})
+  };
+  Object.defineProperty(element, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => rect
+  });
+}
+
+/**
+ * Lays the editor out: top-level blocks 40 px tall, 10 px apart from
+ * y = 100; a list is 30 px per item, nested items 24 px further right.
+ */
+export function layOutBlocks(editor: Editor): void {
+  const { view } = editor;
+  setRect(view.dom, { top: 50, bottom: 1000 });
+  let position = 0;
+  let top = 100;
+  editor.state.doc.forEach(node => {
+    const dom = view.nodeDOM(position);
+    let bottom = top + 40;
+    if (dom instanceof HTMLElement) {
+      const items = dom.querySelectorAll('li');
+      if (items.length > 0) {
+        bottom = top + 30 * items.length;
+        items.forEach((item, index) => {
+          const depth = Number(item.parentElement?.closest('li') ? 1 : 0);
+          const nested = item.querySelectorAll('li').length;
+          setRect(item, {
+            top: top + 30 * index,
+            bottom: top + 30 * (index + 1 + nested),
+            left: LAYOUT_LEFT + 24 * (depth + 1)
+          });
+        });
+        dom.querySelectorAll('ul, ol').forEach(list => {
+          const depth = list.parentElement?.closest('li') ? 1 : 0;
+          const first = list.querySelector('li');
+          const firstTop = first ? first.getBoundingClientRect().top : top;
+          setRect(list, {
+            top: firstTop,
+            bottom: firstTop + 30 * list.querySelectorAll('li').length,
+            left: LAYOUT_LEFT + 24 * depth
+          });
+        });
+      }
+      setRect(dom, { top, bottom });
+    }
+    top = bottom + 10;
+    position += node.nodeSize;
+  });
+}
+
+/** Top of top-level block `index` when every block before it is one row. */
+export function layoutRowTop(index: number): number {
+  return 100 + 50 * index;
+}
+
+export async function nextFrame(): Promise<void> {
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+}
+
+/** The mouse moving to (x, y), then the next frame (the handle follows it). */
+export async function hoverAt(x: number, y: number): Promise<void> {
+  document.dispatchEvent(
+    new MouseEvent('mousemove', { clientX: x, clientY: y, bubbles: true })
+  );
+  await nextFrame();
+}
+
+/** A primary-button pointer event at (x, y). */
+export function pointer(type: string, x: number, y: number): PointerEvent {
+  return new PointerEvent(type, {
+    clientX: x,
+    clientY: y,
+    button: 0,
+    pointerId: 1,
+    bubbles: true,
+    cancelable: true
+  });
+}

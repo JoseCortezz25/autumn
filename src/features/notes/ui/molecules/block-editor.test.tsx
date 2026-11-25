@@ -5,6 +5,13 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
+import {
+  LAYOUT_LEFT,
+  hoverAt,
+  layOutBlocks,
+  layoutRowTop,
+  pointer
+} from '../../block-editor/block-editor-test-harness';
 import { noteMessages } from '../../messages';
 import { buildLinkTitleIndex } from '../../model/link-resolution';
 import { BlockEditor } from './block-editor';
@@ -495,5 +502,222 @@ describe('BlockEditor link field and find', () => {
     expect(document.querySelector('[role="search"]')).toBeNull();
     const { from, to } = editor.state.selection;
     expect(editor.state.doc.textBetween(from, to)).toBe('one');
+  });
+});
+
+describe('BlockEditor block handle and menu', () => {
+  const BLOCKS = 'One\n\nTwo **bold**\n\n- item\n';
+
+  /** Renders `value`, lays it out and hovers block `index`'s first line. */
+  async function hovered(value: string, index: number) {
+    const rendered = render({ value });
+    layOutBlocks(rendered.editor);
+    await act(async () => {
+      await hoverAt(LAYOUT_LEFT - 20, layoutRowTop(index) + 10);
+    });
+    return rendered;
+  }
+
+  function handleButtons() {
+    const host = document.querySelector('.block-editor__handle-host');
+    const [add, grip] = [...(host?.querySelectorAll('button') ?? [])];
+    if (!add || !grip) {
+      throw new Error('No block handle');
+    }
+    return { host, add, grip };
+  }
+
+  function menuItems(
+    menu: Element | null = document.querySelector('.ui-menu')
+  ) {
+    return [...(menu?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
+  }
+
+  function clickWithoutFocus(button: HTMLElement, init: MouseEventInit = {}) {
+    const press = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      ...init
+    });
+    button.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, ...init }));
+  }
+
+  it('shows "+" and ⋮⋮ with names and tooltips, and no Tab stops', async () => {
+    await hovered(BLOCKS, 1);
+    const { add, grip } = handleButtons();
+    expect(add.getAttribute('aria-label')).toBe('Add a block below');
+    expect(add.getAttribute('title')).toContain('-click to add a block above');
+    expect(grip.getAttribute('aria-label')).toBe('Block options');
+    expect(grip.getAttribute('title')).toContain('Drag to move');
+    expect(grip.getAttribute('aria-haspopup')).toBe('menu');
+    expect(grip.getAttribute('aria-expanded')).toBe('false');
+    expect(grip.getAttribute('aria-keyshortcuts')).toBe('Shift+F10');
+    expect(add.tabIndex).toBe(-1);
+    expect(grip.tabIndex).toBe(-1);
+  });
+
+  it('⋮⋮ opens the block menu with the block selected; Duplicate acts on it', async () => {
+    const { editor, props } = await hovered(BLOCKS, 1);
+    const { grip } = handleButtons();
+    act(() => clickWithoutFocus(grip));
+    const menu = document.querySelector('.ui-menu');
+    expect(menu?.getAttribute('role')).toBe('menu');
+    expect(menu?.getAttribute('aria-label')).toBe('Block options');
+    expect(grip.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      editor.view.dom.children[1]?.classList.contains(
+        'block-editor__block--selected'
+      )
+    ).toBe(true);
+    const items = menuItems(menu);
+    expect(
+      items.map(item => item.querySelector('.ui-menu__label')?.textContent)
+    ).toEqual(['Turn into', 'Duplicate', 'Move up', 'Move down', 'Delete']);
+    const shortcuts = items.map(
+      item => item.querySelector('.ui-menu__shortcut')?.textContent ?? null
+    );
+    expect(shortcuts).toEqual(
+      isMac
+        ? [null, '⌥⇧↓', '⌥↑', '⌥↓', '⇧⌘K']
+        : [null, 'Alt+Shift+↓', 'Alt+↑', 'Alt+↓', 'Ctrl+Shift+K']
+    );
+    expect(items[2].getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowUp');
+    expect(document.activeElement).toBe(items[0]);
+    act(() => items[1].click());
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      'One\n\nTwo **bold**\n\nTwo **bold**\n\n- item\n'
+    );
+    expect(document.querySelector('.ui-menu')).toBeNull();
+    expect(document.activeElement).toBe(editor.view.dom);
+    expect(
+      editor.view.dom.querySelector('.block-editor__block--selected')
+    ).toBeNull();
+  });
+
+  it('Turn into → Heading 2, from the submenu', async () => {
+    const { props } = await hovered(BLOCKS, 1);
+    act(() => clickWithoutFocus(handleButtons().grip));
+    act(() => menuItems()[0].click());
+    const submenu = document.querySelectorAll('.ui-menu')[1] ?? null;
+    const kinds = menuItems(submenu);
+    expect(
+      kinds.map(item => item.querySelector('.ui-menu__label')?.textContent)
+    ).toEqual([
+      'Text',
+      'Heading 1',
+      'Heading 2',
+      'Heading 3',
+      'Bulleted list',
+      'Numbered list',
+      'Task list',
+      'Quote',
+      'Code block',
+      'Callout'
+    ]);
+    expect(kinds[0].getAttribute('aria-checked')).toBe('true');
+    act(() => kinds[2].click());
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      'One\n\n## Two **bold**\n\n- item\n'
+    );
+  });
+
+  it('a list item has its own handle; Move up is off for the first item', async () => {
+    const { props } = await hovered('- a\n- b\n', 0);
+    act(() => clickWithoutFocus(handleButtons().grip));
+    const items = menuItems();
+    const moveUp = items.find(
+      item => item.querySelector('.ui-menu__label')?.textContent === 'Move up'
+    );
+    expect(moveUp?.disabled).toBe(true);
+    act(() =>
+      items
+        .find(
+          item =>
+            item.querySelector('.ui-menu__label')?.textContent === 'Move down'
+        )
+        ?.click()
+    );
+    expect(props.onChange).toHaveBeenLastCalledWith('- b\n- a\n');
+  });
+
+  it('⇧F10 opens the menu of the caret block; Escape gives the text the focus back', async () => {
+    const { editor, props } = render({ value: BLOCKS });
+    layOutBlocks(editor);
+    act(() => {
+      editor.commands.focus();
+      editor.view.dispatch(
+        editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 3))
+      );
+    });
+    act(() => keydown(editor.view.dom, 'F10', { shiftKey: true }));
+    const menu = document.querySelector('.ui-menu');
+    expect(menu).not.toBeNull();
+    expect(document.activeElement?.closest('.ui-menu')).toBe(menu);
+    expect(handleButtons().grip.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => {
+      keydown(document.activeElement ?? document.body, 'Escape');
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(document.querySelector('.ui-menu')).toBeNull();
+    expect(document.activeElement).toBe(editor.view.dom);
+    expect(editor.state.selection.from).toBe(3);
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
+
+  it('"+" adds an empty line below with the / menu, keeping the focus', async () => {
+    const { editor, props } = await hovered(BLOCKS, 0);
+    act(() => editor.commands.focus());
+    act(() => clickWithoutFocus(handleButtons().add));
+    const list = document.querySelector<HTMLElement>(
+      '.cm-tooltip-autocomplete'
+    );
+    expect(list?.hidden).toBe(false);
+    expect(list?.querySelectorAll('li')).toHaveLength(15);
+    expect(document.activeElement).toBe(editor.view.dom);
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      'One\n\n\nTwo **bold**\n\n- item\n'
+    );
+    act(() => keydown(editor.view.dom, 'Enter'));
+    act(() => {
+      editor.commands.insertContent('Head');
+    });
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      'One\n\n# Head\n\nTwo **bold**\n\n- item\n'
+    );
+  });
+
+  it('Option/Alt-click on "+" adds above', async () => {
+    const { props } = await hovered(BLOCKS, 1);
+    act(() => clickWithoutFocus(handleButtons().add, { altKey: true }));
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      'One\n\n\nTwo **bold**\n\n- item\n'
+    );
+  });
+
+  it('dragging ⋮⋮ moves the block and its click opens no menu', async () => {
+    const { props } = await hovered(BLOCKS, 0);
+    const { grip } = handleButtons();
+    act(() => {
+      grip.dispatchEvent(pointer('pointerdown', LAYOUT_LEFT - 20, 110));
+      document.dispatchEvent(pointer('pointermove', LAYOUT_LEFT, 185));
+      document.dispatchEvent(pointer('pointerup', LAYOUT_LEFT, 185));
+      grip.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      'Two **bold**\n\nOne\n\n- item\n'
+    );
+    expect(document.querySelector('.ui-menu')).toBeNull();
+  });
+
+  it('hides while the selection toolbar shows', async () => {
+    const { editor } = await hovered(BLOCKS, 1);
+    expect(handleButtons().host?.getAttribute('style')).not.toContain('hidden');
+    selectWord(editor, 'bold');
+    expect(document.querySelector('[role="toolbar"]')).not.toBeNull();
+    expect((handleButtons().host as HTMLElement | null)?.style.visibility).toBe(
+      'hidden'
+    );
   });
 });

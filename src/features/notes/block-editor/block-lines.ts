@@ -6,9 +6,15 @@ import {
   moveLineUp
 } from '@codemirror/commands';
 import { EditorSelection } from '@codemirror/state';
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import type { Transaction } from '@tiptap/pm/state';
+import {
+  LIST_ITEM_NAMES,
+  deletePlaced,
+  insertCopyAfter,
+  swapWithSibling
+} from './block-units';
+import type { PlacedNode } from './block-units';
 import { BLOCK_NODES } from './extensions/block-schema';
 import { runSourceTransform, sourceCommands } from './source-text-bridge';
 import type { SourceTransform } from './source-text-bridge';
@@ -24,24 +30,20 @@ import type { SourceTransform } from './source-text-bridge';
 
 export const LINE_DIRECTIONS = { up: -1, down: 1 } as const;
 
+/** The keys bound to the line commands (also shown in the block menu). */
+export const LINE_KEYS = {
+  moveUp: 'Alt-ArrowUp',
+  moveDown: 'Alt-ArrowDown',
+  copyUp: 'Shift-Alt-ArrowUp',
+  copyDown: 'Shift-Alt-ArrowDown',
+  delete: 'Mod-Shift-k'
+} as const;
+
 export type LineDirection =
   (typeof LINE_DIRECTIONS)[keyof typeof LINE_DIRECTIONS];
 
-const LIST_ITEMS: ReadonlySet<string> = new Set([
-  BLOCK_NODES.listItem,
-  BLOCK_NODES.taskItem
-]);
-
-interface LineUnit {
-  node: ProseMirrorNode;
-  /** Position before the unit. */
-  position: number;
-  parent: ProseMirrorNode;
-  index: number;
-}
-
 /** The block a line command acts on. */
-function lineUnitOf(editor: Editor): LineUnit | null {
+function lineUnitOf(editor: Editor): PlacedNode | null {
   const { selection, doc } = editor.state;
   if (selection instanceof NodeSelection && selection.$from.depth === 0) {
     return {
@@ -57,7 +59,7 @@ function lineUnitOf(editor: Editor): LineUnit | null {
   }
   let depth = 1;
   for (let at = $from.depth; at > 0; at -= 1) {
-    if (LIST_ITEMS.has($from.node(at).type.name)) {
+    if (LIST_ITEM_NAMES.has($from.node(at).type.name)) {
       depth = at;
       break;
     }
@@ -115,25 +117,13 @@ export function moveLine(editor: Editor, direction: LineDirection): boolean {
   if (!unit) {
     return false;
   }
-  const target = unit.index + direction;
-  if (target < 0 || target >= unit.parent.childCount) {
-    return true;
-  }
-  const sibling = unit.parent.child(target);
   const { state } = editor;
   const transaction = state.tr;
   // The same node objects, swapped: both keep their Markdown as written.
-  if (direction < 0) {
-    const start = unit.position - sibling.nodeSize;
-    transaction.replaceWith(start, unit.position + unit.node.nodeSize, [
-      unit.node,
-      sibling
-    ]);
-  } else {
-    const end = unit.position + unit.node.nodeSize + sibling.nodeSize;
-    transaction.replaceWith(unit.position, end, [sibling, unit.node]);
+  const delta = swapWithSibling(transaction, unit, direction);
+  if (delta === null) {
+    return true;
   }
-  const delta = direction < 0 ? -sibling.nodeSize : sibling.nodeSize;
   transaction.setSelection(
     shiftedSelection(transaction, state.selection, delta)
   );
@@ -153,12 +143,8 @@ export function copyLine(editor: Editor, direction: LineDirection): boolean {
     return false;
   }
   const { state } = editor;
-  const copy = unit.node.type.create(
-    unit.node.attrs,
-    unit.node.content,
-    unit.node.marks
-  );
-  const transaction = state.tr.insert(unit.position + unit.node.nodeSize, copy);
+  const transaction = state.tr;
+  insertCopyAfter(transaction, unit);
   const delta = direction > 0 ? unit.node.nodeSize : 0;
   transaction.setSelection(
     shiftedSelection(transaction, state.selection, delta)
@@ -221,24 +207,7 @@ export function deleteLine(editor: Editor): boolean {
     return false;
   }
   const transaction = state.tr;
-  const isOnlyBlock = unit.parent === state.doc && state.doc.childCount === 1;
-  if (isOnlyBlock) {
-    const paragraph = state.schema.nodes[BLOCK_NODES.paragraph];
-    transaction.replaceWith(
-      unit.position,
-      unit.position + unit.node.nodeSize,
-      paragraph.create()
-    );
-  } else if (
-    unit.parent.childCount === 1 &&
-    LIST_ITEMS.has(unit.node.type.name)
-  ) {
-    // The last item of a list: the whole list goes.
-    const $unit = state.doc.resolve(unit.position);
-    transaction.delete($unit.before(), $unit.after());
-  } else {
-    transaction.delete(unit.position, unit.position + unit.node.nodeSize);
-  }
+  deletePlaced(transaction, unit);
   const at = Math.min(
     transaction.mapping.map(unit.position),
     transaction.doc.content.size

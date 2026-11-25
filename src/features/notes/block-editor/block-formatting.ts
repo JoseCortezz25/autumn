@@ -589,6 +589,25 @@ function liftOutOfLists(transaction: Transaction, position: number): number {
 }
 
 /**
+ * The caret's text block out of every list around it, as the paragraph it
+ * holds (one undo step; the block menu's "Turn into → Text" on a list item).
+ */
+export function liftOutOfListsFormat(editor: Editor): boolean {
+  const { state } = editor;
+  const { $from } = state.selection;
+  if (!$from.parent.isTextblock || $from.depth === 0) {
+    return false;
+  }
+  const transaction = state.tr;
+  liftOutOfLists(transaction, $from.before());
+  if (!transaction.docChanged) {
+    return false;
+  }
+  editor.view.dispatch(transaction.scrollIntoView());
+  return true;
+}
+
+/**
  * Heading `level` on the selected blocks (`⌘⌥1–3`, toolbar, `/` menu):
  * replaces a paragraph, another heading level or a list item; when they
  * all are already that heading, they become paragraphs. Quotes stay.

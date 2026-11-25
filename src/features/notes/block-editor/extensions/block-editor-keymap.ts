@@ -18,6 +18,7 @@ import {
 } from '../block-formatting';
 import {
   LINE_DIRECTIONS,
+  LINE_KEYS,
   copyLine,
   deleteLine,
   moveLine
@@ -164,11 +165,11 @@ export const BlockEditorKeymap = Extension.create<{
     };
     // The Live editor's line commands (CodeMirror defaults).
     const bindings: Record<string, KeyboardShortcutCommand> = {
-      'Alt-ArrowUp': () => moveLine(editor, LINE_DIRECTIONS.up),
-      'Alt-ArrowDown': () => moveLine(editor, LINE_DIRECTIONS.down),
-      'Shift-Alt-ArrowUp': () => copyLine(editor, LINE_DIRECTIONS.up),
-      'Shift-Alt-ArrowDown': () => copyLine(editor, LINE_DIRECTIONS.down),
-      'Mod-Shift-k': () => deleteLine(editor)
+      [LINE_KEYS.moveUp]: () => moveLine(editor, LINE_DIRECTIONS.up),
+      [LINE_KEYS.moveDown]: () => moveLine(editor, LINE_DIRECTIONS.down),
+      [LINE_KEYS.copyUp]: () => copyLine(editor, LINE_DIRECTIONS.up),
+      [LINE_KEYS.copyDown]: () => copyLine(editor, LINE_DIRECTIONS.down),
+      [LINE_KEYS.delete]: () => deleteLine(editor)
     };
     for (const chord of UNLISTED_CHORDS) {
       bindings[chord] = () => true;

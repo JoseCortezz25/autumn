@@ -13,6 +13,19 @@ import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { buildDatabaseBlock, mountDatabaseBlock } from '@/features/databases';
+import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
+import {
+  turnIntoChoices,
+  turnUnitInto
+} from '../../block-editor/block-turn-into';
+import {
+  INSERT_SIDES,
+  blockUnitAt,
+  deleteUnitTransaction,
+  duplicateUnitTransaction,
+  insertBlockNextTo,
+  moveUnitStepTransaction
+} from '../../block-editor/block-units';
 import { blockEditorSchema } from '../../block-editor/block-editor-schema';
 import {
   removeHighlightFormat,
@@ -34,9 +47,19 @@ import {
 import { createBlockEditorExtensions } from '../../block-editor/extensions/block-editor-extensions';
 import type {
   BlockEditorRuntime,
+  BlockHandleChange,
   BlockLinkFieldChange,
   BlockToolbarChange
 } from '../../block-editor/extensions/block-editor-runtime';
+import {
+  BLOCK_MENU_CLASS,
+  blockHandleUnit,
+  consumeBlockDrag,
+  selectBlockForMenu,
+  selectedBlock,
+  showBlockHandleAt,
+  startBlockDrag
+} from '../../block-editor/extensions/block-handle';
 import { BLOCK_MARKS } from '../../block-editor/extensions/block-schema';
 import {
   closeFindInBlocks,
@@ -50,6 +73,7 @@ import {
   startLinkEdit
 } from '../../block-editor/extensions/link-field';
 import { setToolbarFocus } from '../../block-editor/extensions/selection-toolbar';
+import { openSlashMenuOnLine } from '../../block-editor/extensions/slash-menu';
 import {
   currentMarkdown,
   replaceMarkdownTransaction
@@ -63,7 +87,11 @@ import type { FindSummary } from '../../editor/find-in-note-extension';
 import { FIND_DIRECTIONS } from '../../editor/find-navigation';
 import type { FindDirection } from '../../editor/find-navigation';
 import type { FormattingLabels } from '../../editor/formatting-commands';
-import { isApplePlatform } from '../../editor/formatting-shortcuts';
+import {
+  ariaShortcutKey,
+  formatShortcutKey,
+  isApplePlatform
+} from '../../editor/formatting-shortcuts';
 import { INLINE_FORMATS, LIST_KINDS } from '../../editor/formatting-transforms';
 import type { ImageSizeChoice } from '../../editor/image-size';
 import type {
@@ -74,12 +102,20 @@ import type {
   LinkResolution,
   LinkTitleIndex
 } from '../../model/link-resolution';
+import {
+  BLOCK_MENU_ACTIONS,
+  BLOCK_MENU_KEY,
+  blockMenuEntries
+} from '../block-menu-layout';
+import type { BlockMenuAction, BlockMenuLabels } from '../block-menu-layout';
 import { mountCalloutHeader } from '../mount-callout-header';
 import {
   HIGHLIGHT_REMOVE_ID,
   highlightColorOfAction,
   selectionToolbarGroups
 } from '../selection-toolbar-layout';
+import { BlockHandle } from './block-handle';
+import type { BlockHandleLabels } from './block-handle';
 import { FindBar } from './find-bar';
 import { LinkUrlField } from './link-url-field';
 import type {
@@ -162,13 +198,15 @@ function handedSelection(view: EditorView): HandedSelection {
  * A class instance on purpose: Tiptap deep-merges plain option objects
  * (which would read every getter once), but keeps instances by reference.
  */
-/** What the editing UI (toolbar, link field, find, `/image`, `/database`) reports to the component. */
+/** What the editing UI (toolbar, link field, find, `/image`, `/database`, block handle) reports to the component. */
 interface BlockEditorUi {
   onRequestImage: () => void;
   onRequestDatabase: () => void;
   onSelectionToolbarChange: (change: BlockToolbarChange) => void;
   onLinkFieldChange: (change: BlockLinkFieldChange) => void;
   onFindChange: (summary: FindSummary | null) => void;
+  onBlockHandleChange: (change: BlockHandleChange) => void;
+  onBlockMenuRequest: (unitPosition: number) => void;
 }
 
 class PropsRuntime implements BlockEditorRuntime {
@@ -269,6 +307,37 @@ class PropsRuntime implements BlockEditorRuntime {
 
   onFindChange = (summary: FindSummary | null) =>
     this.uiRef.current.onFindChange(summary);
+
+  onBlockHandleChange = (change: BlockHandleChange) =>
+    this.uiRef.current.onBlockHandleChange(change);
+
+  onBlockMenuRequest = (unitPosition: number) =>
+    this.uiRef.current.onBlockMenuRequest(unitPosition);
+}
+
+function blockHandleLabels(
+  labels: BlockMenuLabels,
+  isMac: boolean
+): BlockHandleLabels {
+  return {
+    add: labels.add,
+    addTitle: labels.addTitle(isMac),
+    handle: labels.handle,
+    handleTitle: labels.handleTitle(formatShortcutKey(BLOCK_MENU_KEY, isMac))
+  };
+}
+
+/** Puts the focus back in the editor when closing a menu left it nowhere. */
+function restoreEditorFocus(view: EditorView, handleHost: HTMLElement | null) {
+  const active = document.activeElement;
+  if (
+    !view.isDestroyed &&
+    (active === null ||
+      active === document.body ||
+      Boolean(handleHost?.contains(active)))
+  ) {
+    view.focus();
+  }
 }
 
 /** The scroller around the editor, and where its text was, before find opens or closes. */
@@ -349,6 +418,11 @@ export function BlockEditor(props: BlockEditorProps) {
     href: string;
   } | null>(null);
   const [findSummary, setFindSummary] = useState<FindSummary | null>(null);
+  /** The block handle's host while it shows a block. */
+  const [handleHost, setHandleHost] = useState<HTMLElement | null>(null);
+  /** The block whose menu is open. */
+  const [menuBlock, setMenuBlock] = useState<number | null>(null);
+  const handleAnchorRef = useRef<HTMLDivElement>(null);
   const uiRef = useRef<BlockEditorUi>({
     onRequestImage: () => fileInputRef.current?.click(),
     onRequestDatabase: () => {
@@ -382,6 +456,21 @@ export function BlockEditor(props: BlockEditorProps) {
         }
         return summary;
       });
+    },
+    onBlockHandleChange: ({ host, unitPosition }) => {
+      setHandleHost(unitPosition === null ? null : host);
+      if (unitPosition === null) {
+        setMenuBlock(null);
+      }
+    },
+    onBlockMenuRequest: unitPosition => {
+      const current = editorRef.current;
+      if (!current || current.isDestroyed) {
+        return;
+      }
+      showBlockHandleAt(current.view, unitPosition);
+      selectBlockForMenu(current.view, unitPosition);
+      setMenuBlock(unitPosition);
     }
   });
 
@@ -603,6 +692,113 @@ export function BlockEditor(props: BlockEditorProps) {
     }
   }
 
+  /** Closes the block menu; the editor gets the focus back unless it went elsewhere. */
+  function closeBlockMenu() {
+    setMenuBlock(null);
+    const { view } = editor;
+    if (selectedBlock(view.state) !== null) {
+      selectBlockForMenu(view, null);
+    }
+    const host = handleHost;
+    setTimeout(() => restoreEditorFocus(view, host), 0);
+  }
+
+  function handleHandleClick() {
+    const { view } = editor;
+    if (consumeBlockDrag(view)) {
+      return;
+    }
+    if (menuBlock !== null) {
+      closeBlockMenu();
+      return;
+    }
+    const position = blockHandleUnit(view);
+    if (position !== null) {
+      uiRef.current.onBlockMenuRequest(position);
+    }
+  }
+
+  function handleHandleContextMenu() {
+    const position = blockHandleUnit(editor.view);
+    if (menuBlock === null && position !== null) {
+      uiRef.current.onBlockMenuRequest(position);
+    }
+  }
+
+  /** "+": an empty block below (above with Option/Alt) and the `/` menu on it. */
+  function handleAddBlock(isAbove: boolean) {
+    const { view } = editor;
+    const position = blockHandleUnit(view);
+    if (menuBlock !== null) {
+      closeBlockMenu();
+    }
+    if (position === null) {
+      return;
+    }
+    const inserted = insertBlockNextTo(
+      view.state,
+      position,
+      isAbove ? INSERT_SIDES.above : INSERT_SIDES.below
+    );
+    if (!inserted) {
+      return;
+    }
+    const { transaction, lineStart } = inserted;
+    view.dispatch(
+      lineStart === null
+        ? transaction
+        : openSlashMenuOnLine(transaction, lineStart)
+    );
+    view.focus();
+  }
+
+  function handleBlockMenuAction(position: number, action: BlockMenuAction) {
+    const { view } = editor;
+    const { state } = view;
+    switch (action.type) {
+      case BLOCK_MENU_ACTIONS.turnInto:
+        turnUnitInto(editor, position, action.kind);
+        break;
+      case BLOCK_MENU_ACTIONS.duplicate:
+      case BLOCK_MENU_ACTIONS.moveUp:
+      case BLOCK_MENU_ACTIONS.moveDown:
+      case BLOCK_MENU_ACTIONS.delete: {
+        const transaction =
+          action.type === BLOCK_MENU_ACTIONS.duplicate
+            ? duplicateUnitTransaction(state, position)
+            : action.type === BLOCK_MENU_ACTIONS.delete
+              ? deleteUnitTransaction(state, position)
+              : moveUnitStepTransaction(
+                  state,
+                  position,
+                  action.type === BLOCK_MENU_ACTIONS.moveUp ? -1 : 1
+                );
+        if (transaction) {
+          view.dispatch(transaction);
+        }
+        break;
+      }
+    }
+    view.focus();
+  }
+
+  function blockMenuOf(position: number) {
+    const unit = blockUnitAt(editor.state.doc, position);
+    if (!unit) {
+      return [];
+    }
+    return blockMenuEntries(
+      {
+        choices: turnIntoChoices(editor.state.doc, position),
+        canMoveUp: unit.index > 0,
+        canMoveDown: unit.index < unit.parent.childCount - 1
+      },
+      props.labels.formatting.blockMenu,
+      isApplePlatform(),
+      action => handleBlockMenuAction(position, action)
+    );
+  }
+
   function handleImageInput(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = '';
@@ -619,6 +815,7 @@ export function BlockEditor(props: BlockEditorProps) {
 
   const { labels } = props;
   const formattingLabels = labels.formatting;
+  const isMac = isApplePlatform();
   return (
     <div className="block-editor">
       {findSummary ? (
@@ -667,6 +864,36 @@ export function BlockEditor(props: BlockEditorProps) {
             toolbar.host
           )
         : null}
+      {handleHost
+        ? createPortal(
+            <BlockHandle
+              ref={handleAnchorRef}
+              labels={blockHandleLabels(formattingLabels.blockMenu, isMac)}
+              isMenuOpen={menuBlock !== null}
+              menuShortcut={ariaShortcutKey(BLOCK_MENU_KEY, isMac)}
+              onAdd={handleAddBlock}
+              onHandlePointerDown={event => startBlockDrag(editor.view, event)}
+              onHandleClick={handleHandleClick}
+              onHandleContextMenu={handleHandleContextMenu}
+            />,
+            handleHost
+          )
+        : null}
+      {handleHost && menuBlock !== null ? (
+        <MenuPopover
+          triggerLabel={formattingLabels.blockMenu.menu}
+          entries={blockMenuOf(menuBlock)}
+          panelClassName={BLOCK_MENU_CLASS}
+          showTrigger={false}
+          anchorRef={handleAnchorRef}
+          isOpen
+          onOpenChange={isOpen => {
+            if (!isOpen) {
+              closeBlockMenu();
+            }
+          }}
+        />
+      ) : null}
       {linkField
         ? createPortal(
             <LinkUrlField

@@ -50,16 +50,21 @@ import { wikilinkSuggestionKey } from './wikilink-suggestion';
  * and makes the block in one undo step, writing the Markdown Live writes.
  */
 
-interface SlashQuery {
+export interface SlashQuery {
   /** Start of the line (its leading spaces are removed with the query). */
   lineStart: number;
-  /** Position of the `/`. */
+  /** Position of the `/` (the line start when the menu has no `/`). */
   from: number;
   /** The caret. */
   to: number;
   /** End of the line (only spaces after the caret). */
   lineEnd: number;
   query: string;
+  /**
+   * Opened on an empty line without a `/` (the block handle's "+"): the
+   * letters typed on the line filter the menu.
+   */
+  isLineMenu?: boolean;
 }
 
 interface ActiveSlash extends SlashQuery {
@@ -71,7 +76,10 @@ interface SlashState {
 }
 
 type SlashMeta =
-  { type: 'close' } | { type: 'open' } | { type: 'select'; index: number };
+  | { type: 'close' }
+  | { type: 'open' }
+  | { type: 'openOnLine'; lineStart: number }
+  | { type: 'select'; index: number };
 
 export const slashMenuKey = new PluginKey<SlashState>('slashMenu');
 
@@ -111,6 +119,59 @@ export function slashQueryAt(state: EditorState): SlashQuery | null {
     lineEnd: start + block.content.size,
     query: match[1]
   };
+}
+
+/** A query typed on a line menu: letters, digits and `-` only. */
+const LINE_QUERY_PATTERN = /^[\p{L}\p{N}-]*$/u;
+
+/**
+ * The query of a menu opened on the empty line whose content starts at
+ * `lineStart`: what is typed on it, while the caret is at its end.
+ */
+function lineQueryAt(state: EditorState, lineStart: number): SlashQuery | null {
+  const { selection } = state;
+  if (!selection.empty || !(selection instanceof TextSelection)) {
+    return null;
+  }
+  const { $from } = selection;
+  const block = $from.parent;
+  if (
+    block.type.name !== BLOCK_NODES.paragraph ||
+    $from.depth !== 1 ||
+    $from.start() !== lineStart
+  ) {
+    return null;
+  }
+  const before = block.textBetween(0, $from.parentOffset, '\n', '￼');
+  const after = block.textBetween(
+    $from.parentOffset,
+    block.content.size,
+    '\n',
+    '￼'
+  );
+  if (!LINE_QUERY_PATTERN.test(before) || after.trim() !== '') {
+    return null;
+  }
+  return {
+    lineStart,
+    from: lineStart,
+    to: $from.pos,
+    lineEnd: lineStart + block.content.size,
+    query: before,
+    isLineMenu: true
+  };
+}
+
+/**
+ * Opens the `/` menu on the empty top-level line whose content starts at
+ * `lineStart` (the caret is there), without typing a `/`.
+ */
+export function openSlashMenuOnLine(
+  transaction: Transaction,
+  lineStart: number
+): Transaction {
+  const meta: SlashMeta = { type: 'openOnLine', lineStart };
+  return transaction.setMeta(slashMenuKey, meta);
 }
 
 export interface SlashMenuOption {
@@ -166,11 +227,26 @@ function applySlash(
       ? { active: { ...previous.active, selected: meta.index } }
       : previous;
   }
-  const found = slashQueryAt(state);
-  if (!found) {
-    return { active: null };
+  if (meta?.type === 'openOnLine') {
+    const opened = lineQueryAt(state, meta.lineStart);
+    return { active: opened ? { ...opened, selected: 0 } : null };
   }
+  const found = slashQueryAt(state);
   const prior = previous.active;
+  if (!found) {
+    // A line menu follows what is typed on its line.
+    const line = prior?.isLineMenu
+      ? lineQueryAt(state, transaction.mapping.map(prior.lineStart, -1))
+      : null;
+    return line && prior
+      ? {
+          active: {
+            ...line,
+            selected: prior.query === line.query ? prior.selected : 0
+          }
+        }
+      : { active: null };
+  }
   const isSameRun =
     prior !== null && transaction.mapping.map(prior.from) === found.from;
   if (meta?.type === 'open' || isTyping(transaction, oldState)) {
@@ -494,7 +570,11 @@ export const SlashMenu = Extension.create<{ runtime: BlockEditorRuntime }>({
                 matched: option.matched
               }));
             }
-            menu.show(shownItems, active.selected, active.from + 1);
+            menu.show(
+              shownItems,
+              active.selected,
+              active.isLineMenu ? active.lineStart : active.from + 1
+            );
             view.dom.setAttribute('aria-controls', menu.listId);
             view.dom.setAttribute(
               'aria-activedescendant',

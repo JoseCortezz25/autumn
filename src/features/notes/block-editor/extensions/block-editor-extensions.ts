@@ -2,6 +2,7 @@ import type { Extensions } from '@tiptap/core';
 import { StarterKit } from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { BlockEditorKeymap, TabFocusGuard } from './block-editor-keymap';
+import { BlockHandleExtension } from './block-handle';
 import { BlockPlaceholder } from './block-placeholder';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import type { BlockEditorRuntime } from './block-editor-runtime';
@@ -66,8 +67,8 @@ const TaskItemWithoutTabStop = TaskItem.extend({
  * task lists, highlight, inline code that combines with other marks, the
  * `markdownSource` fallback block, the Markdown style attributes, the
  * app's formatting shortcuts, the editing UI (`/` menu, selection toolbar,
- * `⌘K` link field, find in note, code blocks, list markers) and the
- * Markdown sync (`markdown-sync.ts`).
+ * `⌘K` link field, find in note, block handle and drag and drop, code
+ * blocks, list markers) and the Markdown sync (`markdown-sync.ts`).
  *
  * Deliberately off: StarterKit's trailing node (it would add an empty
  * paragraph, i.e. a blank line, after a final list or code block), link
@@ -122,6 +123,7 @@ export function createBlockEditorExtensions(
     SelectionToolbarExtension.configure({ runtime }),
     LinkFieldExtension.configure({ runtime }),
     FindInNote.configure({ runtime }),
+    BlockHandleExtension.configure({ runtime }),
     CodeBlocks.configure({ runtime }),
     ListMarkers,
     MarkdownPaste,

@@ -1,0 +1,23 @@
+/* "+" and ⋮⋮ at the left of a block; the editor places the handle. */
+.block-handle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.block-handle .block-handle__button {
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  color: var(--color-text-muted);
+}
+
+.block-handle .block-handle__button:hover:not(:disabled),
+.block-handle .block-handle__button[aria-expanded='true'] {
+  color: var(--color-text);
+}
+
+.block-handle .block-handle__grip {
+  cursor: grab;
+  touch-action: none;
+}
