@@ -1,8 +1,11 @@
 //! Wiki-link grammar (`[[Title]]`, `[[Title|alias]]`), normalization, rename
-//! rewriting, and backlink snippets. Pure functions; the authoritative rules
+//! rewriting, and backlink snippets (which leave out the fence lines of
+//! column layouts, `:::: columns` / `::: column` / `:::`). Pure functions; the authoritative rules
 //! live in `docs/contracts/notes-contract.md` §9 and are asserted against the
 //! shared vectors in `docs/contracts/wikilink-vectors.json` (also used by the
 //! MCP server and the editor). Offsets are UTF-8 byte offsets.
+
+use std::borrow::Cow;
 
 use super::domain::MAX_NOTE_TITLE_CHARS;
 
@@ -234,8 +237,94 @@ pub fn rewrite_links(text: &str, old_title: &str, new_title: &str) -> String {
     result
 }
 
-/// Excerpt of `text` around the byte range `from..to` (a link).
+fn is_blank(character: char) -> bool {
+    character == ' ' || character == '\t'
+}
+
+/// `40%`, `12.5%`: a column width the editor honors.
+fn is_percent_width(value: &str) -> bool {
+    let Some(number) = value.strip_suffix('%') else {
+        return false;
+    };
+    let (whole, fraction) = match number.split_once('.') {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (number, None),
+    };
+    let is_digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    is_digits(whole) && whole.len() <= 3 && fraction.is_none_or(is_digits)
+}
+
+/// `{.columns}`, `{.column}` or `{.column width="40%"}` (Pandoc attributes).
+fn is_column_attributes(text: &str) -> bool {
+    let Some(inner) = text
+        .strip_prefix('{')
+        .and_then(|rest| rest.strip_suffix('}'))
+    else {
+        return false;
+    };
+    let inner = inner.trim_matches(is_blank);
+    if inner == ".columns" || inner == ".column" {
+        return true;
+    }
+    let Some(attributes) = inner.strip_prefix(".column") else {
+        return false;
+    };
+    if !attributes.starts_with(is_blank) {
+        return false;
+    }
+    let Some(value) = attributes
+        .trim_start_matches(is_blank)
+        .strip_prefix("width")
+    else {
+        return false;
+    };
+    let Some(value) = value.trim_start_matches(is_blank).strip_prefix('=') else {
+        return false;
+    };
+    let value = value.trim_start_matches(is_blank);
+    let value = value
+        .strip_prefix('"')
+        .and_then(|quoted| quoted.strip_suffix('"'))
+        .unwrap_or(value);
+    is_percent_width(value)
+}
+
+/// A fence line of a column layout: `::::`, `::: columns`, `::: column`,
+/// `::: {.column width="40%"}` (3 or more colons). Always ASCII.
+pub fn is_column_fence_line(line: &str) -> bool {
+    let colons = line.bytes().take_while(|&byte| byte == b':').count();
+    if colons < 3 {
+        return false;
+    }
+    let rest = line[colons..].trim_matches(is_blank);
+    rest.is_empty() || rest == "columns" || rest == "column" || is_column_attributes(rest)
+}
+
+/// `text` with every column fence line blanked (same byte length, so offsets
+/// into `text` stay valid).
+fn without_column_fences(text: &str) -> Cow<'_, str> {
+    if !text.contains(":::") {
+        return Cow::Borrowed(text);
+    }
+    let mut result = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let content = line.strip_suffix('\n').unwrap_or(line);
+        let content = content.strip_suffix('\r').unwrap_or(content);
+        if is_column_fence_line(content) {
+            result.extend(std::iter::repeat_n(' ', content.len()));
+            result.push_str(&line[content.len()..]);
+        } else {
+            result.push_str(line);
+        }
+    }
+    Cow::Owned(result)
+}
+
+/// Excerpt of `text` around the byte range `from..to` (a link), without the
+/// fence lines of column layouts.
 pub fn snippet_around(text: &str, from: usize, to: usize) -> String {
+    let text = without_column_fences(text);
+    let text = text.as_ref();
     let start = text[..from]
         .char_indices()
         .rev()
@@ -364,5 +453,50 @@ mod tests {
             snippet_around(&unicode, link.from, link.to),
             format!("…{}[[A]]", "é".repeat(60))
         );
+    }
+
+    #[test]
+    fn snippet_leaves_out_column_fences() {
+        let content = ":::: columns\r\n::: {.column width=\"40%\"}\r\nLeft with [[Target]]\r\n:::\r\n::: column\r\nRight\r\n:::\r\n::::\r\n";
+        let link = &extract_links(content)[0];
+        assert_eq!(
+            snippet_around(content, link.from, link.to),
+            "Left with [[Target]] Right"
+        );
+        // Other colon lines are text.
+        let other = "::: note\n[[A]] and a::: b\n";
+        let link = &extract_links(other)[0];
+        assert_eq!(
+            snippet_around(other, link.from, link.to),
+            "::: note [[A]] and a::: b"
+        );
+    }
+
+    #[test]
+    fn column_fence_lines_follow_the_editor_grammar() {
+        for line in [
+            ":::",
+            "::::::  ",
+            ":::: columns",
+            "::: {.columns}",
+            "::: column",
+            ":::column",
+            "::: { .column }",
+            "::: {.column width=\"40%\"}",
+            "::: {.column width=12.5%}",
+        ] {
+            assert!(is_column_fence_line(line), "{line}");
+        }
+        for line in [
+            "::",
+            " :::",
+            "::: note",
+            "::: {.column width=\"5cm\"}",
+            "::: {.columns .wide}",
+            "::: {.column width=\"1000%\"}",
+            "::: column x",
+        ] {
+            assert!(!is_column_fence_line(line), "{line}");
+        }
     }
 }

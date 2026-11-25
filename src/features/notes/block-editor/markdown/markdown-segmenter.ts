@@ -2,6 +2,8 @@ import type { SyntaxNode } from '@lezer/common';
 import { parseDatabaseFence } from '@/features/databases';
 import { parseCalloutMarker } from '../../model/callout';
 import { extractLinks } from '../../model/wikilink';
+import { isColumnsOpenerLine, parseColumnsAt } from './column-layout';
+import type { ParsedColumn, ParsedColumns } from './column-layout';
 import { detectLineEnding } from './line-endings';
 import type { LineEnding } from './line-endings';
 import { noteMarkdownParser } from './note-markdown-parser';
@@ -16,6 +18,9 @@ import { noteMarkdownParser } from './note-markdown-parser';
  * `leading` / `trailing` keep what comes before the first block and after the
  * last one. `joinSegments(segmentMarkdown(source)) === source` for every
  * string.
+ *
+ * A column layout (`:::: columns`, `column-layout.ts`) is one top-level
+ * block; each of its columns holds the segmentation of its own lines.
  */
 
 export const BLOCK_KINDS = {
@@ -36,6 +41,8 @@ export const BLOCK_KINDS = {
   imageRow: 'image-row',
   html: 'html',
   linkReference: 'link-reference',
+  /** A column layout (Pandoc fenced divs). */
+  columns: 'columns',
   unknown: 'unknown'
 } as const;
 
@@ -91,6 +98,19 @@ export interface MarkdownBlock {
   to: number;
   /** Constructs inside the block, in `BLOCK_FEATURES` order. */
   features: ReadonlyArray<BlockFeature>;
+  /** The layout's parts, for a `columns` block. */
+  columns?: MarkdownColumns;
+}
+
+/** One column of a layout: its fences as written and its blocks. */
+export interface MarkdownColumn extends ParsedColumn {
+  /** The column's lines as a note of their own (`body`). */
+  segmented: SegmentedMarkdown;
+}
+
+/** A column layout's parts, as written (`column-layout.ts`). */
+export interface MarkdownColumns extends Omit<ParsedColumns, 'columns'> {
+  columns: MarkdownColumn[];
 }
 
 export interface SegmentedMarkdown {
@@ -178,6 +198,35 @@ interface BlockRange {
   from: number;
   to: number;
   node: SyntaxNode | null;
+}
+
+/** A block range of the note and the parse it comes from. */
+interface ScannedRange extends BlockRange {
+  /** The text `node` was parsed from; `shift` is its offset in the note. */
+  base: string;
+  shift: number;
+  /** A column layout, with each column's lines scanned on their own. */
+  layout?: ScannedLayout;
+}
+
+interface ScannedColumn extends ParsedColumn {
+  scan: Scan;
+}
+
+interface ScannedLayout extends Omit<ParsedColumns, 'columns'> {
+  columns: ScannedColumn[];
+}
+
+/** The parsed text of a top-level parse (for the link labels it defines). */
+interface ParsedText {
+  top: SyntaxNode;
+  base: string;
+}
+
+interface Scan {
+  ranges: ScannedRange[];
+  /** Every parse made, nested columns included. */
+  parses: ParsedText[];
 }
 
 function lineStartOf(source: string, pos: number): number {
@@ -499,11 +548,126 @@ function blockKind(
   }
 }
 
-/** Splits `source` into blocks, separators, leading and trailing text. */
-export function segmentMarkdown(source: string): SegmentedMarkdown {
-  const lineEnding = detectLineEnding(source);
-  const top = noteMarkdownParser.parse(source).topNode;
-  const ranges = blockRanges(source, top);
+/**
+ * The block ranges of `source`. With `allowColumns`, a paragraph that opens
+ * a valid column layout becomes one layout range (its columns scanned on
+ * their own) and the text after the layout is parsed again from its next
+ * line, as a note of its own.
+ */
+function scan(source: string, allowColumns: boolean): Scan {
+  const ranges: ScannedRange[] = [];
+  const parses: ParsedText[] = [];
+  let shift = 0;
+  for (;;) {
+    const base = source.slice(shift);
+    const top = noteMarkdownParser.parse(base).topNode;
+    parses.push({ top, base });
+    let resumeAt: number | null = null;
+    for (const range of blockRanges(base, top)) {
+      const from = range.from + shift;
+      const layout =
+        allowColumns &&
+        range.node?.name === 'Paragraph' &&
+        isColumnsOpenerLine(source.slice(from, lineEndOf(source, from)))
+          ? parseColumnsAt(source, from)
+          : null;
+      if (layout) {
+        const columns = layout.layout.columns.map((column): ScannedColumn => {
+          const nested = scan(column.body, false);
+          parses.push(...nested.parses);
+          return { ...column, scan: nested };
+        });
+        ranges.push({
+          from,
+          to: layout.to,
+          node: null,
+          base: source,
+          shift: 0,
+          layout: { ...layout.layout, columns }
+        });
+        resumeAt = lineEndOf(source, layout.to) + 1;
+        break;
+      }
+      ranges.push({ ...range, from, to: range.to + shift, base, shift });
+    }
+    if (resumeAt === null || resumeAt >= source.length) {
+      return { ranges, parses };
+    }
+    shift = resumeAt;
+  }
+}
+
+/** Labels of every link reference definition in any of `parses`. */
+function labelsOf(parses: ReadonlyArray<ParsedText>): ReadonlySet<string> {
+  const labels = new Set<string>();
+  for (const { top, base } of parses) {
+    for (const label of definedLabels(base, top)) {
+      labels.add(label);
+    }
+  }
+  return labels;
+}
+
+function plainBlock(
+  source: string,
+  range: ScannedRange,
+  labels: ReadonlySet<string>
+): MarkdownBlock {
+  const text = source.slice(range.from, range.to);
+  // Node offsets are offsets in the parsed text, not in the note.
+  const local: BlockRange = {
+    from: range.from - range.shift,
+    to: range.to - range.shift,
+    node: range.node
+  };
+  const kind = blockKind(range.node, range.base, text);
+  return {
+    kind,
+    source: text,
+    from: range.from,
+    to: range.to,
+    features: blockFeatures(local, kind, text, range.base, labels)
+  };
+}
+
+function layoutBlock(
+  source: string,
+  range: ScannedRange,
+  layout: ScannedLayout,
+  labels: ReadonlySet<string>,
+  lineEnding: LineEnding
+): MarkdownBlock {
+  const columns = layout.columns.map(
+    ({ scan: scanned, ...column }): MarkdownColumn => ({
+      ...column,
+      segmented: build(column.body, scanned, labels, lineEnding)
+    })
+  );
+  const found = new Set<BlockFeature>();
+  for (const column of columns) {
+    for (const block of column.segmented.blocks) {
+      for (const feature of block.features) {
+        found.add(feature);
+      }
+    }
+  }
+  return {
+    kind: BLOCK_KINDS.columns,
+    source: source.slice(range.from, range.to),
+    from: range.from,
+    to: range.to,
+    features: FEATURE_ORDER.filter(feature => found.has(feature)),
+    columns: { ...layout, columns }
+  };
+}
+
+function build(
+  source: string,
+  scanned: Scan,
+  labels: ReadonlySet<string>,
+  lineEnding: LineEnding
+): SegmentedMarkdown {
+  const { ranges } = scanned;
   if (ranges.length === 0) {
     return {
       leading: '',
@@ -513,18 +677,11 @@ export function segmentMarkdown(source: string): SegmentedMarkdown {
       lineEnding
     };
   }
-  const labels = definedLabels(source, top);
-  const blocks = ranges.map((range): MarkdownBlock => {
-    const text = source.slice(range.from, range.to);
-    const kind = blockKind(range.node, source, text);
-    return {
-      kind,
-      source: text,
-      from: range.from,
-      to: range.to,
-      features: blockFeatures(range, kind, text, source, labels)
-    };
-  });
+  const blocks = ranges.map(range =>
+    range.layout
+      ? layoutBlock(source, range, range.layout, labels, lineEnding)
+      : plainBlock(source, range, labels)
+  );
   const separators = blocks
     .slice(1)
     .map((block, index) => source.slice(blocks[index].to, block.from));
@@ -537,6 +694,33 @@ export function segmentMarkdown(source: string): SegmentedMarkdown {
   };
 }
 
+export interface SegmentOptions {
+  /**
+   * Whether column layouts are read (the default). Off for text inside
+   * another block (a quote's or list item's lines): layouts are top-level
+   * only, so there they stay text.
+   */
+  allowColumns?: boolean;
+}
+
+/**
+ * Splits `source` into blocks, separators, leading and trailing text. A
+ * column's lines are segmented the same way (written in the note's line
+ * ending when edited); columns never nest.
+ */
+export function segmentMarkdown(
+  source: string,
+  options: SegmentOptions = {}
+): SegmentedMarkdown {
+  const scanned = scan(source, options.allowColumns ?? true);
+  return build(
+    source,
+    scanned,
+    labelsOf(scanned.parses),
+    detectLineEnding(source)
+  );
+}
+
 /** Rebuilds the note text from its segments (the inverse of `segmentMarkdown`). */
 export function joinSegments(segmented: SegmentedMarkdown): string {
   const parts: string[] = [segmented.leading];
@@ -545,4 +729,35 @@ export function joinSegments(segmented: SegmentedMarkdown): string {
   });
   parts.push(segmented.trailing);
   return parts.join('');
+}
+
+/** Where a column layout and its columns are in a note (`columnLayoutsOf`). */
+export interface ColumnLayoutRange {
+  /** Offsets of the layout, from its opening fence to its closing fence. */
+  from: number;
+  to: number;
+  /** Each column's lines (without its fences) and `width` as written. */
+  columns: Array<{ from: number; to: number; width: string | null }>;
+}
+
+/**
+ * The column layouts of a note, in order, for code that reads note
+ * Markdown on its own (the PDF export): the same layouts the editor shows.
+ */
+export function columnLayoutsOf(markdown: string): ColumnLayoutRange[] {
+  return segmentMarkdown(markdown).blocks.flatMap(block =>
+    block.columns
+      ? [
+          {
+            from: block.from,
+            to: block.to,
+            columns: block.columns.columns.map(column => ({
+              from: column.bodyFrom,
+              to: column.bodyFrom + column.body.length,
+              width: column.width
+            }))
+          }
+        ]
+      : []
+  );
 }

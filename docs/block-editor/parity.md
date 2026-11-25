@@ -5,7 +5,7 @@ The note editor's **Live** mode (CodeMirror 6 with an Obsidian-style live previe
 - **Part A — Behaviors** (sections 1–22): every behavior the current editor has, one row each, to check one by one.
 - **Part B — Syntax inventory** (section 23): every Markdown construct a note can contain, where it is parsed, and how the block editor keeps it.
 - **Part C — Losslessness design** (section 24): how notes go from Markdown to blocks and back byte for byte, and what Phase 2 must know.
-- **Part D — Block editor status** (section 25): what the block editor (Phases 2, 3a, 3b and 4) edits natively, what stays Markdown source, the round-trip guard, the rendered nodes, the editing UI, the block UX, and the gaps left for Phase 5.
+- **Part D — Block editor status** (section 25): what the block editor (Phases 2, 3a, 3b, 4 and 5) edits natively, what stays Markdown source, the round-trip guard, the rendered nodes, the editing UI, the block UX, column layouts, and what is left for Phase 6.
 
 Markdown stays the storage format: SQLite `notes.content`, the MCP server, `.md`/PDF export, backlinks and search keep reading the same text.
 
@@ -450,7 +450,7 @@ Sources: `docs/feature-inventory.md` (rows `RF-…` / `RNF-…`) and the current
 
 ## 23. Markdown a note can contain
 
-Notes are written by the Raw/Live editor, pasted text, and AI agents through MCP (`mcp/src/tools/create-server.ts` documents `==…==`, `=={color}…==`, `++…++`, `[[…]]` and `![alt|300](notacion-image://…)` to agents). The grammar is the CodeMirror `markdownLanguage` (CommonMark + GFM + Subscript + Superscript + Emoji) plus the app's highlight and underline extensions. The block editor segments notes with the same grammar (`src/features/notes/block-editor/markdown/note-markdown-parser.ts`); a test asserts it sees the same top-level blocks as the CodeMirror editor for every fixture.
+Notes are written by the Raw/Live editor, pasted text, and AI agents through MCP (`mcp/src/tools/create-server.ts` documents `==…==`, `=={color}…==`, `++…++`, `[[…]]`, `![alt|300](notacion-image://…)` and, since Phase 5, column layouts to agents). The grammar is the CodeMirror `markdownLanguage` (CommonMark + GFM + Subscript + Superscript + Emoji) plus the app's highlight and underline extensions. The block editor segments notes with the same grammar (`src/features/notes/block-editor/markdown/note-markdown-parser.ts`); a test asserts it sees the same top-level blocks as the CodeMirror editor for every fixture.
 
 Columns:
 
@@ -491,6 +491,7 @@ Columns:
 | S-B26 | Blank lines: extra blank lines, whitespace-only lines, leading blank lines | `a`↵↵↵↵`b` | separators | Visible empty lines | separators, `leading` | whitespace, headings-and-paragraphs | lossless | empty paragraphs ("spacers", Part C) |
 | S-B27 | Trailing newline(s) / no final newline | `…\n` / EOF | `trailing` | — | `trailing` | whitespace, no-final-newline | lossless | kept; see TrailingNode caveat (Part C) |
 | S-B28 | Line endings LF, CRLF, mixed, lone CR; BOM | `\r\n` | — | CodeMirror keeps them as typed | `lineEnding` | every fixture × CRLF, unit tests | lossless | unchanged blocks keep bytes; written blocks use the dominant ending |
+| S-B29 | Column layout (Phase 5): Pandoc fenced divs, 2–5 columns, top level only. Written `:::: columns` / `::: column` … `:::` / `::::`; read leniently (3+ colons, `columns` / `{.columns}`, `column` / `{.column}` / `{.column width="40%"}`, blank lines between fences). A column ends at the first fence line outside code/HTML; anything else (stray `:::`, `column` alone, nested fences, other classes, unclosed, 1 or 6+ columns, non-% width, indented fence, inside a quote/list, a paragraph line before it) stays text | `:::: columns`↵`::: column`↵`a`↵`:::`… | `markdown/column-layout.ts` (scanner over the note dialect) in the segmenter; text after the layout is parsed again on its own | Text (Live is the fallback, §25.10) | `columns` (block `columns` holds each column's fences and segmentation) | columns, columns-blocks, columns-invalid | lossless | native `columns` → `column` nodes; every column's blocks follow rules 1–8 against their own source map (§24.1 rule 9) |
 
 ### 23.2 Inline
 
@@ -557,6 +558,7 @@ Code: `src/features/notes/block-editor/markdown/`.
 6. **Spacers (blank lines).** Each blank line beyond the one that normally separates two blocks is an empty paragraph in the editor, like the visible empty lines of Live; leading blank lines are one spacer each; after the last block, every line break beyond the final one is a spacer. A note without blocks shows one empty node per line (at least one). Spacer counts written back round-trip exactly.
 7. **Leading and trailing text** are reused verbatim while their spacer counts are unchanged. A note that had a final newline keeps one.
 8. **Line endings.** Unchanged blocks and separators keep their bytes (CRLF, mixed, lone CR, BOM). Rendered blocks, new separators and new blank lines use the dominant ending.
+9. **Column layouts (Phase 5).** A layout is one top-level block whose source keeps its parts (`MarkdownColumns`: opening fence, the blank lines between fences, each column's opening line, body and closing line, closing fence). Each column's body is segmented like a note and gets its own source map, so the column's blocks follow rules 1–8 inside it. The layout is written from its parts (`markdown/columns-markdown.ts`, the serializer's `renderComposite`): untouched columns verbatim, edited columns with their own fences and only their edited blocks rendered, new columns and layouts in the canonical form. Every block created from the note is also known by identity anywhere (`sourceOf`), so a block moved into or out of a column keeps its Markdown as written. A rendered line that starts with `:::` in a column is written `\:::` (it would close the column).
 
 ### 24.2 Guarantees (tested)
 
@@ -586,7 +588,7 @@ Code: `src/features/notes/block-editor/markdown/`.
 
 # Part D — Block editor status
 
-## 25. The block editor in Live mode (Phases 2, 3a, 3b and 4)
+## 25. The block editor in Live mode (Phases 2, 3a, 3b, 4 and 5)
 
 Live mode opens a note in the Tiptap block editor (`src/features/notes/ui/molecules/block-editor.tsx`, chosen by `note-body-editor.tsx`); Raw stays the CodeMirror source editor. Code: `src/features/notes/block-editor/` (`extensions/`, `markdown/`).
 
@@ -751,9 +753,50 @@ Tests: `block-editor-blocks.test.ts` (units, every drop case byte for byte: drag
 
 ### 25.9 Known gaps for Phase 5 (columns)
 
+Phase 5 (§25.10) closed the column items below; what remains is listed at the end of §25.10.
+
 - **Units.** A column layout will be a new top-level node holding columns of blocks. `blockUnitAt` knows two kinds (top-level block, list item); blocks inside a column need a third kind (a column's child) so the handle, the menu and the line keys act on them, and `caretUnit` / `lineUnitOf` must stop at the column the way `lineUnitOf` already stops at quotes and callouts.
 - **Drop targets.** `dropTargetsFor` offers top-level gaps and list gaps; columns need column gaps (between a column's blocks) and side targets (left/right of a block to create or extend a column layout). `pickDropSlot` chooses by `y` and, among lines at one height, by `x`; side targets need a vertical drop line and a hit test on `x` first. `DropSlot` has `left`/`right` for a horizontal line only.
 - **Losslessness.** The source map is top-level only (§24): a block moved into or out of a column is inside a new or changed top-level node, so it is re-rendered (like list items today). Native blocks render back exactly, but the column layout's own Markdown (its fence or marker) must round-trip, and `staysOwnBlock` (which checks the top-level node holding the moved block) is the place to refuse drops that would merge blocks.
 - **Placement.** `unitAnchor` takes a block's left edge (a list item's marker column) and its first line; a block in a right-hand column has its handle in the gap between columns, which may be narrower than the handle (the compact stacked form, 18 px, exists for that). `isHandleBlocked` and the `.block-editor__handle-host` z-order rules apply unchanged.
 - **Menu.** "Turn into" for a column's blocks can reuse `turnIntoChoices`; Move up/down within a column are `swapWithSibling` on the column node.
 - Still Markdown source: mixed task lists, tasks in ordered lists, HTML (§25.1).
+
+### 25.10 Phase 5: columns
+
+Blocks can sit side by side in **2–5 columns**. The Markdown is Pandoc fenced divs (S-B29, `docs/contracts/notes-contract.md` §11): the app writes `:::: columns` / `::: column` … `:::` / `::::` and reads Pandoc's lenient forms, keeping every fence line as written. Real notes contain no `:::` today: `bun scripts/block-editor-roundtrip.ts --stats` still reports 50/50 identical, 0 CodeMirror fallbacks, the same 666 native blocks.
+
+| Area | Code | Notes |
+| --- | --- | --- |
+| Syntax | `markdown/column-layout.ts` | `parseColumnsAt` (the scanner), `columnWeights`, `protectColumnText`, the canonical lines. |
+| Segmenting | `markdown/markdown-segmenter.ts` | A paragraph that opens a valid layout becomes one `columns` block; each column is segmented on its own (link labels shared across the note); the text after the layout is parsed again. `segmentMarkdown(text, { allowColumns: false })` for a quote's or item's lines. `columnLayoutsOf` for other readers (PDF). |
+| Nodes | `extensions/columns-node.ts` | `doc` (`(block \| layout)+`), `columns` (`column+`, isolating) and `column` (`block+`, isolating, `width` kept, never rendered). The `ColumnLayouts` plugin: names and widths as decorations, a hint in an empty column, and the 2–5 rule after any edit (one column left unwraps it, a sixth joins the fifth). |
+| Load / write | `markdown/block-document.ts`, `markdown/columns-markdown.ts`, `markdown/block-source-map.ts` | Nested source maps (§24.1 rule 9); `WrittenBlock.children` tells where each column block landed (spacing decorations, Markdown offsets, the drop check). |
+| Units and moves | `block-units.ts` | A block in a column is a `block` unit whose parent is the column (`isInColumn`, `layoutPositionOf`). Drop targets: column gaps, list splits in columns, and side targets (`DropTarget.side`). `moveUnitTransaction` places first, then removes the unit (a column it empties goes; one column left unwraps), finds the landed node by identity, and refuses a drop that would not stay a block of its own or would end a column. |
+| Handle and drag | `extensions/block-handle.ts` | Hover picks the column under `x`, then its block under `y`; a handle in a right-hand column stays in the gap (compact form). Drop slots: a column's gaps only from inside the column (`DropSlot.band`), side slots with a vertical line, picked by `x` first (`pickDropSlot`). Stacked columns fall back to `y`. |
+| Menus and keys | `extensions/slash-menu.ts`, `extensions/suggestion-menu.ts`, `ui/block-menu-layout.ts`, `block-lines.ts`, `block-editor-commands.ts` | `/` opens on a line in a column (no column commands there); "2 columns" … "5 columns" after Live's 15 commands; every `/` command shows an icon (`Icon` paths through `iconPath`). Block menu: "Delete columns" for a block in a column. The line keys stop at the column, like quotes. Image paste, `/image` and `/database` insert in the column. Pasting a layout into a column gives its blocks. |
+| Copy | `messages.ts` (`formatting.columns`, `formatting.blockMenu.deleteColumns`) | "2 columns" … "5 columns", "2-column layout", "Column 1 of 2", "Type / to add a block", "Delete columns". |
+
+**Creating columns.** Drag ⋮⋮ onto the left or right edge of another block (the left zone starts 6 px into the block, so a drag down the text's left edge still reorders; the right zone reaches 48 px past the block): a vertical line shows, and the drop makes a 2-column layout of both blocks, or adds a column next to a block that is already in a layout (up to 5; a layout with 5 columns offers no side drops). `/2 columns` … `/5 columns` replace the line with empty columns and put the caret in the first.
+
+**Inside columns.** Blocks are dragged between columns, into a column from the top level, out of a column, and into or out of lists in columns. The handle, "+", the block menu (Turn into, Duplicate, Move up/down inside the column, Delete), find, the selection toolbar, `⌘K`, `[[` autocomplete, the `/` menu and the formatting and line keys work inside columns. A column whose last block is moved out or deleted is removed; a layout left with one column is unwrapped (its blocks go back to the top level). "Delete columns" removes the whole layout (one undo step). An edit that leaves one column (a selection deleted across columns) unwraps it too.
+
+**Layout.** Columns share the width equally; `width="40%"` takes 40 % and the others share the rest (`flex-grow` weights). The gap is 40 px. Below the narrow pane width (`@container workspace (max-width: 520px)`, the workspace's own breakpoint) columns stack, first to last. Each layout is `role="group"` named "N-column layout", each column `role="group"` named "Column i of N".
+
+**Keyboard order** (headless Chromium): `←` / `→` and text movement follow document order: column 1 top to bottom, then column 2, and so on. `↓` on the last line of a column goes to the next column's first block; `↑` on the first line of the first column goes to the block above the layout; `↓` past the last column goes below the layout (a gap cursor when the layout ends the note: typing there adds a paragraph; a click below the layout does the same). Backspace at the start of a column does not merge it with the column before (columns are isolating).
+
+**Losslessness** (tested on the three column fixtures, LF and CRLF): an untouched note writes back byte for byte, also with every node recreated; typing one character in any block of any column changes the note by exactly that character; typing and deleting gives the source back; every column block dropped first and last keeps every other block as written and leaves a note the block editor can open, and undo restores it; a block moved into or out of a layout keeps its Markdown as written (CRLF and lenient fences kept).
+
+**Other consumers.** Rust: wiki-links in columns are indexed (`note_links`, the fences are text to the link grammar; a shared vector was added to `wikilink-vectors.json`); backlink snippets drop fence lines (`links.rs`, `is_column_fence_line`); titles, search (`LIKE`) and `.md` export do not parse Markdown (export writes the content as stored). MCP: instructions document columns; backlink and `search_notes` snippets drop fence lines (`column-fences.ts`); append, graph and links need nothing. PDF export: columns side by side with their widths, headings in columns in `[TOC]` with anchors. `[TOC]` and find in the block editor see the blocks in columns. Raw mode shows the fences as text (no extra styling). The CodeMirror Live editor (now only the fallback) shows a layout as paragraphs of text.
+
+**Intentional differences from Notion:**
+
+- Columns are top-level only and never nest; a column cannot hold another layout (Markdown fenced divs could, but nested layouts stay text).
+- No drag-resizing between columns: widths come from `{.column width="NN%"}` as written (kept and honored); resizing would rewrite fence lines and was left out.
+- An empty column shows a hint and stays until its last block is moved out or deleted; Backspace in an empty column does not remove it.
+- `↓` at the bottom of a column continues in the next column (document order), not below the layout.
+- Side drops onto list items are not offered (a list is one Markdown block: a side drop next to a list puts the whole list in a column).
+- A layout itself has no handle: its blocks do; "Delete columns" in their menu removes it, and a layout moves only by its blocks.
+- A line typed in a column that starts with `:::` is saved as `\:::` (shown with its backslash next time, like every escape), because it would end the column.
+
+Tests: `block-editor-columns.test.ts` (reading, names and widths, round trips, every column block edited alone, fresh nodes, lenient fences kept, `\:::`, units, side drops, add up to 5 columns, into/out/between columns, removed and unwrapped columns, list items into columns, CRLF, refused drops, whole layouts, the corpus drop sweep, menu actions, Delete columns, Turn into, "+", line keys, unwrap after edits, `/2` … `/5`, find, `[TOC]` entries and jumps, Markdown offsets, `/database`, paste), the three fixtures in every corpus suite, the slash tests (19 commands), PDF (`markdown-to-pdf.test.ts`, `note-pdf-renderer.test.ts`), MCP (`links.test.ts`, `notes.test.ts`, `tools.test.ts`), Rust (`links.rs`). Verified by hand in a temporary page served by the dev server (headless Chromium, real pointer and key events, wide and narrow, light and dark): handle placement in the gap, a side drop making a layout, a drop into a column, a move between columns, a column emptied and unwrapped, stacked columns and a drop into them, the `/` menu with icons and `/3`, empty-column hints, arrow keys, the gap cursor below a final layout, the block menu with Delete columns and undo, the selection toolbar and `⌘B`, `[[` autocomplete. MCP against the real database (own "Block editor QA" notes): a layout written by an agent opens in the block editor and its link is indexed. Not verified: WebKit (the desktop app) pointer, caret and arrow behavior; the MCP sidecar binary still has the old snippet code until it is rebuilt.

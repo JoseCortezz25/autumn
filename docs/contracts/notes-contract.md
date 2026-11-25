@@ -157,7 +157,9 @@ pin goes last and the list stays stable.
 
 Search: case-insensitive substring match on title or content (`LIKE` with `%`,
 `_`, `\` escaped, `ESCAPE '\'`); query trimmed, at most 200 characters; at most
-500 results. An empty query lists all notes.
+500 results. An empty query lists all notes. A result's snippet (MCP
+`search_notes`) leaves out the fence lines of column layouts (§11); a note
+matched only by a fence line has no snippet.
 
 ## 4. Groups
 
@@ -245,6 +247,8 @@ vectors and all three implementations.
     on that line; without one the run is literal text.
   - a `[` or backtick preceded by a backslash: `\` followed by any ASCII
     punctuation character escapes it.
+- The fence lines of column layouts (§11) are ordinary text to this grammar:
+  a link inside a column is a link.
 - Scanning is left to right; a link or code span consumes its text.
 
 ### 9.2 Normalization and resolution
@@ -308,7 +312,8 @@ and rewrites nothing.
 - **Backlinks** of note N: notes (other than N) with an indexed link whose key
   equals N's key, **if N is that key's resolution**; newest updated first. Each
   carries a snippet of the source around its first such link: up to 60
-  characters before and 80 after, whitespace collapsed, `…` where truncated.
+  characters before and 80 after, whitespace collapsed, `…` where truncated,
+  with the fence lines of column layouts (§11) left out.
 - **Graph**: every note is a node; every distinct (source, key) pair is an edge
   to the resolved note, or to a ghost node (one per unresolved key, labelled by
   the first target text seen) when unresolved. Self-links are ignored.
@@ -380,3 +385,44 @@ guarded by `expectedVersion` (`WHERE id = ? AND version = ?`), bump `version`, a
 set `updated_at`. Reparenting ordinary children changes neither their `version` nor
 their `updated_at`.
 
+## 11. Column layouts (note Markdown)
+
+A note can lay blocks out side by side in **2–5 columns**, written as Pandoc
+fenced divs. This is a rendering convention of `content`, not a write rule:
+writers store any Markdown, and text that is not a valid layout is ordinary
+Markdown. The app writes exactly:
+
+```
+:::: columns
+::: column
+Left text
+:::
+::: column
+Right text
+:::
+::::
+```
+
+- **Fences.** A fence is a line that starts with 3 or more colons (no
+  indentation). Read leniently: the layout opens with `columns` or
+  `{.columns}`, each column with `column`, `{.column}` or
+  `{.column width="40%"}` (Pandoc's width attribute; quoted or not; a
+  percentage, at most 100), spaces optional after the colons and inside the
+  braces; any fence of only colons closes. Blank lines may separate the fences.
+  A layout must start a top-level block (a paragraph line cannot continue into
+  it), and every fence line is kept as written when the layout is not edited.
+- **Columns.** A column holds any top-level Markdown block (paragraphs,
+  headings, lists, quotes, callouts, code, images, tables, `[TOC]`, database
+  embeds…) and ends at the first fence line that is not inside fenced code,
+  indented code or an HTML block. A fence line that opens anything (another
+  `column` or `columns`, another class or attribute) makes the whole thing
+  text: layouts never nest and live only at the top level (not in quotes or
+  lists). Fewer than 2 or more than 5 columns, an unclosed column or layout,
+  or a width that is not a percentage also leave it as text.
+- **Widths.** Columns share the width equally; a column with `width` takes
+  that percentage and the others share the rest.
+- **Consumers.** Wiki-links inside columns are indexed like any other (§9).
+  Backlink and search snippets leave fence lines out (§3, §9.5): a fence line
+  is a line of 3 or more colons alone, or followed by `columns`, `column`, or
+  the attribute forms above. `.md` export writes the content as stored; PDF
+  export lays the columns out side by side with their widths.

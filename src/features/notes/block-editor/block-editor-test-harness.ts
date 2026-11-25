@@ -38,6 +38,7 @@ export function testRuntime(
       linkUrlPlaceholder: formatting.linkUrlPlaceholder,
       slashCommands: formatting.slashCommands
     },
+    columnLabels: formatting.columns,
     ...overrides
   };
 }

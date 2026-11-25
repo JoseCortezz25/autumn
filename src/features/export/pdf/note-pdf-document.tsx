@@ -22,6 +22,7 @@ import { exportMessages } from '../messages';
 import { PDF_TASK_STATES } from '../model/pdf-document';
 import type {
   PdfBlock,
+  PdfColumn,
   PdfImageRef,
   PdfInline,
   PdfListItem,
@@ -74,6 +75,8 @@ const LIST_MARKER_WIDTH = 18;
 const QUOTE_INSET = 13;
 const CALLOUT_PADDING = 11;
 const IMAGE_GAP = 8;
+/** Space between the columns of a column layout. */
+const COLUMN_GAP = 18;
 const TOC_INDENT = 14;
 const HEADING_SIZES = [19, 15.5, 13, 11.5, 10.5, 9.5];
 /** WinAnsi 0xA0: kept by the layout where a plain space would be trimmed. */
@@ -203,6 +206,7 @@ const styles = StyleSheet.create({
   },
   tableHeader: { backgroundColor: COLORS.tableHeader, fontWeight: 'bold' },
   imageRow: { flexDirection: 'row', alignItems: 'flex-end' },
+  columns: { flexDirection: 'row', alignItems: 'flex-start' },
   placeholder: { color: COLORS.subtle, fontStyle: 'italic' },
   tocLink: { color: COLORS.text, textDecoration: 'none' }
 });
@@ -511,6 +515,33 @@ function renderImages(
   );
 }
 
+/** A column layout: its columns side by side, each its share of the width. */
+function renderColumns(
+  columns: ReadonlyArray<PdfColumn>,
+  ctx: RenderContext
+): ReactElement {
+  const total = columns.reduce((sum, column) => sum + column.weight, 0) || 1;
+  const available = ctx.width - COLUMN_GAP * (columns.length - 1);
+  return (
+    <View style={[styles.columns, spacing(ctx)]}>
+      {columns.map((column, index) => {
+        const width = (available * column.weight) / total;
+        return (
+          <View
+            key={index}
+            style={{
+              width,
+              marginRight: index < columns.length - 1 ? COLUMN_GAP : 0
+            }}
+          >
+            {renderBlocks(column.blocks, { ...ctx, width, gap: BLOCK_GAP })}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 function renderBlock(block: PdfBlock, ctx: RenderContext): ReactNode {
   switch (block.kind) {
     case 'heading':
@@ -571,6 +602,8 @@ function renderBlock(block: PdfBlock, ctx: RenderContext): ReactNode {
           {exportMessages.pdfDocument.database}
         </Text>
       );
+    case 'columns':
+      return renderColumns(block.columns, ctx);
     default:
       return null;
   }

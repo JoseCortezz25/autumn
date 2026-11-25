@@ -1,7 +1,7 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
-import { markdownSlice } from '../block-editor-commands';
+import { isInColumnAt, markdownSlice } from '../block-editor-commands';
 import { BLOCK_MARKS, LINK_STYLES } from './block-schema';
 
 /**
@@ -12,7 +12,8 @@ import { BLOCK_MARKS, LINK_STYLES } from './block-schema';
  * - a URL (`http(s)://`, `mailto:`, `xmpp:`, `www.`) pasted over a
  *   selection inside one block links it (`[text](url)`; `www.` gets
  *   `https://`), CodeMirror's `pasteURLAsLink`;
- * - code and Markdown kept as source take the text as is (ProseMirror).
+ * - code and Markdown kept as source take the text as is (ProseMirror);
+ * - pasted into a column, a column layout gives its blocks (no nesting).
  * Image files are handled by the editor component before this.
  */
 
@@ -45,7 +46,9 @@ function pasteText(view: EditorView, event: ClipboardEvent): boolean {
   }
   view.dispatch(
     view.state.tr
-      .replaceSelection(markdownSlice(text, view.state.schema))
+      .replaceSelection(
+        markdownSlice(text, view.state.schema, isInColumnAt(selection.$from))
+      )
       .scrollIntoView()
   );
   return true;

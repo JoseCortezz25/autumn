@@ -7,6 +7,8 @@ import { databaseFenceOf } from '../extensions/database-node';
 import { imageMarkdown } from '../extensions/image-node';
 import { tableModelOf } from '../extensions/table-node';
 import { wikilinkMarkdown } from '../extensions/wikilink-node';
+import { writeColumnBlocks, writeColumns } from './columns-markdown';
+import { LINE_ENDINGS } from './line-endings';
 import {
   BLOCK_MARKS,
   BLOCK_NODES,
@@ -477,6 +479,14 @@ function renderNode(node: ProseMirrorNode): string {
       return renderList(node);
     case BLOCK_NODES.codeBlock:
       return renderCodeBlock(node);
+    case BLOCK_NODES.columns:
+      // A layout written anew (copied, or with no source): canonical fences.
+      return writeColumns(node, undefined, {
+        lineEnding: LINE_ENDINGS.lf,
+        renderBlock: renderNode
+      }).text;
+    case BLOCK_NODES.column:
+      return writeColumnBlocks(node, renderNode);
     case BLOCK_NODES.horizontalRule:
       return stringAttr(
         node.attrs,

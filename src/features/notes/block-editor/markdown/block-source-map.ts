@@ -1,4 +1,5 @@
 import { countLineBreaks, withLineEnding } from './line-endings';
+import type { LineEnding } from './line-endings';
 import { joinSegments, segmentMarkdown } from './markdown-segmenter';
 import type { MarkdownBlock, SegmentedMarkdown } from './markdown-segmenter';
 
@@ -91,6 +92,11 @@ export interface BlockSourceMap<TNode extends object> {
   readonly originals: ReadonlyArray<TNode>;
   /** Block index of a node object created from the source, if any. */
   indexOf(node: TNode): number | undefined;
+  /**
+   * The source of a node object created for a block anywhere in the note
+   * (a block moved into or out of a column keeps its Markdown), if known.
+   */
+  sourceOf?(node: TNode): string | undefined;
 }
 
 /**
@@ -131,6 +137,29 @@ export function createBlockSourceMap<TNode extends object>(
   };
 }
 
+/**
+ * The source map of content that has no source yet (a new column): every
+ * block in it is written anew in `lineEnding`, except blocks `sourceOf`
+ * knows (moved there from elsewhere in the note).
+ */
+export function emptySourceMap<TNode extends object>(
+  lineEnding: LineEnding,
+  sourceOf?: (node: TNode) => string | undefined
+): BlockSourceMap<TNode> {
+  return {
+    segmented: {
+      leading: '',
+      blocks: [],
+      separators: [],
+      trailing: '',
+      lineEnding
+    },
+    originals: [],
+    indexOf: () => undefined,
+    ...(sourceOf ? { sourceOf } : {})
+  };
+}
+
 export interface SerializeBlocksOptions<TNode> {
   /** Whether `node` is a blank-line spacer (an empty paragraph). */
   isSpacer: (node: TNode) => boolean;
@@ -142,6 +171,24 @@ export interface SerializeBlocksOptions<TNode> {
    * source is then reused, e.g. after typing a character and deleting it.
    */
   isSameBlock?: (node: TNode, original: TNode) => boolean;
+  /**
+   * Writes a node that builds its Markdown from parts kept elsewhere (a
+   * column layout: its fences as written, its blocks against their own
+   * source maps). `index` is the source block the node stands in for (its
+   * own block when untouched), if any. The text is used as it is: no
+   * trimming, no line-ending conversion. `undefined`: written as usual.
+   */
+  renderComposite?: (
+    node: TNode,
+    index: number | undefined
+  ) => CompositeBlock | undefined;
+}
+
+/** A node written from parts, and where its child blocks landed in the text. */
+export interface CompositeBlock {
+  text: string;
+  /** Per container (a column), its written blocks; offsets in `text`. */
+  children: ReadonlyArray<ReadonlyArray<WrittenBlock>>;
 }
 
 /** A content node of the current document and how it is written. */
@@ -156,6 +203,8 @@ interface OutputBlock<TNode> {
   text: string;
   /** Written from its source, byte for byte. */
   isVerbatim: boolean;
+  /** Where the blocks of a composite node landed (offsets in `text`). */
+  children: ReadonlyArray<ReadonlyArray<WrittenBlock>> | undefined;
   spacersAfter: number;
 }
 
@@ -239,6 +288,26 @@ export interface WrittenBlock {
   from: number;
   /** Offset just after the block's last character. */
   to: number;
+  /**
+   * For a column layout: the blocks of each column (`position` is the
+   * block's index in its column), in the same offsets.
+   */
+  children?: ReadonlyArray<ReadonlyArray<WrittenBlock>>;
+}
+
+/** `blocks` moved by `delta` characters. */
+function shiftWritten(
+  blocks: ReadonlyArray<WrittenBlock>,
+  delta: number
+): WrittenBlock[] {
+  return blocks.map(block => ({
+    ...block,
+    from: block.from + delta,
+    to: block.to + delta,
+    ...(block.children
+      ? { children: block.children.map(list => shiftWritten(list, delta)) }
+      : {})
+  }));
 }
 
 export interface SerializedBlocks {
@@ -291,6 +360,7 @@ export function serializeBlocksDetailed<TNode extends object>(
       slot: undefined,
       text: '',
       isVerbatim: false,
+      children: undefined,
       spacersAfter: 0
     });
   });
@@ -328,9 +398,23 @@ export function serializeBlocksDetailed<TNode extends object>(
       options.isSameBlock?.(item.node, sourceMap.originals[item.slot])
         ? item.slot
         : undefined);
-    if (reused !== undefined) {
+    const composite = options.renderComposite?.(item.node, reused ?? item.slot);
+    const known =
+      composite || reused !== undefined
+        ? undefined
+        : sourceMap.sourceOf?.(item.node);
+    if (composite) {
+      item.text = composite.text;
+      item.children = composite.children;
+      item.isVerbatim =
+        reused !== undefined && composite.text === blocks[reused].source;
+    } else if (reused !== undefined) {
       item.text = blocks[reused].source;
       item.isVerbatim = true;
+    } else if (known !== undefined) {
+      // A block moved here from elsewhere in the note (in or out of a
+      // column): its Markdown as written.
+      item.text = known;
     } else {
       item.text = withLineEnding(
         trimBlankLines(options.renderBlock(item.node)),
@@ -374,7 +458,10 @@ export function serializeBlocksDetailed<TNode extends object>(
     ranges.push({
       position: item.position,
       from: length,
-      to: length + item.text.length
+      to: length + item.text.length,
+      ...(item.children
+        ? { children: item.children.map(list => shiftWritten(list, length)) }
+        : {})
     });
     length += item.text.length;
     const next = items[position + 1];

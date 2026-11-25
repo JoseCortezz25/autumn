@@ -7,6 +7,12 @@ import { BlockPlaceholder } from './block-placeholder';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import type { BlockEditorRuntime } from './block-editor-runtime';
 import { CalloutNode } from './callout-node';
+import {
+  ColumnLayouts,
+  ColumnNode,
+  ColumnsNode,
+  NoteDocument
+} from './columns-node';
 import { CodeBlocks } from './code-blocks';
 import { FindInNote } from './find-in-note';
 import { LinkFieldExtension } from './link-field';
@@ -65,7 +71,7 @@ const TaskItemWithoutTabStop = TaskItem.extend({
 /**
  * The block editor's schema and behaviour: StarterKit's blocks and marks,
  * task lists, highlight, inline code that combines with other marks, the
- * `markdownSource` fallback block, the Markdown style attributes, the
+ * `markdownSource` fallback block, column layouts, the Markdown style attributes, the
  * app's formatting shortcuts, the editing UI (`/` menu, selection toolbar,
  * `⌘K` link field, find in note, block handle and drag and drop, code
  * blocks, list markers) and the Markdown sync (`markdown-sync.ts`).
@@ -82,6 +88,7 @@ export function createBlockEditorExtensions(
   const runtime = options.runtime ?? HEADLESS_BLOCK_EDITOR_RUNTIME;
   return [
     StarterKit.configure({
+      document: false,
       code: false,
       trailingNode: false,
       link: {
@@ -95,6 +102,10 @@ export function createBlockEditorExtensions(
         }
       }
     }),
+    NoteDocument,
+    ColumnsNode,
+    ColumnNode,
+    ColumnLayouts.configure({ runtime }),
     TaskList,
     TaskItemWithoutTabStop.configure({
       nested: true,

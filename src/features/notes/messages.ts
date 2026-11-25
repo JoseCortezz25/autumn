@@ -198,6 +198,19 @@ export const noteMessages = {
       database: 'Database',
       callout: 'Callout'
     },
+    /** Column layouts (block editor): the `/` commands and accessible names. */
+    columns: {
+      commands: {
+        columns2: '2 columns',
+        columns3: '3 columns',
+        columns4: '4 columns',
+        columns5: '5 columns'
+      },
+      layout: (count: number) => `${count}-column layout`,
+      column: (index: number, count: number) => `Column ${index} of ${count}`,
+      /** Hint in a column that holds only an empty line. */
+      emptyColumn: 'Type / to add a block'
+    },
     highlightColors: {
       label: 'Highlight color',
       colors: {
@@ -243,7 +256,9 @@ export const noteMessages = {
       duplicate: 'Duplicate',
       moveUp: 'Move up',
       moveDown: 'Move down',
-      delete: 'Delete'
+      delete: 'Delete',
+      /** A block in a column: removes the whole column layout. */
+      deleteColumns: 'Delete columns'
     }
   },
   callout: {

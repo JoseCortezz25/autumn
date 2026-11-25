@@ -58,6 +58,7 @@ create_note ──► persisted (title, content, groupId?)
 
 - Rendered Markdown is untrusted: the live preview styles CodeMirror ranges from the GFM syntax tree and builds widgets (images, tables, checkboxes) with `textContent`/DOM APIs only; raw HTML is never rendered (it stays visible as source), and an explicit CSP lives in `src-tauri/tauri.conf.json` (CodeMirror's injected base styles use Tauri's per-load style nonce in production).
 - Images render only from SQLite through the `notacion-image://` URI scheme. Remote (`http/https`) images are blocked by the CSP for now.
+- Column layouts are Pandoc fenced divs (`:::: columns`, `::: column` … `:::`, `::::`; 2–5 columns, top level only, optional `{.column width="40%"}`). The block editor shows them side by side and keeps every fence as written; anything that is not a valid layout stays text. Syntax and consumer rules: `docs/contracts/notes-contract.md` §11.
 
 ### 3.5 No Hardcoded Placeholder Data
 

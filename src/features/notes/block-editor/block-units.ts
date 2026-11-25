@@ -3,20 +3,24 @@ import { closeHistory } from '@tiptap/pm/history';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { BLOCK_NODES, LIST_NUMBERING } from './extensions/block-schema';
+import { isColumnNode, isColumnsNode } from './extensions/columns-node';
 import { currentSerialization } from './extensions/markdown-sync';
 import { isSpacerNode } from './markdown/block-document';
-import { segmentMarkdown } from './markdown/markdown-segmenter';
+import { MAX_COLUMNS, MIN_COLUMNS } from './markdown/column-layout';
+import { BLOCK_KINDS, segmentMarkdown } from './markdown/markdown-segmenter';
 
 /**
  * Blocks as the block handle, its menu and drag and drop see them
- * ("units"): every top-level block, and every list item at any depth (its
- * nested items go with it). Moves reuse the node objects themselves, so a
- * moved block keeps its Markdown as written (`markdown/block-source-map.ts`
- * knows untouched blocks by identity): only the separators around it change.
+ * ("units"): every top-level block, every block in a column, and every
+ * list item at any depth (its nested items go with it). Moves reuse the
+ * node objects themselves, so a moved block keeps its Markdown as written
+ * (`markdown/block-source-map.ts` knows untouched blocks by identity, also
+ * when they move in or out of a column): only the separators around it
+ * change.
  */
 
 export const BLOCK_UNIT_KINDS = {
-  /** A top-level block. */
+  /** A top-level block, or a block in a column (its parent is the column). */
   block: 'block',
   /** A list item (bulleted, numbered or task), at any depth. */
   item: 'item'
@@ -80,6 +84,16 @@ export function blockUnitAt(
       index: $position.index(0)
     };
   }
+  if (isColumnNode($position.parent)) {
+    return {
+      kind: BLOCK_UNIT_KINDS.block,
+      node,
+      position,
+      parent: $position.parent,
+      parentPosition: $position.before(),
+      index: $position.index()
+    };
+  }
   if (!LIST_ITEM_NAMES.has(node.type.name)) {
     return null;
   }
@@ -93,9 +107,26 @@ export function blockUnitAt(
   };
 }
 
+/** Whether `unit` is a block in a column. */
+export function isInColumn(unit: BlockUnit): boolean {
+  return unit.kind === BLOCK_UNIT_KINDS.block && isColumnNode(unit.parent);
+}
+
+/** The layout holding the block in a column at `position`, if it is one. */
+export function layoutPositionOf(
+  doc: ProseMirrorNode,
+  position: number
+): number | null {
+  const unit = blockUnitAt(doc, position);
+  return unit && isInColumn(unit)
+    ? doc.resolve(unit.parentPosition).before()
+    : null;
+}
+
 /**
  * The unit holding the selection: its innermost list item, otherwise its
- * top-level block (a selected top-level block is its own unit).
+ * block in a column, otherwise its top-level block (a selected block is its
+ * own unit).
  */
 export function caretUnit(state: EditorState): BlockUnit | null {
   const { selection, doc } = state;
@@ -109,6 +140,15 @@ export function caretUnit(state: EditorState): BlockUnit | null {
   for (let depth = $from.depth; depth > 0; depth -= 1) {
     if (LIST_ITEM_NAMES.has($from.node(depth).type.name)) {
       return blockUnitAt(doc, $from.before(depth));
+    }
+  }
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    if (isColumnNode($from.node(depth))) {
+      return depth < $from.depth
+        ? blockUnitAt(doc, $from.before(depth + 1))
+        : $from.nodeAfter
+          ? blockUnitAt(doc, $from.pos)
+          : null;
     }
   }
   if ($from.depth > 0) {
@@ -162,9 +202,43 @@ export function insertCopyAfter(
   transaction.insert(placed.position + placed.node.nodeSize, copy);
 }
 
+function contentOf(node: ProseMirrorNode): ProseMirrorNode[] {
+  const children: ProseMirrorNode[] = [];
+  node.forEach(child => {
+    children.push(child);
+  });
+  return children;
+}
+
+/**
+ * Removes the column at `position` from its layout; when one column is
+ * left, its blocks go back to the top level in place of the layout.
+ */
+export function removeColumn(transaction: Transaction, position: number): void {
+  const $column = transaction.doc.resolve(position);
+  const layout = $column.parent;
+  const column = $column.nodeAfter;
+  if (!column || !isColumnsNode(layout)) {
+    return;
+  }
+  if (layout.childCount > MIN_COLUMNS) {
+    transaction.delete(position, position + column.nodeSize);
+    return;
+  }
+  const layoutPosition = $column.before();
+  const remaining = contentOf(layout).filter(other => other !== column);
+  transaction.replaceWith(
+    layoutPosition,
+    layoutPosition + layout.nodeSize,
+    remaining.flatMap(contentOf)
+  );
+}
+
 /**
  * Deletes `placed`: the only block of the note becomes an empty line, the
- * last item of a list takes the list with it.
+ * last item of a list takes the list with it, and the last block of a
+ * column takes the column with it (a layout left with one column is
+ * unwrapped).
  */
 export function deletePlaced(
   transaction: Transaction,
@@ -180,12 +254,22 @@ export function deletePlaced(
     );
     return;
   }
+  if (isColumnNode(placed.parent) && placed.parent.childCount === 1) {
+    removeColumn(transaction, doc.resolve(placed.position).before());
+    return;
+  }
   if (
     placed.parent.childCount === 1 &&
     LIST_ITEM_NAMES.has(placed.node.type.name)
   ) {
     const $placed = doc.resolve(placed.position);
-    transaction.delete($placed.before(), $placed.after());
+    const list = $placed.parent;
+    const $list = doc.resolve($placed.before());
+    if (isColumnNode($list.parent) && $list.parent.childCount === 1) {
+      removeColumn(transaction, $list.before());
+      return;
+    }
+    transaction.delete($placed.before(), $placed.before() + list.nodeSize);
     return;
   }
   transaction.delete(placed.position, placed.position + placed.node.nodeSize);
@@ -351,12 +435,32 @@ export function insertBlockNextTo(
 /* Drag and drop                                                       */
 /* ------------------------------------------------------------------ */
 
-/** Where a dragged unit can go: a gap between the children of a container. */
+export const DROP_SIDES = { left: 'left', right: 'right' } as const;
+
+export type DropSide = (typeof DROP_SIDES)[keyof typeof DROP_SIDES];
+
+/**
+ * Where a dragged unit can go: a gap between the children of a container
+ * (the document, a list or a column), or the side of a block (`side`): the
+ * unit becomes a column next to it.
+ */
 export interface DropTarget {
-  /** Position before the receiving list; `-1` for the document (top level). */
+  /**
+   * Position before the receiving list or column; `-1` for the document
+   * (top level).
+   */
   container: number;
-  /** The gap: before child `index` of the container (`childCount`: at the end). */
+  /**
+   * The gap: before child `index` of the container (`childCount`: at the
+   * end). With `side`: the block the unit goes next to.
+   */
   index: number;
+  /**
+   * Next to block `index`, as a new column on that side: a 2-column layout
+   * for a top-level block, one more column of its layout for a block in a
+   * column.
+   */
+  side?: DropSide;
 }
 
 /**
@@ -393,13 +497,105 @@ function isInside(unit: BlockUnit, position: number): boolean {
 }
 
 /**
- * Every gap the unit at `position` can be dropped in, in document order:
- * - a top-level block goes between top-level blocks, or between two items
- *   of a top-level list (the list is split around it; an empty line or a
- *   list never splits a list);
- * - a list item goes into any list (at any depth, not inside itself), or
- *   to the top level as a list of its own, except right next to a list
- *   Markdown would join it with (that list's own gaps are offered).
+ * The gaps of a container of blocks (the document or a column) the unit
+ * can go to: every gap for a block (except its own place), and for a list
+ * item every gap not next to a list Markdown would join it with.
+ */
+function blockGaps(
+  container: ProseMirrorNode,
+  containerPosition: number,
+  unit: BlockUnit,
+  family: string | null
+): DropTarget[] {
+  const targets: DropTarget[] = [];
+  const isOwnContainer =
+    unit.kind === BLOCK_UNIT_KINDS.block &&
+    (containerPosition === -1
+      ? unit.parent === container && unit.parentPosition === -1
+      : unit.parentPosition === containerPosition);
+  for (let index = 0; index <= container.childCount; index += 1) {
+    if (family === null) {
+      if (
+        !isOwnContainer ||
+        (index !== unit.index && index !== unit.index + 1)
+      ) {
+        targets.push({ container: containerPosition, index });
+      }
+      continue;
+    }
+    const before = index > 0 ? container.child(index - 1) : null;
+    const after = index < container.childCount ? container.child(index) : null;
+    const joins = (node: ProseMirrorNode | null) =>
+      node !== null && isListNode(node) && listFamily(node) === family;
+    if (!joins(before) && !joins(after)) {
+      targets.push({ container: containerPosition, index });
+    }
+  }
+  return targets;
+}
+
+/**
+ * The side targets of a layout's blocks: a new column left or right of the
+ * block's column, while the layout keeps at most 5 columns. Sides that would
+ * leave the note as it is (next to the unit's own column, when it is alone
+ * there) are left out.
+ */
+function layoutSides(
+  doc: ProseMirrorNode,
+  layout: ProseMirrorNode,
+  layoutPosition: number,
+  unit: BlockUnit
+): DropTarget[] {
+  const isFromLayout =
+    isInColumn(unit) &&
+    doc.resolve(unit.parentPosition).before() === layoutPosition;
+  const ownColumn =
+    isFromLayout && unit.parent.childCount === 1 ? unit.parentPosition : null;
+  const count = layout.childCount - (ownColumn === null ? 0 : 1);
+  if (count >= MAX_COLUMNS) {
+    return [];
+  }
+  const positions: number[] = [];
+  let columnPosition = layoutPosition + 1;
+  layout.forEach(column => {
+    positions.push(columnPosition);
+    columnPosition += column.nodeSize;
+  });
+  const targets: DropTarget[] = [];
+  layout.forEach((column, _offset, columnIndex) => {
+    const container = positions[columnIndex];
+    const isLeftOfOwn =
+      ownColumn !== null && positions[columnIndex - 1] === ownColumn;
+    const isRightOfOwn =
+      ownColumn !== null && positions[columnIndex + 1] === ownColumn;
+    column.forEach((child, _childOffset, index) => {
+      if (child === unit.node || isSpacerNode(child)) {
+        return;
+      }
+      if (!isLeftOfOwn) {
+        targets.push({ container, index, side: DROP_SIDES.left });
+      }
+      if (!isRightOfOwn) {
+        targets.push({ container, index, side: DROP_SIDES.right });
+      }
+    });
+  });
+  return targets;
+}
+
+/**
+ * Every place the unit at `position` can be dropped, in document order:
+ * - a block (top-level or in a column) goes between top-level blocks,
+ *   between the blocks of any column, or between two items of a list at the
+ *   top level or in a column (the list is split around it; an empty line or
+ *   a list never splits a list);
+ * - a list item goes into any list (at any depth, not inside itself), or to
+ *   the top level or a column as a list of its own, except right next to a
+ *   list Markdown would join it with (that list's own gaps are offered);
+ * - both go to the left or right of a block: next to a top-level block they
+ *   make a 2-column layout, next to a block in a column they add a column
+ *   (up to 5);
+ * - a whole layout only moves between top-level blocks: layouts never nest.
  * Gaps that would leave the note as it is are left out.
  */
 export function dropTargetsFor(
@@ -410,26 +606,33 @@ export function dropTargetsFor(
   if (!unit) {
     return [];
   }
-  const targets: DropTarget[] = [];
   const isItem = unit.kind === BLOCK_UNIT_KINDS.item;
+  const isLayout = isColumnsNode(unit.node);
   const family = isItem ? listFamily(unit.parent) : null;
-  for (let index = 0; index <= doc.childCount; index += 1) {
-    if (!isItem) {
-      if (index !== unit.index && index !== unit.index + 1) {
-        targets.push({ container: -1, index });
-      }
-      continue;
-    }
-    const before = index > 0 ? doc.child(index - 1) : null;
-    const after = index < doc.childCount ? doc.child(index) : null;
-    const joins = (node: ProseMirrorNode | null) =>
-      node !== null && isListNode(node) && listFamily(node) === family;
-    if (!joins(before) && !joins(after)) {
-      targets.push({ container: -1, index });
-    }
+  const targets = blockGaps(doc, -1, unit, family);
+  if (isLayout) {
+    return targets;
   }
   const canSplitLists =
     !isItem && !isSpacerNode(unit.node) && !isListNode(unit.node);
+  doc.forEach((top, topPosition) => {
+    if (!isColumnsNode(top)) {
+      if (top !== unit.node && !isSpacerNode(top)) {
+        const index = doc.resolve(topPosition).index(0);
+        targets.push(
+          { container: -1, index, side: DROP_SIDES.left },
+          { container: -1, index, side: DROP_SIDES.right }
+        );
+      }
+      return;
+    }
+    let columnPosition = topPosition + 1;
+    top.forEach(column => {
+      targets.push(...blockGaps(column, columnPosition, unit, family));
+      columnPosition += column.nodeSize;
+    });
+    targets.push(...layoutSides(doc, top, topPosition, unit));
+  });
   doc.descendants((node, nodePosition) => {
     if (isItem && isInside(unit, nodePosition)) {
       return false;
@@ -437,7 +640,8 @@ export function dropTargetsFor(
     if (!isListNode(node)) {
       return !node.isTextblock && !node.isAtom;
     }
-    const isTopLevel = doc.resolve(nodePosition).depth === 0;
+    const $list = doc.resolve(nodePosition);
+    const isBlockList = $list.depth === 0 || isColumnNode($list.parent);
     if (isItem) {
       for (let index = 0; index <= node.childCount; index += 1) {
         const isSamePlace =
@@ -447,7 +651,7 @@ export function dropTargetsFor(
           targets.push({ container: nodePosition, index });
         }
       }
-    } else if (canSplitLists && isTopLevel) {
+    } else if (canSplitLists && isBlockList) {
       for (let index = 1; index < node.childCount; index += 1) {
         targets.push({ container: nodePosition, index });
       }
@@ -517,7 +721,23 @@ function splitList(
   ];
 }
 
-/** Whether the top-level node holding `position` is still its own Markdown block. */
+/** Whether the written range `written` is block `block` of `segmented` (offsets shifted by `offset`). */
+function isWrittenBlock(
+  written: { from: number; to: number },
+  blocks: ReadonlyArray<{ from: number; to: number }>,
+  offset: number
+): boolean {
+  return blocks.some(
+    block =>
+      block.from + offset === written.from && block.to + offset === written.to
+  );
+}
+
+/**
+ * Whether the top-level node holding `position` is still its own Markdown
+ * block, and, for a column layout, still a layout of as many columns whose
+ * blocks are each still a block of their column.
+ */
 function staysOwnBlock(state: EditorState, position: number): boolean {
   const serialized = currentSerialization(state);
   if (!serialized) {
@@ -528,19 +748,134 @@ function staysOwnBlock(state: EditorState, position: number): boolean {
   if (!written) {
     return true;
   }
-  return segmentMarkdown(serialized.markdown).blocks.some(
-    block => block.from === written.from && block.to === written.to
+  const { blocks } = segmentMarkdown(serialized.markdown);
+  const block = blocks.find(
+    candidate => candidate.from === written.from && candidate.to === written.to
+  );
+  if (!block) {
+    return false;
+  }
+  const top = state.doc.child(index);
+  if (!isColumnsNode(top)) {
+    return true;
+  }
+  const columns = block.columns?.columns ?? [];
+  return (
+    block.kind === BLOCK_KINDS.columns &&
+    columns.length === top.childCount &&
+    columns.every((column, columnIndex) =>
+      (written.children?.[columnIndex] ?? []).every(child =>
+        isWrittenBlock(child, column.segmented.blocks, column.bodyFrom)
+      )
+    )
   );
 }
 
+/** The position of the node object `node` in `doc`, if it is there. */
+function positionOf(
+  doc: ProseMirrorNode,
+  node: ProseMirrorNode
+): number | null {
+  let found: number | null = null;
+  doc.descendants((child, position) => {
+    if (found !== null) {
+      return false;
+    }
+    if (child === node) {
+      found = position;
+      return false;
+    }
+    return !child.isTextblock && !child.isAtom;
+  });
+  return found;
+}
+
+/** A column holding `node`. */
+function columnOf(
+  doc: ProseMirrorNode,
+  node: ProseMirrorNode
+): ProseMirrorNode {
+  return doc.type.schema.nodes[BLOCK_NODES.column].create(null, node);
+}
+
 /**
- * Moves the unit at `position` into the gap `target` as one undo step: the
- * same node object lands there (a list item is wrapped in a list of its own
- * at the top level, or converted between task and plain items), so the
- * moved block keeps its Markdown as written. The selection goes into it.
- * `null` when the gap is not one `dropTargetsFor` offers, or when the
- * moved block would not stay a block of its own in the Markdown (it would
- * join the block next to it when the note is read again).
+ * Puts `moved` at `target` in `transaction` (whose document is still the
+ * one the target was computed on). Returns `false` when the target does not
+ * exist.
+ */
+function placeAt(
+  transaction: Transaction,
+  unit: BlockUnit,
+  moved: ProseMirrorNode,
+  target: DropTarget
+): boolean {
+  const { doc } = transaction;
+  const container =
+    target.container === -1 ? doc : doc.nodeAt(target.container);
+  if (!container) {
+    return false;
+  }
+  const contentStart = target.container === -1 ? 0 : target.container + 1;
+  if (target.side) {
+    const neighbour =
+      target.index < container.childCount
+        ? container.child(target.index)
+        : null;
+    if (!neighbour) {
+      return false;
+    }
+    if (target.container === -1) {
+      // A top-level block and the unit become a 2-column layout.
+      const at = childPosition(container, 0, target.index);
+      const pair =
+        target.side === DROP_SIDES.left
+          ? [columnOf(doc, moved), columnOf(doc, neighbour)]
+          : [columnOf(doc, neighbour), columnOf(doc, moved)];
+      transaction.replaceWith(
+        at,
+        at + neighbour.nodeSize,
+        doc.type.schema.nodes[BLOCK_NODES.columns].create(null, pair)
+      );
+      return true;
+    }
+    // One more column, left or right of the block's column.
+    const at =
+      target.side === DROP_SIDES.left
+        ? target.container
+        : target.container + container.nodeSize;
+    transaction.insert(at, columnOf(doc, moved));
+    return true;
+  }
+  if (isListNode(container)) {
+    const at = childPosition(container, contentStart, target.index);
+    if (unit.kind === BLOCK_UNIT_KINDS.item) {
+      transaction.insert(at, moved);
+      return true;
+    }
+    const [first, second] = splitList(container, target.index);
+    transaction.replaceWith(
+      target.container,
+      target.container + container.nodeSize,
+      [first, moved, second]
+    );
+    return true;
+  }
+  transaction.insert(
+    childPosition(container, contentStart, target.index),
+    moved
+  );
+  return true;
+}
+
+/**
+ * Moves the unit at `position` into `target` as one undo step: the same
+ * node object lands there (a list item is wrapped in a list of its own
+ * outside lists, or converted between task and plain items), so the moved
+ * block keeps its Markdown as written. A column it leaves empty is removed,
+ * and a layout left with one column is unwrapped. The selection goes into
+ * it. `null` when the target is not one `dropTargetsFor` offers, or when a
+ * block would not stay a block of its own in the Markdown (it would join
+ * the block next to it, or end a column, when the note is read again).
  */
 export function moveUnitTransaction(
   state: EditorState,
@@ -552,51 +887,42 @@ export function moveUnitTransaction(
   const isOffered = dropTargetsFor(doc, position).some(
     candidate =>
       candidate.container === target.container &&
-      candidate.index === target.index
+      candidate.index === target.index &&
+      candidate.side === target.side
   );
   if (!unit || !isOffered) {
     return null;
   }
+  const destination =
+    target.container === -1 ? doc : doc.nodeAt(target.container);
+  if (!destination) {
+    return null;
+  }
+  let moved = unit.node;
+  if (unit.kind === BLOCK_UNIT_KINDS.item) {
+    moved =
+      isListNode(destination) && !target.side
+        ? itemFor(unit.node, destination)
+        : wrapperFor(unit, doc.resolve(unit.parentPosition).depth === 0);
+  }
   const transaction = state.tr;
   closeHistory(transaction);
-  const unitEnd = unit.position + unit.node.nodeSize;
-  let landed: number;
-  if (target.container === -1) {
-    const insertAt = childPosition(doc, 0, target.index);
-    if (unit.kind === BLOCK_UNIT_KINDS.block) {
-      transaction.delete(unit.position, unitEnd);
-      landed = transaction.mapping.map(insertAt);
-      transaction.insert(landed, unit.node);
-    } else {
-      const isFromTopLevel = doc.resolve(unit.parentPosition).depth === 0;
-      const wrapper = wrapperFor(unit, isFromTopLevel);
-      deletePlaced(transaction, unit);
-      const at = transaction.mapping.map(insertAt);
-      transaction.insert(at, wrapper);
-      landed = at + 1;
-    }
-  } else {
-    const list = doc.nodeAt(target.container);
-    if (!list) {
-      return null;
-    }
-    if (unit.kind === BLOCK_UNIT_KINDS.item) {
-      const insertAt = childPosition(list, target.container + 1, target.index);
-      const item = itemFor(unit.node, list);
-      deletePlaced(transaction, unit);
-      landed = transaction.mapping.map(insertAt);
-      transaction.insert(landed, item);
-    } else {
-      transaction.delete(unit.position, unitEnd);
-      const listAt = transaction.mapping.map(target.container);
-      const [first, second] = splitList(list, target.index);
-      transaction.replaceWith(listAt, listAt + list.nodeSize, [
-        first,
-        unit.node,
-        second
-      ]);
-      landed = listAt + first.nodeSize;
-    }
+  if (!placeAt(transaction, unit, moved, target)) {
+    return null;
+  }
+  // The unit leaves its place (the target was placed first: its position
+  // was computed on the original document).
+  const left = blockUnitAt(
+    transaction.doc,
+    transaction.mapping.map(unit.position, -1)
+  );
+  if (!left || left.node !== unit.node) {
+    return null;
+  }
+  deletePlaced(transaction, left);
+  const landed = positionOf(transaction.doc, moved);
+  if (landed === null) {
+    return null;
   }
   transaction.setSelection(selectionInside(transaction.doc, landed));
   return staysOwnBlock(state.apply(transaction), landed) ? transaction : null;

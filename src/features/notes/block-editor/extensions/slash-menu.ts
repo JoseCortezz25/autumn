@@ -3,7 +3,7 @@ import type { Editor } from '@tiptap/core';
 import { EditorState as SourceState } from '@codemirror/state';
 import { Fragment } from '@tiptap/pm/model';
 import { closeHistory } from '@tiptap/pm/history';
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
 import {
   NodeSelection,
   Plugin,
@@ -12,6 +12,8 @@ import {
 } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
+import { iconPath } from '@/shared/ui/atoms/icon';
+import type { IconName } from '@/shared/ui/atoms/icon';
 import { slashDetail } from '../../editor/formatting-commands';
 import {
   insertCallout,
@@ -32,6 +34,8 @@ import { rankOptions } from '../slash-menu-ranking';
 import type { BlockEditorRuntime } from './block-editor-runtime';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import { BLOCK_MARKS, BLOCK_NODES } from './block-schema';
+import { COLUMN_COMMAND_IDS, columnCountOf } from './columns-node';
+import type { ColumnCommandId } from './columns-node';
 import { markdownSyncKey } from './markdown-sync';
 import { SuggestionMenu } from './suggestion-menu';
 import type { SuggestionMenuItem } from './suggestion-menu';
@@ -41,7 +45,9 @@ import { wikilinkSuggestionKey } from './wikilink-suggestion';
 /**
  * The `/` block menu, as in the Live editor: typing `/` on a line that holds
  * nothing else (spaces before it allowed, nothing after the caret, not in
- * code, a list, a quote or a heading) opens the 15 commands; letters,
+ * code, a list, a quote or a heading; at the top level or in a column)
+ * opens the 15 commands, then "2 columns" … "5 columns" (not in a column),
+ * each with its icon; letters,
  * digits and `-` filter them with CodeMirror's ranking
  * (`slash-menu-ranking.ts`, matched letters highlighted, shortcuts on the
  * right); any other character closes the menu. `↑`/`↓` move (wrapping),
@@ -86,6 +92,26 @@ export const slashMenuKey = new PluginKey<SlashState>('slashMenu');
 /** Rows a page key moves. */
 const PAGE_STEP = 8;
 
+/** Whether `$position` is in a paragraph of the top level or of a column. */
+function isBlockLine($position: ResolvedPos): boolean {
+  return (
+    $position.parent.type.name === BLOCK_NODES.paragraph &&
+    ($position.depth === 1 ||
+      ($position.depth === 3 &&
+        $position.node(2).type.name === BLOCK_NODES.column))
+  );
+}
+
+/** Whether `$position` is inside a column (column commands are not offered there). */
+function isInColumn($position: ResolvedPos): boolean {
+  for (let depth = $position.depth; depth > 0; depth -= 1) {
+    if ($position.node(depth).type.name === BLOCK_NODES.column) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** The `/query` before the caret, when the menu may open there. */
 export function slashQueryAt(state: EditorState): SlashQuery | null {
   const { selection } = state;
@@ -94,7 +120,7 @@ export function slashQueryAt(state: EditorState): SlashQuery | null {
   }
   const { $from } = selection;
   const block = $from.parent;
-  if (block.type.name !== BLOCK_NODES.paragraph || $from.depth !== 1) {
+  if (!isBlockLine($from)) {
     return null;
   }
   if ($from.marks().some(mark => mark.type.name === BLOCK_MARKS.code)) {
@@ -135,11 +161,7 @@ function lineQueryAt(state: EditorState, lineStart: number): SlashQuery | null {
   }
   const { $from } = selection;
   const block = $from.parent;
-  if (
-    block.type.name !== BLOCK_NODES.paragraph ||
-    $from.depth !== 1 ||
-    $from.start() !== lineStart
-  ) {
+  if (!isBlockLine($from) || $from.start() !== lineStart) {
     return null;
   }
   const before = block.textBetween(0, $from.parentOffset, '\n', '￼');
@@ -163,8 +185,8 @@ function lineQueryAt(state: EditorState, lineStart: number): SlashQuery | null {
 }
 
 /**
- * Opens the `/` menu on the empty top-level line whose content starts at
- * `lineStart` (the caret is there), without typing a `/`.
+ * Opens the `/` menu on the empty line (top level or in a column) whose
+ * content starts at `lineStart` (the caret is there), without typing a `/`.
  */
 export function openSlashMenuOnLine(
   transaction: Transaction,
@@ -174,26 +196,70 @@ export function openSlashMenuOnLine(
   return transaction.setMeta(slashMenuKey, meta);
 }
 
+/** A command of the block editor's `/` menu: Live's, and the column layouts. */
+export type BlockSlashCommandId = SlashCommandId | ColumnCommandId;
+
+/** The column commands, in menu order (after Live's commands). */
+const COLUMN_COMMANDS: ReadonlyArray<ColumnCommandId> =
+  Object.values(COLUMN_COMMAND_IDS);
+
+/** The icon of every command (`Icon` names). */
+export const SLASH_COMMAND_ICONS: Record<BlockSlashCommandId, IconName> = {
+  heading1: 'heading1',
+  heading2: 'heading2',
+  heading3: 'heading3',
+  bulletList: 'listBullet',
+  orderedList: 'listOrdered',
+  taskList: 'listTask',
+  quote: 'quote',
+  codeBlock: 'code',
+  table: 'table',
+  divider: 'minus',
+  tableOfContents: 'transcript',
+  image: 'image',
+  wikilink: 'note',
+  database: 'database',
+  callout: 'lightbulb',
+  columns2: 'columns2',
+  columns3: 'columns3',
+  columns4: 'columns4',
+  columns5: 'columns5'
+};
+
+function isColumnCommand(id: BlockSlashCommandId): id is ColumnCommandId {
+  return (COLUMN_COMMANDS as ReadonlyArray<string>).includes(id);
+}
+
 export interface SlashMenuOption {
-  id: SlashCommandId;
+  id: BlockSlashCommandId;
   label: string;
   detail?: string;
   matched: number[];
 }
 
-/** The commands offered for `query`, best first. */
+/**
+ * The commands offered for `query`, best first. With `columnLabels`, the
+ * column layout commands come after Live's (not offered inside a column:
+ * layouts never nest).
+ */
 export function slashMenuOptions(
   labels: Record<SlashCommandId, string>,
   query: string,
-  isMac: boolean
+  isMac: boolean,
+  columnLabels?: Record<ColumnCommandId, string>
 ): SlashMenuOption[] {
-  return rankOptions(SLASH_COMMANDS, query, id => ({
-    label: labels[id],
-    boost: -SLASH_COMMANDS.indexOf(id)
+  const commands: ReadonlyArray<BlockSlashCommandId> = columnLabels
+    ? [...SLASH_COMMANDS, ...COLUMN_COMMANDS]
+    : SLASH_COMMANDS;
+  const labelOf = (id: BlockSlashCommandId) =>
+    isColumnCommand(id) ? (columnLabels?.[id] ?? id) : labels[id];
+  return rankOptions(commands, query, id => ({
+    label: labelOf(id),
+    boost: -commands.indexOf(id)
   })).map(({ option, matched }) => ({
     id: option,
-    label: labels[option],
-    detail: slashDetail(option, isMac),
+    label: labelOf(option),
+    detail: isColumnCommand(option) ? undefined : slashDetail(option, isMac),
     matched
   }));
 }
@@ -339,7 +405,7 @@ function selectFirstText(transaction: Transaction, position: number): void {
 export function applySlashCommand(
   editor: Editor,
   slash: SlashQuery,
-  id: SlashCommandId,
+  id: BlockSlashCommandId,
   runtime: BlockEditorRuntime
 ): void {
   const labels = runtime.formattingLabels;
@@ -374,6 +440,29 @@ export function applySlashCommand(
       }
       return true;
     });
+  if (isColumnCommand(id)) {
+    chain
+      .command(({ tr }) => {
+        const { nodes } = schema;
+        const columns = Array.from({ length: columnCountOf(id) }, () =>
+          nodes[BLOCK_NODES.column].create(
+            null,
+            nodes[BLOCK_NODES.paragraph].create()
+          )
+        );
+        replaceWithBlocks(
+          tr,
+          position,
+          [nodes[BLOCK_NODES.columns].create(null, columns)],
+          false
+        );
+        // The first column's empty line.
+        tr.setSelection(TextSelection.create(tr.doc, position + 3));
+        return true;
+      })
+      .run();
+    return;
+  }
   switch (id) {
     case SLASH_COMMAND_IDS.heading1:
     case SLASH_COMMAND_IDS.heading2:
@@ -462,13 +551,18 @@ export const SlashMenu = Extension.create<{ runtime: BlockEditorRuntime }>({
     const isMac = isApplePlatform();
     const optionsFor = (state: EditorState) => {
       const active = activeSlash(state);
-      return active
-        ? slashMenuOptions(
-            runtime.formattingLabels.slashCommands,
-            active.query,
-            isMac
-          )
-        : [];
+      if (!active) {
+        return [];
+      }
+      const isNested = isInColumn(
+        state.doc.resolve(Math.min(active.lineStart, state.doc.content.size))
+      );
+      return slashMenuOptions(
+        runtime.formattingLabels.slashCommands,
+        active.query,
+        isMac,
+        isNested ? undefined : runtime.columnLabels.commands
+      );
     };
     const pick = (view: EditorView, index: number): boolean => {
       const active = activeSlash(view.state);
@@ -567,7 +661,8 @@ export const SlashMenu = Extension.create<{ runtime: BlockEditorRuntime }>({
               shownItems = options.map(option => ({
                 label: option.label,
                 detail: option.detail,
-                matched: option.matched
+                matched: option.matched,
+                icon: iconPath(SLASH_COMMAND_ICONS[option.id])
               }));
             }
             menu.show(

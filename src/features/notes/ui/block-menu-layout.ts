@@ -20,7 +20,8 @@ import {
 /**
  * The block menu (⋮⋮ click, `⇧F10`): "Turn into" with the kinds the block
  * can become, then Duplicate, Move up, Move down and Delete, each with the
- * key that does the same from the text (the line keys of §25.6).
+ * key that does the same from the text (the line keys of §25.6), and for a
+ * block in a column, Delete columns (the whole layout).
  */
 
 export interface BlockMenuLabels {
@@ -35,6 +36,7 @@ export interface BlockMenuLabels {
   moveUp: string;
   moveDown: string;
   delete: string;
+  deleteColumns: string;
 }
 
 export const BLOCK_MENU_ACTIONS = {
@@ -42,7 +44,8 @@ export const BLOCK_MENU_ACTIONS = {
   duplicate: 'duplicate',
   moveUp: 'moveUp',
   moveDown: 'moveDown',
-  delete: 'delete'
+  delete: 'delete',
+  deleteColumns: 'deleteColumns'
 } as const;
 
 export type BlockMenuAction =
@@ -59,6 +62,8 @@ export interface BlockMenuModel {
   choices: ReadonlyArray<TurnIntoChoice>;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  /** The block is in a column: the whole layout can be deleted too. */
+  isInColumns: boolean;
 }
 
 /** The key that opens the block menu from the text. */
@@ -169,5 +174,15 @@ export function blockMenuEntries(
       onSelect: () => onAction({ type: BLOCK_MENU_ACTIONS.delete })
     }
   );
+  if (model.isInColumns) {
+    entries.push({
+      kind: 'item',
+      id: BLOCK_MENU_ACTIONS.deleteColumns,
+      label: labels.deleteColumns,
+      icon: 'columns2',
+      isDanger: true,
+      onSelect: () => onAction({ type: BLOCK_MENU_ACTIONS.deleteColumns })
+    });
+  }
   return entries;
 }

@@ -112,7 +112,14 @@ const ICON_PATHS = {
   /** Expand to the larger layout (arrows apart). */
   expand: 'M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5',
   /** Collapse to the smaller layout (arrows together). */
-  collapse: 'M20 4l-6 6M14 5v5h5M4 20l6-6M10 19v-5H5'
+  collapse: 'M20 4l-6 6M14 5v5h5M4 20l6-6M10 19v-5H5',
+  table: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 10v9',
+  database:
+    'M12 4c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+  columns2: 'M4 5h16v14H4zM12 5v14',
+  columns3: 'M3 5h18v14H3zM9 5v14M15 5v14',
+  columns4: 'M3 5h18v14H3zM7.5 5v14M12 5v14M16.5 5v14',
+  columns5: 'M2.5 5h19v14h-19zM6.3 5v14M10.1 5v14M13.9 5v14M17.7 5v14'
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;
@@ -123,6 +130,14 @@ const SOLID_ICONS: ReadonlySet<IconName> = new Set<IconName>(['pause', 'play']);
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
   name: IconName;
   size?: number;
+}
+
+/**
+ * The path data of a stroke icon (24×24 view box), for code that draws
+ * icons without React (editor menus built in the DOM).
+ */
+export function iconPath(name: IconName): string {
+  return ICON_PATHS[name];
 }
 
 /** Decorative stroke (or solid) icon; label the interactive parent instead. */

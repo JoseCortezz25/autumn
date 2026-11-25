@@ -1,6 +1,6 @@
 /**
  * Wiki-link grammar (`[[Title]]`, `[[Title|alias]]`), normalization, rename
- * rewriting, and backlink snippets. Mirrors `src-tauri/src/features/notes/links.rs`
+ * rewriting, and backlink snippets (without column fence lines). Mirrors `src-tauri/src/features/notes/links.rs`
  * exactly (docs/contracts/notes-contract.md §9); both are asserted against
  * `docs/contracts/wikilink-vectors.json`. Offsets are UTF-16 code units.
  */
@@ -10,6 +10,7 @@ import {
   SNIPPET_CHARS_AFTER,
   SNIPPET_CHARS_BEFORE
 } from '../../shared/contract';
+import { withoutColumnFences } from './column-fences';
 import {
   countCharacters,
   hasControlCharacters,
@@ -224,8 +225,16 @@ export function rewriteLinks(
   return result + text.slice(cursor);
 }
 
-/** Excerpt of `text` around `from..to` (a link), counted in characters. */
-export function snippetAround(text: string, from: number, to: number): string {
+/**
+ * Excerpt of `text` around `from..to` (a link), counted in characters,
+ * without the fence lines of column layouts.
+ */
+export function snippetAround(
+  content: string,
+  from: number,
+  to: number
+): string {
+  const text = withoutColumnFences(content);
   const before = Array.from(text.slice(0, from));
   const after = Array.from(text.slice(to));
   const head = before.slice(Math.max(0, before.length - SNIPPET_CHARS_BEFORE));

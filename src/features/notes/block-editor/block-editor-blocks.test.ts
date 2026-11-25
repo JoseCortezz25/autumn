@@ -257,7 +257,10 @@ describe('drag and drop keeps every block as written', () => {
     expect(targets).not.toContainEqual({ container: TOP, index: 1 });
     expect(targets).toContainEqual({ container: TOP, index: 2 });
     const text = unitOf(editor, 'Text');
-    expect(dropTargetsFor(editor.state.doc, text)).toEqual([
+    const gaps = dropTargetsFor(editor.state.doc, text).filter(
+      target => target.side === undefined
+    );
+    expect(gaps).toEqual([
       { container: TOP, index: 0 },
       { container: outer, index: 1 }
     ]);

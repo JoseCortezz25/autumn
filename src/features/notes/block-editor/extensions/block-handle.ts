@@ -8,6 +8,7 @@ import { tooltipSpaceOf } from '../../editor/tooltip-space';
 import type { SpaceRect } from '../../editor/tooltip-space';
 import {
   BLOCK_UNIT_KINDS,
+  DROP_SIDES,
   LIST_ITEM_NAMES,
   blockUnitAt,
   caretUnit,
@@ -20,6 +21,7 @@ import type { BlockUnit, DropTarget } from '../block-units';
 import type { BlockEditorRuntime } from './block-editor-runtime';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import { BLOCK_NODES } from './block-schema';
+import { isColumnNode, isColumnsNode } from './columns-node';
 import { isToolbarVisible } from './selection-toolbar';
 
 /**
@@ -51,6 +53,7 @@ const INITIAL_STATE: BlockHandleState = { selected: null, dragged: null };
 
 export const BLOCK_HANDLE_HOST_CLASS = 'block-editor__handle-host';
 const INDICATOR_CLASS = 'block-editor__drop-indicator';
+const VERTICAL_INDICATOR_CLASS = 'block-editor__drop-indicator--vertical';
 const GHOST_CLASS = 'block-editor__drag-ghost';
 const SELECTED_CLASS = 'block-editor__block--selected';
 const DRAGGED_CLASS = 'block-editor__block--dragged';
@@ -84,6 +87,15 @@ const SLOT_GROUP_TOLERANCE = 4;
 const GUTTER_REACH = 160;
 /** Height (px) given to a first line that cannot be measured. */
 const DEFAULT_LINE_HEIGHT = 26;
+/** Width (px) of a block's edge where the pointer drops beside it (a new column). */
+const SIDE_ZONE = 36;
+/**
+ * The left side zone starts this far (px) into the block: a drag that runs
+ * down the text's left edge (from the handle in the gutter) reorders.
+ */
+const SIDE_ZONE_INSET = 6;
+/** How far right of a block (px) its right side still takes a drop. */
+const SIDE_REACH = 48;
 
 /* ------------------------------------------------------------------ */
 /* Plugin state                                                        */
@@ -193,22 +205,21 @@ function listItemsIn(node: ProseMirrorNode, position: number): ItemCandidate[] {
   return items;
 }
 
-/**
- * The unit (top-level block or list item) a pointer at height `y` points
- * at: the top-level block whose box holds `y` (or the nearest one), then
- * the innermost list item in it holding `y`. A list is never a unit of its
- * own: its nearest item is.
- */
-export function unitAtPoint(view: EditorView, y: number): number | null {
-  const { doc } = view.state;
+/** The child of `container` (content at `contentStart`) whose box holds `y`, or the nearest. */
+function nearestChild(
+  view: EditorView,
+  container: ProseMirrorNode,
+  contentStart: number,
+  y: number
+): { node: ProseMirrorNode; position: number } | null {
   let best: {
     node: ProseMirrorNode;
     position: number;
     distance: number;
   } | null = null;
-  let position = 0;
-  for (let index = 0; index < doc.childCount; index += 1) {
-    const node = doc.child(index);
+  let position = contentStart;
+  for (let index = 0; index < container.childCount; index += 1) {
+    const node = container.child(index);
     const rect = rectOf(view, position);
     if (rect) {
       const distance = distanceTo(rect, y);
@@ -220,6 +231,85 @@ export function unitAtPoint(view: EditorView, y: number): number | null {
       }
     }
     position += node.nodeSize;
+  }
+  return best ? { node: best.node, position: best.position } : null;
+}
+
+/** Whether the columns of a layout sit side by side (not stacked in a narrow pane). */
+function isSideBySide(rects: ReadonlyArray<DOMRect | null>): boolean {
+  const [first, second] = rects;
+  return !first || !second || second.left >= first.right - 1;
+}
+
+/** Positions and boxes of a layout's columns. */
+function columnBoxes(
+  view: EditorView,
+  layout: ProseMirrorNode,
+  layoutPosition: number
+): Array<{ node: ProseMirrorNode; position: number; rect: DOMRect | null }> {
+  const boxes: Array<{
+    node: ProseMirrorNode;
+    position: number;
+    rect: DOMRect | null;
+  }> = [];
+  let position = layoutPosition + 1;
+  layout.forEach(column => {
+    boxes.push({ node: column, position, rect: rectOf(view, position) });
+    position += column.nodeSize;
+  });
+  return boxes;
+}
+
+/**
+ * The column of a layout a pointer at (`x`, `y`) points at: the one under
+ * `x` (the nearest across a gap; the first left of the layout, the last
+ * right of it), or the one under `y` when the columns are stacked.
+ */
+function columnAtPoint(
+  view: EditorView,
+  layout: ProseMirrorNode,
+  layoutPosition: number,
+  x: number | undefined,
+  y: number
+): { node: ProseMirrorNode; position: number } | null {
+  const boxes = columnBoxes(view, layout, layoutPosition);
+  const measured = boxes.filter(box => box.rect !== null);
+  if (measured.length === 0) {
+    return boxes[0] ?? null;
+  }
+  const sideBySide = isSideBySide(boxes.map(box => box.rect));
+  const distance = (rect: DOMRect) => {
+    if (!sideBySide || x === undefined) {
+      return distanceTo(rect, y);
+    }
+    return x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+  };
+  return measured.reduce((best, box) =>
+    box.rect && best.rect && distance(box.rect) < distance(best.rect)
+      ? box
+      : best
+  );
+}
+
+/**
+ * The unit (top-level block, block in a column or list item) a pointer at
+ * (`x`, `y`) points at: the top-level block whose box holds `y` (or the
+ * nearest one); in a column layout, the column under `x`, then its block
+ * under `y`; then the innermost list item in it holding `y`. A list is
+ * never a unit of its own: its nearest item is.
+ */
+export function unitAtPoint(
+  view: EditorView,
+  y: number,
+  x?: number
+): number | null {
+  const { doc } = view.state;
+  let best = nearestChild(view, doc, 0, y);
+  if (best && isColumnsNode(best.node)) {
+    const column = columnAtPoint(view, best.node, best.position, x, y);
+    best = column
+      ? nearestChild(view, column.node, column.position + 1, y)
+      : null;
   }
   if (!best) {
     return null;
@@ -320,6 +410,35 @@ function handleSpace(view: EditorView): SpaceRect {
   return space;
 }
 
+/**
+ * Where the handle of the unit at `position` may show: in a column after
+ * the first (side by side), only in the gap left of its column.
+ */
+function unitHandleSpace(view: EditorView, position: number): SpaceRect {
+  const space = handleSpace(view);
+  const { doc } = view.state;
+  const $position = doc.resolve(position);
+  for (let depth = $position.depth; depth > 0; depth -= 1) {
+    if (!isColumnNode($position.node(depth))) {
+      continue;
+    }
+    const columnPosition = $position.before(depth);
+    const $column = doc.resolve(columnPosition);
+    const index = $column.index();
+    if (index === 0) {
+      return space;
+    }
+    const previous = $column.parent.child(index - 1);
+    const previousRect = rectOf(view, columnPosition - previous.nodeSize);
+    const ownRect = rectOf(view, columnPosition);
+    if (!previousRect || !ownRect || !isSideBySide([previousRect, ownRect])) {
+      return space;
+    }
+    return { ...space, left: Math.max(space.left, previousRect.right) };
+  }
+  return space;
+}
+
 export interface HandlePlacement {
   top: number;
   left: number;
@@ -401,6 +520,17 @@ function isHandleBlocked(view: EditorView, box: Box): boolean {
 /* Drop slots                                                          */
 /* ------------------------------------------------------------------ */
 
+/** A vertical drop line beside a block (a side drop) and where the pointer picks it. */
+export interface SideLine {
+  /** Viewport `x` of the line. */
+  x: number;
+  top: number;
+  bottom: number;
+  /** The pointer picks the line between these `x` (and between `top` and `bottom`). */
+  zoneLeft: number;
+  zoneRight: number;
+}
+
 export interface DropSlot extends DropTarget {
   /** Viewport `y` of the insertion line. */
   y: number;
@@ -409,14 +539,68 @@ export interface DropSlot extends DropTarget {
   right: number;
   /** Nesting depth of the container (0: top level). */
   depth: number;
+  /**
+   * The horizontal band where the pointer picks this slot: a column's gaps
+   * (and lists) only from that column's share of the layout. Anywhere when
+   * absent.
+   */
+  band?: { left: number; right: number };
+  /** A side drop: its vertical line (`y`, `left`, `right` are its middle). */
+  vertical?: SideLine;
+}
+
+/** The side drop whose zone holds the pointer, the closest line first. */
+function pickSideSlot(
+  slots: ReadonlyArray<DropSlot>,
+  x: number,
+  y: number
+): DropSlot | null {
+  let best: DropSlot | null = null;
+  for (const slot of slots) {
+    const line = slot.vertical;
+    if (
+      !line ||
+      y < line.top ||
+      y > line.bottom ||
+      x < line.zoneLeft ||
+      x > line.zoneRight
+    ) {
+      continue;
+    }
+    if (
+      best?.vertical === undefined ||
+      Math.abs(line.x - x) < Math.abs(best.vertical.x - x)
+    ) {
+      best = slot;
+    }
+  }
+  return best;
 }
 
 /**
- * The slot a pointer at (`x`, `y`) drops into: the nearest line; among
- * lines at the same place (the end of a nested list and the gap after its
- * parent item), the deepest one starting left of the pointer.
+ * The slot a pointer at (`x`, `y`) drops into. `x` first: at the left or
+ * right edge of a block, the side drop there (a vertical line); in a column
+ * layout, only the gaps of the column under the pointer. Then the nearest
+ * line; among lines at the same place (the end of a nested list and the gap
+ * after its parent item), the deepest one starting left of the pointer.
  */
 export function pickDropSlot(
+  slots: ReadonlyArray<DropSlot>,
+  x: number,
+  y: number
+): DropSlot | null {
+  const side = pickSideSlot(slots, x, y);
+  if (side) {
+    return side;
+  }
+  const lines = slots.filter(slot => !slot.vertical);
+  const inBand = lines.filter(
+    slot => !slot.band || (x >= slot.band.left && x <= slot.band.right)
+  );
+  return pickLineSlot(inBand.length > 0 ? inBand : lines, x, y);
+}
+
+function pickLineSlot(
   slots: ReadonlyArray<DropSlot>,
   x: number,
   y: number
@@ -443,6 +627,93 @@ export function pickDropSlot(
     }
     return slot.depth < best.depth ? slot : best;
   });
+}
+
+interface ColumnBand {
+  /** Where the pointer picks the column's gaps: its share of the layout. */
+  pick: { left: number; right: number };
+  /** The gap left and right of the column (where a side line is drawn). */
+  gapLeft: number;
+  gapRight: number;
+}
+
+/**
+ * Each column's horizontal band, by column position: from the middle of
+ * the gap at its left to the middle of the gap at its right (unbounded
+ * at the layout's edges, and for stacked columns).
+ */
+function columnBands(
+  view: EditorView,
+  doc: ProseMirrorNode
+): Map<number, ColumnBand> {
+  const bands = new Map<number, ColumnBand>();
+  doc.forEach((layout, layoutPosition) => {
+    if (!isColumnsNode(layout)) {
+      return;
+    }
+    const boxes = columnBoxes(view, layout, layoutPosition);
+    const sideBySide = isSideBySide(boxes.map(box => box.rect));
+    boxes.forEach((box, index) => {
+      const previous = boxes[index - 1]?.rect ?? null;
+      const next = boxes[index + 1]?.rect ?? null;
+      const rect = box.rect;
+      if (!rect) {
+        return;
+      }
+      const gapLeft =
+        previous && sideBySide ? (previous.right + rect.left) / 2 : rect.left;
+      const gapRight =
+        next && sideBySide ? (rect.right + next.left) / 2 : rect.right;
+      bands.set(box.position, {
+        pick: {
+          left: previous && sideBySide ? gapLeft : Number.NEGATIVE_INFINITY,
+          right: next && sideBySide ? gapRight : Number.POSITIVE_INFINITY
+        },
+        gapLeft,
+        gapRight
+      });
+    });
+  });
+  return bands;
+}
+
+/** The vertical line of a side drop next to the block whose box is `box`. */
+function sideSlot(
+  target: DropTarget,
+  box: DOMRect,
+  band: ColumnBand | undefined,
+  viewRect: DOMRect
+): DropSlot {
+  const zone = Math.min(SIDE_ZONE, box.width / 4);
+  const isLeft = target.side === DROP_SIDES.left;
+  const x = isLeft
+    ? band && band.gapLeft < box.left
+      ? band.gapLeft
+      : box.left
+    : band && band.gapRight > box.right
+      ? band.gapRight
+      : Math.min(box.right, viewRect.right);
+  const line: SideLine = {
+    x,
+    top: box.top,
+    bottom: box.bottom,
+    zoneLeft: isLeft
+      ? band && band.gapLeft < box.left
+        ? band.gapLeft
+        : box.left + SIDE_ZONE_INSET
+      : box.right - zone,
+    zoneRight: isLeft
+      ? box.left + zone
+      : Math.max(box.right + SIDE_REACH, band?.gapRight ?? box.right)
+  };
+  return {
+    ...target,
+    y: (box.top + box.bottom) / 2,
+    left: x,
+    right: x,
+    depth: 0,
+    vertical: line
+  };
 }
 
 /** Child positions of every container a drag can drop into (fixed while dragging). */
@@ -496,7 +767,7 @@ interface DragSession {
 }
 
 function slotKey(target: DropTarget): string {
-  return `${target.container}:${target.index}`;
+  return `${target.container}:${target.index}:${target.side ?? ''}`;
 }
 
 function scrollParentOf(element: HTMLElement): HTMLElement | null {
@@ -685,7 +956,7 @@ class BlockHandleView {
     if (y < space.top || y > space.bottom || x < space.left) {
       return null;
     }
-    return unitAtPoint(this.view, y);
+    return unitAtPoint(this.view, y, x);
   }
 
   /** Shows the handle for `position` (the block menu opened from the keyboard). */
@@ -733,7 +1004,7 @@ class BlockHandleView {
   private place(position: number, isLocked: boolean): void {
     const anchor = unitAnchor(this.view, position);
     const placement = anchor
-      ? handlePlacement(anchor, handleSpace(this.view))
+      ? handlePlacement(anchor, unitHandleSpace(this.view, position))
       : null;
     const box = placement
       ? {
@@ -833,9 +1104,30 @@ class BlockHandleView {
       }
       return rects.get(position) ?? null;
     };
+    const bands = columnBands(view, doc);
+    const bandOf = (position: number) => {
+      const $position = doc.resolve(position);
+      for (let depth = $position.depth; depth > 0; depth -= 1) {
+        if (isColumnNode($position.node(depth))) {
+          return bands.get($position.before(depth));
+        }
+      }
+      return isColumnNode(doc.nodeAt(position) ?? doc)
+        ? bands.get(position)
+        : undefined;
+    };
     const slots: DropSlot[] = [];
     for (const target of drag.targets) {
       const children = drag.children.get(target.container) ?? [];
+      if (target.side) {
+        const box = rect(children[target.index]);
+        const band =
+          target.container === -1 ? undefined : bandOf(target.container);
+        if (box) {
+          slots.push(sideSlot(target, box, band, viewRect));
+        }
+        continue;
+      }
       const before = target.index > 0 ? rect(children[target.index - 1]) : null;
       const after =
         target.index < children.length ? rect(children[target.index]) : null;
@@ -847,14 +1139,19 @@ class BlockHandleView {
         continue;
       }
       const isTopLevel = target.container === -1;
+      const containerRect = isTopLevel ? null : rect(target.container);
+      const isColumn =
+        !isTopLevel && isColumnNode(doc.nodeAt(target.container) ?? doc);
+      const band = isTopLevel ? undefined : bandOf(target.container);
       slots.push({
         ...target,
         y,
-        left: isTopLevel
-          ? viewRect.left
-          : (rect(target.container)?.left ?? viewRect.left),
-        right: viewRect.right,
-        depth: isTopLevel ? 0 : doc.resolve(target.container).depth + 1
+        left: containerRect?.left ?? viewRect.left,
+        right: isColumn
+          ? (containerRect?.right ?? viewRect.right)
+          : viewRect.right,
+        depth: isTopLevel ? 0 : doc.resolve(target.container).depth + 1,
+        ...(band ? { band: band.pick } : {})
       });
     }
     return slots;
@@ -869,6 +1166,28 @@ class BlockHandleView {
       drag.validity.set(key, isValid);
     }
     return isValid;
+  }
+
+  private showIndicator(slot: DropSlot | null): void {
+    const { indicator } = this;
+    if (!slot) {
+      indicator.hidden = true;
+      return;
+    }
+    indicator.hidden = false;
+    const line = slot.vertical;
+    indicator.classList.toggle(VERTICAL_INDICATOR_CLASS, line !== undefined);
+    if (line) {
+      indicator.style.top = `${Math.round(line.top)}px`;
+      indicator.style.left = `${Math.round(line.x - 1)}px`;
+      indicator.style.width = '';
+      indicator.style.height = `${Math.max(0, Math.round(line.bottom - line.top))}px`;
+      return;
+    }
+    indicator.style.height = '';
+    indicator.style.top = `${Math.round(slot.y - 1)}px`;
+    indicator.style.left = `${Math.round(slot.left)}px`;
+    indicator.style.width = `${Math.max(0, Math.round(slot.right - slot.left))}px`;
   }
 
   private updateDrag(): void {
@@ -895,14 +1214,7 @@ class BlockHandleView {
       slots = slots.filter(candidate => candidate !== picked);
     }
     drag.slot = slot;
-    if (slot) {
-      this.indicator.hidden = false;
-      this.indicator.style.top = `${Math.round(slot.y - 1)}px`;
-      this.indicator.style.left = `${Math.round(slot.left)}px`;
-      this.indicator.style.width = `${Math.max(0, Math.round(slot.right - slot.left))}px`;
-    } else {
-      this.indicator.hidden = true;
-    }
+    this.showIndicator(slot);
     this.autoScroll(drag);
   }
 
@@ -948,7 +1260,8 @@ class BlockHandleView {
     }
     const transaction = moveUnitTransaction(this.view.state, drag.unit, {
       container: target.container,
-      index: target.index
+      index: target.index,
+      ...(target.side ? { side: target.side } : {})
     });
     if (transaction) {
       this.view.dispatch(transaction);

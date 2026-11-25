@@ -60,7 +60,8 @@ describe('where the menu opens', () => {
     caretAtEnd(editor);
     type(editor, '/');
     expect(activeSlash(editor.state)?.query).toBe('');
-    expect(menuLabels(editor)).toHaveLength(15);
+    // Live's 15 commands, then the 4 column layouts.
+    expect(menuLabels(editor)).toHaveLength(19);
     type(editor, 'ta');
     expect(activeSlash(editor.state)?.query).toBe('ta');
   });
@@ -92,10 +93,16 @@ describe('where the menu opens', () => {
 });
 
 describe('list, ranking and keys', () => {
-  it('lists the 15 commands in Live order with their shortcuts', () => {
+  it('lists the 15 commands in Live order with their shortcuts, then the column layouts', () => {
     const editor = openTestEditor('');
     type(editor, '/');
-    expect(menuLabels(editor)).toEqual(SLASH_COMMANDS.map(id => LABELS[id]));
+    expect(menuLabels(editor)).toEqual([
+      ...SLASH_COMMANDS.map(id => LABELS[id]),
+      '2 columns',
+      '3 columns',
+      '4 columns',
+      '5 columns'
+    ]);
     const details = [
       ...elementIn(editor, '.cm-tooltip-autocomplete').querySelectorAll(
         '.cm-completionDetail'

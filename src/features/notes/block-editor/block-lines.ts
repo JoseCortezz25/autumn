@@ -23,7 +23,7 @@ import type { SourceTransform } from './source-text-bridge';
  * The Live editor's line commands (CodeMirror defaults) in the block
  * editor: `⌥↑` / `⌥↓` move the line, `⇧⌥↑` / `⇧⌥↓` duplicate it, `⌘⇧K`
  * deletes it. A "line" is the block under the caret: its list item, or
- * the block itself at the top level, in a quote or in a callout. Inside
+ * the block itself at the top level, in a quote, a callout or a column. Inside
  * code and Markdown kept as source, the source lines move (Live's own
  * commands), and the block moves once the line is at its edge.
  */
@@ -42,15 +42,26 @@ export const LINE_KEYS = {
 export type LineDirection =
   (typeof LINE_DIRECTIONS)[keyof typeof LINE_DIRECTIONS];
 
+/** Containers whose own blocks move inside them (not the container). */
+const LINE_CONTAINERS: ReadonlySet<string> = new Set([
+  BLOCK_NODES.blockquote,
+  BLOCK_NODES.callout,
+  BLOCK_NODES.column
+]);
+
 /** The block a line command acts on. */
 function lineUnitOf(editor: Editor): PlacedNode | null {
-  const { selection, doc } = editor.state;
-  if (selection instanceof NodeSelection && selection.$from.depth === 0) {
+  const { selection } = editor.state;
+  if (
+    selection instanceof NodeSelection &&
+    (selection.$from.depth === 0 ||
+      selection.$from.parent.type.name === BLOCK_NODES.column)
+  ) {
     return {
       node: selection.node,
       position: selection.from,
-      parent: doc,
-      index: selection.$from.index(0)
+      parent: selection.$from.parent,
+      index: selection.$from.index()
     };
   }
   const { $from } = selection;
@@ -65,10 +76,9 @@ function lineUnitOf(editor: Editor): PlacedNode | null {
     }
   }
   if (depth === 1) {
-    // In a quote or a callout, its own block moves inside it.
+    // In a quote, a callout or a column, its own block moves inside it.
     for (let at = $from.depth - 1; at > 0; at -= 1) {
-      const name = $from.node(at).type.name;
-      if (name === BLOCK_NODES.blockquote || name === BLOCK_NODES.callout) {
+      if (LINE_CONTAINERS.has($from.node(at).type.name)) {
         depth = at + 1;
         break;
       }

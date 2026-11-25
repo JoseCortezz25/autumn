@@ -5,7 +5,7 @@ import { closeHistory } from '@tiptap/pm/history';
 import { TextSelection } from '@tiptap/pm/state';
 import { LIST_KINDS } from '../editor/formatting-transforms';
 import type { ListKind } from '../editor/formatting-transforms';
-import { markdownToNodes } from './block-editor-commands';
+import { markdownToNodes, withoutLayouts } from './block-editor-commands';
 import {
   liftOutOfListsFormat,
   toggleBlockquoteFormat,
@@ -307,10 +307,12 @@ export function turnUnitInto(
       return turnContainerInto(editor, unit, kind);
     case BLOCK_NODES.codeBlock: {
       const text = unit.node.textContent;
-      const nodes =
+      const read =
         text.trim() === ''
           ? [editor.schema.nodes[BLOCK_NODES.paragraph].create()]
           : markdownToNodes(text, editor.schema);
+      // In a column, a layout read from the code gives its blocks.
+      const nodes = unit.parentPosition === -1 ? read : withoutLayouts(read);
       return replaceUnit(editor, unit, nodes);
     }
     default:

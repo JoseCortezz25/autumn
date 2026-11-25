@@ -149,7 +149,22 @@ function countBlockOrigins(
     const block = loaded.segmented.blocks[blockIndex];
     blockIndex += 1;
     if (origin === BLOCK_ORIGINS.native) {
-      increment(origins, `native ${nodes[position].type.name}`);
+      const node = nodes[position];
+      increment(origins, `native ${node.type.name}`);
+      // A column layout: how each block of its columns is held.
+      node.descendants((child, _offset, parent) => {
+        if (parent?.type.name !== 'column') {
+          return true;
+        }
+        if (child.type.name === 'markdownSource') {
+          increment(origins, 'fallback in a column');
+        } else if (!(
+          child.type.name === 'paragraph' && child.childCount === 0
+        )) {
+          increment(origins, `native ${child.type.name} in a column`);
+        }
+        return false;
+      });
     } else if (!isNativeCandidate(block)) {
       increment(origins, `fallback ${block.kind} (kind/feature)`);
     } else if (!parseNativeBlock(block)) {

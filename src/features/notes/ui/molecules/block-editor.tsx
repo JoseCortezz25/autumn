@@ -23,6 +23,8 @@ import {
   blockUnitAt,
   deleteUnitTransaction,
   duplicateUnitTransaction,
+  isInColumn,
+  layoutPositionOf,
   insertBlockNextTo,
   moveUnitStepTransaction
 } from '../../block-editor/block-units';
@@ -61,6 +63,7 @@ import {
   startBlockDrag
 } from '../../block-editor/extensions/block-handle';
 import { BLOCK_MARKS } from '../../block-editor/extensions/block-schema';
+import type { ColumnLabels } from '../../block-editor/extensions/columns-node';
 import {
   closeFindInBlocks,
   openFindInBlocks,
@@ -176,20 +179,20 @@ interface HandedSelection {
   end: number;
   /** Exact offsets (Markdown goes at the caret) or the caret block's end. */
   isExact: boolean;
-  /** Top-level node of the caret (for an insertion after its block). */
-  index: number;
+  /** Document position after the caret's block (for an insertion there). */
+  insertAt: number;
 }
 
 function handedSelection(view: EditorView): HandedSelection {
   const exact = markdownSelection(view.state);
   const caret = markdownCaret(view.state);
   return exact
-    ? { ...exact, isExact: true, index: caret.index }
+    ? { ...exact, isExact: true, insertAt: caret.insertAt }
     : {
         start: caret.offset,
         end: caret.offset,
         isExact: false,
-        index: caret.index
+        insertAt: caret.insertAt
       };
 }
 
@@ -293,6 +296,10 @@ class PropsRuntime implements BlockEditorRuntime {
       linkUrlPlaceholder: labels.linkUrlPlaceholder,
       slashCommands: labels.slashCommands
     };
+  }
+
+  get columnLabels(): ColumnLabels {
+    return this.labels.formatting.columns;
   }
 
   onRequestImage = () => this.uiRef.current.onRequestImage();
@@ -762,17 +769,23 @@ export function BlockEditor(props: BlockEditorProps) {
       case BLOCK_MENU_ACTIONS.duplicate:
       case BLOCK_MENU_ACTIONS.moveUp:
       case BLOCK_MENU_ACTIONS.moveDown:
-      case BLOCK_MENU_ACTIONS.delete: {
+      case BLOCK_MENU_ACTIONS.delete:
+      case BLOCK_MENU_ACTIONS.deleteColumns: {
+        const layout = layoutPositionOf(state.doc, position);
         const transaction =
           action.type === BLOCK_MENU_ACTIONS.duplicate
             ? duplicateUnitTransaction(state, position)
             : action.type === BLOCK_MENU_ACTIONS.delete
               ? deleteUnitTransaction(state, position)
-              : moveUnitStepTransaction(
-                  state,
-                  position,
-                  action.type === BLOCK_MENU_ACTIONS.moveUp ? -1 : 1
-                );
+              : action.type === BLOCK_MENU_ACTIONS.deleteColumns
+                ? layout === null
+                  ? null
+                  : deleteUnitTransaction(state, layout)
+                : moveUnitStepTransaction(
+                    state,
+                    position,
+                    action.type === BLOCK_MENU_ACTIONS.moveUp ? -1 : 1
+                  );
         if (transaction) {
           view.dispatch(transaction);
         }
@@ -791,7 +804,8 @@ export function BlockEditor(props: BlockEditorProps) {
       {
         choices: turnIntoChoices(editor.state.doc, position),
         canMoveUp: unit.index > 0,
-        canMoveDown: unit.index < unit.parent.childCount - 1
+        canMoveDown: unit.index < unit.parent.childCount - 1,
+        isInColumns: isInColumn(unit)
       },
       props.labels.formatting.blockMenu,
       isApplePlatform(),
@@ -950,7 +964,7 @@ function blockEditorHandle(
         ? replaceMarkdownTransaction(editor.state, nextValue).scrollIntoView()
         : selection.isExact
           ? insertionTransaction(editor.state, nextValue, inserted)
-          : insertMarkdownBlocks(editor.state, inserted, selection.index);
+          : insertMarkdownBlocks(editor.state, inserted, selection.insertAt);
       editor.view.dispatch(transaction);
       editor.commands.focus();
     },

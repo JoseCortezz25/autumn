@@ -13,8 +13,10 @@ import {
 } from '../markdown/block-document';
 import type {
   BlockSourceMap,
-  SerializedBlocks
+  SerializedBlocks,
+  WrittenBlock
 } from '../markdown/block-source-map';
+import { BLOCK_NODES } from './block-schema';
 import { countLineBreaks } from '../markdown/line-endings';
 import type { SegmentedMarkdown } from '../markdown/markdown-segmenter';
 
@@ -51,47 +53,81 @@ export interface MarkdownSyncOptions {
 const SPACER_CLASS = 'block-editor__spacer';
 const TIGHT_CLASS = 'block-editor__tight';
 
-function decorationsFor(
-  doc: ProseMirrorNode,
-  serialized: SerializedBlocks | null
-): DecorationSet {
-  const nodes = topLevelNodes(doc);
-  const starts: number[] = [];
-  let offset = 0;
-  for (const node of nodes) {
-    starts.push(offset);
+/** The children of a container and where each one starts. */
+function placedChildren(
+  container: ProseMirrorNode,
+  contentStart: number
+): Array<{ node: ProseMirrorNode; start: number }> {
+  const placed: Array<{ node: ProseMirrorNode; start: number }> = [];
+  let offset = contentStart;
+  container.forEach(node => {
+    placed.push({ node, start: offset });
     offset += node.nodeSize;
-  }
-  const decorations: Decoration[] = [];
-  nodes.forEach((node, index) => {
+  });
+  return placed;
+}
+
+/**
+ * Spacer and tight-block classes for the blocks of one container (the
+ * document, or a column): `written` lists where its blocks are in the
+ * Markdown.
+ */
+function spacingDecorations(
+  placed: ReadonlyArray<{ node: ProseMirrorNode; start: number }>,
+  written: ReadonlyArray<WrittenBlock>,
+  markdown: string,
+  into: Decoration[]
+): void {
+  for (const { node, start } of placed) {
     if (isSpacerNode(node)) {
-      decorations.push(
-        Decoration.node(starts[index], starts[index] + node.nodeSize, {
-          class: SPACER_CLASS
+      into.push(
+        Decoration.node(start, start + node.nodeSize, { class: SPACER_CLASS })
+      );
+    }
+  }
+  written.forEach((block, index) => {
+    const previous = written[index - 1];
+    const target = placed[block.position];
+    if (
+      target &&
+      previous &&
+      previous.position === block.position - 1 &&
+      countLineBreaks(markdown.slice(previous.to, block.from)) === 1
+    ) {
+      into.push(
+        Decoration.node(target.start, target.start + target.node.nodeSize, {
+          class: TIGHT_CLASS
         })
       );
     }
   });
+}
+
+function decorationsFor(
+  doc: ProseMirrorNode,
+  serialized: SerializedBlocks | null
+): DecorationSet {
+  const placed = placedChildren(doc, 0);
+  const markdown = serialized?.markdown ?? '';
   const written = serialized?.written ?? [];
-  written.forEach((block, index) => {
-    const previous = written[index - 1];
-    if (
-      previous &&
-      previous.position === block.position - 1 &&
-      countLineBreaks(
-        (serialized?.markdown ?? '').slice(previous.to, block.from)
-      ) === 1
-    ) {
-      const node = nodes[block.position];
-      decorations.push(
-        Decoration.node(
-          starts[block.position],
-          starts[block.position] + node.nodeSize,
-          { class: TIGHT_CLASS }
-        )
-      );
+  const decorations: Decoration[] = [];
+  spacingDecorations(placed, written, markdown, decorations);
+  // The blocks of each column are spaced the same way.
+  for (const { node, start } of placed) {
+    if (node.type.name !== BLOCK_NODES.columns) {
+      continue;
     }
-  });
+    const index = placed.findIndex(entry => entry.start === start);
+    const layout = written.find(block => block.position === index);
+    placedChildren(node, start + 1).forEach((column, columnIndex) => {
+      spacingDecorations(
+        placedChildren(column.node, column.start + 1),
+        layout?.children?.[columnIndex] ?? [],
+        markdown,
+        decorations
+      );
+    });
+  }
   return DecorationSet.create(doc, decorations);
 }
 

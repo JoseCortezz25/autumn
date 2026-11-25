@@ -14,9 +14,15 @@ import type {
 } from './block-source-map';
 import { parseNativeBlock } from './block-markdown-parser';
 import { renderBlockMarkdown } from './block-markdown-renderer';
+import { writeColumns } from './columns-markdown';
+import type { ColumnsOrigin } from './columns-markdown';
 import { LINE_ENDINGS, withLineEnding } from './line-endings';
-import { segmentMarkdown } from './markdown-segmenter';
-import type { MarkdownBlock, SegmentedMarkdown } from './markdown-segmenter';
+import { BLOCK_KINDS, segmentMarkdown } from './markdown-segmenter';
+import type {
+  MarkdownBlock,
+  MarkdownColumn,
+  SegmentedMarkdown
+} from './markdown-segmenter';
 
 /**
  * A note as block editor content, and back. Every source block becomes one
@@ -70,12 +76,11 @@ function exactNativeNode(
   }
 }
 
-/** Block editor content for a note. Never fails: unknown Markdown stays source. */
-export function loadBlockDocument(
-  markdown: string,
+/** The nodes of `segmented`'s blocks and blank lines, in order. */
+function blockNodes(
+  segmented: SegmentedMarkdown,
   schema: Schema
-): BlockDocument {
-  const segmented = segmentMarkdown(markdown);
+): { content: JSONContent[]; origins: BlockOrigin[] } {
   const content: JSONContent[] = [];
   const origins: BlockOrigin[] = [];
   for (const entry of layoutBlocks(segmented)) {
@@ -84,13 +89,41 @@ export function loadBlockDocument(
       origins.push(BLOCK_ORIGINS.spacer);
       continue;
     }
+    if (entry.block.kind === BLOCK_KINDS.columns && entry.block.columns) {
+      content.push({
+        type: BLOCK_NODES.columns,
+        content: entry.block.columns.columns.map(column =>
+          columnNode(column, schema)
+        )
+      });
+      origins.push(BLOCK_ORIGINS.native);
+      continue;
+    }
     // The editor works with LF; written blocks get the note's line ending.
     const source = withLineEnding(entry.block.source, LINE_ENDINGS.lf);
     const native = exactNativeNode(entry.block, source, schema);
     content.push(native ?? fallbackNode(source));
     origins.push(native ? BLOCK_ORIGINS.native : BLOCK_ORIGINS.fallback);
   }
-  return { segmented, content, origins };
+  return { content, origins };
+}
+
+/** A column of a layout: its blocks, loaded like a note of their own. */
+function columnNode(column: MarkdownColumn, schema: Schema): JSONContent {
+  return {
+    type: BLOCK_NODES.column,
+    attrs: { width: column.width },
+    content: blockNodes(column.segmented, schema).content
+  };
+}
+
+/** Block editor content for a note. Never fails: unknown Markdown stays source. */
+export function loadBlockDocument(
+  markdown: string,
+  schema: Schema
+): BlockDocument {
+  const segmented = segmentMarkdown(markdown);
+  return { segmented, ...blockNodes(segmented, schema) };
 }
 
 /** Whether `node` is a blank-line spacer (an empty paragraph). */
@@ -104,6 +137,16 @@ export const BLOCK_SERIALIZE_OPTIONS: SerializeBlocksOptions<ProseMirrorNode> =
     renderBlock: renderBlockMarkdown,
     isSameBlock: (node, original) => node.eq(original)
   };
+
+/**
+ * The source map of a loaded note: its top-level blocks by identity, the
+ * column layouts as written (each column's blocks by identity), and the
+ * source of every block created from the note, wherever it is now.
+ */
+export interface DocumentSourceMap extends BlockSourceMap<ProseMirrorNode> {
+  /** Column layouts as loaded, by block index. */
+  readonly layouts: ReadonlyMap<number, ColumnsOrigin>;
+}
 
 /** The top-level nodes of `doc`, in order. */
 export function topLevelNodes(doc: ProseMirrorNode): ProseMirrorNode[] {
@@ -122,8 +165,99 @@ export function topLevelNodes(doc: ProseMirrorNode): ProseMirrorNode[] {
 export function createDocumentSourceMap(
   segmented: SegmentedMarkdown,
   doc: ProseMirrorNode
-): BlockSourceMap<ProseMirrorNode> {
-  return createBlockSourceMap(segmented, topLevelNodes(doc));
+): DocumentSourceMap {
+  const top = createBlockSourceMap(segmented, topLevelNodes(doc));
+  const sources = new Map<ProseMirrorNode, string>();
+  // A node object registered with two different sources is not reused.
+  const ambiguous = new Set<ProseMirrorNode>();
+  const remember = (node: ProseMirrorNode, source: string) => {
+    const known = sources.get(node);
+    if (known !== undefined && known !== source) {
+      ambiguous.add(node);
+    }
+    sources.set(node, source);
+  };
+  const layouts = new Map<number, ColumnsOrigin>();
+  segmented.blocks.forEach((block, index) => {
+    const node = top.originals[index];
+    remember(node, block.source);
+    if (!block.columns || node.type.name !== BLOCK_NODES.columns) {
+      return;
+    }
+    const nodes = topLevelNodes(node);
+    if (nodes.length !== block.columns.columns.length) {
+      throw new RangeError(
+        `Expected ${block.columns.columns.length} columns, got ${nodes.length}.`
+      );
+    }
+    const bodies = block.columns.columns.map((column, at) => {
+      const map = createBlockSourceMap(
+        column.segmented,
+        topLevelNodes(nodes[at])
+      );
+      column.segmented.blocks.forEach((child, childIndex) => {
+        remember(map.originals[childIndex], child.source);
+      });
+      return map;
+    });
+    layouts.set(index, { columns: block.columns, nodes, bodies });
+  });
+  return {
+    ...top,
+    layouts,
+    sourceOf: node => (ambiguous.has(node) ? undefined : sources.get(node))
+  };
+}
+
+/**
+ * The loaded layout an edited layout node comes from, when its place in the
+ * note does not tell (a block moved in or out changed the run of blocks):
+ * the one sharing a column, or a column's block, with it.
+ */
+function originOf(
+  layout: ProseMirrorNode,
+  layouts: ReadonlyMap<number, ColumnsOrigin> | undefined
+): ColumnsOrigin | undefined {
+  const columns = topLevelNodes(layout);
+  for (const origin of layouts?.values() ?? []) {
+    const isShared = columns.some(
+      column =>
+        origin.nodes.includes(column) ||
+        topLevelNodes(column).some(child =>
+          origin.bodies.some(body => body.indexOf(child) !== undefined)
+        )
+    );
+    if (isShared) {
+      return origin;
+    }
+  }
+  return undefined;
+}
+
+/** The serialize options of a loaded note: column layouts are written from their parts. */
+function documentOptions(
+  sourceMap: BlockSourceMap<ProseMirrorNode> & {
+    layouts?: ReadonlyMap<number, ColumnsOrigin>;
+  }
+): SerializeBlocksOptions<ProseMirrorNode> {
+  const { lineEnding } = sourceMap.segmented;
+  const { layouts } = sourceMap;
+  return {
+    ...BLOCK_SERIALIZE_OPTIONS,
+    renderComposite: (node, index) =>
+      node.type.name === BLOCK_NODES.columns
+        ? writeColumns(
+            node,
+            (index === undefined ? undefined : layouts?.get(index)) ??
+              originOf(node, layouts),
+            {
+              lineEnding,
+              renderBlock: renderBlockMarkdown,
+              sourceOf: sourceMap.sourceOf
+            }
+          )
+        : undefined
+  };
 }
 
 /** Writes `doc` back as Markdown, reusing the source of untouched blocks. */
@@ -134,14 +268,14 @@ export function serializeBlockDocument(
   return serializeBlocksDetailed(
     topLevelNodes(doc),
     sourceMap,
-    BLOCK_SERIALIZE_OPTIONS
+    documentOptions(sourceMap)
   );
 }
 
 /** A note loaded as a ProseMirror document with its source map. */
 export interface LoadedBlockDocument extends BlockDocument {
   doc: ProseMirrorNode;
-  sourceMap: BlockSourceMap<ProseMirrorNode>;
+  sourceMap: DocumentSourceMap;
 }
 
 /** `loadBlockDocument` as a document of `schema`, with its source map. */

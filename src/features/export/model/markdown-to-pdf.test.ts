@@ -446,6 +446,72 @@ describe('buildPdfDocument — images', () => {
   });
 });
 
+describe('buildPdfDocument — column layouts', () => {
+  const LAYOUT = [
+    'Before',
+    '',
+    ':::: columns',
+    '::: {.column width="40%"}',
+    '## Left head',
+    '',
+    `![a](notacion-image://${'3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f'})`,
+    ':::',
+    '::: column',
+    '- item',
+    '',
+    'Text with [[Plan]]',
+    ':::',
+    '::::',
+    'After'
+  ].join('\n');
+
+  it('builds the columns side by side with their widths, without the fences', () => {
+    const blocks = buildPdfDocument(LAYOUT);
+    expect(blocks.map(block => block.kind)).toEqual([
+      'paragraph',
+      'columns',
+      'paragraph'
+    ]);
+    const layout = blocks[1];
+    if (layout.kind !== 'columns') {
+      throw new Error('No columns');
+    }
+    expect(layout.columns.map(column => column.weight)).toEqual([40, 60]);
+    expect(layout.columns[0].blocks.map(block => block.kind)).toEqual([
+      'heading',
+      'images'
+    ]);
+    expect(layout.columns[1].blocks.map(block => block.kind)).toEqual([
+      'list',
+      'paragraph'
+    ]);
+    expect(JSON.stringify(blocks)).not.toContain(':::');
+    expect(collectPdfImageIds(blocks)).toEqual([
+      '3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f'
+    ]);
+  });
+
+  it('lists headings inside columns in the table of contents, with anchors', () => {
+    const blocks = buildPdfDocument(`[TOC]\n\n# Top\n\n${LAYOUT}\n\n# End`);
+    const toc = blocks[0];
+    expect(
+      toc.kind === 'toc' ? toc.entries.map(entry => entry.text) : []
+    ).toEqual(['Top', 'Left head', 'End']);
+    expect(
+      toc.kind === 'toc'
+        ? toc.entries.every(entry => entry.anchor !== null)
+        : false
+    ).toBe(true);
+  });
+
+  it('keeps text that is no valid layout as text', () => {
+    const blocks = buildPdfDocument(
+      ':::: columns\n::: column\nalone\n:::\n::::'
+    );
+    expect(blocks.map(block => block.kind)).toEqual(['paragraph']);
+  });
+});
+
 describe('buildPdfDocument — robustness', () => {
   it('returns no blocks for an empty note', () => {
     expect(buildPdfDocument('')).toEqual([]);

@@ -1,5 +1,9 @@
 import { Fragment, Slice } from '@tiptap/pm/model';
-import type { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
+import type {
+  Node as ProseMirrorNode,
+  ResolvedPos,
+  Schema
+} from '@tiptap/pm/model';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { ReplaceStep } from '@tiptap/pm/transform';
@@ -9,7 +13,10 @@ import {
   replaceMarkdownTransaction
 } from './extensions/markdown-sync';
 import { isSpacerNode, loadBlockDocument } from './markdown/block-document';
-import type { SerializedBlocks } from './markdown/block-source-map';
+import type {
+  SerializedBlocks,
+  WrittenBlock
+} from './markdown/block-source-map';
 import {
   inlineAtomMarkdown,
   renderBlockMarkdown
@@ -30,6 +37,97 @@ export interface MarkdownCaret {
   offset: number;
   /** Index of the top-level node holding the caret. */
   index: number;
+  /**
+   * Document position just after the block holding the caret (a top-level
+   * block, or a block in a column): where `insertMarkdownBlocks` puts
+   * blocks.
+   */
+  insertAt: number;
+}
+
+/** The block holding `$position`: a block in a column, else its top-level block. */
+interface CaretBlock {
+  node: ProseMirrorNode;
+  /** Position before the block. */
+  position: number;
+  /** Index of the top-level node holding it. */
+  index: number;
+  /** For a block in a column: column index and block index in the column. */
+  inColumn: { column: number; child: number } | null;
+}
+
+function caretBlockOf(
+  doc: ProseMirrorNode,
+  $position: ResolvedPos,
+  isSelectedNode: boolean
+): CaretBlock | null {
+  const index = $position.index(0);
+  if (index >= doc.childCount) {
+    return null;
+  }
+  const top = doc.child(index);
+  const inLayout = top.type.name === BLOCK_NODES.columns;
+  // A selected block sits right after `$position`, in its parent.
+  const isSelectedInColumn = isSelectedNode && $position.depth === 2;
+  if (inLayout && ($position.depth >= 3 || isSelectedInColumn)) {
+    const position = isSelectedInColumn ? $position.pos : $position.before(3);
+    const node = doc.nodeAt(position);
+    return node
+      ? {
+          node,
+          position,
+          index,
+          inColumn: { column: $position.index(1), child: $position.index(2) }
+        }
+      : null;
+  }
+  let position = 0;
+  for (let at = 0; at < index; at += 1) {
+    position += doc.child(at).nodeSize;
+  }
+  return { node: top, position, index, inColumn: null };
+}
+
+/** Where block `block` was written, from the note's serialization. */
+function writtenOf(
+  serialized: SerializedBlocks,
+  block: CaretBlock
+): WrittenBlock | undefined {
+  const top = serialized.written.find(entry => entry.position === block.index);
+  if (!block.inColumn) {
+    return top;
+  }
+  return top?.children?.[block.inColumn.column]?.find(
+    entry => entry.position === block.inColumn?.child
+  );
+}
+
+/** Top-level nodes for `nodes` inside a column: layouts give their blocks (layouts never nest). */
+export function withoutLayouts(
+  nodes: ReadonlyArray<ProseMirrorNode>
+): ProseMirrorNode[] {
+  return nodes.flatMap(node => {
+    if (node.type.name !== BLOCK_NODES.columns) {
+      return [node];
+    }
+    const blocks: ProseMirrorNode[] = [];
+    node.forEach(column => {
+      column.forEach(block => {
+        blocks.push(block);
+      });
+    });
+    return blocks;
+  });
+}
+
+/** Whether `$position` is inside a column. */
+export function isInColumnAt($position: ResolvedPos): boolean {
+  for (let depth = $position.depth; depth > 0; depth -= 1) {
+    if ($position.node(depth).type.name === BLOCK_NODES.column) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** A private-use character no note can hold: marks a position in a render. */
@@ -67,10 +165,14 @@ export function markdownOffsetAt(
   if (!serialized || !$position.parent.isTextblock || $position.depth === 0) {
     return null;
   }
-  const index = $position.index(0);
-  const block = serialized.written.find(entry => entry.position === index);
+  const caretBlock = caretBlockOf(state.doc, $position, false);
+  if (!caretBlock) {
+    return null;
+  }
+  const { index } = caretBlock;
+  const block = writtenOf(serialized, caretBlock);
   if (!block) {
-    return isSpacerNode(state.doc.child(index))
+    return isSpacerNode(caretBlock.node) && !caretBlock.inColumn
       ? spacerOffset(serialized, index)
       : null;
   }
@@ -80,7 +182,11 @@ export function markdownOffsetAt(
   }
   try {
     const marked = state.tr.insert(position, state.schema.text(SENTINEL));
-    const rendered = renderBlockMarkdown(marked.doc.child(index));
+    const markedNode = marked.doc.nodeAt(caretBlock.position);
+    if (!markedNode) {
+      return null;
+    }
+    const rendered = renderBlockMarkdown(markedNode);
     const at = rendered.indexOf(SENTINEL);
     if (
       at === -1 ||
@@ -177,15 +283,34 @@ export function insertionTransaction(
     .scrollIntoView();
 }
 
-/** The caret as a Markdown offset: the end of its top-level block. */
+/** The caret as a Markdown offset: the end of its block (top-level, or in a column). */
 export function markdownCaret(state: EditorState): MarkdownCaret {
-  const { selection } = state;
+  const { selection, doc } = state;
   // A selected block (table, image...): its own block, not the next one.
-  const index =
-    selection instanceof NodeSelection
-      ? selection.$from.index(0)
-      : selection.$head.index(0);
-  const written = currentSerialization(state)?.written ?? [];
+  const isSelectedNode = selection instanceof NodeSelection;
+  const $position = isSelectedNode ? selection.$from : selection.$head;
+  const index = $position.index(0);
+  const serialized = currentSerialization(state);
+  const written = serialized?.written ?? [];
+  const caretBlock = caretBlockOf(doc, $position, isSelectedNode);
+  const place = caretBlock?.inColumn ?? null;
+  if (caretBlock && place) {
+    // The end of the column's last written block up to the caret's (else
+    // the layout's end); blocks go right after the caret's block.
+    const top = written.find(entry => entry.position === index);
+    let offset = top?.to ?? 0;
+    for (const block of top?.children?.[place.column] ?? []) {
+      if (block.position > place.child) {
+        break;
+      }
+      offset = block.to;
+    }
+    return {
+      offset,
+      index,
+      insertAt: caretBlock.position + caretBlock.node.nodeSize
+    };
+  }
   let offset = 0;
   for (const block of written) {
     if (block.position > index) {
@@ -193,7 +318,11 @@ export function markdownCaret(state: EditorState): MarkdownCaret {
     }
     offset = block.to;
   }
-  return { offset, index };
+  let insertAt = 0;
+  for (let at = 0; at <= index && at < doc.childCount; at += 1) {
+    insertAt += doc.child(at).nodeSize;
+  }
+  return { offset, index, insertAt };
 }
 
 /** Top-level nodes for Markdown text (blank lines become spacers). */
@@ -208,19 +337,21 @@ export function markdownToNodes(
 }
 
 /**
- * Inserts `markdown` as new blocks after the top-level node `index` and
- * puts the caret at the end of the last one.
+ * Inserts `markdown` as new blocks at document position `position` (after
+ * a top-level block, or after a block in a column) and puts the caret at
+ * the end of the last one.
  */
 export function insertMarkdownBlocks(
   state: EditorState,
   markdown: string,
-  index: number
+  position: number
 ): Transaction {
-  const nodes = markdownToNodes(markdown.trim(), state.schema);
-  let position = 0;
-  for (let at = 0; at <= index && at < state.doc.childCount; at += 1) {
-    position += state.doc.child(at).nodeSize;
-  }
+  const read = markdownToNodes(markdown.trim(), state.schema);
+  const nodes = isInColumnAt(
+    state.doc.resolve(Math.min(position, state.doc.content.size))
+  )
+    ? withoutLayouts(read)
+    : read;
   const transaction = state.tr.insert(position, Fragment.fromArray(nodes));
   const end = position + nodes.reduce((sum, node) => sum + node.nodeSize, 0);
   return transaction
@@ -228,9 +359,20 @@ export function insertMarkdownBlocks(
     .scrollIntoView();
 }
 
-/** Pasted plain text, read as Markdown (as the Live editor shows it). */
-export function markdownSlice(text: string, schema: Schema): Slice {
-  return Slice.maxOpen(Fragment.fromArray(markdownToNodes(text, schema)));
+/**
+ * Pasted plain text, read as Markdown (as the Live editor shows it). Into a
+ * column (`isInColumn`), a column layout gives its blocks: layouts never
+ * nest.
+ */
+export function markdownSlice(
+  text: string,
+  schema: Schema,
+  isInColumn = false
+): Slice {
+  const nodes = markdownToNodes(text, schema);
+  return Slice.maxOpen(
+    Fragment.fromArray(isInColumn ? withoutLayouts(nodes) : nodes)
+  );
 }
 
 /** Copied content as Markdown, for the plain-text clipboard. */
@@ -247,21 +389,24 @@ export function sliceMarkdown(slice: Slice): string {
 }
 
 /**
- * Puts `markdown` (one or more blocks) at the caret's top-level block: in
- * place of it when it is an empty line, otherwise after it (Live inserts
- * the `/database` fence on the emptied line at the caret).
+ * Puts `markdown` (one or more blocks) at the caret's block (top-level, or
+ * in a column): in place of it when it is an empty line, otherwise after it
+ * (Live inserts the `/database` fence on the emptied line at the caret).
  */
 export function insertBlocksAtCaret(
   state: EditorState,
   markdown: string
 ): Transaction {
-  const index = state.selection.$from.index(0);
-  const nodes = markdownToNodes(markdown.trim(), state.schema);
-  let position = 0;
-  for (let at = 0; at < index && at < state.doc.childCount; at += 1) {
-    position += state.doc.child(at).nodeSize;
-  }
-  const current = index < state.doc.childCount ? state.doc.child(index) : null;
+  const { $from } = state.selection;
+  const caretBlock = caretBlockOf(
+    state.doc,
+    $from,
+    state.selection instanceof NodeSelection
+  );
+  const read = markdownToNodes(markdown.trim(), state.schema);
+  const nodes = caretBlock?.inColumn ? withoutLayouts(read) : read;
+  let position = caretBlock?.position ?? state.doc.content.size;
+  const current = caretBlock?.node ?? null;
   const transaction = state.tr;
   if (current && isSpacerNode(current)) {
     transaction.replaceWith(

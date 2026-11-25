@@ -103,6 +103,51 @@
   margin-top: 0;
 }
 
+/*
+ * Column layouts (`:::: columns`): columns side by side, each sharing the
+ * width by its weight (a `flex-grow` the editor sets from `width`); their
+ * blocks are spaced like top-level blocks. Narrow panes stack them.
+ */
+.block-editor .block-editor__columns {
+  --block-column-gap: 40px;
+  display: flex;
+  gap: var(--block-column-gap);
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.block-editor .block-editor__column {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.block-editor .block-editor__column > * + * {
+  margin-top: var(--block-gap);
+}
+
+.block-editor .block-editor__column > .block-editor__spacer + *,
+.block-editor .block-editor__column > .block-editor__tight,
+.block-editor .block-editor__column > .ProseMirror-gapcursor:first-child + * {
+  margin-top: 0;
+}
+
+/* A heading at the top of a column lines up with the other columns' text. */
+.block-editor .block-editor__column > :is(h1, h2, h3, h4, h5, h6):first-child {
+  padding-top: 0;
+}
+
+@container workspace (max-width: 520px) {
+  .block-editor .block-editor__columns {
+    flex-direction: column;
+    gap: var(--block-gap);
+    align-items: stretch;
+  }
+
+  .block-editor .block-editor__column {
+    flex-basis: auto;
+  }
+}
+
 .block-editor .block-editor__placeholder::before {
   content: attr(data-placeholder);
   float: left;
@@ -877,6 +922,11 @@
   display: none;
 }
 
+/* Beside a block: the dropped block becomes a column there. */
+.block-editor .block-editor__drop-indicator--vertical {
+  width: 3px;
+}
+
 /* The dragged block, following the pointer. */
 .block-editor .block-editor__drag-ghost {
   position: fixed;
@@ -909,4 +959,12 @@
   cursor: grabbing !important;
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* Icons of the `/` menu's commands. */
+.block-editor .block-editor__suggestion-icon {
+  flex: none;
+  margin-right: 8px;
+  color: var(--color-text-muted);
+  vertical-align: -3px;
 }

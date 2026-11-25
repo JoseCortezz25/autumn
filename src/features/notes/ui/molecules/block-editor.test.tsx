@@ -674,7 +674,7 @@ describe('BlockEditor block handle and menu', () => {
       '.cm-tooltip-autocomplete'
     );
     expect(list?.hidden).toBe(false);
-    expect(list?.querySelectorAll('li')).toHaveLength(15);
+    expect(list?.querySelectorAll('li')).toHaveLength(19);
     expect(document.activeElement).toBe(editor.view.dom);
     expect(props.onChange).toHaveBeenLastCalledWith(
       'One\n\n\nTwo **bold**\n\n- item\n'

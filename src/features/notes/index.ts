@@ -16,4 +16,7 @@ export type { TableAlignment } from './model/markdown-table';
 export { calloutBodyText, parseCalloutMarker } from './model/callout';
 export type { CalloutColor } from './model/callout';
 export { extractLinks } from './model/wikilink';
+export { columnLayoutsOf } from './block-editor/markdown/markdown-segmenter';
+export type { ColumnLayoutRange } from './block-editor/markdown/markdown-segmenter';
+export { columnWeights } from './block-editor/markdown/column-layout';
 export type { WikiLink } from './model/wikilink';

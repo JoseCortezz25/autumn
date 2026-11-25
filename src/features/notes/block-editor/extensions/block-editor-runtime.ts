@@ -7,6 +7,7 @@ import type {
 } from '../../editor/live-preview-widgets';
 import type { LinkResolution } from '../../model/link-resolution';
 import type { FindSummary } from '../../editor/find-in-note-extension';
+import type { ColumnLabels } from './columns-node';
 
 /** The selection toolbar's host and the formats at the selection (`null`: hidden). */
 export interface BlockToolbarChange {
@@ -60,6 +61,8 @@ export interface BlockEditorRuntime extends ImageFrameRuntime {
   codeBlock: CodeBlockLabels;
   /** Copy for inserted Markdown (tables, callouts, links) and the `/` menu. */
   formattingLabels: FormattingLabels;
+  /** Accessible names of column layouts and their columns, and the `/` column commands. */
+  columnLabels: ColumnLabels;
   /** `/image`: opens the image file picker (files come back as an image paste). */
   onRequestImage: () => void;
   /** `/database`: creates a database for this note and inserts its block. */
@@ -129,6 +132,17 @@ export const HEADLESS_BLOCK_EDITOR_RUNTIME: BlockEditorRuntime = {
       wikilink: 'wikilink',
       database: 'database',
       callout: 'callout'
+    }
+  },
+  columnLabels: {
+    layout: count => String(count),
+    column: index => String(index),
+    emptyColumn: '',
+    commands: {
+      columns2: 'columns2',
+      columns3: 'columns3',
+      columns4: 'columns4',
+      columns5: 'columns5'
     }
   },
   onRequestImage: noop,
