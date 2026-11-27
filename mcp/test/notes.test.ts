@@ -410,6 +410,20 @@ describe('search_notes', () => {
     const [titleOnly] = searchNotes(notes, 'groceries');
     expect(titleOnly?.snippet).toBeNull();
   });
+
+  test('leaves the fence lines of column layouts out of snippets', () => {
+    createNote(notes, {
+      title: 'Layout',
+      content:
+        ':::: columns\n::: column\nLeft side\n:::\n::: column\nRight side\n:::\n::::\n'
+    });
+    const [result] = searchNotes(notes, 'right side');
+    expect(result?.snippet).toBe('Left side Right side');
+    // Matched only by a fence line: no excerpt to show.
+    const [fenceOnly] = searchNotes(notes, 'columns');
+    expect(fenceOnly?.title).toBe('Layout');
+    expect(fenceOnly?.snippet).toBeNull();
+  });
 });
 
 describe('note pins (contract §3.2)', () => {

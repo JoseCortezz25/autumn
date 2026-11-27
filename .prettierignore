@@ -8,3 +8,6 @@ coverage
 *.log
 pnpm-lock.yaml
 docs
+
+# Byte-exact Markdown round-trip corpus: formatting it would destroy the fixtures.
+src/features/notes/block-editor/markdown/__fixtures__

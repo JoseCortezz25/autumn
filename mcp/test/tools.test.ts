@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { openDatabase } from '../src/db/connection';
-import { createServer } from '../src/tools/create-server';
+import { SERVER_INSTRUCTIONS, createServer } from '../src/tools/create-server';
 import type { TempDatabase } from './test-database';
 import { createTempDatabase } from './test-database';
 
@@ -290,5 +290,22 @@ describe('MCP tool surface', () => {
     const listed = structured(await call('list_notes', { ungrouped: true }))
       .notes as { id: string }[];
     expect(listed.map(item => item.id)).toEqual([note.id]);
+  });
+});
+
+describe('server instructions', () => {
+  test('document the Markdown agents can write, columns included', () => {
+    expect(client.getInstructions()).toBe(SERVER_INSTRUCTIONS);
+    for (const syntax of [
+      '==text==',
+      '++text++',
+      'notacion-image://',
+      ':::: columns',
+      '::: column',
+      '::: {.column width="40%"}',
+      '::::'
+    ]) {
+      expect(SERVER_INSTRUCTIONS).toContain(syntax);
+    }
   });
 });

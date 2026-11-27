@@ -18,14 +18,17 @@ export const DECLARED_TOOLS: ReadonlyArray<ToolMetadata> = [
   ...DATABASE_TOOLS
 ];
 
-const SERVER_INSTRUCTIONS =
+export const SERVER_INSTRUCTIONS =
   'Tools for the notacion desktop notes app (local SQLite, shared with the running app). ' +
   'Notes are Markdown with a title and an optional group; `[[Note title]]` in content references ' +
   'another note (see get_backlinks and get_note_graph). `==text==` highlights text (yellow) and ' +
   '`=={color}text==` picks a color: yellow, orange, red, pink, purple, blue, teal, green or ' +
   'gray. `++text++` underlines text. ' +
   '`![alt|300](notacion-image://<image-id>)` shows an image 300px wide (height follows the ' +
-  'aspect ratio). Read before writing: update_note needs ' +
+  'aspect ratio). Blocks can sit side by side in 2 to 5 columns (Pandoc fenced divs, top ' +
+  'level only, no nesting): a line `:::: columns`, then per column a line `::: column`, its ' +
+  'Markdown blocks and a line `:::`, then a line `::::`; `::: {.column width="40%"}` sets a ' +
+  'width (others share the rest). Read before writing: update_note needs ' +
   'the `version` from get_note and fails with `conflict` if the note changed meanwhile. ' +
   'pin_note and unpin_note pin a note to the top of the app sidebar without changing its ' +
   '`version`. ' +

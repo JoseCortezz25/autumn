@@ -91,6 +91,20 @@
   border-radius: 3px;
 }
 
+/* A keyboard shortcut at the end of a row (before a trailing check). */
+.ui-menu__shortcut {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--color-text-subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-menu__shortcut + .ui-menu__check--trailing {
+  margin-left: 8px;
+}
+
 .ui-menu__label {
   overflow: hidden;
   text-overflow: ellipsis;

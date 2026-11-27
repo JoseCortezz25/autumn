@@ -90,11 +90,18 @@ function parseKey(key: string): ParsedKey {
   };
 }
 
+const ARROW_NAMES: Record<string, string> = {
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowLeft: '←',
+  ArrowRight: '→'
+};
+
 function displayName(name: string, isMac: boolean): string {
   if (name === 'Enter') {
     return isMac ? '↩' : 'Enter';
   }
-  return name.length === 1 ? name.toUpperCase() : name;
+  return name.length === 1 ? name.toUpperCase() : (ARROW_NAMES[name] ?? name);
 }
 
 /** `⇧⌘X` on macOS (⌃⌥⇧⌘ order), `Ctrl+Shift+X` elsewhere. */

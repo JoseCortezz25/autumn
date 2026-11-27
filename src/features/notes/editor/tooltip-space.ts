@@ -26,6 +26,11 @@ export function intersectRects(rect: SpaceRect, bounds: SpaceRect): SpaceRect {
  * under the neighbouring pane and cut off.
  */
 export function editorTooltipSpace(view: EditorView): SpaceRect {
+  return tooltipSpaceOf(view.dom);
+}
+
+/** `editorTooltipSpace` for any editor element (the block editor's too). */
+export function tooltipSpaceOf(editorElement: HTMLElement): SpaceRect {
   let space: SpaceRect = {
     top: 0,
     left: 0,
@@ -33,7 +38,7 @@ export function editorTooltipSpace(view: EditorView): SpaceRect {
     right: window.innerWidth
   };
   for (
-    let element = view.dom.parentElement;
+    let element = editorElement.parentElement;
     element !== null && element !== document.body;
     element = element.parentElement
   ) {

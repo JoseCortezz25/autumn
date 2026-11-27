@@ -1,3 +1,5 @@
+import { withoutColumnFences } from './column-fences';
+
 const CONTEXT_BEFORE = 60;
 const CONTEXT_AFTER = 100;
 const ELLIPSIS = '…';
@@ -22,12 +24,14 @@ function alignToCharacter(value: string, index: number): number {
 
 /**
  * Short excerpt of `content` around the first match of `query`, or `null`
- * when the content does not contain it (the note matched by title).
+ * when the content does not contain it (the note matched by title). The
+ * fence lines of column layouts are left out (and never matched).
  */
-export function buildSnippet(content: string, query: string): string | null {
+export function buildSnippet(markdown: string, query: string): string | null {
   if (query === '') {
     return null;
   }
+  const content = withoutColumnFences(markdown);
   const matchIndex = foldAsciiCase(content).indexOf(foldAsciiCase(query));
   if (matchIndex < 0) {
     return null;

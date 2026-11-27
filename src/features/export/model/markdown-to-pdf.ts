@@ -5,6 +5,8 @@ import {
   UNDERLINE_NODES,
   calloutBodyText,
   codeInfoWord,
+  columnLayoutsOf,
+  columnWeights,
   extractLinks,
   highlightContent,
   highlightSyntax,
@@ -87,6 +89,8 @@ interface MarkdownSource {
   links: WikiLink[];
   /** Only headings of the main note are anchors for the table of contents. */
   isMain: boolean;
+  /** Offset of `text` in the note (a part of it: the text around or in a column layout). */
+  offset: number;
 }
 
 type InlineSegment =
@@ -679,7 +683,9 @@ function appendBlock(
       level: Number(heading[2]),
       content: toInlines(collectInlines(source, node, false)),
       anchor:
-        source.isMain && heading[1] === 'ATX' ? headingAnchor(node.from) : null
+        source.isMain && heading[1] === 'ATX'
+          ? headingAnchor(source.offset + node.from)
+          : null
     });
     return;
   }
@@ -733,8 +739,8 @@ function blocksOf(source: MarkdownSource, parent: SyntaxNode): PdfBlock[] {
   return blocks;
 }
 
-function sourceOf(text: string, isMain: boolean): MarkdownSource {
-  return { text, links: extractLinks(text), isMain };
+function sourceOf(text: string, isMain: boolean, offset = 0): MarkdownSource {
+  return { text, links: extractLinks(text), isMain, offset };
 }
 
 function blocksOfText(text: string, isMain: boolean): PdfBlock[] {
@@ -758,7 +764,11 @@ function tocHeadings(source: MarkdownSource, tree: Tree): TocHeading[] {
         toInlines(collectInlines(source, ref.node, false))
       );
       if (text) {
-        headings.push({ level: Number(level[1]), text, from: ref.from });
+        headings.push({
+          level: Number(level[1]),
+          text,
+          from: source.offset + ref.from
+        });
       }
       return false;
     }
@@ -781,6 +791,11 @@ function collectAnchors(blocks: ReadonlyArray<PdfBlock>, into: Set<string>) {
       case 'list':
         for (const item of block.items) {
           collectAnchors(item.blocks, into);
+        }
+        break;
+      case 'columns':
+        for (const column of block.columns) {
+          collectAnchors(column.blocks, into);
         }
         break;
       default:
@@ -808,21 +823,71 @@ function withTocEntries(
             blocks: withTocEntries(item.blocks, entries)
           }))
         };
+      case 'columns':
+        return {
+          ...block,
+          columns: block.columns.map(column => ({
+            ...column,
+            blocks: withTocEntries(column.blocks, entries)
+          }))
+        };
       default:
         return block;
     }
   });
 }
 
+/** Blocks and table-of-contents headings of one part of the note. */
+interface NotePart {
+  blocks: PdfBlock[];
+  headings: TocHeading[];
+}
+
+function partOf(text: string, from: number, to: number): NotePart {
+  const source = sourceOf(text.slice(from, to), true, from);
+  const tree = markdownParser.parse(source.text);
+  return {
+    blocks: blocksOf(source, tree.topNode),
+    headings: tocHeadings(source, tree)
+  };
+}
+
+/**
+ * The note in parts: the text around column layouts, and each layout as a
+ * `columns` block whose columns are read on their own (as the editor reads
+ * them; the text after a layout starts a new part).
+ */
+function noteParts(text: string): NotePart {
+  const blocks: PdfBlock[] = [];
+  const headings: TocHeading[] = [];
+  let cursor = 0;
+  for (const layout of columnLayoutsOf(text)) {
+    const before = partOf(text, cursor, layout.from);
+    blocks.push(...before.blocks);
+    headings.push(...before.headings);
+    const weights = columnWeights(layout.columns.map(column => column.width));
+    blocks.push({
+      kind: 'columns',
+      columns: layout.columns.map((column, index) => {
+        const part = partOf(text, column.from, column.to);
+        headings.push(...part.headings);
+        return { weight: weights[index], blocks: part.blocks };
+      })
+    });
+    cursor = layout.to;
+  }
+  const after = partOf(text, cursor, text.length);
+  blocks.push(...after.blocks);
+  headings.push(...after.headings);
+  return { blocks, headings };
+}
+
 /** Builds the PDF document model of a note's Markdown. */
 export function buildPdfDocument(markdown: string): PdfBlock[] {
   const text = markdown.replace(/\r\n?/g, '\n');
-  const source = sourceOf(text, true);
-  const tree = markdownParser.parse(text);
-  const blocks = blocksOf(source, tree.topNode);
+  const { blocks, headings } = noteParts(text);
   const anchors = new Set<string>();
   collectAnchors(blocks, anchors);
-  const headings = tocHeadings(source, tree);
   const entries = tocEntriesOf(headings).map((entry, index) => {
     const anchor = headingAnchor(headings[index].from);
     return {
@@ -848,6 +913,11 @@ function collectImages(blocks: ReadonlyArray<PdfBlock>, into: PdfImageRef[]) {
       case 'list':
         for (const item of block.items) {
           collectImages(item.blocks, into);
+        }
+        break;
+      case 'columns':
+        for (const column of block.columns) {
+          collectImages(column.blocks, into);
         }
         break;
       default:

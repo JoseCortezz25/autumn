@@ -65,6 +65,32 @@ function serializeRow(cells: string[]): string {
   return `| ${cells.map(escapeTableCell).join(' | ')} |`;
 }
 
+/** A GFM delimiter row: `| :--- | :---: | ---: |`. */
+export const GFM_DELIMITER_ROW =
+  /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/**
+ * The plain-text table written as `source` (LF line breaks): the header
+ * line, a valid delimiter row, then one body row per line. `null` when the
+ * delimiter row is not valid (the table stays Markdown source, as in Live).
+ */
+export function parseMarkdownTable(source: string): MarkdownTable | null {
+  const [headerLine, delimiterLine, ...rowLines] = source.split('\n');
+  if (
+    headerLine === undefined ||
+    delimiterLine === undefined ||
+    !GFM_DELIMITER_ROW.test(delimiterLine)
+  ) {
+    return null;
+  }
+  const cellsOf = (line: string) => splitTableRow(line).map(unescapeTableCell);
+  return {
+    header: cellsOf(headerLine),
+    rows: rowLines.map(cellsOf),
+    alignments: splitTableRow(delimiterLine).map(parseAlignment)
+  };
+}
+
 /** Regenerates GFM table source: header, delimiter (with alignments), body rows. */
 export function serializeMarkdownTable(table: MarkdownTable): string {
   const columns = table.header.length;

@@ -107,4 +107,13 @@ export type PdfBlock =
   /** One line of images: 2+ images share the line's width side by side. */
   | { kind: 'images'; images: PdfImageRef[] }
   /** An embedded database (rendered as a short placeholder). */
-  | { kind: 'database' };
+  | { kind: 'database' }
+  /** A column layout: columns side by side, each its share of the width. */
+  | { kind: 'columns'; columns: PdfColumn[] };
+
+/** One column of a layout. */
+export interface PdfColumn {
+  /** Relative share of the layout's width (`width="40%"`: 40). */
+  weight: number;
+  blocks: PdfBlock[];
+}

@@ -11,6 +11,7 @@ import {
   rewriteLinks,
   snippetAround
 } from '../src/features/notes/note-links';
+import { isColumnFenceLine } from '../src/features/notes/column-fences';
 import { NoteRepository } from '../src/features/notes/note-repository';
 import {
   appendToNote,
@@ -90,6 +91,53 @@ describe('shared wiki-link vectors (contract §9)', () => {
       );
     }
   );
+
+  test('snippets leave out the fence lines of column layouts (same as Rust)', () => {
+    const content =
+      ':::: columns\r\n::: {.column width="40%"}\r\nLeft with [[Target]]\r\n:::\r\n::: column\r\nRight\r\n:::\r\n::::\r\n';
+    const [link] = extractLinks(content);
+    expect(link).toBeDefined();
+    if (link) {
+      expect(snippetAround(content, link.from, link.to)).toBe(
+        'Left with [[Target]] Right'
+      );
+    }
+    // Other colon lines are text.
+    const other = '::: note\n[[A]] and a::: b\n';
+    const [second] = extractLinks(other);
+    if (second) {
+      expect(snippetAround(other, second.from, second.to)).toBe(
+        '::: note [[A]] and a::: b'
+      );
+    }
+  });
+
+  test('column fence lines follow the editor grammar (same as Rust)', () => {
+    for (const line of [
+      ':::',
+      '::::::  ',
+      ':::: columns',
+      '::: {.columns}',
+      '::: column',
+      ':::column',
+      '::: { .column }',
+      '::: {.column width="40%"}',
+      '::: {.column width=12.5%}'
+    ]) {
+      expect(isColumnFenceLine(line)).toBe(true);
+    }
+    for (const line of [
+      '::',
+      ' :::',
+      '::: note',
+      '::: {.column width="5cm"}',
+      '::: {.columns .wide}',
+      '::: {.column width="1000%"}',
+      '::: column x'
+    ]) {
+      expect(isColumnFenceLine(line)).toBe(false);
+    }
+  });
 
   test('snippets are bounded in characters', () => {
     const content = `${'é'.repeat(70)}[[A]]`;

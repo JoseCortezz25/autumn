@@ -21,7 +21,7 @@ import { shouldClearDefaultTitle } from '../../model/note-composition';
 import { noteMessages } from '../../messages';
 import { SaveStatusLabel } from '../atoms/save-status-label';
 import { BackToTopButton } from '../atoms/back-to-top-button';
-import { MarkdownEditor } from '../molecules/markdown-editor';
+import { NoteBodyEditor } from '../molecules/note-body-editor';
 import { NoteBreadcrumb } from '../molecules/note-breadcrumb';
 import { NotePageHeader } from '../molecules/note-page-header';
 import { BacklinksPanel } from '../molecules/backlinks-panel';
@@ -585,7 +585,7 @@ export function NoteWorkspace({
 
           <div className="workspace__notes" hidden={isBodyHidden}>
             <div className="workspace__body">
-              <MarkdownEditor
+              <NoteBodyEditor
                 handleRef={editorRef}
                 value={state.draftContent}
                 isLivePreview={mode === EDITOR_MODES.live}

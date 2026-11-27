@@ -367,6 +367,22 @@
           "alias": "x"
         }
       ]
+    },
+    {
+      "name": "links inside a column layout (fence lines are text to the grammar)",
+      "content": ":::: columns\n::: column\nSee [[Alpha]]\n:::\n::: {.column width=\"40%\"}\n[[Beta|b]]\n:::\n::::",
+      "links": [
+        {
+          "raw": "[[Alpha]]",
+          "target": "Alpha",
+          "alias": null
+        },
+        {
+          "raw": "[[Beta|b]]",
+          "target": "Beta",
+          "alias": "b"
+        }
+      ]
     }
   ],
   "normalize": [

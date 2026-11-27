@@ -51,6 +51,19 @@ const NOTE = [
   IMAGE_ID,
   '```',
   '',
+  ':::: columns',
+  '::: {.column width="30%"}',
+  '### In a column',
+  '',
+  `![in a column|200](notacion-image://${IMAGE_ID})`,
+  ':::',
+  '::: column',
+  '- a list in a column',
+  '',
+  'Text beside it.',
+  ':::',
+  '::::',
+  '',
   ...Array.from({ length: 60 }, (_, index) => `Paragraph ${index + 1}.\n`)
 ].join('\n');
 

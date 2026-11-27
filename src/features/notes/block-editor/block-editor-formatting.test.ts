@@ -1,0 +1,363 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  activeBlockFormats,
+  removeHighlightFormat,
+  toggleHighlightFormat
+} from './block-formatting';
+import {
+  caretAtEnd,
+  caretIn,
+  destroyTestEditors,
+  elementIn,
+  markdownOf,
+  openTestEditor,
+  press,
+  selectText,
+  type
+} from './block-editor-test-harness';
+import { commitLinkEdit, linkFieldStateOf } from './extensions/link-field';
+
+/**
+ * Formatting in the block editor with the Live editor's semantics
+ * (`formatting-transforms.ts`), checked on the saved Markdown: shortcuts,
+ * caret-in-word behaviour, highlights, `⌘K`, heading / list / quote
+ * conversions, source blocks, the toolbar's active formats, tasks, Tab
+ * and paste.
+ */
+
+afterEach(destroyTestEditors);
+
+describe('inline formats at a caret (P-FMT-01/02/06)', () => {
+  it('⌘B with the caret inside a word wraps the word, caret kept', () => {
+    const editor = openTestEditor('hello world\n');
+    caretIn(editor, 'world', 2);
+    press(editor, 'b', { isMod: true });
+    expect(markdownOf(editor)).toBe('hello **world**\n');
+    expect(editor.state.selection.from).toBe(1 + 'hello wo'.length);
+  });
+
+  it('⌘B on bold text unwraps the whole bold span', () => {
+    const editor = openTestEditor('a **bold** b\n');
+    caretIn(editor, 'bold', 2);
+    press(editor, 'b', { isMod: true });
+    expect(markdownOf(editor)).toBe('a bold b\n');
+  });
+
+  it('⌘B outside words formats what is typed next', () => {
+    const editor = openTestEditor('a \n');
+    caretIn(editor, 'a ', 2);
+    press(editor, 'b', { isMod: true });
+    type(editor, 'x');
+    expect(markdownOf(editor)).toBe('a **x**\n');
+  });
+
+  it('⌘I writes *text*, unwraps _text_, and makes ***b*** on bold', () => {
+    const editor = openTestEditor('it _un_ **b**\n');
+    selectText(editor, 'it');
+    press(editor, 'i', { isMod: true });
+    selectText(editor, 'un');
+    press(editor, 'i', { isMod: true });
+    selectText(editor, 'b');
+    press(editor, 'i', { isMod: true });
+    expect(markdownOf(editor)).toBe('*it* un ***b***\n');
+  });
+
+  it('a selection spanning blocks formats each block, trimmed', () => {
+    const editor = openTestEditor('- one \n- two\n');
+    const { doc } = editor.state;
+    editor.commands.setTextSelection({ from: 1, to: doc.content.size - 1 });
+    press(editor, 'b', { isMod: true });
+    expect(markdownOf(editor)).toBe('- **one** \n- **two**\n');
+  });
+
+  it('every formatting chord is handled (WebKit never formats)', () => {
+    const editor = openTestEditor('x\n');
+    caretAtEnd(editor);
+    for (const key of ['b', 'i', 'u', 'k']) {
+      expect(press(editor, key, { isMod: true })).toBe(true);
+    }
+  });
+});
+
+describe('highlights (P-FMT-06, P-TB-17..19)', () => {
+  it('⌘⇧H highlights, removes, and rewrites another color to default', () => {
+    const editor = openTestEditor('hi =={green}g==\n');
+    selectText(editor, 'hi');
+    press(editor, 'h', { isMod: true, isShift: true });
+    expect(markdownOf(editor)).toBe('==hi== =={green}g==\n');
+    press(editor, 'h', { isMod: true, isShift: true });
+    expect(markdownOf(editor)).toBe('hi =={green}g==\n');
+    selectText(editor, 'g');
+    press(editor, 'h', { isMod: true, isShift: true });
+    expect(markdownOf(editor)).toBe('hi ==g==\n');
+  });
+
+  it('swatches set a color, the same color removes it, Remove clears', () => {
+    const editor = openTestEditor('a b\n');
+    selectText(editor, 'a');
+    toggleHighlightFormat(editor, 'green');
+    expect(markdownOf(editor)).toBe('=={green}a== b\n');
+    toggleHighlightFormat(editor, 'blue');
+    expect(markdownOf(editor)).toBe('=={blue}a== b\n');
+    expect(activeBlockFormats(editor.state).highlight).toBe('blue');
+    toggleHighlightFormat(editor, 'blue');
+    expect(markdownOf(editor)).toBe('a b\n');
+    selectText(editor, 'b');
+    toggleHighlightFormat(editor, 'teal');
+    removeHighlightFormat(editor);
+    expect(markdownOf(editor)).toBe('a b\n');
+  });
+});
+
+describe('headings, lists and quotes (P-FMT-08..14, P-LST-10)', () => {
+  it('⌘⌥1 replaces a list marker, keeps a quote, toggles off', () => {
+    const list = openTestEditor('- item\n');
+    caretAtEnd(list);
+    press(list, '1', { isMod: true, isAlt: true });
+    expect(markdownOf(list)).toBe('# item\n');
+    press(list, '1', { isMod: true, isAlt: true });
+    expect(markdownOf(list)).toBe('item\n');
+    const quote = openTestEditor('> q\n');
+    caretAtEnd(quote);
+    press(quote, '1', { isMod: true, isAlt: true });
+    expect(markdownOf(quote)).toBe('> # q\n');
+  });
+
+  it('a heading becomes a list item; bullet ⇄ task keeps the bullet', () => {
+    const editor = openTestEditor('# Title\n');
+    caretAtEnd(editor);
+    press(editor, '8', { isMod: true, isShift: true });
+    expect(markdownOf(editor)).toBe('- Title\n');
+    const plus = openTestEditor('+ a\n+ b\n');
+    caretAtEnd(plus);
+    press(plus, '9', { isMod: true, isShift: true });
+    expect(markdownOf(plus)).toBe('+ [ ] a\n+ [ ] b\n');
+    press(plus, '8', { isMod: true, isShift: true });
+    expect(markdownOf(plus)).toBe('+ a\n+ b\n');
+  });
+
+  it('⌘⇧9 on a task list removes the task markers', () => {
+    const editor = openTestEditor('- [x] done\n');
+    caretAtEnd(editor);
+    press(editor, '9', { isMod: true, isShift: true });
+    expect(markdownOf(editor)).toBe('done\n');
+  });
+
+  it('⌘⇧. quotes and unquotes; a list is quoted whole', () => {
+    const editor = openTestEditor('a\n');
+    caretAtEnd(editor);
+    press(editor, '.', { isMod: true, isShift: true });
+    expect(markdownOf(editor)).toBe('> a\n');
+    press(editor, '.', { isMod: true, isShift: true });
+    expect(markdownOf(editor)).toBe('a\n');
+    const list = openTestEditor('- a\n- b\n');
+    caretAtEnd(list);
+    press(list, '.', { isMod: true, isShift: true });
+    expect(markdownOf(list)).toBe('> - a\n> - b\n');
+  });
+});
+
+describe('source text: code and Markdown kept as source', () => {
+  it('⌘B in a code block writes the markers, as Live does', () => {
+    const editor = openTestEditor('```\nlet x\n```\n');
+    selectText(editor, 'x');
+    press(editor, 'b', { isMod: true });
+    expect(markdownOf(editor)).toBe('```\nlet **x**\n```\n');
+  });
+
+  it('formats Markdown kept as source with Live’s transforms', () => {
+    const source = '- [ ] a\n- b\n';
+    const editor = openTestEditor(source);
+    expect(editor.state.doc.firstChild?.type.name).toBe('markdownSource');
+    caretIn(editor, 'a', 1);
+    press(editor, 'Enter', { isMod: true });
+    expect(markdownOf(editor)).toBe('- [x] a\n- b\n');
+    selectText(editor, 'b');
+    press(editor, 'b', { isMod: true });
+    expect(markdownOf(editor)).toBe('- [x] a\n- **b**\n');
+  });
+});
+
+describe('⌘K links (P-FMT-07, P-TB-14)', () => {
+  it('links the selection to the URL placeholder and opens the field', () => {
+    const editor = openTestEditor('a site b\n');
+    selectText(editor, 'site');
+    press(editor, 'k', { isMod: true });
+    expect(markdownOf(editor)).toBe('a [site](url) b\n');
+    expect(linkFieldStateOf(editor.state).href).toBe('url');
+    commitLinkEdit(editor.view, 'https://a.b');
+    expect(markdownOf(editor)).toBe('a [site](https://a.b) b\n');
+    expect(linkFieldStateOf(editor.state).range).toBeNull();
+  });
+
+  it('a caret in a word links the word; inside a link edits its URL', () => {
+    const editor = openTestEditor('see [docs](https://x.y) now\n');
+    caretIn(editor, 'now', 1);
+    press(editor, 'k', { isMod: true });
+    expect(markdownOf(editor)).toBe('see [docs](https://x.y) [now](url)\n');
+    commitLinkEdit(editor.view, '');
+    expect(markdownOf(editor)).toBe('see [docs](https://x.y) now\n');
+    caretIn(editor, 'docs', 2);
+    press(editor, 'k', { isMod: true });
+    expect(linkFieldStateOf(editor.state).href).toBe('https://x.y');
+    commitLinkEdit(editor.view, 'https://z.w');
+    expect(markdownOf(editor)).toBe('see [docs](https://z.w) now\n');
+  });
+
+  it('a selected URL links to itself; outside words the URL is inserted', () => {
+    const editor = openTestEditor('go https://a.b \n');
+    selectText(editor, 'https://a.b');
+    press(editor, 'k', { isMod: true });
+    expect(markdownOf(editor)).toBe('go [https://a.b](https://a.b) \n');
+    caretAtEnd(editor);
+    press(editor, 'k', { isMod: true });
+    commitLinkEdit(editor.view, 'https://c.d');
+    expect(markdownOf(editor)).toBe(
+      'go [https://a.b](https://a.b) [https://c.d](https://c.d)\n'
+    );
+  });
+
+  it('in Markdown kept as source, ⌘K writes [text](url) like Live', () => {
+    const editor = openTestEditor('- [ ] a\n- site\n');
+    selectText(editor, 'site');
+    press(editor, 'k', { isMod: true });
+    expect(markdownOf(editor)).toBe('- [ ] a\n- [site](url)\n');
+  });
+});
+
+describe('active formats (P-TB-08)', () => {
+  it('mirrors marks, heading level, quote and list kind', () => {
+    const editor = openTestEditor(
+      '## **bold** [lnk](u)\n\n> - [ ] t\n\n=={red}x==\n'
+    );
+    selectText(editor, 'bold');
+    expect(activeBlockFormats(editor.state)).toMatchObject({
+      bold: true,
+      heading: 2,
+      link: false
+    });
+    selectText(editor, 'lnk');
+    expect(activeBlockFormats(editor.state).link).toBe(true);
+    selectText(editor, 't');
+    expect(activeBlockFormats(editor.state)).toMatchObject({
+      quote: true,
+      task: true,
+      bullet: false
+    });
+    selectText(editor, 'x');
+    expect(activeBlockFormats(editor.state).highlight).toBe('red');
+  });
+});
+
+describe('lists, tasks and keys (P-LST-02/05/08, P-EDIT-07)', () => {
+  it('ordered markers show the written number and share the widest width', () => {
+    const items = Array.from({ length: 10 }, (_, at) => `${at + 1}) x`);
+    const editor = openTestEditor(`${items.join('\n')}\n`);
+    const list = elementIn<HTMLElement>(editor, 'ol');
+    expect(list.className).toContain('block-editor__ol--w4');
+    const markers = [...list.querySelectorAll(':scope > li')].map(item =>
+      item.getAttribute('data-marker')
+    );
+    expect(markers[0]).toBe('1)');
+    expect(markers[9]).toBe('10)');
+  });
+
+  it('task checkboxes are not Tab stops and keep their label', () => {
+    const editor = openTestEditor('- [ ] a\n');
+    const checkbox = elementIn<HTMLInputElement>(editor, 'input');
+    expect(checkbox.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('⌘Enter toggles the task; Tab never leaves the note', () => {
+    const editor = openTestEditor('- [ ] a\n\nplain\n');
+    caretIn(editor, 'a', 1);
+    press(editor, 'Enter', { isMod: true });
+    expect(markdownOf(editor)).toBe('- [x] a\n\nplain\n');
+    caretAtEnd(editor);
+    expect(press(editor, 'Tab')).toBe(true);
+    expect(press(editor, 'Tab', { isShift: true })).toBe(true);
+    expect(markdownOf(editor)).toBe('- [x] a\n\nplain\n');
+  });
+
+  it('⌘] / ⌘[ nest and un-nest a list item', () => {
+    const editor = openTestEditor('- a\n- b\n');
+    caretAtEnd(editor);
+    press(editor, ']', { isMod: true });
+    expect(markdownOf(editor)).toBe('- a\n  - b\n');
+    press(editor, '[', { isMod: true });
+    expect(markdownOf(editor)).toBe('- a\n- b\n');
+  });
+});
+
+describe('paste (P-EDIT-08/09)', () => {
+  function paste(
+    editor: ReturnType<typeof openTestEditor>,
+    data: Record<string, string>
+  ): void {
+    const transfer = new DataTransfer();
+    for (const [format, value] of Object.entries(data)) {
+      transfer.setData(format, value);
+    }
+    const event = new ClipboardEvent('paste', {
+      clipboardData: transfer,
+      bubbles: true,
+      cancelable: true
+    });
+    editor.view.dom.dispatchEvent(event);
+  }
+
+  it('a URL pasted over a selection links it (www. gets https://)', () => {
+    const editor = openTestEditor('my site\n');
+    selectText(editor, 'site');
+    paste(editor, { 'text/plain': 'www.example.com' });
+    expect(markdownOf(editor)).toBe('my [site](https://www.example.com)\n');
+  });
+
+  it('rich text pastes its plain text, read as Markdown', () => {
+    const editor = openTestEditor('a\n');
+    caretAtEnd(editor);
+    paste(editor, {
+      'text/plain': 'b',
+      'text/html': '<b>b</b>'
+    });
+    expect(markdownOf(editor)).toBe('ab\n');
+  });
+});
+
+describe('line commands (P-EDIT-11/12/13)', () => {
+  it('⌥↑ / ⌥↓ move a block, each keeping its Markdown as written', () => {
+    const editor = openTestEditor('* one\n\n__two__\n\nthree\n');
+    caretIn(editor, 'two', 1);
+    press(editor, 'ArrowUp', { isAlt: true });
+    expect(markdownOf(editor)).toBe('__two__\n\n* one\n\nthree\n');
+    press(editor, 'ArrowDown', { isAlt: true });
+    press(editor, 'ArrowDown', { isAlt: true });
+    expect(markdownOf(editor)).toBe('* one\n\nthree\n\n__two__\n');
+  });
+
+  it('moves a list item inside its list', () => {
+    const editor = openTestEditor('- a\n- b\n- c\n');
+    caretIn(editor, 'c', 1);
+    press(editor, 'ArrowUp', { isAlt: true });
+    expect(markdownOf(editor)).toBe('- a\n- c\n- b\n');
+  });
+
+  it('⇧⌥↓ duplicates the block, ⌘⇧K deletes it', () => {
+    const editor = openTestEditor('a\n\nb\n');
+    caretIn(editor, 'a', 1);
+    press(editor, 'ArrowDown', { isAlt: true, isShift: true });
+    expect(markdownOf(editor)).toBe('a\n\na\n\nb\n');
+    press(editor, 'k', { isMod: true, isShift: true });
+    expect(markdownOf(editor)).toBe('a\n\nb\n');
+  });
+
+  it('inside code, lines move and are deleted like Live', () => {
+    const editor = openTestEditor('```\none\ntwo\n```\n');
+    caretIn(editor, 'two', 1);
+    press(editor, 'ArrowUp', { isAlt: true });
+    expect(markdownOf(editor)).toBe('```\ntwo\none\n```\n');
+    press(editor, 'k', { isMod: true, isShift: true });
+    expect(markdownOf(editor)).toBe('```\none\n```\n');
+  });
+});
