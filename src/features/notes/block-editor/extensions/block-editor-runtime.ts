@@ -13,6 +13,8 @@ import type { ColumnLabels } from './columns-node';
 export interface BlockToolbarChange {
   host: HTMLElement;
   formats: FormatState | null;
+  /** Only inline tools apply (a selection in a table cell): no block tools. */
+  isInlineOnly: boolean;
 }
 
 /** The `⌘K` link field's host and the link being edited (`null`: closed). */
@@ -55,6 +57,8 @@ export interface BlockEditorRuntime extends ImageFrameRuntime {
     host: HTMLElement,
     options: CalloutHeaderHostOptions
   ) => () => void;
+  /** Tooltip / accessible name of a table column's resize line. */
+  tableColumnResizeLabel: string;
   /** Mounts the embedded database table into `host`; returns its unmount function. */
   mountDatabaseBlock: (host: HTMLElement, databaseId: string) => () => void;
   /** Copy of a fenced code block's copy button. */
@@ -104,6 +108,7 @@ export const HEADLESS_BLOCK_EDITOR_RUNTIME: BlockEditorRuntime = {
   tocTitle: '',
   tocEmptyLabel: '',
   mountCalloutHeader: () => noop,
+  tableColumnResizeLabel: '',
   mountDatabaseBlock: () => noop,
   codeBlock: {
     copy: '',

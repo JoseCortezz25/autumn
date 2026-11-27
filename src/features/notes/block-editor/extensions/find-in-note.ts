@@ -196,7 +196,6 @@ export function findSummaryOf(state: EditorState): FindSummary | null {
 function selectionFor(doc: ProseMirrorNode, target: FindTarget): Selection {
   switch (target.segment.kind) {
     case FIND_SEGMENT_KINDS.atom:
-    case FIND_SEGMENT_KINDS.cell:
       return NodeSelection.create(doc, target.from);
     default:
       return TextSelection.create(doc, target.from, target.to);
@@ -233,15 +232,6 @@ function urlReveal(target: FindTarget, url: string): HTMLElement {
   return reveal;
 }
 
-/** Cells of a table holding matches, for its node view. */
-export interface FindCellMatch {
-  row: number;
-  column: number;
-  offset: number;
-  length: number;
-  isActive: boolean;
-}
-
 function buildDecorations(state: EditorState): DecorationSet {
   const value = findStateOf(state);
   if (!value.isOpen || !value.index || value.matches.length === 0) {
@@ -249,7 +239,6 @@ function buildDecorations(state: EditorState): DecorationSet {
   }
   const decorations: Decoration[] = [];
   const nodeClasses = new Map<number, { to: number; isActive: boolean }>();
-  const cells = new Map<number, { to: number; matches: FindCellMatch[] }>();
   value.matches.forEach((match, matchIndex) => {
     const target = value.index ? findTargetOf(value.index, match) : null;
     if (!target) {
@@ -273,18 +262,6 @@ function buildDecorations(state: EditorState): DecorationSet {
         });
         break;
       }
-      case FIND_SEGMENT_KINDS.cell: {
-        const entry = cells.get(target.from) ?? { to: target.to, matches: [] };
-        entry.matches.push({
-          row: segment.row ?? 0,
-          column: segment.column ?? 0,
-          offset: target.offset,
-          length: target.length,
-          isActive
-        });
-        cells.set(target.from, entry);
-        break;
-      }
       case FIND_SEGMENT_KINDS.linkUrl:
         if (isActive) {
           const url = value.index?.text.slice(segment.start, segment.end) ?? '';
@@ -306,27 +283,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       })
     );
   }
-  for (const [from, { to, matches }] of cells) {
-    decorations.push(Decoration.node(from, to, {}, { findCells: matches }));
-  }
   return DecorationSet.create(state.doc, decorations);
-}
-
-/** The find matches a table node view must show (from its decorations). */
-export function findCellsOf(
-  decorations: ReadonlyArray<Decoration>
-): FindCellMatch[] {
-  const cells: FindCellMatch[] = [];
-  for (const decoration of decorations) {
-    const spec: unknown = decoration.spec;
-    if (spec && typeof spec === 'object' && 'findCells' in spec) {
-      const list: unknown = spec.findCells;
-      if (Array.isArray(list)) {
-        cells.push(...(list as FindCellMatch[]));
-      }
-    }
-  }
-  return cells;
 }
 
 /* ------------------------------------------------------------------ */
@@ -382,24 +339,11 @@ function visibleBounds(view: EditorView): VerticalBounds {
   return { top, bottom };
 }
 
-function cellElement(view: EditorView, target: FindTarget): HTMLElement | null {
-  const table = view.nodeDOM(target.from);
-  if (!(table instanceof HTMLElement)) {
-    return null;
-  }
-  const row = table.querySelectorAll('tr')[target.segment.row ?? 0];
-  const cell = row?.children[target.segment.column ?? 0];
-  return cell instanceof HTMLElement ? cell : null;
-}
-
 function targetRect(
   view: EditorView,
   target: FindTarget
 ): VerticalBounds | null {
   try {
-    if (target.segment.kind === FIND_SEGMENT_KINDS.cell) {
-      return cellElement(view, target)?.getBoundingClientRect() ?? null;
-    }
     if (target.segment.kind === FIND_SEGMENT_KINDS.atom) {
       const node = view.nodeDOM(target.from);
       return node instanceof HTMLElement ? node.getBoundingClientRect() : null;

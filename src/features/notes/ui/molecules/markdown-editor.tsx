@@ -81,6 +81,8 @@ export interface MarkdownEditorLabels {
   tocTitle: string;
   tocEmpty: string;
   imageResize: string;
+  /** Tooltip of a table column's resize line (block editor). */
+  tableColumnResize: string;
   imageOpen: (alt: string) => string;
   imageOptions: string;
   imageCopy: { copy: string; copied: string; failed: string };

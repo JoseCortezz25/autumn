@@ -102,6 +102,12 @@ export type PdfBlock =
       alignments: TableAlignment[];
       header: PdfInline[][];
       rows: PdfInline[][][];
+      /**
+       * Relative column widths, one per column, from the note's
+       * `<!-- table-widths: … -->` line; absent: the columns share the
+       * width equally.
+       */
+      columnWeights?: number[];
     }
   | { kind: 'toc'; entries: PdfTocEntry[] }
   /** One line of images: 2+ images share the line's width side by side. */

@@ -233,6 +233,9 @@ describe('the Markdown each command writes', () => {
     expect(markdownOf(editor)).toBe(
       'intro\n\n| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|   |   |   |\n|   |   |   |\n'
     );
+    const { from, to, $from } = editor.state.selection;
+    expect($from.parent.type.name).toBe('tableHeader');
+    expect(editor.state.doc.textBetween(from, to)).toBe('Column 1');
   });
 
   it('a divider and a table of contents put the caret after them', () => {

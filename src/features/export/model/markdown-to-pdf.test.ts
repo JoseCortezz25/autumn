@@ -337,6 +337,36 @@ describe('buildPdfDocument — tables', () => {
       block.kind === 'table' && block.rows.map(r => r.map(runsOf))
     ).toEqual([[['logo']]]);
   });
+
+  it('never shows a widths comment; its table takes the widths as weights', () => {
+    const block = single(
+      '<!-- table-widths: 100 auto 300 9 -->\n| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |'
+    );
+    expect(block.kind === 'table' && block.columnWeights).toEqual([
+      100, 200, 300
+    ]);
+    const quoted = single(
+      '> <!-- table-widths: 80 -->\n> | a |\n> |---|\n> | 1 |'
+    );
+    expect(
+      quoted.kind === 'quote' && quoted.blocks.map(inner => inner.kind)
+    ).toEqual(['table']);
+  });
+
+  it('shows other comments and a widths comment away from a table as text', () => {
+    const blocks = buildPdfDocument(
+      '<!-- table-widths: 80 -->\n\n| a |\n|---|\n\n<!-- note -->\n| b |\n|---|'
+    );
+    expect(blocks.map(block => block.kind)).toEqual([
+      'paragraph',
+      'table',
+      'paragraph',
+      'table'
+    ]);
+    expect(blocks[1].kind === 'table' && blocks[1].columnWeights).toBe(
+      undefined
+    );
+  });
 });
 
 describe('buildPdfDocument — table of contents', () => {

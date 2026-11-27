@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
+import { Fragment } from '@tiptap/pm/model';
 import type { Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
 import { BLOCK_NODES } from '../extensions/block-schema';
 import {
@@ -13,7 +14,11 @@ import type {
   SerializedBlocks
 } from './block-source-map';
 import { parseNativeBlock } from './block-markdown-parser';
-import { renderBlockMarkdown } from './block-markdown-renderer';
+import {
+  renderBlockMarkdown,
+  tableCellMarkdown,
+  writtenTableModel
+} from './block-markdown-renderer';
 import { writeColumns } from './columns-markdown';
 import type { ColumnsOrigin } from './columns-markdown';
 import { LINE_ENDINGS, withLineEnding } from './line-endings';
@@ -57,6 +62,60 @@ function fallbackNode(source: string): JSONContent {
       };
 }
 
+/**
+ * `table` with every cell whose content does not write back as the cell was
+ * written turned into that text, literally (a cell holds what it can; the
+ * rest stays as typed): so an untouched table is written back as is, and a
+ * regenerated one keeps every other cell's Markdown.
+ */
+function withLiteralCells(table: ProseMirrorNode): ProseMirrorNode {
+  const written = writtenTableModel(String(table.attrs.markdown ?? ''));
+  if (!written) {
+    return table;
+  }
+  const { schema } = table.type;
+  let isChanged = false;
+  const rows: ProseMirrorNode[] = [];
+  table.forEach((row, _offset, rowIndex) => {
+    const source = rowIndex === 0 ? written.header : written.rows[rowIndex - 1];
+    const cells: ProseMirrorNode[] = [];
+    row.forEach((cell, _cellOffset, column) => {
+      const text = source?.[column] ?? '';
+      if (tableCellMarkdown(cell) === text) {
+        cells.push(cell);
+        return;
+      }
+      isChanged = true;
+      cells.push(
+        cell.type.create(
+          { ...cell.attrs, markOrder: null },
+          text === '' ? null : schema.text(text)
+        )
+      );
+    });
+    rows.push(row.copy(Fragment.fromArray(cells)));
+  });
+  return isChanged ? table.copy(Fragment.fromArray(rows)) : table;
+}
+
+/** `node` with the cells of every table in it made literal where needed. */
+function withLiteralTableCells(node: ProseMirrorNode): ProseMirrorNode {
+  if (node.type.name === BLOCK_NODES.table) {
+    return withLiteralCells(node);
+  }
+  if (node.isTextblock || node.isLeaf) {
+    return node;
+  }
+  let isChanged = false;
+  const children: ProseMirrorNode[] = [];
+  node.forEach(child => {
+    const next = withLiteralTableCells(child);
+    isChanged ||= next !== child;
+    children.push(next);
+  });
+  return isChanged ? node.copy(Fragment.fromArray(children)) : node;
+}
+
 /** A native node built with `schema` that writes back as `source`, if any. */
 function exactNativeNode(
   block: MarkdownBlock,
@@ -68,9 +127,13 @@ function exactNativeNode(
     return null;
   }
   try {
-    const node = schema.nodeFromJSON(json);
-    node.check();
-    return renderBlockMarkdown(node) === source ? json : null;
+    const parsed = schema.nodeFromJSON(json);
+    parsed.check();
+    const node = withLiteralTableCells(parsed);
+    if (renderBlockMarkdown(node) !== source) {
+      return null;
+    }
+    return node === parsed ? json : node.toJSON();
   } catch {
     return null;
   }

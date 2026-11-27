@@ -28,7 +28,9 @@ export const SERVER_INSTRUCTIONS =
   'aspect ratio). Blocks can sit side by side in 2 to 5 columns (Pandoc fenced divs, top ' +
   'level only, no nesting): a line `:::: columns`, then per column a line `::: column`, its ' +
   'Markdown blocks and a line `:::`, then a line `::::`; `::: {.column width="40%"}` sets a ' +
-  'width (others share the rest). Read before writing: update_note needs ' +
+  'width (others share the rest). A line `<!-- table-widths: 160 auto 120 -->` right above a ' +
+  'table (no blank line) sets its column widths in px, one token per column (`auto`: not ' +
+  'fixed); keep it with its table. Read before writing: update_note needs ' +
   'the `version` from get_note and fails with `conflict` if the note changed meanwhile. ' +
   'pin_note and unpin_note pin a note to the top of the app sidebar without changing its ' +
   '`version`. ' +

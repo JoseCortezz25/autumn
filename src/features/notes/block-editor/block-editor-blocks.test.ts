@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getSchema } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
-import { NodeSelection } from '@tiptap/pm/state';
 import {
   caretIn,
   destroyTestEditors,
@@ -159,8 +158,9 @@ describe('drag and drop keeps every block as written', () => {
     const editor = openTestEditor(`Intro\n\n${table}\n\nOutro\n`);
     drop(editor, blockAt(editor, 1), { container: TOP, index: 0 });
     expect(markdownOf(editor)).toBe(`${table}\n\nIntro\n\nOutro\n`);
-    // A dropped atom is selected as a block.
-    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    // The caret goes into its first header cell.
+    expect(editor.state.selection.$from.parent.type.name).toBe('tableHeader');
+    expect(editor.state.selection.$from.parent.textContent).toBe('x');
   });
 
   it('moves a callout as written', () => {

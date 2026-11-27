@@ -39,6 +39,7 @@ const LABELS: MarkdownEditorLabels = {
   tocTitle: messages.tocTitle,
   tocEmpty: messages.tocEmpty,
   imageResize: messages.imageResize,
+  tableColumnResize: messages.tableColumnResize,
   imageOpen: messages.imageOpen,
   imageOptions: messages.imageOptions,
   imageCopy: {
@@ -420,6 +421,39 @@ describe('BlockEditor selection toolbar', () => {
     expect(document.querySelector('[role="toolbar"]')).toBeNull();
     selectWord(editor, 'text');
     expect(document.querySelector('[role="toolbar"]')).not.toBeNull();
+  });
+
+  it('shows only the inline tools in a table cell and formats the cell', () => {
+    const { props, editor } = render({
+      value: 'Some text\n\n| Name | Note |\n| --- | --- |\n| apple | pie |\n'
+    });
+    selectWord(editor, 'apple');
+    const buttons = [
+      ...document.querySelectorAll('[role="toolbar"] button')
+    ].map(button => button.getAttribute('aria-label'));
+    expect(buttons).toEqual([
+      'Bold',
+      'Italic',
+      'Strikethrough',
+      'Underline',
+      'Inline code',
+      'Highlight',
+      'Link'
+    ]);
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>(
+          '[role="toolbar"] button[aria-label="Underline"]'
+        )
+        ?.click()
+    );
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      'Some text\n\n| Name | Note |\n| --- | --- |\n| ++apple++ | pie |\n'
+    );
+    selectWord(editor, 'Some');
+    expect(
+      document.querySelectorAll('[role="toolbar"] button').length
+    ).toBeGreaterThan(7);
   });
 });
 

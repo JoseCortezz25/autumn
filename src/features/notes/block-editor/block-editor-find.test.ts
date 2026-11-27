@@ -142,18 +142,33 @@ describe('navigation (P-FIND-02/06/07/08/11)', () => {
 });
 
 describe('matches inside rendered nodes (P-FIND-12, P-TBL-03)', () => {
-  it('finds a table cell, shows it in the cell and selects the table', () => {
+  it('finds text in a table cell, tints it in the cell and selects it', () => {
     const editor = openTestEditor(
-      '| Name | Note |\n| --- | --- |\n| apple | pie |\n'
+      '| Name | Note |\n| --- | --- |\n| apple | **pie** pie |\n'
     );
     search(editor, 'pie');
-    expect(countOf(editor)).toEqual({ count: 1, active: 0 });
-    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
-    const mark = elementIn(editor, 'td .cm-find-match-active');
-    expect(mark.textContent).toBe('pie');
+    expect(countOf(editor)).toEqual({ count: 2, active: 0 });
+    expect(selectedText(editor)).toBe('pie');
+    expect(editor.state.selection.$from.parent.type.name).toBe('tableCell');
+    expect(elementIn(editor, 'td .cm-find-match-active').textContent).toBe(
+      'pie'
+    );
+    expect(editor.view.dom.querySelectorAll('td .cm-find-match')).toHaveLength(
+      2
+    );
+    stepFind(editor.view, FIND_DIRECTIONS.next);
+    expect(countOf(editor)).toEqual({ count: 2, active: 1 });
     closeFindInBlocks(editor.view);
-    expect(elementIn(editor, 'tbody').textContent).toContain('pie');
     expect(editor.view.dom.querySelector('td .cm-find-match')).toBeNull();
+    expect(markdownOf(editor)).toBe(
+      '| Name | Note |\n| --- | --- |\n| apple | **pie** pie |\n'
+    );
+  });
+
+  it('never finds a match across two cells', () => {
+    const editor = openTestEditor('| ab | cd |\n| --- | --- |\n');
+    search(editor, 'bc');
+    expect(countOf(editor)?.count).toBe(0);
   });
 
   it('finds a chip by its target or alias and tints it', () => {

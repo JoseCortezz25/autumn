@@ -1,8 +1,14 @@
 import { Extension } from '@tiptap/core';
+import { Fragment, Slice } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
-import { isInColumnAt, markdownSlice } from '../block-editor-commands';
+import {
+  isInColumnAt,
+  markdownSlice,
+  tableCellNodes
+} from '../block-editor-commands';
 import { BLOCK_MARKS, LINK_STYLES } from './block-schema';
+import { isTableCellNode } from './table-node';
 
 /**
  * Pasting text, as in the Live editor (where every paste is plain text):
@@ -13,6 +19,8 @@ import { BLOCK_MARKS, LINK_STYLES } from './block-schema';
  *   selection inside one block links it (`[text](url)`; `www.` gets
  *   `https://`), CodeMirror's `pasteURLAsLink`;
  * - code and Markdown kept as source take the text as is (ProseMirror);
+ * - into a table cell, the text goes on one line (line breaks become
+ *   spaces), read as the cell's inline Markdown (marks, links, wiki-links);
  * - pasted into a column, a column layout gives its blocks (no nesting).
  * Image files are handled by the editor component before this.
  */
@@ -41,6 +49,19 @@ function pasteText(view: EditorView, event: ClipboardEvent): boolean {
         selection.to,
         link.create({ href, markdownStyle: LINK_STYLES.inline })
       )
+    );
+    return true;
+  }
+  if (
+    isTableCellNode(selection.$from.parent) &&
+    isTableCellNode(selection.$to.parent)
+  ) {
+    const line = text.replace(/\s*[\r\n]+\s*/g, ' ');
+    const nodes = tableCellNodes(line, view.state.schema);
+    view.dispatch(
+      view.state.tr
+        .replaceSelection(new Slice(Fragment.fromArray(nodes), 0, 0))
+        .scrollIntoView()
     );
     return true;
   }

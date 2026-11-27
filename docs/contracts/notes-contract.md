@@ -426,3 +426,29 @@ Right text
   is a line of 3 or more colons alone, or followed by `columns`, `column`, or
   the attribute forms above. `.md` export writes the content as stored; PDF
   export lays the columns out side by side with their widths.
+
+## 12. Table column widths (note Markdown)
+
+A GFM table can carry its column widths as an HTML comment on the line right
+above it, with no blank line between them. This is a rendering convention of
+`content`, not a write rule: writers store any Markdown. The app writes:
+
+```
+<!-- table-widths: 160 auto 120 -->
+| Name | Status | Notes |
+| --- | --- | --- |
+```
+
+- **Syntax.** `<!--`, optional spaces, `table-widths:`, one token per column
+  separated by spaces, optional spaces, `-->`, alone on its line and starting
+  it. A token is a width in CSS pixels (a whole number from 1 to 9999) or
+  `auto`. Extra tokens are ignored; missing ones are `auto`. Anything else
+  (another token, no tokens, an indented comment, a blank line or no table
+  right below) is an ordinary HTML comment.
+- **Writers.** Keep the line with its table (moving, copying or deleting the
+  table moves, copies or deletes the line). The app removes the line when
+  every column is `auto` and writes it anew only when the widths change.
+- **Consumers.** The block editor uses the widths and never shows the line;
+  Raw shows it as text. `.md` export writes the content as stored; PDF export
+  never prints the line and gives the table's columns the widths as relative
+  weights. GitHub and other Markdown renderers hide the comment.

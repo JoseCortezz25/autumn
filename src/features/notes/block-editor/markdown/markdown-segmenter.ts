@@ -1,6 +1,7 @@
 import type { SyntaxNode } from '@lezer/common';
 import { parseDatabaseFence } from '@/features/databases';
 import { parseCalloutMarker } from '../../model/callout';
+import { parseTableWidthsComment } from '../../model/table-widths';
 import { extractLinks } from '../../model/wikilink';
 import { isColumnsOpenerLine, parseColumnsAt } from './column-layout';
 import type { ParsedColumn, ParsedColumns } from './column-layout';
@@ -20,7 +21,9 @@ import { noteMarkdownParser } from './note-markdown-parser';
  * string.
  *
  * A column layout (`:::: columns`, `column-layout.ts`) is one top-level
- * block; each of its columns holds the segmentation of its own lines.
+ * block; each of its columns holds the segmentation of its own lines. A
+ * table's widths comment (`<!-- table-widths: … -->` on the line right above
+ * it, `model/table-widths.ts`) is part of the table's block.
  */
 
 export const BLOCK_KINDS = {
@@ -661,13 +664,53 @@ function layoutBlock(
   };
 }
 
+/** Whether `range` is a valid `<!-- table-widths: … -->` comment line. */
+function isTableWidthsRange(source: string, range: ScannedRange): boolean {
+  return (
+    range.node?.name === 'CommentBlock' &&
+    parseTableWidthsComment(source.slice(range.from, range.to)) !== null
+  );
+}
+
+/**
+ * `ranges` with each valid widths comment that sits right above a table (a
+ * single line break between them) joined to the table's range: the widths
+ * are the table's, so the comment goes wherever the table goes. Any other
+ * comment stays a block of its own.
+ */
+function withTableWidths(
+  source: string,
+  ranges: ReadonlyArray<ScannedRange>
+): ScannedRange[] {
+  const joined: ScannedRange[] = [];
+  for (let index = 0; index < ranges.length; index += 1) {
+    const range = ranges[index];
+    const next = ranges[index + 1];
+    const gap = next ? source.slice(range.to, next.from) : '';
+    if (
+      next &&
+      next.node?.name === 'Table' &&
+      !next.layout &&
+      next.base === range.base &&
+      (gap === '\n' || gap === '\r\n') &&
+      isTableWidthsRange(source, range)
+    ) {
+      joined.push({ ...next, from: range.from });
+      index += 1;
+    } else {
+      joined.push(range);
+    }
+  }
+  return joined;
+}
+
 function build(
   source: string,
   scanned: Scan,
   labels: ReadonlySet<string>,
   lineEnding: LineEnding
 ): SegmentedMarkdown {
-  const { ranges } = scanned;
+  const ranges = withTableWidths(source, scanned.ranges);
   if (ranges.length === 0) {
     return {
       leading: '',

@@ -14,6 +14,17 @@
   --block-gap-box: 12px;
   /* Below a heading (its own padding opens the section above it). */
   --block-gap-heading: 2px;
+  /*
+   * Narrowest a table column starts (Notion-like): a column grows with its
+   * text, never below this. Same value as AUTO_COLUMN_WIDTH_PX in
+   * table-column-resize.ts.
+   */
+  --block-table-column: 160px;
+  /*
+   * Kept clear right of a wide table: the page's side padding (40px,
+   * note-workspace.css) plus room for a scrollbar gutter.
+   */
+  --block-table-page-inset: 56px;
   width: 100%;
   min-width: 0;
 }
@@ -668,6 +679,119 @@
 
 .block-editor .ProseMirror-focused .cm-wikilink-chip.ProseMirror-selectednode {
   background: var(--color-accent-soft);
+}
+
+/*
+ * Table cells are text blocks of the editor (the grid's own `:focus` never
+ * applies): the cell holding the caret gets the Live grid's quiet focus
+ * wash while the editor has focus; the cells of a cell selection (a mouse
+ * drag across cells) are tinted like selected text.
+ */
+.block-editor .ProseMirror-focused .cm-lp-table .block-editor__active-cell {
+  background: var(--color-hover);
+  box-shadow: inset 0 -1px 0 var(--color-text-subtle);
+}
+
+.block-editor .cm-lp-table .selectedCell {
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+.block-editor .cm-lp-table .selectedCell ::selection {
+  background: transparent;
+}
+
+/*
+ * Column widths (`table-column-resize.ts`, `<!-- table-widths: … -->`): a
+ * table with widths has a fixed layout; its `<col>` widths and its own
+ * width are set through the CSSOM. Wider than its column, it scrolls inside
+ * its own box (the Live box's `overflow-x`). Without widths: the Live
+ * layout, except that every column is at least `--block-table-column`
+ * wide. The resize line is a thin bar on the hovered border.
+ */
+.block-editor .cm-lp-table {
+  position: relative;
+}
+
+/*
+ * A table wider than its box shows a thin scrollbar under it, also with
+ * macOS overlay scrollbars (they stay hidden until a scroll, so the table
+ * looked cut). No scrollbar when it fits (`overflow-x: auto`).
+ */
+.block-editor .cm-lp-table::-webkit-scrollbar {
+  height: 6px;
+}
+
+.block-editor .cm-lp-table::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.block-editor .cm-lp-table::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-text) 22%, transparent);
+}
+
+.block-editor .cm-lp-table::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-text) 38%, transparent);
+}
+
+/*
+ * Wide tables (Notion-like): a top-level table wider than the note column
+ * grows into the empty space right of it, up to the page padding, and only
+ * scrolls past that. The column is centered in the page (the `workspace`
+ * container), so that space is half of what the page has beyond the
+ * column. A table that fits keeps the column width.
+ */
+.block-editor .block-editor__content > .cm-lp-table {
+  width: min-content;
+  min-width: 100%;
+  max-width: calc(50% + 50cqw - var(--block-table-page-inset));
+}
+
+.block-editor .cm-lp-table:not(.cm-lp-table--sized) :is(th, td) {
+  min-width: var(--block-table-column);
+}
+
+.block-editor .cm-lp-table--sized table {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.block-editor .cm-lp-table--sized :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.block-editor .block-editor__column-resize {
+  position: absolute;
+  z-index: 1;
+  display: none;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.block-editor .block-editor__column-resize--visible {
+  display: block;
+}
+
+.block-editor .block-editor__column-resize::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 3.5px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+}
+
+.block-editor .block-editor__column-resize--end::after {
+  left: auto;
+  right: 0;
+}
+
+.block-editor .cm-lp-table--resizing,
+.block-editor .cm-lp-table--resizing * {
+  cursor: col-resize;
+  user-select: none;
 }
 
 /* Chips inside a highlight take its text color (AA contrast). */

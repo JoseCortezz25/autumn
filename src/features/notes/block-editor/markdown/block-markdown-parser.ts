@@ -3,6 +3,11 @@ import type { SyntaxNode } from '@lezer/common';
 import { isHighlightColor } from '../../editor/highlight-syntax';
 import { parseCalloutMarker } from '../../model/callout';
 import { parseMarkdownTable } from '../../model/markdown-table';
+import type { TableAlignment } from '../../model/markdown-table';
+import {
+  fitTableWidths,
+  splitTableWidthsComment
+} from '../../model/table-widths';
 import { extractLinks } from '../../model/wikilink';
 import type { WikiLink } from '../../model/wikilink';
 import {
@@ -713,8 +718,64 @@ function parseIndentedCode(source: string): JSONContent {
   };
 }
 
-/** A GFM table: plain cell text, alignments, and the table as written. */
-function parseTable(source: string): JSONContent {
+/** Inline nodes a table cell can hold (one line: no breaks, no images). */
+const TABLE_CELL_INLINE: ReadonlySet<string> = new Set([
+  BLOCK_NODES.text,
+  BLOCK_NODES.wikilink
+]);
+
+/**
+ * The inline content of a table cell whose text (its `\|` escapes already
+ * removed, as GFM does before reading the cell) is `text`: read like a
+ * paragraph, so marks, links and wiki-links are structure. Text that a
+ * cell cannot hold that way (block syntax such as `# x` or `- x`, images,
+ * HTML...) stays literal.
+ */
+function tableCellInline(text: string): InlineContent {
+  if (text === '') {
+    return { content: [], markOrder: null };
+  }
+  try {
+    const node = onlyNode(text);
+    if (node.name !== 'Paragraph') {
+      unsupported();
+    }
+    const inline = inlineContent(text, node, 0);
+    if (
+      inline.content.some(child => !TABLE_CELL_INLINE.has(child.type ?? ''))
+    ) {
+      unsupported();
+    }
+    return inline;
+  } catch {
+    return { content: [textNode(text, [])], markOrder: null };
+  }
+}
+
+/** Inline nodes (ProseMirror JSON) for one line of text put into a table cell. */
+export function parseTableCellContent(text: string): JSONContent[] {
+  return tableCellInline(text).content;
+}
+
+function tableCellNode(
+  type: string,
+  text: string,
+  alignment: TableAlignment
+): JSONContent {
+  const { content, markOrder } = tableCellInline(text);
+  return { type, attrs: { align: alignment, markOrder }, content };
+}
+
+/**
+ * A GFM table: a header row and body rows of cells, every row as wide as
+ * the header (GFM pads short rows and drops extra cells), each cell's
+ * alignment from the delimiter row, and the table as written (`markdown`,
+ * written back while no cell changes). A widths comment on its first line
+ * (`model/table-widths.ts`) gives the column widths (`columnWidths`, one
+ * per column) and is kept as written (`widthsComment`).
+ */
+function parseTable(block: string): JSONContent {
+  const { comment, widths, table: source } = splitTableWidthsComment(block);
   if (onlyNode(source).name !== 'Table') {
     unsupported();
   }
@@ -722,9 +783,24 @@ function parseTable(source: string): JSONContent {
   if (!table) {
     return unsupported();
   }
+  const columns = table.header.length;
+  const row = (cells: ReadonlyArray<string>, type: string): JSONContent => ({
+    type: BLOCK_NODES.tableRow,
+    content: Array.from({ length: columns }, (_, column) =>
+      tableCellNode(type, cells[column] ?? '', table.alignments[column] ?? null)
+    )
+  });
   return {
     type: BLOCK_NODES.table,
-    attrs: { ...table, markdown: source }
+    attrs: {
+      markdown: source,
+      columnWidths: widths ? fitTableWidths(widths, columns) : null,
+      widthsComment: comment
+    },
+    content: [
+      row(table.header, BLOCK_NODES.tableHeader),
+      ...table.rows.map(cells => row(cells, BLOCK_NODES.tableCell))
+    ]
   };
 }
 

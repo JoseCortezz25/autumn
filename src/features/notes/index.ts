@@ -13,6 +13,8 @@ export { highlightContent, tocEntriesOf } from './editor/live-preview-plan';
 export type { TocEntry, TocHeading } from './editor/live-preview-plan';
 export { parseAlignment, splitTableRow } from './model/markdown-table';
 export type { TableAlignment } from './model/markdown-table';
+export { fitTableWidths, parseTableWidthsComment } from './model/table-widths';
+export type { TableColumnWidth } from './model/table-widths';
 export { calloutBodyText, parseCalloutMarker } from './model/callout';
 export type { CalloutColor } from './model/callout';
 export { extractLinks } from './model/wikilink';
