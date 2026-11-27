@@ -11,7 +11,8 @@ import {
   openTestEditor,
   press,
   selectText,
-  type
+  type,
+  withRegeneratedTable
 } from './block-editor-test-harness';
 import { commitLinkEdit, linkFieldStateOf } from './extensions/link-field';
 import {
@@ -283,8 +284,13 @@ describe('column layouts round trip', () => {
           editor.state.tr.insert(text, editor.schema.text(MARKER))
         );
         const written = markdownOf(editor) ?? '';
-        // One typed character: the note is the source plus that character.
-        expect(written.replace(MARKER, '')).toBe(source);
+        // One typed character: the note is the source plus that character
+        // (an edited table is regenerated, P-TBL-09).
+        expect(written.replace(MARKER, '')).toBe(
+          node.type.name === BLOCK_NODES.table
+            ? withRegeneratedTable(source, String(node.attrs.markdown))
+            : source
+        );
         edits += 1;
       });
       expect(edits > 0 || children.length === 0).toBe(true);

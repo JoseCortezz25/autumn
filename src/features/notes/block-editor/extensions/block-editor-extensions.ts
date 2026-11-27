@@ -22,7 +22,13 @@ import { SelectionToolbarExtension } from './selection-toolbar';
 import { SlashMenu } from './slash-menu';
 import { DatabaseNode } from './database-node';
 import { ImageNode } from './image-node';
-import { TableNode } from './table-node';
+import {
+  TableCellNode,
+  TableHeaderNode,
+  TableKeys,
+  TableNode,
+  TableRowNode
+} from './table-node';
 import { TableOfContentsNode } from './table-of-contents-node';
 import { WikilinkNode } from './wikilink-node';
 import { WikilinkSuggestion } from './wikilink-suggestion';
@@ -70,7 +76,7 @@ const TaskItemWithoutTabStop = TaskItem.extend({
 
 /**
  * The block editor's schema and behaviour: StarterKit's blocks and marks,
- * task lists, highlight, inline code that combines with other marks, the
+ * task lists, tables (`table-node.ts`), highlight, inline code that combines with other marks, the
  * `markdownSource` fallback block, column layouts, the Markdown style attributes, the
  * app's formatting shortcuts, the editing UI (`/` menu, selection toolbar,
  * `⌘K` link field, find in note, block handle and drag and drop, code
@@ -121,7 +127,11 @@ export function createBlockEditorExtensions(
     }),
     WikilinkSuggestion,
     ImageNode.configure({ runtime }),
-    TableNode,
+    TableNode.configure({ runtime }),
+    TableRowNode,
+    TableHeaderNode,
+    TableCellNode,
+    TableKeys,
     CalloutNode.configure({ runtime }),
     DatabaseNode.configure({ runtime }),
     // Reads the note's Markdown: listed before the sync, so its plugin runs

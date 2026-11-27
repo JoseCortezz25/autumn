@@ -250,6 +250,10 @@ class PropsRuntime implements BlockEditorRuntime {
     return this.labels.imageResize;
   }
 
+  get tableColumnResizeLabel(): string {
+    return this.labels.tableColumnResize;
+  }
+
   imageWidthLabel = (width: number) => this.labels.imageWidth(width);
 
   get imageSizeToolbarLabel(): string {
@@ -419,6 +423,7 @@ export function BlockEditor(props: BlockEditorProps) {
   const [toolbar, setToolbar] = useState<{
     host: HTMLElement;
     formats: NonNullable<BlockToolbarChange['formats']>;
+    isInlineOnly: boolean;
   } | null>(null);
   const [linkField, setLinkField] = useState<{
     host: HTMLElement;
@@ -446,10 +451,10 @@ export function BlockEditor(props: BlockEditorProps) {
         // The workspace reports the failure; nothing is inserted.
         .catch(() => undefined);
     },
-    onSelectionToolbarChange: ({ host, formats }) =>
+    onSelectionToolbarChange: ({ host, formats, isInlineOnly }) =>
       setToolbar(current => {
         if (formats) {
-          return { host, formats };
+          return { host, formats, isInlineOnly };
         }
         return current?.host === host ? null : current;
       }),
@@ -866,7 +871,8 @@ export function BlockEditor(props: BlockEditorProps) {
               groups={selectionToolbarGroups(
                 toolbar.formats,
                 formattingLabels,
-                isApplePlatform()
+                isApplePlatform(),
+                toolbar.isInlineOnly
               )}
               tooltip={formattingLabels.withShortcut}
               onAction={handleToolbarAction}

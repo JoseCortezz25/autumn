@@ -163,13 +163,19 @@ export function highlightColorOfAction(id: string): HighlightColor | null {
   return isHighlightColor(color) ? color : null;
 }
 
-/** The toolbar's button groups for the formats at the selection. */
+/**
+ * The toolbar's button groups for the formats at the selection. With
+ * `isInlineOnly` (a selection in a table cell) only the first group, the
+ * inline formats and the link, shows: blocks cannot change there.
+ */
 export function selectionToolbarGroups(
   formats: FormatState,
   labels: MarkdownEditorFormattingLabels,
-  isMac: boolean
+  isMac: boolean,
+  isInlineOnly = false
 ): SelectionToolbarButton[][] {
-  return TOOLBAR_LAYOUT.map(group =>
+  const layout = isInlineOnly ? TOOLBAR_LAYOUT.slice(0, 1) : TOOLBAR_LAYOUT;
+  return layout.map(group =>
     group.map(spec => {
       const key = formattingShortcutKey(spec.action);
       return {

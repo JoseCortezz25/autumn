@@ -8,16 +8,23 @@ import {
   columnLayoutsOf,
   columnWeights,
   extractLinks,
+  fitTableWidths,
   highlightContent,
   highlightSyntax,
   parseAlignment,
   parseCalloutMarker,
   parseImageAlt,
+  parseTableWidthsComment,
   splitTableRow,
   tocEntriesOf,
   underlineSyntax
 } from '@/features/notes';
-import type { TableAlignment, TocHeading, WikiLink } from '@/features/notes';
+import type {
+  TableAlignment,
+  TableColumnWidth,
+  TocHeading,
+  WikiLink
+} from '@/features/notes';
 import { parseDatabaseFence } from '@/features/databases';
 import { parseImageUri } from '@/shared/markdown/notacion-image-uri';
 import { PDF_TASK_STATES, PLAIN_TEXT_STYLE } from './pdf-document';
@@ -597,6 +604,52 @@ function fitRow<T>(cells: ReadonlyArray<T>, columns: number, empty: T): T[] {
   return Array.from({ length: columns }, (_, index) => cells[index] ?? empty);
 }
 
+/** The block next to `node` in its container (`1`) or before it (`-1`), past `>` marks. */
+function siblingBlock(
+  node: SyntaxNode | null,
+  direction: 1 | -1
+): SyntaxNode | null {
+  let sibling = direction > 0 ? node?.nextSibling : node?.prevSibling;
+  while (sibling?.name === 'QuoteMark') {
+    sibling = direction > 0 ? sibling.nextSibling : sibling.prevSibling;
+  }
+  return sibling ?? null;
+}
+
+/**
+ * The widths a `<!-- table-widths: … -->` comment block holds when it sits
+ * right above a table (one line break between them, as the editor writes
+ * it), else `null`.
+ */
+function tableWidthsOf(
+  source: MarkdownSource,
+  comment: SyntaxNode | null
+): TableColumnWidth[] | null {
+  const table = siblingBlock(comment, 1);
+  if (comment?.name !== 'CommentBlock' || table?.name !== 'Table') {
+    return null;
+  }
+  const gap = source.text.slice(comment.to, table.from);
+  if (gap.split('\n').length !== 2) {
+    return null;
+  }
+  return parseTableWidthsComment(
+    source.text.slice(comment.from, comment.to).replace(/\n$/, '')
+  );
+}
+
+/** Column weights for `widths` (`auto` columns get the average width). */
+function columnWeightsOf(
+  widths: ReadonlyArray<TableColumnWidth>
+): number[] | undefined {
+  const fixed = widths.filter((width): width is number => width !== null);
+  if (fixed.length === 0) {
+    return undefined;
+  }
+  const average = fixed.reduce((sum, width) => sum + width, 0) / fixed.length;
+  return widths.map(width => width ?? average);
+}
+
 function tableOf(source: MarkdownSource, node: SyntaxNode): PdfBlock {
   const header = childrenNamed(node, 'TableHeader')[0];
   const delimiter = childrenNamed(node, 'TableDelimiter')[0];
@@ -610,13 +663,18 @@ function tableOf(source: MarkdownSource, node: SyntaxNode): PdfBlock {
   const alignments = splitTableRow(
     source.text.slice(delimiter.from, delimiter.to)
   ).map(parseAlignment);
+  const widths = tableWidthsOf(source, siblingBlock(node, -1));
+  const columnWeights = widths
+    ? columnWeightsOf(fitTableWidths(widths, columns))
+    : undefined;
   return {
     kind: 'table',
     alignments: fitRow<TableAlignment>(alignments, columns, null),
     header: headerCells.map(cellInlines),
     rows: childrenNamed(node, 'TableRow').map(row =>
       fitRow(rowCells(row), columns, null).map(cellInlines)
-    )
+    ),
+    ...(columnWeights ? { columnWeights } : {})
   };
 }
 
@@ -716,8 +774,18 @@ function appendBlock(
     case 'Table':
       blocks.push(tableOf(source, node));
       return;
-    case 'HTMLBlock':
     case 'CommentBlock':
+      // A table's widths comment is never text: its table uses it.
+      if (tableWidthsOf(source, node)) {
+        return;
+      }
+      blocks.push(
+        literalParagraph(
+          source.text.slice(node.from, node.to).replace(/\n$/, '')
+        )
+      );
+      return;
+    case 'HTMLBlock':
     case 'ProcessingInstructionBlock':
       blocks.push(
         literalParagraph(

@@ -24,8 +24,14 @@ export const BLOCK_NODES = {
   wikilink: 'wikilink',
   /** `![alt|N](src "title")`: an inline image (block-sized on its own line). */
   image: 'image',
-  /** A GFM table, edited cell by cell as plain text (like Live). */
+  /** A GFM table: a header row, then body rows. */
   table: 'table',
+  /** A row of a table. */
+  tableRow: 'tableRow',
+  /** A header cell (the first row): inline content, one line. */
+  tableHeader: 'tableHeader',
+  /** A body cell: inline content, one line. */
+  tableCell: 'tableCell',
   /** `> [!callout <color> <icon>]` and its body. */
   callout: 'callout',
   /** A `[TOC]` line. */

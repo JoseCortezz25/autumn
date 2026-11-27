@@ -12,6 +12,7 @@ import type { SpaceRect } from '../../editor/tooltip-space';
 import { activeBlockFormats } from '../block-formatting';
 import type { BlockEditorRuntime } from './block-editor-runtime';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
+import { isSelectionInTable } from './table-node';
 
 /**
  * The floating selection toolbar of the block editor, with the Live
@@ -20,7 +21,8 @@ import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
  * below near the top edge, kept inside the pane; hidden while a mouse
  * selection is being dragged and after Escape until the selection changes.
  * This plugin owns an empty host element; the `SelectionToolbar` molecule
- * fills it through a portal (`runtime.onSelectionToolbarChange`).
+ * fills it through a portal (`runtime.onSelectionToolbarChange`). In a
+ * table cell only the inline tools apply (`isInlineOnly`).
  */
 
 interface ToolbarFlags {
@@ -195,7 +197,8 @@ class ToolbarView {
         this.host.hidden = true;
         this.runtime.onSelectionToolbarChange({
           host: this.host,
-          formats: null
+          formats: null,
+          isInlineOnly: false
         });
       }
       return;
@@ -210,7 +213,8 @@ class ToolbarView {
     ) {
       this.runtime.onSelectionToolbarChange({
         host: this.host,
-        formats: activeBlockFormats(state)
+        formats: activeBlockFormats(state),
+        isInlineOnly: isSelectionInTable(state)
       });
     }
     if (isOpening) {
@@ -271,7 +275,11 @@ class ToolbarView {
       this.handleMouseUp
     );
     if (this.isShown) {
-      this.runtime.onSelectionToolbarChange({ host: this.host, formats: null });
+      this.runtime.onSelectionToolbarChange({
+        host: this.host,
+        formats: null,
+        isInlineOnly: false
+      });
     }
     this.host.remove();
   }

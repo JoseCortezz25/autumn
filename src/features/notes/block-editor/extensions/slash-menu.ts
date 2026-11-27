@@ -4,12 +4,7 @@ import { EditorState as SourceState } from '@codemirror/state';
 import { Fragment } from '@tiptap/pm/model';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
-import {
-  NodeSelection,
-  Plugin,
-  PluginKey,
-  TextSelection
-} from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { iconPath } from '@/shared/ui/atoms/icon';
@@ -39,7 +34,6 @@ import type { ColumnCommandId } from './columns-node';
 import { markdownSyncKey } from './markdown-sync';
 import { SuggestionMenu } from './suggestion-menu';
 import type { SuggestionMenuItem } from './suggestion-menu';
-import { requestTableCellFocus } from './table-node';
 import { wikilinkSuggestionKey } from './wikilink-suggestion';
 
 /**
@@ -425,18 +419,10 @@ export function applySlashCommand(
     chain.command(({ tr }) => {
       const nodes = markdownToNodes(insertedMarkdown(edit), schema);
       replaceWithBlocks(tr, position, nodes, after === 'caret-after');
-      if (after === 'select') {
-        // The callout's placeholder body: typing replaces it.
+      if (after === 'select' || after === 'table') {
+        // The callout's placeholder body, the table's first header cell:
+        // typing replaces it.
         selectFirstText(tr, position);
-      } else if (after === 'table') {
-        tr.setSelection(NodeSelection.create(tr.doc, position));
-        // Its first header cell gets focus with its text selected.
-        requestTableCellFocus(
-          editor.view,
-          position,
-          { row: 0, column: 0 },
-          true
-        );
       }
       return true;
     });

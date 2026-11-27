@@ -319,42 +319,22 @@ describe('images', () => {
 });
 
 describe('tables', () => {
-  const table = '| A | B |\n|:--|--:|\n| 1 | 2 |\n';
-
-  it('renders plain-text cells with their alignment', () => {
+  it('renders formatted cells, chips and alignment', () => {
     const editor = openEditor('| **b** | [[Plan]] |\n| :-: | - |\n| x | y |\n');
     const cells = editor.view.dom.querySelectorAll('.cm-lp-table th');
-    expect([...cells].map(cell => cell.textContent)).toEqual([
-      '**b**',
-      '[[Plan]]'
-    ]);
+    expect([...cells].map(cell => cell.textContent)).toEqual(['b', 'Plan']);
+    expect(cells[0].querySelector('strong')?.textContent).toBe('b');
+    expect(cells[1].querySelector('span[data-wikilink]')).not.toBeNull();
     expect(cells[0].className).toContain('cm-lp-align-center');
-    expect(editor.view.dom.querySelector('span[data-wikilink]')).toBeNull();
   });
 
-  it('writes nothing while typing and regenerates the table on Enter', () => {
+  it('typing in a cell writes the regenerated table at once', () => {
+    const table = '| A | B |\n|:--|--:|\n| 1 | 2 |\n';
     const editor = openEditor(table);
-    const cell = element<HTMLElement>(editor, '.cm-lp-table td');
-    cell.textContent = '1|x';
-    expect(markdownOf(editor)).toBe(table);
-    cell.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
-    );
-    expect(markdownOf(editor)).toBe(
-      '| A | B |\n| :--- | ---: |\n| 1\\|x | 2 |\n'
-    );
+    caretAfter(editor, '1');
+    type(editor, 'x');
+    expect(markdownOf(editor)).toBe('| A | B |\n| :--- | ---: |\n| 1x | 2 |\n');
     editor.commands.undo();
-    expect(markdownOf(editor)).toBe(table);
-  });
-
-  it('Escape restores the cell and writes nothing', () => {
-    const editor = openEditor(table);
-    const cell = element<HTMLElement>(editor, '.cm-lp-table td');
-    cell.textContent = 'changed';
-    cell.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-    );
-    expect(cell.textContent).toBe('1');
     expect(markdownOf(editor)).toBe(table);
   });
 

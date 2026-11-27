@@ -8,6 +8,7 @@ import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { ReplaceStep } from '@tiptap/pm/transform';
 import { BLOCK_NODES } from './extensions/block-schema';
+import { isTableCellNode } from './extensions/table-node';
 import {
   currentSerialization,
   replaceMarkdownTransaction
@@ -17,10 +18,8 @@ import type {
   SerializedBlocks,
   WrittenBlock
 } from './markdown/block-source-map';
-import {
-  inlineAtomMarkdown,
-  renderBlockMarkdown
-} from './markdown/block-markdown-renderer';
+import { renderBlockMarkdown } from './markdown/block-markdown-renderer';
+import { parseTableCellContent } from './markdown/block-markdown-parser';
 import { LINE_ENDINGS, withLineEnding } from './markdown/line-endings';
 
 /**
@@ -154,7 +153,8 @@ function sourceOffsetOf(source: string, lfOffset: number): number {
  * The note's Markdown offset of document position `position`, when it lies
  * in text: the block is rendered with a marker character at that position,
  * and the result must be the block's Markdown plus the marker. `null`
- * elsewhere (inside a table, an image row's gap...).
+ * elsewhere (an image row's gap...) and inside a table cell (Markdown
+ * inserted there would break the table: it goes after the table).
  */
 export function markdownOffsetAt(
   state: EditorState,
@@ -162,7 +162,12 @@ export function markdownOffsetAt(
 ): number | null {
   const serialized = currentSerialization(state);
   const $position = state.doc.resolve(position);
-  if (!serialized || !$position.parent.isTextblock || $position.depth === 0) {
+  if (
+    !serialized ||
+    !$position.parent.isTextblock ||
+    $position.depth === 0 ||
+    isTableCellNode($position.parent)
+  ) {
     return null;
   }
   const caretBlock = caretBlockOf(state.doc, $position, false);
@@ -375,17 +380,30 @@ export function markdownSlice(
   );
 }
 
-/** Copied content as Markdown, for the plain-text clipboard. */
+/**
+ * Copied content as Markdown, for the plain-text clipboard: inline content
+ * (text copied inside a table cell) as a paragraph writes it, copied table
+ * rows one per line, blocks separated by a blank line.
+ */
 export function sliceMarkdown(slice: Slice): string {
+  const first = slice.content.firstChild;
+  const paragraph = first?.type.schema.nodes[BLOCK_NODES.paragraph];
+  if (first?.isInline && paragraph) {
+    return renderBlockMarkdown(paragraph.create(null, slice.content));
+  }
   const blocks: string[] = [];
   slice.content.forEach(node => {
-    blocks.push(
-      node.isInline
-        ? (node.text ?? inlineAtomMarkdown(node) ?? node.textContent)
-        : renderBlockMarkdown(node)
-    );
+    blocks.push(renderBlockMarkdown(node));
   });
-  return blocks.join(slice.content.firstChild?.isInline ? '' : '\n\n');
+  return blocks.join(first?.type.name === BLOCK_NODES.tableRow ? '\n' : '\n\n');
+}
+
+/** Inline nodes for one line of text put into a table cell (pasted text). */
+export function tableCellNodes(
+  text: string,
+  schema: Schema
+): ProseMirrorNode[] {
+  return parseTableCellContent(text).map(json => schema.nodeFromJSON(json));
 }
 
 /**

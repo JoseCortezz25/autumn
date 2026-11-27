@@ -303,7 +303,8 @@ describe('server instructions', () => {
       ':::: columns',
       '::: column',
       '::: {.column width="40%"}',
-      '::::'
+      '::::',
+      '<!-- table-widths:'
     ]) {
       expect(SERVER_INSTRUCTIONS).toContain(syntax);
     }

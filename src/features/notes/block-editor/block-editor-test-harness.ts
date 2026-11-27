@@ -7,7 +7,21 @@ import { createBlockEditorExtensions } from './extensions/block-editor-extension
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './extensions/block-editor-runtime';
 import type { BlockEditorRuntime } from './extensions/block-editor-runtime';
 import { currentMarkdown } from './extensions/markdown-sync';
+import {
+  parseMarkdownTable,
+  serializeMarkdownTable
+} from '../model/markdown-table';
+import {
+  fitTableWidths,
+  formatTableWidthsComment,
+  splitTableWidthsComment
+} from '../model/table-widths';
 import { loadBlockDocument } from './markdown/block-document';
+import {
+  LINE_ENDINGS,
+  detectLineEnding,
+  withLineEnding
+} from './markdown/line-endings';
 
 /**
  * Test support for the block editor's behaviour tests: an editor attached
@@ -39,6 +53,7 @@ export function testRuntime(
       slashCommands: formatting.slashCommands
     },
     columnLabels: formatting.columns,
+    tableColumnResizeLabel: noteMessages.workspace.tableColumnResize,
     ...overrides
   };
 }
@@ -74,6 +89,35 @@ export function destroyTestEditors(): void {
 
 export function markdownOf(editor: Editor): string | null {
   return currentMarkdown(editor.state);
+}
+
+/**
+ * `note` after an edit in the table written as `table` (any line endings):
+ * the table regenerated (P-TBL-09), everything else as written. Every
+ * cell writes back as written (a cell keeps what it cannot hold as text).
+ * A widths comment on the table's first line stays as written when it has
+ * one token per column, else it is written anew for the table's columns.
+ */
+export function withRegeneratedTable(note: string, table: string): string {
+  const lineEnding = detectLineEnding(note);
+  const {
+    comment,
+    widths,
+    table: body
+  } = splitTableWidthsComment(withLineEnding(table, LINE_ENDINGS.lf));
+  const parsed = parseMarkdownTable(body);
+  const columns = parsed?.header.length ?? 0;
+  const widthsLine =
+    widths === null || widths.length === columns
+      ? comment
+      : formatTableWidthsComment(fitTableWidths(widths, columns));
+  const regenerated = parsed
+    ? `${widthsLine === '' ? '' : `${widthsLine}\n`}${serializeMarkdownTable(parsed)}`
+    : table;
+  return note.replace(
+    withLineEnding(table, lineEnding),
+    withLineEnding(regenerated, lineEnding)
+  );
 }
 
 const isMac =

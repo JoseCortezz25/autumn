@@ -7,7 +7,6 @@ import {
   BLOCK_NODES,
   LINK_STYLES
 } from './extensions/block-schema';
-import { tableModelOf } from './extensions/table-node';
 
 /**
  * What find in note searches in the block editor, and where each match is.
@@ -28,8 +27,6 @@ export const FIND_SEGMENT_KINDS = {
   text: 'text',
   /** A chip or an image: the match selects and tints the node. */
   atom: 'atom',
-  /** A table cell (`row` 0 is the header). */
-  cell: 'cell',
   /** A link's URL, shown after the link text while its match is active. */
   linkUrl: 'linkUrl'
 } as const;
@@ -45,9 +42,6 @@ export interface FindSegment {
   /** Document range the segment belongs to (text: one position per character). */
   from: number;
   to: number;
-  /** Table cell coordinates (`cell` only). */
-  row?: number;
-  column?: number;
 }
 
 export interface FindIndex {
@@ -89,13 +83,7 @@ class IndexBuilder {
   readonly segments: FindSegment[] = [];
 
   /** Appends a segment (a line break separates it from the previous one). */
-  push(
-    kind: FindSegmentKind,
-    content: string,
-    from: number,
-    to: number,
-    cell?: { row: number; column: number }
-  ): void {
+  push(kind: FindSegmentKind, content: string, from: number, to: number): void {
     if (content === '') {
       return;
     }
@@ -109,8 +97,7 @@ class IndexBuilder {
       start,
       end: this.text.length,
       from,
-      to,
-      ...cell
+      to
     });
   }
 
@@ -189,22 +176,8 @@ export function buildFindIndex(doc: ProseMirrorNode): FindIndex {
   const builder = new IndexBuilder();
   doc.descendants((node, position) => {
     if (node.isTextblock) {
+      // Table cells too: each one is its own segment.
       indexTextblock(builder, node, position);
-      return false;
-    }
-    if (node.type.name === BLOCK_NODES.table) {
-      const table = tableModelOf(node);
-      [table.header, ...table.rows].forEach((cells, row) => {
-        cells.forEach((cell, column) => {
-          builder.push(
-            FIND_SEGMENT_KINDS.cell,
-            cell,
-            position,
-            position + node.nodeSize,
-            { row, column }
-          );
-        });
-      });
       return false;
     }
     return !node.isAtom;

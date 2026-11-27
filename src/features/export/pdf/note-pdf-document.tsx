@@ -426,7 +426,9 @@ function renderTable(
           key={index}
           style={[
             styles.tableCell,
-            styles.grow,
+            block.columnWeights
+              ? { flexGrow: block.columnWeights[index] ?? 1, flexBasis: 0 }
+              : styles.grow,
             isHeader ? styles.tableHeader : {}
           ]}
         >

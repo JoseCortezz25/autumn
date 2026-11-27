@@ -1,11 +1,19 @@
 import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
+  escapeTableCell,
   parseMarkdownTable,
   serializeMarkdownTable
 } from '../../model/markdown-table';
+import type { MarkdownTable, TableAlignment } from '../../model/markdown-table';
+import {
+  fitTableWidths,
+  formatTableWidthsComment,
+  parseTableWidthsComment,
+  sameTableWidths
+} from '../../model/table-widths';
+import type { TableColumnWidth } from '../../model/table-widths';
 import { databaseFenceOf } from '../extensions/database-node';
 import { imageMarkdown } from '../extensions/image-node';
-import { tableModelOf } from '../extensions/table-node';
 import { wikilinkMarkdown } from '../extensions/wikilink-node';
 import { writeColumnBlocks, writeColumns } from './columns-markdown';
 import { LINE_ENDINGS } from './line-endings';
@@ -412,14 +420,120 @@ function renderHeading(node: ProseMirrorNode): string {
   }${stringAttr(node.attrs, 'closing', '')}`;
 }
 
-/** The table as written while its cells are unchanged, else regenerated. */
+/** The Markdown of a table cell's inline content (before `|` is escaped). */
+export function tableCellMarkdown(cell: ProseMirrorNode): string {
+  return renderInline(cell, true);
+}
+
+function alignmentOf(value: unknown): TableAlignment {
+  return value === 'left' || value === 'center' || value === 'right'
+    ? value
+    : null;
+}
+
+/**
+ * The table a table node holds, every cell as its inline Markdown: the
+ * first row is the header, and its cells give the column alignments.
+ */
+export function tableMarkdownModel(node: ProseMirrorNode): MarkdownTable {
+  const rows: string[][] = [];
+  const alignments: TableAlignment[] = [];
+  node.forEach((row, _offset, index) => {
+    const cells: string[] = [];
+    row.forEach(cell => {
+      cells.push(tableCellMarkdown(cell));
+      if (index === 0) {
+        alignments.push(alignmentOf(cell.attrs.align));
+      }
+    });
+    rows.push(cells);
+  });
+  const [header = [], ...body] = rows;
+  return { header, rows: body, alignments };
+}
+
+/**
+ * The table written as `markdown`, as the editor holds it: body rows as
+ * wide as the header (padded or cut, as GFM reads them), one alignment per
+ * column. `null` when `markdown` is not a table.
+ */
+export function writtenTableModel(markdown: string): MarkdownTable | null {
+  const table = markdown === '' ? null : parseMarkdownTable(markdown);
+  if (!table) {
+    return null;
+  }
+  const columns = table.header.length;
+  const fit = <TValue>(values: ReadonlyArray<TValue>, empty: TValue) =>
+    Array.from({ length: columns }, (_, index) => values[index] ?? empty);
+  return {
+    header: table.header,
+    rows: table.rows.map(row => fit(row, '')),
+    alignments: fit(table.alignments, null)
+  };
+}
+
+/** A table node's column widths (`columnWidths`), one per column. */
+export function tableColumnWidths(
+  node: ProseMirrorNode,
+  columns: number
+): TableColumnWidth[] {
+  const value: unknown = node.attrs.columnWidths;
+  const widths = Array.isArray(value)
+    ? value.map((width: unknown) =>
+        typeof width === 'number' && width > 0 ? width : null
+      )
+    : null;
+  return fitTableWidths(widths, columns);
+}
+
+/**
+ * The widths comment line of a table of `columns` columns: as written
+ * while it gives the same widths (and the table is written as written, or
+ * the comment already has one token per column), else written anew from
+ * `columnWidths` (none when every column is `auto`).
+ */
+function tableWidthsLine(
+  node: ProseMirrorNode,
+  columns: number,
+  isTableVerbatim: boolean
+): string {
+  const widths = tableColumnWidths(node, columns);
+  const comment = stringAttr(node.attrs, 'widthsComment', '');
+  const written = comment === '' ? null : parseTableWidthsComment(comment);
+  if (
+    written !== null &&
+    sameTableWidths(fitTableWidths(written, columns), widths) &&
+    (isTableVerbatim || written.length === columns)
+  ) {
+    return comment;
+  }
+  return formatTableWidthsComment(widths);
+}
+
+/**
+ * The table as written while its cells (as Markdown) and alignments are
+ * those it was written with, else regenerated (`serializeMarkdownTable`:
+ * padded rows, alignment cells, `|` escaped); its widths comment, if any,
+ * on the line above it.
+ */
 function renderTable(node: ProseMirrorNode): string {
-  const table = tableModelOf(node);
+  const table = tableMarkdownModel(node);
   const written = stringAttr(node.attrs, 'markdown', '');
-  const original = written === '' ? null : parseMarkdownTable(written);
-  return original !== null && JSON.stringify(original) === JSON.stringify(table)
-    ? written
-    : serializeMarkdownTable(table);
+  const original = writtenTableModel(written);
+  const isVerbatim =
+    original !== null && JSON.stringify(original) === JSON.stringify(table);
+  const text = isVerbatim ? written : serializeMarkdownTable(table);
+  const widths = tableWidthsLine(node, table.header.length, isVerbatim);
+  return widths === '' ? text : `${widths}\n${text}`;
+}
+
+/** A table row as a GFM row (`| a | b |`). */
+function renderTableRow(row: ProseMirrorNode): string {
+  const cells: string[] = [];
+  row.forEach(cell => {
+    cells.push(escapeTableCell(tableCellMarkdown(cell)));
+  });
+  return `| ${cells.join(' | ')} |`;
 }
 
 /** Whether a callout holds only one empty paragraph (no body lines). */
@@ -460,6 +574,9 @@ function renderNode(node: ProseMirrorNode): string {
       return renderHeading(node);
     case BLOCK_NODES.table:
       return renderTable(node);
+    case BLOCK_NODES.tableRow:
+      // Copied table cells: one GFM row per line.
+      return renderTableRow(node);
     case BLOCK_NODES.callout:
       return renderCallout(node);
     case BLOCK_NODES.tableOfContents:

@@ -28,6 +28,7 @@ import type { HighlightColor } from '../editor/highlight-syntax';
 import { taskToggleChange } from '../editor/live-preview-plan';
 import { BLOCK_MARKS, BLOCK_NODES } from './extensions/block-schema';
 import type { BlockMarkName } from './extensions/block-schema';
+import { isTableCellNode } from './extensions/table-node';
 import { runSourceTransform, sourceContextOf } from './source-text-bridge';
 import type { SourceEdit } from './source-text-bridge';
 
@@ -118,6 +119,16 @@ export function selectionSegments(
     return false;
   });
   return segments;
+}
+
+/**
+ * `selectionSegments` of every range of the selection: one for a text
+ * selection, one per cell for a table cell selection.
+ */
+function segmentsOfSelection(state: EditorState): DocumentRange[] {
+  return state.selection.ranges.flatMap(range =>
+    selectionSegments(state.doc, range.$from.pos, range.$to.pos)
+  );
 }
 
 /** The word touching `position` in its text block (Live's `wordAt`). */
@@ -308,7 +319,7 @@ export function toggleInlineFormat(
   if (!type) {
     return false;
   }
-  const { from, to, empty } = state.selection;
+  const { empty } = state.selection;
   if (empty) {
     const transaction = toggleMarkAtCaret(state, type, null);
     if (transaction) {
@@ -316,7 +327,7 @@ export function toggleInlineFormat(
     }
     return transaction !== null;
   }
-  const segments = selectionSegments(state.doc, from, to);
+  const segments = segmentsOfSelection(state);
   if (segments.length === 0) {
     return false;
   }
@@ -381,7 +392,7 @@ export function toggleHighlightFormat(
   if (!type) {
     return false;
   }
-  const { from, to, empty, $from } = state.selection;
+  const { from, empty, $from } = state.selection;
   const transaction = state.tr;
   if (empty) {
     if (!$from.parent.isTextblock || !$from.parent.type.allowsMarkType(type)) {
@@ -415,7 +426,7 @@ export function toggleHighlightFormat(
     dispatch?.(transaction);
     return true;
   }
-  const segments = selectionSegments(state.doc, from, to);
+  const segments = segmentsOfSelection(state);
   if (segments.length === 0) {
     return false;
   }
@@ -457,9 +468,7 @@ export function removeHighlightFormat(editor: Editor): boolean {
     return false;
   }
   const { from, to, empty } = state.selection;
-  const segments = empty
-    ? [{ from, to }]
-    : selectionSegments(state.doc, from, to);
+  const segments = empty ? [{ from, to }] : segmentsOfSelection(state);
   const runs = empty
     ? [markRunAtCaret(state.doc, from, type)].filter(
         (run): run is DocumentRange => run !== null
@@ -488,14 +497,17 @@ interface TextblockTarget {
 /**
  * The text blocks a block command changes: every non-empty one the
  * selection touches, or the caret's block when they are all empty (Live's
- * `blockTargets`: non-blank lines, else the caret line).
+ * `blockTargets`: non-blank lines, else the caret line). Table cells are
+ * never targets: a cell cannot become another block.
  */
 function blockTargets(state: EditorState): TextblockTarget[] {
   const { from, to, $from } = state.selection;
   const targets: TextblockTarget[] = [];
   state.doc.nodesBetween(from, to, (node, position) => {
     if (node.isTextblock) {
-      targets.push({ node, position });
+      if (!isTableCellNode(node)) {
+        targets.push({ node, position });
+      }
       return false;
     }
     return true;
@@ -504,7 +516,7 @@ function blockTargets(state: EditorState): TextblockTarget[] {
   if (filled.length > 0) {
     return filled;
   }
-  return $from.parent.isTextblock
+  return $from.parent.isTextblock && !isTableCellNode($from.parent)
     ? [{ node: $from.parent, position: $from.before() }]
     : [];
 }
@@ -894,8 +906,8 @@ export function activeBlockFormats(state: EditorState): FormatState {
   if (source) {
     return sourceActiveFormats(source.state);
   }
-  const { from, to, empty, $from } = state.selection;
-  const segments = empty ? [] : selectionSegments(state.doc, from, to);
+  const { empty, $from } = state.selection;
+  const segments = empty ? [] : segmentsOfSelection(state);
   const isActive = (name: string): Mark | null => {
     const type = state.schema.marks[name];
     if (!type) {

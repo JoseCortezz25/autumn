@@ -17,9 +17,10 @@ import {
   loadBlockDocument,
   topLevelNodes
 } from './markdown/block-document';
+import { withRegeneratedTable } from './block-editor-test-harness';
 import { countLineBreaks } from './markdown/line-endings';
 import { markdownFixtures } from './markdown/markdown-fixtures';
-import { segmentMarkdown } from './markdown/markdown-segmenter';
+import { BLOCK_KINDS, segmentMarkdown } from './markdown/markdown-segmenter';
 
 /**
  * The whole block editor pipeline on a real Tiptap editor: a note loaded
@@ -145,9 +146,15 @@ describe('block editor round trip (Tiptap)', () => {
             expect(sourceOf(otherIndex)).toBe(other.source);
           }
         });
+        // An edited table is regenerated (P-TBL-09); any other block keeps
+        // its style.
+        const isTable = block.kind === BLOCK_KINDS.table;
+        const edited = isTable
+          ? withRegeneratedTable(block.source, block.source)
+          : block.source;
         if (!isEmpty) {
           // One typed character: the edited block keeps its style.
-          expect(sourceOf(index)?.replace(MARKER, '')).toBe(block.source);
+          expect(sourceOf(index)?.replace(MARKER, '')).toBe(edited);
         }
         const isLoose = (separator: string | undefined) =>
           separator === undefined || countLineBreaks(separator) > 1;
@@ -156,7 +163,9 @@ describe('block editor round trip (Tiptap)', () => {
           isLoose(separators[index - 1]) &&
           isLoose(separators[index])
         ) {
-          expect(written.replace(MARKER, '')).toBe(source);
+          expect(written.replace(MARKER, '')).toBe(
+            isTable ? withRegeneratedTable(source, block.source) : source
+          );
         }
         editor.destroy();
       });
