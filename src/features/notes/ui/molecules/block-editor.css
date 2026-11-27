@@ -1,12 +1,19 @@
 /*
  * Block editor (Live mode). Static styles only (strict CSP: Tiptap's CSS
- * injection is off). Typography, colors and spacing mirror the CodeMirror
- * Live editor (markdown-editor.css) so a note looks the same in both.
+ * injection is off). Typography and colors mirror the CodeMirror Live
+ * editor (markdown-editor.css); the space between blocks follows what each
+ * block is, not the blank lines of the source.
  */
 .block-editor {
   --block-line: 1.65;
-  /* One blank source line: the usual gap between two blocks. */
-  --block-gap: calc(16px * var(--block-line));
+  /* Text after text (paragraphs, quotes, a paragraph after a list). */
+  --block-gap-flow: 8px;
+  /* A list right below the paragraph that introduces it. */
+  --block-gap-list: 4px;
+  /* Around boxed blocks: code, callouts, tables, images, TOC, embeds. */
+  --block-gap-box: 12px;
+  /* Below a heading (its own padding opens the section above it). */
+  --block-gap-heading: 2px;
   width: 100%;
   min-width: 0;
 }
@@ -88,19 +95,70 @@
 }
 
 /*
- * Block spacing: one blank line between top-level blocks, as the source
- * shows. Spacers (empty paragraphs) are the extra blank lines, so the block
- * after a spacer adds no gap; a block written right below the previous one
- * (no blank line in the source) adds none either.
+ * Block spacing, by kind, for the blocks of the note and of each column.
+ * Every rule has the same specificity (the container, then `:where()`), so
+ * the last matching rule wins:
+ * 1. text after text: a small gap;
+ * 2. a list right below a paragraph continues it: a smaller one;
+ * 3. a text block written right below the previous one (no blank line in
+ *    the source): none;
+ * 4. boxed blocks: more room above and below (the margin below merges with
+ *    the next block's gap);
+ * 5. the block below a heading sits close to it (the heading's padding
+ *    opens the section above it);
+ * 6. the first block: none above; the last one: none below.
+ * A spacer (an extra blank line in the source) is an empty paragraph: one
+ * more empty line, spaced like text, so typing into it moves nothing.
  */
-.block-editor .block-editor__content > * + * {
-  margin-top: var(--block-gap);
+.block-editor
+  :is(.block-editor__content, .block-editor__column)
+  > :where(* + *) {
+  margin-top: var(--block-gap-flow);
 }
 
-.block-editor .block-editor__content > .block-editor__spacer + *,
-.block-editor .block-editor__content > .block-editor__tight,
-.block-editor .block-editor__content > .ProseMirror-gapcursor:first-child + * {
+.block-editor
+  :is(.block-editor__content, .block-editor__column)
+  > :where(p:not(.block-editor__image-line) + :is(ul, ol)) {
+  margin-top: var(--block-gap-list);
+}
+
+.block-editor
+  :is(.block-editor__content, .block-editor__column)
+  > :where(.block-editor__tight) {
   margin-top: 0;
+}
+
+.block-editor
+  :is(.block-editor__content, .block-editor__column)
+  > :where(
+    pre,
+    hr,
+    .block-editor__callout,
+    .cm-lp-table,
+    .block-editor__image-line,
+    .block-editor__toc,
+    .block-editor__database,
+    .block-editor__columns
+  ) {
+  margin-block: var(--block-gap-box);
+}
+
+.block-editor
+  :is(.block-editor__content, .block-editor__column)
+  > :where(:is(h1, h2, h3, h4, h5, h6) + *) {
+  margin-top: var(--block-gap-heading);
+}
+
+.block-editor
+  :is(.block-editor__content, .block-editor__column)
+  > :where(:first-child, .ProseMirror-gapcursor:first-child + *) {
+  margin-top: 0;
+}
+
+.block-editor
+  :is(.block-editor__content, .block-editor__column)
+  > :where(:last-child) {
+  margin-bottom: 0;
 }
 
 /*
@@ -121,16 +179,6 @@
   min-width: 0;
 }
 
-.block-editor .block-editor__column > * + * {
-  margin-top: var(--block-gap);
-}
-
-.block-editor .block-editor__column > .block-editor__spacer + *,
-.block-editor .block-editor__column > .block-editor__tight,
-.block-editor .block-editor__column > .ProseMirror-gapcursor:first-child + * {
-  margin-top: 0;
-}
-
 /* A heading at the top of a column lines up with the other columns' text. */
 .block-editor .block-editor__column > :is(h1, h2, h3, h4, h5, h6):first-child {
   padding-top: 0;
@@ -139,7 +187,7 @@
 @container workspace (max-width: 520px) {
   .block-editor .block-editor__columns {
     flex-direction: column;
-    gap: var(--block-gap);
+    gap: var(--block-gap-box);
     align-items: stretch;
   }
 
@@ -156,7 +204,10 @@
   pointer-events: none;
 }
 
-/* Headings: clear scale; more space above than below. */
+/*
+ * Headings: clear scale; the padding above opens a section (more for a
+ * higher level), the block below sits close.
+ */
 .block-editor .block-editor__content :is(h1, h2, h3, h4, h5, h6) {
   padding-bottom: 0.12em;
   color: var(--color-text);
@@ -166,32 +217,32 @@
 }
 
 .block-editor .block-editor__content h1 {
-  padding-top: 0.85em;
+  padding-top: 0.8em;
   font-size: 1.75em;
   font-weight: 700;
   letter-spacing: -0.022em;
 }
 
 .block-editor .block-editor__content h2 {
-  padding-top: 0.8em;
+  padding-top: 0.7em;
   font-size: 1.42em;
   letter-spacing: -0.018em;
 }
 
 .block-editor .block-editor__content h3 {
-  padding-top: 0.7em;
+  padding-top: 0.55em;
   font-size: 1.2em;
 }
 
 .block-editor .block-editor__content h4 {
-  padding-top: 0.6em;
+  padding-top: 0.4em;
   font-size: 1.05em;
   font-weight: 600;
   letter-spacing: 0;
 }
 
 .block-editor .block-editor__content h5 {
-  padding-top: 0.5em;
+  padding-top: 0.4em;
   color: var(--color-text-muted);
   font-size: 0.95em;
   font-weight: 600;
@@ -199,7 +250,7 @@
 }
 
 .block-editor .block-editor__content h6 {
-  padding-top: 0.5em;
+  padding-top: 0.45em;
   color: var(--color-text-subtle);
   font-size: 0.8em;
   font-weight: 600;
@@ -326,7 +377,7 @@
 }
 
 .block-editor .block-editor__content blockquote > * + * {
-  margin-top: calc(15.5px * 1.7);
+  margin-top: var(--block-gap-flow);
 }
 
 .block-editor .block-editor__content blockquote[data-tight='true'] > * + * {
@@ -356,7 +407,7 @@
 }
 
 .block-editor .block-editor__content :is(ul, ol)[data-tight='false'] > li + li {
-  margin-top: var(--block-gap);
+  margin-top: var(--block-gap-flow);
 }
 
 .block-editor
@@ -531,9 +582,9 @@
   );
 }
 
-/* Horizontal rule: a faded line centred in a one-line box, as in Live. */
+/* Horizontal rule: a faded line centred in a short box. */
 .block-editor .block-editor__content hr {
-  height: var(--block-gap);
+  height: 9px;
   border: 0;
   background: linear-gradient(
       to right,
@@ -626,11 +677,24 @@
 }
 
 /*
- * Images. A block image is a block inside its paragraph; the paragraph's
- * trailing caret line (ProseMirror's hack after an atom) adds no height.
+ * Images. A block image is a block inside its paragraph. The caret lines
+ * ProseMirror keeps around an atom (its separator images, which must stay
+ * inline, and the trailing break) add no height: the paragraph's lines are
+ * zero high, the images keep the text's line height.
  */
-.block-editor .block-editor__image-line > br.ProseMirror-trailingBreak,
+.block-editor .block-editor__image-line {
+  line-height: 0;
+}
+
+.block-editor .block-editor__image-line > .cm-lp-image {
+  line-height: var(--block-line);
+}
+
 .block-editor .block-editor__image-line > img.ProseMirror-separator {
+  vertical-align: top;
+}
+
+.block-editor .block-editor__image-line > br.ProseMirror-trailingBreak {
   display: none;
 }
 
@@ -680,11 +744,6 @@
   .block-editor__content
   .cm-lp-image.block-editor__image-row-item--first {
   margin-left: 0;
-}
-
-/* Like Live's image-row line: one line of space above and below the row. */
-.block-editor .block-editor__content > .block-editor__image-line--row {
-  padding: calc(16px * var(--block-line)) 0;
 }
 
 /* In a list item, rows and single images sit next to the marker. */
