@@ -14,6 +14,7 @@ import {
 } from '../../block-editor/block-editor-test-harness';
 import { noteMessages } from '../../messages';
 import { buildLinkTitleIndex } from '../../model/link-resolution';
+import { insertAtSelection } from '../../model/text-insertion';
 import { BlockEditor } from './block-editor';
 import type { BlockEditorProps } from './block-editor';
 import type {
@@ -158,14 +159,71 @@ describe('BlockEditor', () => {
     const selection = handle.getSelection();
     expect(selection).toEqual({ start: 11, end: 11 });
     // What the workspace computes (the Live editor's insertion).
-    const next = `${NOTE.slice(0, 11)}\n${IMAGE}\n${NOTE.slice(11)}`;
-    act(() => handle.applyEdit(next, 13 + IMAGE.length));
-    expect(props.onChange).toHaveBeenLastCalledWith(next);
-    const paragraph = editor.state.doc.child(1);
-    expect(paragraph.child(2).type.name).toBe('image');
-    // The caret is at the start of the line after the image.
+    const next = insertAtSelection(NOTE, 11, 11, IMAGE, true);
+    expect(next.value).toBe(
+      `# Title\n\nSo\n\n${IMAGE}\n\nme **bold** text\n\n- [ ] task\n- [x] done\n`
+    );
+    act(() => handle.applyEdit(next.value, next.cursor));
+    expect(props.onChange).toHaveBeenLastCalledWith(next.value);
+    // The image is a paragraph of its own, between the two halves.
+    const { doc } = editor.state;
+    expect(doc.child(1).textContent).toBe('So');
+    const paragraph = doc.child(2);
+    expect(paragraph.childCount).toBe(1);
+    expect(paragraph.child(0).type.name).toBe('image');
+    expect(doc.child(3).textContent).toBe('me bold text');
+    expect(editor.view.dom.querySelector('.cm-lp-image')?.className).toContain(
+      'cm-lp-image--block'
+    );
+    // The caret is right after the image.
     expect(editor.state.selection.$from.parent).toBe(paragraph);
-    expect(editor.state.selection.$from.nodeAfter?.text).toBe('me ');
+    expect(editor.state.selection.$from.nodeBefore?.type.name).toBe('image');
+  });
+
+  it('keeps an image pasted right above `---` a block image (no setext heading)', () => {
+    const { props, handleRef, editor } = render({
+      value: 'texto\n\n\n---\n',
+      resolveImageSource: src =>
+        src.startsWith('notacion-image://') ? src : null
+    });
+    const handle = handleRef.current;
+    if (!handle) {
+      throw new Error('No handle');
+    }
+    // The caret on the empty line (a spacer) right above the rule.
+    act(() => {
+      editor.view.dispatch(
+        editor.state.tr.setSelection(
+          TextSelection.create(
+            editor.state.doc,
+            editor.state.doc.child(0).nodeSize + 1
+          )
+        )
+      );
+    });
+    const selection = handle.getSelection();
+    expect(selection).toEqual({ start: 7, end: 7 });
+    const next = insertAtSelection(
+      'texto\n\n\n---\n',
+      selection.start,
+      selection.end,
+      IMAGE,
+      true
+    );
+    expect(next.value).toBe(`texto\n\n${IMAGE}\n\n---\n`);
+    act(() => handle.applyEdit(next.value, next.cursor));
+    expect(props.onChange).toHaveBeenLastCalledWith(next.value);
+    const { doc } = editor.state;
+    expect(
+      Array.from({ length: doc.childCount }, (_, index) =>
+        doc.child(index)
+      ).map(node => node.type.name)
+    ).toEqual(['paragraph', 'paragraph', 'horizontalRule']);
+    expect(doc.child(1).child(0).type.name).toBe('image');
+    const image = editor.view.dom.querySelector('.cm-lp-image');
+    expect(image?.className).toContain('cm-lp-image--block');
+    expect(image?.querySelector('.cm-lp-image-actions')).not.toBeNull();
+    expect(editor.view.dom.querySelector('hr')).not.toBeNull();
   });
 
   it('inserts images after the caret block when the caret is not in text', () => {
@@ -181,12 +239,14 @@ describe('BlockEditor', () => {
     });
     const selection = handle.getSelection();
     expect(selection).toEqual({ start: 17, end: 17 });
-    act(() =>
-      handle.applyEdit(
-        `| a |\n| - |\n| 1 |\n${IMAGE}\n\nAfter\n`,
-        18 + IMAGE.length
-      )
+    const next = insertAtSelection(
+      '| a |\n| - |\n| 1 |\n\nAfter\n',
+      selection.start,
+      selection.end,
+      IMAGE,
+      true
     );
+    act(() => handle.applyEdit(next.value, next.cursor));
     expect(props.onChange).toHaveBeenLastCalledWith(
       `| a |\n| - |\n| 1 |\n\n${IMAGE}\n\nAfter\n`
     );
