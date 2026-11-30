@@ -16,6 +16,7 @@ import {
   type DatabaseId,
   type SchemaChange,
   invalidColumnIds,
+  isWritableColumnType,
   parseColumnId,
   parseColumnName,
   parseDatabaseId,
@@ -206,6 +207,13 @@ export function updateRowProperties(
         'The property is not a column of this database.'
       );
     }
+    if (!isWritableColumnType(column.type)) {
+      // Computed (created/last edited time) and unsupported columns: no value
+      // can be set or cleared, so a leftover value stays untouched.
+      throw AppError.validation(
+        'This column is read-only and cannot be written.'
+      );
+    }
     if (value === null) {
       delete properties[key];
     } else {
@@ -309,25 +317,38 @@ function changeSchema(
   }
 }
 
+/**
+ * Adds a column with a server-generated id. `position` is its index (0 =
+ * first, at most the current column count); omitted or `null` appends it.
+ */
 export function addDatabaseColumn(
   repository: DatabaseRepository,
   databaseId: string,
   expectedSchemaVersion: number,
   name: string,
   columnType: string,
-  options: string[] | null | undefined
+  options: string[] | null | undefined,
+  position: number | null | undefined = null
 ): Database {
   const columnName = parseColumnName(name);
   const { type, options: columnOptions } = parseTypeAndOptions(
     columnType,
     options
   );
+  if (
+    position !== null &&
+    position !== undefined &&
+    (!Number.isSafeInteger(position) || position < 0)
+  ) {
+    throw AppError.validation('The column position is out of range.');
+  }
   return changeSchema(repository, databaseId, expectedSchemaVersion, {
     kind: 'add_column',
     id: randomUUID() as ColumnId,
     name: columnName,
     type,
-    options: columnOptions
+    options: columnOptions,
+    position: position ?? null
   });
 }
 

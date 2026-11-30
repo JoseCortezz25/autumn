@@ -349,7 +349,7 @@
     {
       "name": "create_database",
       "title": "Create database",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Creates a database hosted by `hostNoteId` (at most 20 per note). `name`: 1-80 characters. `columns` is optional and lists at most 50 columns in order. Returns the database with its column ids.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Creates a database hosted by `hostNoteId` (at most 20 per note). `name`: 1-80 characters. `columns` is optional and lists at most 50 columns in order. Returns the database with its column ids.",
       "readOnly": false,
       "destructive": false,
       "idempotent": false,
@@ -386,7 +386,7 @@
     {
       "name": "get_database",
       "title": "Get database",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema (columns in order) and its `schemaVersion`. Use `schemaVersion` as `expectedSchemaVersion` for schema changes.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema (columns in order) and its `schemaVersion`. Use `schemaVersion` as `expectedSchemaVersion` for schema changes. The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, read-only here) and `viewVersion`.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -402,7 +402,7 @@
     {
       "name": "list_database_rows",
       "title": "List database rows",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema and every row (newest updated first). Each row is a note with `properties` keyed by column id and `invalidColumnIds`: columns whose stored value does not match the current column type or options. Invalid values are kept in `properties` and show as empty cells; they become valid again when they fit.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema and every row in creation order (oldest first; the app may show them sorted by its view). Each row is a note with `properties` keyed by column id and `invalidColumnIds`: columns whose stored value does not match the current column type or options. Invalid values are kept in `properties` and show as empty cells; they become valid again when they fit. The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, read-only here) and `viewVersion`.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -418,7 +418,7 @@
     {
       "name": "create_database_row",
       "title": "Create database row",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Adds an empty row (a child page of the database host) with version 1. `title` is optional and defaults to \"Untitled\". Set values afterwards with update_row_properties.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Adds an empty row (a child page of the database host) with version 1. `title` is optional and defaults to \"Untitled\". Set values afterwards with update_row_properties.",
       "readOnly": false,
       "destructive": false,
       "idempotent": false,
@@ -440,7 +440,7 @@
     {
       "name": "update_row_properties",
       "title": "Update row properties",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Sets property values of a row. `properties` maps column ids to values: text is a string (at most 1000 characters), number a finite number, checkbox a boolean, select one of the column options, date a YYYY-MM-DD calendar date. A `null` value clears that column. Keys that are not columns of the row's database are rejected. Other stored values are kept. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Sets property values of a row. `properties` maps column ids to values: text is a string (at most 1000 characters), number a finite number, checkbox a boolean, select one of the column options, date a YYYY-MM-DD calendar date, url an absolute http(s) URL, email like name@example.com, phone digits with + - ( ) . and spaces (url, email and phone are strings of at most 1000 characters). A `null` value clears that column. created_time and last_edited_time columns are read-only (`validation_failed`). Keys that are not columns of the row's database are rejected. Other stored values are kept. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
       "readOnly": false,
       "destructive": true,
       "idempotent": false,
@@ -468,7 +468,7 @@
     {
       "name": "move_row_to_database",
       "title": "Move row to database",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Moves a row into another database. The row keeps its property values; it becomes a child of the target host. Its ordinary child pages (not rows) move back to the row's previous parent. A row cannot move into itself or one of its descendants. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Moves a row into another database. The row keeps its property values; it becomes a child of the target host. Its ordinary child pages (not rows) move back to the row's previous parent. A row cannot move into itself or one of its descendants. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -496,7 +496,7 @@
     {
       "name": "unlink_row",
       "title": "Unlink row",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Turns a row into an ordinary page under the same host. Its property values are kept. Its ordinary child pages move back to the row's previous parent. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Turns a row into an ordinary page under the same host. Its property values are kept. Its ordinary child pages move back to the row's previous parent. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -534,7 +534,7 @@
     {
       "name": "add_database_column",
       "title": "Add database column",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Appends a column (at most 50 per database). Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Adds a column (at most 50 per database), last or at `position`. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": false,
@@ -561,20 +561,26 @@
           "name": "type",
           "type": "string",
           "required": true,
-          "description": "Column type: text, number, select, checkbox or date."
+          "description": "Column type: text, number, select, checkbox, date, url, email, phone, created_time or last_edited_time."
         },
         {
           "name": "options",
           "type": "array | null",
           "required": false,
           "description": "Only for select columns: the option labels (at most 50, each 1-80 characters, unique). Omit for other types."
+        },
+        {
+          "name": "position",
+          "type": "integer | null",
+          "required": false,
+          "description": "Index of the new column (0 = first, at most the current column count). Omit to append it."
         }
       ]
     },
     {
       "name": "rename_database_column",
       "title": "Rename database column",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Renames a column. Its id and values are unchanged. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Renames a column. Its id and values are unchanged. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -608,7 +614,7 @@
     {
       "name": "change_database_column_type",
       "title": "Change database column type",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Changes a column to any type. Existing values that do not fit the new type are kept raw and reported as `invalidColumnIds` on their rows. Pass `options` when the new type is select. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Changes a column to any type. Existing values that do not fit the new type are kept raw and reported as `invalidColumnIds` on their rows. Pass `options` when the new type is select. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -635,7 +641,7 @@
           "name": "type",
           "type": "string",
           "required": true,
-          "description": "Column type: text, number, select, checkbox or date."
+          "description": "Column type: text, number, select, checkbox, date, url, email, phone, created_time or last_edited_time."
         },
         {
           "name": "options",
@@ -648,7 +654,7 @@
     {
       "name": "update_database_column_options",
       "title": "Update select column options",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Replaces the option list of a select column. Removing an option never deletes stored values; rows that use it report the column in `invalidColumnIds`. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Replaces the option list of a select column. Removing an option never deletes stored values; rows that use it report the column in `invalidColumnIds`. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -682,7 +688,7 @@
     {
       "name": "delete_database_column",
       "title": "Delete database column",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Removes a column from the schema. Its values stay stored in the rows and reappear if the column is restored with the same id. This cannot be undone from this server; confirm with the user unless they explicitly asked for it. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Removes a column from the schema. Its values stay stored in the rows and reappear if the column is restored with the same id. This cannot be undone from this server; confirm with the user unless they explicitly asked for it. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": true,
       "idempotent": true,
@@ -710,7 +716,7 @@
     {
       "name": "reorder_database_columns",
       "title": "Reorder database columns",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Sets the column order. `columnIds` must list every column of the database exactly once, in the new order. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Sets the column order. `columnIds` must list every column of the database exactly once, in the new order. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -738,7 +744,7 @@
     {
       "name": "rename_database",
       "title": "Rename database",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Renames the database (1-80 characters). Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Renames the database (1-80 characters). Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,

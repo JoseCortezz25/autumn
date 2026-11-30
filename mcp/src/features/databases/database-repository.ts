@@ -12,12 +12,15 @@ import {
 import type {
   Column,
   ColumnId,
-  ColumnType,
   Database as DatabaseRecord,
   DatabaseId,
   SchemaChange
 } from './database-domain';
-import { COLUMN_TYPES, applySchemaChange } from './database-domain';
+import {
+  applySchemaChange,
+  columnTypeFromStored,
+  decodeView
+} from './database-domain';
 
 /** Persistence row of `databases`; never leaves this module. */
 interface DatabaseRow {
@@ -26,12 +29,14 @@ interface DatabaseRow {
   name: string;
   schema: string;
   schema_version: number;
+  view: string;
+  view_version: number;
   created_at: number;
   updated_at: number;
 }
 
 const DATABASE_COLUMNS =
-  'id, host_note_id, name, schema, schema_version, created_at, updated_at';
+  'id, host_note_id, name, schema, schema_version, view, view_version, created_at, updated_at';
 
 /** On-disk shape of one column inside `databases.schema` (matches the Rust core). */
 interface StoredColumn {
@@ -66,7 +71,10 @@ export interface DatabaseSummary {
   columnCount: number;
 }
 
-interface DatabaseSummaryRow extends DatabaseRow {
+interface DatabaseSummaryRow extends Omit<
+  DatabaseRow,
+  'view' | 'view_version'
+> {
   host_title: string;
 }
 
@@ -106,10 +114,6 @@ export type SchemaWriteOutcome =
   | { kind: 'not_found' }
   | { kind: 'version_mismatch' };
 
-function isColumnType(raw: string): raw is ColumnType {
-  return (COLUMN_TYPES as readonly string[]).includes(raw);
-}
-
 function corruptSchema(): AppError {
   return AppError.storage('A stored database schema is invalid.');
 }
@@ -129,6 +133,10 @@ function encodeSchema(columns: Column[]): string {
   return JSON.stringify(stored);
 }
 
+/**
+ * Decodes the stored schema. A type this build does not know (written by a
+ * newer build) is kept as an unsupported type instead of failing.
+ */
 function decodeSchema(raw: string): Column[] {
   let parsed: unknown;
   try {
@@ -147,27 +155,29 @@ function decodeSchema(raw: string): Column[] {
     if (
       typeof stored.id !== 'string' ||
       typeof stored.name !== 'string' ||
-      typeof stored.type !== 'string' ||
-      !isColumnType(stored.type)
+      typeof stored.type !== 'string'
     ) {
       throw corruptSchema();
     }
     return {
       id: stored.id as ColumnId,
       name: stored.name,
-      type: stored.type,
+      type: columnTypeFromStored(stored.type),
       options: stored.options ?? []
     };
   });
 }
 
 function toDatabase(row: DatabaseRow): DatabaseRecord {
+  const columns = decodeSchema(row.schema);
   return {
     id: row.id as DatabaseId,
     hostNoteId: row.host_note_id,
     name: row.name,
-    columns: decodeSchema(row.schema),
+    columns,
     schemaVersion: row.schema_version,
+    view: decodeView(row.view, columns),
+    viewVersion: row.view_version,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -239,7 +249,10 @@ export class DatabaseRepository {
     return this.#loadDatabase(id);
   }
 
-  /** The database and its rows, read in one snapshot. */
+  /**
+   * The database and its rows, read in one snapshot. Rows are in creation
+   * order, oldest first, like the Rust core (contract §10.5).
+   */
   getWithRows(id: DatabaseId): DatabaseWithRows | null {
     const run = this.#database.transaction((): DatabaseWithRows | null => {
       const database = this.#loadDatabase(id);
@@ -248,7 +261,7 @@ export class DatabaseRepository {
       }
       const rows = this.#database
         .query<NoteRow, [string]>(
-          `SELECT ${NOTE_COLUMNS} FROM notes WHERE database_id = ? ORDER BY updated_at DESC, id ASC`
+          `SELECT ${NOTE_COLUMNS} FROM notes WHERE database_id = ? ORDER BY created_at ASC, id ASC`
         )
         .all(id)
         .map(toNote);

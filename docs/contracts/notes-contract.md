@@ -1,4 +1,4 @@
-# Notes Data Contract (v9)
+# Notes Data Contract (v10)
 
 Shared validation contract for every writer of `notacion.db`: the Tauri app
 (Rust core, authoritative implementation in `src-tauri/src/features/*/domain.rs`)
@@ -16,15 +16,15 @@ when either implementation drifts from it. Update all three together.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | File              | `notacion.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 12`                                               |
+| Schema version    | `PRAGMA user_version = 13`                                               |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for (a v1 to v11 database is refused; the
-app migrates it to v12 on its next start).
+it differs from the version it was built for (a v1 to v12 database is refused; the
+app migrates it to v13 on its next start).
 
 Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
 (`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
@@ -93,6 +93,12 @@ v12 (`v012_note_pins.sql`) adds `notes.pinned_at` (INTEGER, Unix epoch ms, `NULL
 when the note is not pinned, never negative). Every existing note starts unpinned;
 no `version` or `updated_at` changes. See §3.2.
 
+v13 (`v013_database_views.sql`) adds `databases.view` (TEXT, JSON object, default
+`'{}'`) and `databases.view_version` (INTEGER, default `1`): the table view of each
+database, stored apart from `schema` and guarded by its own version (§10.5). Every
+existing database starts with the default view (no hidden column, creation order)
+at view version 1; its `schema`, `schema_version` and `updated_at` do not change.
+
 ## 2. Identifiers & timestamps
 
 - All ids (`notes.id`, `groups.id`, `images.id`) are lowercase hyphenated UUID
@@ -107,8 +113,8 @@ no `version` or `updated_at` changes. See §3.2.
 | `content`    | Markdown text; at most 1 048 576 bytes (UTF-8); no NUL characters. Untrusted when rendered. |
 | `group_id`   | `NULL` (Ungrouped) or the id of an existing group.                                     |
 | `version`    | Starts at `1`. Every title/content update MUST be `version = version + 1` guarded by `WHERE id = ? AND version = <expectedVersion>`. A mismatch is a `conflict`. Moving a note between groups does **not** change `version`. Database row moves, unlinks and property updates DO bump it (§10). |
-| `updated_at` | Set to "now" on every content/title update and every group or parent move. **Not** changed by a reorder (§3.1). Flat lists, search results, child pages and database rows are ordered by `updated_at DESC, id ASC`. |
-| `position`   | Manual order of the top-level notes of one group (§3.1). Lower first; may be negative; need not be contiguous. Meaningless for child pages and database rows (they keep the recency order). |
+| `updated_at` | Set to "now" on every content/title update and every group or parent move. **Not** changed by a reorder (§3.1). Flat lists, search results and child pages are ordered by `updated_at DESC, id ASC`; database rows are listed in creation order (§10.5). |
+| `position`   | Manual order of the top-level notes of one group (§3.1). Lower first; may be negative; need not be contiguous. Meaningless for child pages (they keep the recency order) and database rows (creation order, §10.5). |
 | `title_key`  | Always `normalize(title)` (§9.2). Every writer sets it on create and on every title change. |
 | `parent_id`  | `NULL` (top-level) or the id of the host note. Self-reference, `ON DELETE CASCADE`. |
 | `database_id`| `NULL` (ordinary page) or the id of the database this note is a row of. `ON DELETE SET NULL`. Set together with `parent_id` (§10). |
@@ -348,11 +354,12 @@ A database is hosted by a note and its rows are child notes of that host.
 | Database `name`    | Trimmed; 1–80 characters; no control characters.                                      |
 | Databases per host | At most 20.                                                                           |
 | Columns            | At most 50 per database. Each column has an `id` (UUID), `name` (trimmed, 1–80 characters, no control characters), `type`, and `options` (select only). |
-| Column `type`      | Closed set: `text`, `number`, `select`, `checkbox`, `date`.                           |
+| Column `type`      | Closed set for writers: `text`, `number`, `select`, `checkbox`, `date`, `url`, `email`, `phone`, `created_time`, `last_edited_time`. |
+| Unknown stored type | A `type` outside that set (written by a newer build) is read as an **unsupported** column, never an error: it is listed with its stored type name, its cells are read-only (writes are `validation_failed`), its values are never reported in `invalidColumnIds`, and any schema change writes its type name and options back unchanged. A writer can still change it to a known type. |
 | Select `options`   | At most 50 per column; each trimmed, non-empty, at most 80 characters, unique within the column. Only `select` columns carry options. |
-| `schema` (storage) | JSON array of columns in `databases.schema`.                                          |
+| `schema` (storage) | JSON array of columns in `databases.schema`. The table view is **not** part of it (§10.5). |
 | Column identity    | The stable column `id`. Renaming a column never touches its values.                   |
-| Schema changes     | Add, rename, change type or options, delete, reorder (permutation of all ids), and rename the database. Each is one transaction and never refused because of existing row values. Deleting a column or removing a select option never deletes stored values. Non-select columns carry no options. |
+| Schema changes     | Add (last, or at `position`: an index from 0 to the column count; anything else is `validation_failed`), rename, change type or options, delete, reorder (permutation of all ids), and rename the database. Each is one transaction and never refused because of existing row values. Deleting a column or removing a select option never deletes stored values. Non-select columns carry no options. |
 
 ### 10.3 Row property values
 
@@ -366,13 +373,27 @@ not an option) is **not matching**: it is kept raw in `properties`, reported as
 `invalidColumnIds` on the row, and shown as an empty cell. It becomes visible again
 when it fits again. No schema change rewrites or deletes it.
 
-| Type       | Value                                                  |
-| ---------- | ------------------------------------------------------ |
-| `text`     | JSON string, at most 1000 characters.                  |
-| `number`   | Finite JSON number.                                    |
-| `checkbox` | JSON boolean.                                          |
-| `select`   | One of the column's `options`.                         |
-| `date`     | `YYYY-MM-DD` that is a real calendar date.             |
+| Type               | Value                                                  |
+| ------------------ | ------------------------------------------------------ |
+| `text`             | JSON string, at most 1000 characters.                  |
+| `number`           | Finite JSON number.                                    |
+| `checkbox`         | JSON boolean.                                          |
+| `select`           | One of the column's `options`.                         |
+| `date`             | `YYYY-MM-DD` that is a real calendar date.             |
+| `url`              | JSON string, at most 1000 characters: `http://` or `https://` (scheme in any case), then a non-empty host part (the text before the first `/`, `?` or `#`). |
+| `email`            | JSON string, at most 1000 characters: exactly one `@`, a non-empty local part, and a domain with at least one `.` and no empty label (`a@b.co`, not `a@b`, `a@.co` or `a@b..co`). |
+| `phone`            | JSON string, at most 1000 characters, of ASCII digits, `+`, `-`, `(`, `)`, `.` and spaces only, with at least one digit. |
+| `created_time`     | Computed: the row note's `created_at`. Never stored.   |
+| `last_edited_time` | Computed: the row note's `updated_at`. Never stored.   |
+
+`url` and `email` values contain no white space (Unicode `White_Space`) and no
+control characters. `url`, `email`, `phone` and `text` are all strings, so switching a
+column between them never loses a value; a value that does not fit the new format is
+reported as not matching until it fits again.
+
+A patch that sets **or clears** a `created_time`, `last_edited_time` or unsupported
+column is `validation_failed`. A value stored under such a column (left over from a
+type change) is kept, ignored, and never reported in `invalidColumnIds`.
 
 ### 10.4 Versioning
 
@@ -380,10 +401,50 @@ Every schema change (§10.2) is guarded by `expectedSchemaVersion`
 (`WHERE id = ? AND schema_version = ?`), and bumps `databases.schema_version` by
 exactly one, starting at `1` for a new database. A stale value is `conflict`.
 
-Row creation starts at `version = 1`. Row property updates, moves and unlinks are
-guarded by `expectedVersion` (`WHERE id = ? AND version = ?`), bump `version`, and
+Row creation starts at `version = 1`; a row created without a title (or with a blank
+one) is titled `Untitled` (§3). Row property updates, moves, unlinks and row renames
+are guarded by `expectedVersion` (`WHERE id = ? AND version = ?`), bump `version`, and
 set `updated_at`. Reparenting ordinary children changes neither their `version` nor
 their `updated_at`.
+
+A row rename (app command `rename_database_row`) writes the title only: the title
+rules of §3 apply, the content and its link index are never written, rename
+propagation (§9.4) runs as for any title change, and a note that is not a row is
+`validation_failed`. Writers without that command rename a row like any note.
+
+The table view (§10.5) is guarded by `expectedViewVersion`
+(`WHERE id = ? AND view_version = ?`) and bumps `databases.view_version` by exactly
+one. View changes and schema changes never conflict with each other: a view change
+never touches `schema`, `schema_version` or `updated_at`, and a schema change never
+touches `view` or `view_version`.
+
+### 10.5 Row order and table view
+
+**Row order.** Rows are listed in creation order: `created_at` ascending, then `id`
+ascending. Editing a row (values, title, content) never moves it. Both the app and
+the MCP server list rows in this order.
+
+**Table view.** `databases.view` is a JSON object, presentation only:
+
+| Field             | Value                                                                 |
+| ----------------- | --------------------------------------------------------------------- |
+| `hiddenColumnIds` | Ids of columns hidden in the table. Unique ids of existing columns, at most 50. Hiding never changes a column or its values; the title column is always shown. |
+| `sort`            | Absent or `null`: creation order. Otherwise `{ "key", "direction" }`: `key` is a column id, `title` or `createdAt`; `direction` is `ascending` or `descending`. |
+
+The app sorts the loaded rows itself (every row is loaded): empty values go last in
+both directions and ties keep creation order; select values sort by option order,
+checkboxes unchecked first, `created_time` / `last_edited_time` by the row timestamps.
+
+Readers decode the view leniently: an unreadable view or entry is dropped (never an
+error), and ids of columns that no longer exist are removed (a sort on a deleted
+column falls back to creation order). The stored view is rewritten only by a view
+change. A view change (app command `update_database_view`, which replaces the whole
+view) rejects an id that is not a column of the database with `validation_failed`,
+checked in the same transaction as the write.
+
+The MCP server returns `view` and `viewVersion` with `get_database` and
+`list_database_rows` (and every tool result that carries a database) and never writes
+them: it has no view tool, and its schema changes keep the stored view.
 
 ## 11. Column layouts (note Markdown)
 

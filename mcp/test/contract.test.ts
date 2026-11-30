@@ -2,6 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import {
+  COLUMN_TYPES,
+  COMPUTED_COLUMN_TYPES,
+  SORT_DIRECTIONS,
+  SORT_KEY_CREATED_AT,
+  SORT_KEY_TITLE
+} from '../src/features/databases/database-domain';
 import { ERROR_CODE } from '../src/shared/app-error';
 import * as contract from '../src/shared/contract';
 import { migrationFiles } from './test-database';
@@ -38,7 +45,10 @@ const contractJsonSchema = z.object({
     maxSelectOptionChars: z.number(),
     maxTextPropertyChars: z.number(),
     maxPerHost: z.number(),
-    columnTypes: z.array(z.string())
+    columnTypes: z.array(z.string()),
+    computedColumnTypes: z.array(z.string()),
+    viewSortKeys: z.array(z.string()),
+    viewSortDirections: z.array(z.string())
   })
 });
 
@@ -99,18 +109,21 @@ describe('shared notes contract', () => {
       maxSelectOptionChars: contract.MAX_SELECT_OPTION_CHARS,
       maxTextPropertyChars: contract.MAX_TEXT_PROPERTY_CHARS,
       maxPerHost: contract.MAX_DATABASES_PER_HOST,
-      columnTypes: sharedContract.databases.columnTypes
+      columnTypes: [...COLUMN_TYPES].sort() as string[],
+      computedColumnTypes: [...COMPUTED_COLUMN_TYPES].sort() as string[],
+      viewSortKeys: [SORT_KEY_CREATED_AT, SORT_KEY_TITLE].sort(),
+      viewSortDirections: [...SORT_DIRECTIONS].sort() as string[]
     }).toEqual({
       ...sharedContract.databases,
-      columnTypes: sharedContract.databases.columnTypes
+      columnTypes: [...sharedContract.databases.columnTypes].sort(),
+      computedColumnTypes: [
+        ...sharedContract.databases.computedColumnTypes
+      ].sort(),
+      viewSortKeys: [...sharedContract.databases.viewSortKeys].sort(),
+      viewSortDirections: [
+        ...sharedContract.databases.viewSortDirections
+      ].sort()
     });
-    expect([...sharedContract.databases.columnTypes].sort()).toEqual([
-      'checkbox',
-      'date',
-      'number',
-      'select',
-      'text'
-    ]);
   });
 
   test('error codes match the contract', () => {

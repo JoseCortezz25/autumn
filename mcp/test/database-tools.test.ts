@@ -28,12 +28,19 @@ interface ColumnDto {
   options?: string[];
 }
 
+interface DatabaseViewDto {
+  hiddenColumnIds: string[];
+  sort: { key: string; direction: string } | null;
+}
+
 interface DatabaseDto {
   id: string;
   hostNoteId: string;
   name: string;
   columns: ColumnDto[];
   schemaVersion: number;
+  view: DatabaseViewDto;
+  viewVersion: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -795,5 +802,255 @@ describe('list_databases', () => {
         columnCount: 0
       }
     ]);
+  });
+});
+
+describe('row order, new column types and the table view', () => {
+  async function setValues(
+    task: NoteDto,
+    properties: Record<string, unknown>
+  ): Promise<CallToolResult> {
+    const current = structured(await call('get_note', { id: task.id }));
+    return call('update_row_properties', {
+      noteId: task.id,
+      expectedVersion: current.note.version,
+      properties
+    });
+  }
+
+  test('list_database_rows lists rows in creation order and editing never moves them', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id, STANDARD_COLUMNS);
+    const first = await row(db.id, 'First');
+    const second = await row(db.id, 'Second');
+    const third = await row(db.id, 'Third');
+    [first, second, third].forEach((created, index) => {
+      database.run('UPDATE notes SET created_at = ?1 WHERE id = ?2', [
+        1000 + index,
+        created.id
+      ]);
+    });
+    const notes = columnId(db, 'Notes');
+    expect((await setValues(first, { [notes]: 'edited' })).isError).toBeFalsy();
+    const rows = structured(
+      await call('list_database_rows', { databaseId: db.id })
+    ).rows;
+    expect(rows.map(listed => listed.title)).toEqual([
+      'First',
+      'Second',
+      'Third'
+    ]);
+  });
+
+  test('validates url, email and phone values; switching with text keeps them', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id, [
+      { name: 'Link', type: 'url' },
+      { name: 'Mail', type: 'email' },
+      { name: 'Tel', type: 'phone' }
+    ]);
+    const link = columnId(db, 'Link');
+    const mail = columnId(db, 'Mail');
+    const tel = columnId(db, 'Tel');
+    const contact = await row(db.id, 'Contact');
+    for (const [key, bad] of [
+      [link, 'example.com'],
+      [link, 'ftp://example.com'],
+      [mail, 'a@b'],
+      [mail, 'a b@c.co'],
+      [tel, 'call me'],
+      [tel, '+-()']
+    ] as const) {
+      expect(errorCode(await setValues(contact, { [key]: bad }))).toBe(
+        'validation_failed'
+      );
+    }
+    const saved = await setValues(contact, {
+      [link]: 'HTTPS://example.com/a?b#c',
+      [mail]: 'first.last+tag@mail.example.org',
+      [tel]: '+1 (555) 010-0000'
+    });
+    expect(saved.isError).toBeFalsy();
+
+    const toText = await call('change_database_column_type', {
+      databaseId: db.id,
+      expectedSchemaVersion: 1,
+      columnId: link,
+      type: 'text'
+    });
+    expect(toText.isError).toBeFalsy();
+    expect((await setValues(contact, { [link]: 'plain' })).isError).toBeFalsy();
+    const backToUrl = await call('change_database_column_type', {
+      databaseId: db.id,
+      expectedSchemaVersion: 2,
+      columnId: link,
+      type: 'url'
+    });
+    expect(backToUrl.isError).toBeFalsy();
+    const listed = structured(
+      await call('list_database_rows', { databaseId: db.id })
+    ).rows[0];
+    expect(listed?.invalidColumnIds).toEqual([link]);
+    expect(listed?.properties[link]).toBe('plain');
+  });
+
+  test('created_time and last_edited_time are read-only and ignore leftover values', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id, [
+      { name: 'Notes', type: 'text' }
+    ]);
+    const notes = columnId(db, 'Notes');
+    const task = await row(db.id, 'Task');
+    expect((await setValues(task, { [notes]: 'kept' })).isError).toBeFalsy();
+    const changed = await call('change_database_column_type', {
+      databaseId: db.id,
+      expectedSchemaVersion: 1,
+      columnId: notes,
+      type: 'created_time'
+    });
+    expect(changed.isError).toBeFalsy();
+    for (const value of ['2024-01-01', null]) {
+      expect(errorCode(await setValues(task, { [notes]: value }))).toBe(
+        'validation_failed'
+      );
+    }
+    const added = structured(
+      await call('add_database_column', {
+        databaseId: db.id,
+        expectedSchemaVersion: 2,
+        name: 'Edited',
+        type: 'last_edited_time'
+      })
+    ).database;
+    expect(
+      errorCode(await setValues(task, { [columnId(added, 'Edited')]: 1 }))
+    ).toBe('validation_failed');
+    const listed = structured(
+      await call('list_database_rows', { databaseId: db.id })
+    ).rows[0];
+    expect(listed?.invalidColumnIds).toEqual([]);
+    expect(listed?.properties[notes]).toBe('kept');
+  });
+
+  test('add_database_column inserts at a position and rejects one out of range', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id, [
+      { name: 'A', type: 'text' },
+      { name: 'B', type: 'text' }
+    ]);
+    const first = structured(
+      await call('add_database_column', {
+        databaseId: db.id,
+        expectedSchemaVersion: 1,
+        name: 'First',
+        type: 'email',
+        position: 0
+      })
+    ).database;
+    expect(first.columns.map(column => column.name)).toEqual([
+      'First',
+      'A',
+      'B'
+    ]);
+    for (const position of [4, -1]) {
+      expect(
+        errorCode(
+          await call('add_database_column', {
+            databaseId: db.id,
+            expectedSchemaVersion: 2,
+            name: 'Out',
+            type: 'text',
+            position
+          })
+        )
+      ).toBe('validation_failed');
+    }
+    const appended = structured(
+      await call('add_database_column', {
+        databaseId: db.id,
+        expectedSchemaVersion: 2,
+        name: 'Last',
+        type: 'phone',
+        position: null
+      })
+    ).database;
+    expect(appended.columns.at(-1)?.name).toBe('Last');
+  });
+
+  test('returns the app view pruned of deleted columns and keeps it across schema changes', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id, STANDARD_COLUMNS);
+    expect(db.view).toEqual({ hiddenColumnIds: [], sort: null });
+    expect(db.viewVersion).toBe(1);
+    const notes = columnId(db, 'Notes');
+    const due = columnId(db, 'Due');
+    database.run(
+      'UPDATE databases SET view = ?1, view_version = 3 WHERE id = ?2',
+      [
+        JSON.stringify({
+          hiddenColumnIds: [notes, due, 'not-a-column'],
+          sort: { key: due, direction: 'descending' }
+        }),
+        db.id
+      ]
+    );
+    const read = structured(
+      await call('get_database', { databaseId: db.id })
+    ).database;
+    expect(read.view).toEqual({
+      hiddenColumnIds: [notes, due],
+      sort: { key: due, direction: 'descending' }
+    });
+    expect(read.viewVersion).toBe(3);
+
+    const deleted = structured(
+      await call('delete_database_column', {
+        databaseId: db.id,
+        expectedSchemaVersion: 1,
+        columnId: due
+      })
+    ).database;
+    expect(deleted.view).toEqual({ hiddenColumnIds: [notes], sort: null });
+    expect(deleted.viewVersion).toBe(3);
+    const stored = database
+      .query<{ view: string }, [string]>(
+        'SELECT view FROM databases WHERE id = ?'
+      )
+      .get(db.id);
+    expect(JSON.parse(stored?.view ?? '{}')).toMatchObject({
+      sort: { key: due, direction: 'descending' }
+    });
+  });
+
+  test('reads a column type written by a newer build and keeps it read-only', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id, [
+      { name: 'Notes', type: 'text' }
+    ]);
+    const notes = columnId(db, 'Notes');
+    database.run(
+      `UPDATE databases SET schema = replace(schema, '"type":"text"', '"type":"relation"') WHERE id = ?1`,
+      [db.id]
+    );
+    const read = structured(
+      await call('get_database', { databaseId: db.id })
+    ).database;
+    expect(read.columns[0]?.type).toBe('relation');
+    expect(
+      (await call('list_databases')).isError,
+      'listing never fails on an unknown type'
+    ).toBeFalsy();
+    const task = await row(db.id, 'Task');
+    expect(errorCode(await setValues(task, { [notes]: 'x' }))).toBe(
+      'validation_failed'
+    );
+    const renamed = structured(
+      await call('rename_database', {
+        databaseId: db.id,
+        expectedSchemaVersion: 1,
+        name: 'Renamed'
+      })
+    ).database;
+    expect(renamed.columns[0]?.type).toBe('relation');
   });
 });

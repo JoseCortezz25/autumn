@@ -3,7 +3,7 @@
 //! Every mutating method runs in one transaction and checks its invariants
 //! atomically. Row writes are guarded by `notes.version` like note updates.
 
-use super::domain::{BoundedName, Column, Database, DatabaseId, SchemaChange};
+use super::domain::{BoundedName, Column, Database, DatabaseId, DatabaseView, SchemaChange};
 use crate::features::notes::domain::{Note, NoteId, NoteTitle};
 use crate::ipc::error::AppError;
 use serde_json::{Map, Value};
@@ -62,6 +62,20 @@ pub enum SchemaWriteOutcome {
     NotFound,
     /// The stored `schema_version` differs from the caller's expected version.
     VersionMismatch,
+}
+
+pub enum ViewWriteOutcome {
+    Updated(Database),
+    NotFound,
+    /// The stored `view_version` differs from the caller's expected version.
+    VersionMismatch,
+}
+
+pub enum RenameRowOutcome {
+    Renamed(Box<Note>),
+    NotFound,
+    VersionMismatch,
+    NotARow,
 }
 
 pub enum MoveRowOutcome {
@@ -125,4 +139,22 @@ pub trait DatabaseRepository {
         change: SchemaChange,
         now: i64,
     ) -> Result<SchemaWriteOutcome, AppError>;
+    /// Replaces the table view. Writes only when the stored `view_version` equals
+    /// `expected_view_version`; the columns it names are checked against the stored
+    /// schema in the same transaction. Never touches the schema or row values.
+    fn update_view(
+        &self,
+        id: &DatabaseId,
+        expected_view_version: i64,
+        view: DatabaseView,
+    ) -> Result<ViewWriteOutcome, AppError>;
+    /// Renames a row (title only; its content is never written) under the
+    /// `notes.version` guard, with the rename propagation of a note title change.
+    fn rename_row(
+        &self,
+        id: &NoteId,
+        title: &NoteTitle,
+        expected_version: i64,
+        now: i64,
+    ) -> Result<RenameRowOutcome, AppError>;
 }

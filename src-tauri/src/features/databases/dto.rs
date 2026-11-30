@@ -1,7 +1,7 @@
 //! IPC contracts for databases (camelCase JSON). Column type is a string on the
 //! wire and a closed enum in the domain.
 
-use super::domain::{Column, ColumnType, Database};
+use super::domain::{Column, ColumnType, Database, DatabaseView};
 use super::ports::DatabaseSummary;
 use super::service::DatabaseRow;
 use crate::features::notes::dto::NoteDto;
@@ -79,6 +79,8 @@ pub struct AddDatabaseColumnRequest {
     #[serde(rename = "type")]
     pub column_type: String,
     pub options: Option<Vec<String>>,
+    /// Index of the new column (0 = first); omitted or `null` appends it.
+    pub position: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -135,6 +137,35 @@ pub struct RenameDatabaseRequest {
     pub name: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DatabaseSortRequest {
+    /// A column id, `title` or `createdAt`.
+    pub key: String,
+    /// `ascending` or `descending`.
+    pub direction: String,
+}
+
+/// Replaces the whole table view; guarded by the `viewVersion` the client read.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateDatabaseViewRequest {
+    pub database_id: String,
+    pub expected_view_version: i64,
+    pub hidden_column_ids: Vec<String>,
+    /// `null` (or omitted) lists rows in creation order.
+    pub sort: Option<DatabaseSortRequest>,
+}
+
+/// Renames a row without touching its content.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RenameDatabaseRowRequest {
+    pub note_id: String,
+    pub title: String,
+    pub expected_version: i64,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ColumnDto {
@@ -161,6 +192,38 @@ impl From<Column> for ColumnDto {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DatabaseSortDto {
+    pub key: String,
+    pub direction: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseViewDto {
+    /// Columns hidden in the table (existing columns only).
+    pub hidden_column_ids: Vec<String>,
+    /// `null`: rows in creation order.
+    pub sort: Option<DatabaseSortDto>,
+}
+
+impl From<DatabaseView> for DatabaseViewDto {
+    fn from(view: DatabaseView) -> Self {
+        Self {
+            hidden_column_ids: view
+                .hidden_column_ids
+                .iter()
+                .map(|id| id.as_str().to_owned())
+                .collect(),
+            sort: view.sort.map(|sort| DatabaseSortDto {
+                key: sort.key.as_str().to_owned(),
+                direction: sort.direction.as_str().to_owned(),
+            }),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DatabaseDto {
     pub id: String,
     pub host_note_id: String,
@@ -168,6 +231,10 @@ pub struct DatabaseDto {
     pub columns: Vec<ColumnDto>,
     /// Additive: pass back as `expectedSchemaVersion` on every schema change.
     pub schema_version: i64,
+    /// Additive: the table view (hidden columns and sort).
+    pub view: DatabaseViewDto,
+    /// Additive: pass back as `expectedViewVersion` on every view change.
+    pub view_version: i64,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -180,6 +247,8 @@ impl From<Database> for DatabaseDto {
             name: database.name.as_str().to_owned(),
             columns: database.columns.into_iter().map(ColumnDto::from).collect(),
             schema_version: database.schema_version,
+            view: DatabaseViewDto::from(database.view),
+            view_version: database.view_version,
             created_at: database.created_at,
             updated_at: database.updated_at,
         }
@@ -236,4 +305,101 @@ impl From<DatabaseRow> for DatabaseRowDto {
 pub struct DatabaseRowsDto {
     pub database: DatabaseDto,
     pub rows: Vec<DatabaseRowDto>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::databases::domain::{
+        BoundedName, ColumnId, DatabaseId, SortDirection, SortKey, ViewSort,
+    };
+    use crate::features::notes::domain::NoteId;
+    use serde_json::json;
+
+    #[test]
+    fn database_dto_carries_the_view_in_camel_case() {
+        let column_id = ColumnId::generate();
+        let database = Database {
+            id: DatabaseId::generate(),
+            host_note_id: NoteId::generate(),
+            name: BoundedName::from_stored("Db".into()),
+            columns: vec![Column {
+                id: column_id.clone(),
+                name: BoundedName::from_stored("Link".into()),
+                column_type: ColumnType::Url,
+                options: Vec::new(),
+            }],
+            schema_version: 3,
+            view: DatabaseView {
+                hidden_column_ids: vec![column_id.clone()],
+                sort: Some(ViewSort {
+                    key: SortKey::CreatedAt,
+                    direction: SortDirection::Descending,
+                }),
+            },
+            view_version: 2,
+            created_at: 1,
+            updated_at: 2,
+        };
+        let value = serde_json::to_value(DatabaseDto::from(database)).expect("json");
+        assert_eq!(value["columns"][0]["type"], json!("url"));
+        assert_eq!(
+            value["view"],
+            json!({
+                "hiddenColumnIds": [column_id.as_str()],
+                "sort": { "key": "createdAt", "direction": "descending" }
+            })
+        );
+        assert_eq!(value["viewVersion"], json!(2));
+        assert_eq!(value["schemaVersion"], json!(3));
+    }
+
+    #[test]
+    fn view_and_rename_requests_read_camel_case_and_reject_unknown_fields() {
+        let view: UpdateDatabaseViewRequest = serde_json::from_value(json!({
+            "databaseId": "d",
+            "expectedViewVersion": 1,
+            "hiddenColumnIds": ["c"],
+            "sort": { "key": "title", "direction": "ascending" }
+        }))
+        .expect("view request");
+        assert_eq!(view.expected_view_version, 1);
+        assert_eq!(view.sort.expect("sort").key, "title");
+        let cleared: UpdateDatabaseViewRequest = serde_json::from_value(json!({
+            "databaseId": "d",
+            "expectedViewVersion": 1,
+            "hiddenColumnIds": [],
+            "sort": null
+        }))
+        .expect("cleared sort");
+        assert!(cleared.sort.is_none());
+        assert!(
+            serde_json::from_value::<UpdateDatabaseViewRequest>(json!({
+                "databaseId": "d",
+                "expectedViewVersion": 1,
+                "hiddenColumnIds": [],
+                "filter": []
+            }))
+            .is_err()
+        );
+        let rename: RenameDatabaseRowRequest = serde_json::from_value(json!({
+            "noteId": "n",
+            "title": "Task",
+            "expectedVersion": 4
+        }))
+        .expect("rename request");
+        assert_eq!(
+            (rename.title.as_str(), rename.expected_version),
+            ("Task", 4)
+        );
+        let add: AddDatabaseColumnRequest = serde_json::from_value(json!({
+            "databaseId": "d",
+            "expectedSchemaVersion": 1,
+            "name": "Email",
+            "type": "email",
+            "position": 0
+        }))
+        .expect("add request");
+        assert_eq!(add.position, Some(0));
+    }
 }

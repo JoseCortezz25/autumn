@@ -53,8 +53,14 @@ export interface DatabaseToolContext {
 const DATABASE_OVERVIEW =
   'A database is a table stored inside a note (its host). Every row is a child page of the host ' +
   'with its own title and Markdown content, plus typed property values keyed by column id. ' +
-  'Column types: text, number, select, checkbox, date. Pass `databaseId` from create_database or ' +
-  'get_database. Timestamps are Unix epoch milliseconds.';
+  'Column types: text, number, select, checkbox, date, url, email, phone, created_time, ' +
+  'last_edited_time. created_time and last_edited_time are read-only: their value is the ' +
+  "row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. " +
+  'Timestamps are Unix epoch milliseconds.';
+
+const VIEW_NOTE =
+  'The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, read-only here) ' +
+  'and `viewVersion`.';
 
 const SCHEMA_VERSION_NOTE =
   'Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). ' +
@@ -84,7 +90,9 @@ const schemaVersionField = z
 
 const columnTypeField = z
   .string()
-  .describe('Column type: text, number, select, checkbox or date.');
+  .describe(
+    'Column type: text, number, select, checkbox, date, url, email, phone, created_time or last_edited_time.'
+  );
 
 const optionsField = z
   .array(z.string())
@@ -110,6 +118,11 @@ function databaseToDto(database: Database): Record<string, unknown> {
       ...(column.type === 'select' ? { options: column.options } : {})
     })),
     schemaVersion: database.schemaVersion,
+    view: {
+      hiddenColumnIds: database.view.hiddenColumnIds,
+      sort: database.view.sort
+    },
+    viewVersion: database.viewVersion,
     createdAt: database.createdAt,
     updatedAt: database.updatedAt
   };
@@ -204,7 +217,8 @@ export const DATABASE_TOOLS: ReadonlyArray<
     title: 'Get database',
     description:
       `${DATABASE_OVERVIEW} Returns the database schema (columns in order) and its ` +
-      '`schemaVersion`. Use `schemaVersion` as `expectedSchemaVersion` for schema changes.',
+      '`schemaVersion`. Use `schemaVersion` as `expectedSchemaVersion` for schema changes. ' +
+      VIEW_NOTE,
     inputSchema: { databaseId: databaseIdField },
     annotations: READ_ONLY,
     run: (context: DatabaseToolContext, { databaseId }) => ({
@@ -216,10 +230,12 @@ export const DATABASE_TOOLS: ReadonlyArray<
     name: 'list_database_rows',
     title: 'List database rows',
     description:
-      `${DATABASE_OVERVIEW} Returns the database schema and every row (newest updated first). ` +
+      `${DATABASE_OVERVIEW} Returns the database schema and every row in creation order ` +
+      '(oldest first; the app may show them sorted by its view). ' +
       'Each row is a note with `properties` keyed by column id and `invalidColumnIds`: columns ' +
       'whose stored value does not match the current column type or options. Invalid values are ' +
-      'kept in `properties` and show as empty cells; they become valid again when they fit.',
+      'kept in `properties` and show as empty cells; they become valid again when they fit. ' +
+      VIEW_NOTE,
     inputSchema: { databaseId: databaseIdField },
     annotations: READ_ONLY,
     run: (context: DatabaseToolContext, { databaseId }) => {
@@ -254,7 +270,10 @@ export const DATABASE_TOOLS: ReadonlyArray<
       `${DATABASE_OVERVIEW} Sets property values of a row. \`properties\` maps column ids to values: ` +
       'text is a string (at most ' +
       `${MAX_TEXT_PROPERTY_CHARS} characters), number a finite number, checkbox a boolean, select one ` +
-      'of the column options, date a YYYY-MM-DD calendar date. A `null` value clears that column. ' +
+      'of the column options, date a YYYY-MM-DD calendar date, url an absolute http(s) URL, email ' +
+      'like name@example.com, phone digits with + - ( ) . and spaces (url, email and phone are ' +
+      `strings of at most ${MAX_TEXT_PROPERTY_CHARS} characters). A \`null\` value clears that column. ` +
+      'created_time and last_edited_time columns are read-only (`validation_failed`). ' +
       "Keys that are not columns of the row's database are rejected. Other stored values are kept. " +
       VERSION_NOTE,
     inputSchema: {
@@ -356,18 +375,28 @@ export const DATABASE_TOOLS: ReadonlyArray<
   defineTool({
     name: 'add_database_column',
     title: 'Add database column',
-    description: `${DATABASE_OVERVIEW} Appends a column (at most ${MAX_COLUMNS} per database). ${SCHEMA_VERSION_NOTE}`,
+    description:
+      `${DATABASE_OVERVIEW} Adds a column (at most ${MAX_COLUMNS} per database), last or at ` +
+      `\`position\`. ${SCHEMA_VERSION_NOTE}`,
     inputSchema: {
       databaseId: databaseIdField,
       expectedSchemaVersion: schemaVersionField,
       name: columnNameField,
       type: columnTypeField,
-      options: optionsField
+      options: optionsField,
+      position: z
+        .number()
+        .int()
+        .nullable()
+        .optional()
+        .describe(
+          'Index of the new column (0 = first, at most the current column count). Omit to append it.'
+        )
     },
     annotations: ADDITIVE_WRITE,
     run: (
       context: DatabaseToolContext,
-      { databaseId, expectedSchemaVersion, name, type, options }
+      { databaseId, expectedSchemaVersion, name, type, options, position }
     ) => ({
       database: databaseToDto(
         addDatabaseColumn(
@@ -376,7 +405,8 @@ export const DATABASE_TOOLS: ReadonlyArray<
           expectedSchemaVersion,
           name,
           type,
-          options
+          options,
+          position
         )
       )
     })

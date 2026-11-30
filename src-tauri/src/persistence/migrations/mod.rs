@@ -64,6 +64,10 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("v012_note_pins.sql"),
         after_sql: None,
     },
+    Migration {
+        sql: include_str!("v013_database_views.sql"),
+        after_sql: None,
+    },
 ];
 
 /// Schema version this build expects. The MCP process must refuse to run on mismatch.
@@ -212,8 +216,8 @@ mod tests {
     fn fresh_database_has_the_databases_schema() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(SCHEMA_VERSION, 12);
-        assert_eq!(current_version(&conn).expect("version"), 12);
+        assert_eq!(SCHEMA_VERSION, 13);
+        assert_eq!(current_version(&conn).expect("version"), 13);
         let columns = notes_columns(&conn);
         for expected in [
             "parent_id",
@@ -546,7 +550,7 @@ mod tests {
         .expect("v11 note");
 
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(current_version(&conn).expect("version"), 12);
+        assert_eq!(current_version(&conn).expect("version"), SCHEMA_VERSION);
 
         let (pinned_at, version, updated_at): (Option<i64>, i64, i64) = conn
             .query_row(
@@ -561,6 +565,51 @@ mod tests {
         assert!(
             conn.execute("UPDATE notes SET pinned_at = -1 WHERE id = ?1", [note_id],)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn v12_databases_get_the_default_view_and_keep_their_schema() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 12);
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Host', 'host', '', 1, 1, 1)",
+            [],
+        )
+        .expect("host");
+        let schema = r#"[{"id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","name":"A","type":"text"}]"#;
+        conn.execute(
+            "INSERT INTO databases (id, host_note_id, name, schema, schema_version, created_at, updated_at) \
+             VALUES ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Db', ?1, 4, 1, 9)",
+            [schema],
+        )
+        .expect("database");
+
+        apply_migrations(&mut conn).expect("migrate");
+        assert_eq!(current_version(&conn).expect("version"), 13);
+
+        let row: (String, i64, String, i64, i64) = conn
+            .query_row(
+                "SELECT view, view_version, schema, schema_version, updated_at FROM databases \
+                 WHERE id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .expect("database row");
+        assert_eq!(
+            row,
+            ("{}".to_owned(), 1, schema.to_owned(), 4, 9),
+            "only the view columns are added"
         );
     }
 

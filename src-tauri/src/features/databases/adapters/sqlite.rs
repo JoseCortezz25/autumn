@@ -1,16 +1,18 @@
 //! SQLite adapter for `DatabaseRepository`. Row types stay private to this module.
 
 use crate::features::databases::domain::{
-    BoundedName, Column, ColumnId, ColumnType, Database, DatabaseId, MAX_DATABASES_PER_HOST,
-    SchemaChange, apply_schema_change,
+    BoundedName, Column, ColumnId, ColumnType, Database, DatabaseId, DatabaseView,
+    MAX_DATABASES_PER_HOST, SchemaChange, SortDirection, SortKey, ViewSort, apply_schema_change,
 };
 use crate::features::databases::ports::{
     CreateDatabaseOutcome, CreateRowOutcome, DatabaseRepository, DatabaseSummary, DatabaseWithRows,
-    MoveRowOutcome, NewDatabase, NewRow, RowWriteOutcome, SchemaWriteOutcome, UnlinkRowOutcome,
+    MoveRowOutcome, NewDatabase, NewRow, RenameRowOutcome, RowWriteOutcome, SchemaWriteOutcome,
+    UnlinkRowOutcome, ViewWriteOutcome,
 };
-use crate::features::notes::adapters::sqlite::{is_self_or_descendant, load_note};
-use crate::features::notes::domain::{Note, NoteId};
+use crate::features::notes::adapters::sqlite::{apply_update, is_self_or_descendant, load_note};
+use crate::features::notes::domain::{Note, NoteId, NoteTitle};
 use crate::features::notes::links::normalize_link_key;
+use crate::features::notes::ports::UpdateNoteOutcome;
 use crate::ipc::error::AppError;
 use crate::persistence::Database as Storage;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -53,20 +55,79 @@ fn encode_schema(columns: &[Column]) -> Result<String, AppError> {
         .map_err(|_| AppError::internal("The schema could not be encoded."))
 }
 
+/// Decodes the stored schema. A type this build does not know (written by a newer
+/// build) is kept as `Unsupported` instead of failing the whole database.
 fn decode_schema(raw: &str) -> Result<Vec<Column>, AppError> {
-    let corrupt = || AppError::storage("A stored database schema is invalid.");
-    let stored: Vec<StoredColumn> = serde_json::from_str(raw).map_err(|_| corrupt())?;
-    stored
+    let stored: Vec<StoredColumn> = serde_json::from_str(raw)
+        .map_err(|_| AppError::storage("A stored database schema is invalid."))?;
+    Ok(stored
         .into_iter()
-        .map(|column| {
-            Ok(Column {
-                id: ColumnId::from_stored(column.id),
-                name: BoundedName::from_stored(column.name),
-                column_type: ColumnType::parse(&column.column_type).map_err(|_| corrupt())?,
-                options: column.options,
-            })
+        .map(|column| Column {
+            id: ColumnId::from_stored(column.id),
+            name: BoundedName::from_stored(column.name),
+            column_type: ColumnType::from_stored(column.column_type),
+            options: column.options,
         })
-        .collect()
+        .collect())
+}
+
+/// On-disk shape of `databases.view` (camelCase JSON, not an IPC DTO).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredView<'a> {
+    hidden_column_ids: Vec<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sort: Option<StoredSort<'a>>,
+}
+
+#[derive(Serialize)]
+struct StoredSort<'a> {
+    key: &'a str,
+    direction: &'static str,
+}
+
+fn encode_view(view: &DatabaseView) -> Result<String, AppError> {
+    let stored = StoredView {
+        hidden_column_ids: view
+            .hidden_column_ids
+            .iter()
+            .map(ColumnId::as_str)
+            .collect(),
+        sort: view.sort.as_ref().map(|sort| StoredSort {
+            key: sort.key.as_str(),
+            direction: sort.direction.as_str(),
+        }),
+    };
+    serde_json::to_string(&stored).map_err(|_| AppError::internal("The view could not be encoded."))
+}
+
+/// Decodes `databases.view` leniently: a view is presentation only, so entries
+/// that do not parse are dropped (never an error), then the view is pruned of
+/// columns that no longer exist.
+fn decode_view(raw: &str, columns: &[Column]) -> DatabaseView {
+    let Ok(Value::Object(stored)) = serde_json::from_str::<Value>(raw) else {
+        return DatabaseView::default();
+    };
+    let hidden_column_ids = stored
+        .get("hiddenColumnIds")
+        .and_then(Value::as_array)
+        .map(|ids| {
+            ids.iter()
+                .filter_map(Value::as_str)
+                .filter_map(|id| ColumnId::parse(id).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let sort = stored.get("sort").and_then(|sort| {
+        let key = SortKey::parse(sort.get("key")?.as_str()?).ok()?;
+        let direction = SortDirection::parse(sort.get("direction")?.as_str()?).ok()?;
+        Some(ViewSort { key, direction })
+    });
+    DatabaseView {
+        hidden_column_ids,
+        sort,
+    }
+    .pruned(columns)
 }
 
 fn encode_properties(properties: &Map<String, Value>) -> Result<String, AppError> {
@@ -74,37 +135,59 @@ fn encode_properties(properties: &Map<String, Value>) -> Result<String, AppError
         .map_err(|_| AppError::internal("The row properties could not be encoded."))
 }
 
+/// Persistence row of `databases`; never leaves this module.
+struct DatabaseRow {
+    id: String,
+    host_note_id: String,
+    name: String,
+    schema: String,
+    schema_version: i64,
+    view: String,
+    view_version: i64,
+    created_at: i64,
+    updated_at: i64,
+}
+
+impl DatabaseRow {
+    fn into_domain(self) -> Result<Database, AppError> {
+        let columns = decode_schema(&self.schema)?;
+        let view = decode_view(&self.view, &columns);
+        Ok(Database {
+            id: DatabaseId::from_stored(self.id),
+            host_note_id: NoteId::from_stored(self.host_note_id),
+            name: BoundedName::from_stored(self.name),
+            columns,
+            schema_version: self.schema_version,
+            view,
+            view_version: self.view_version,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        })
+    }
+}
+
 fn load_database(conn: &Connection, id: &str) -> Result<Option<Database>, AppError> {
-    let row: Option<(String, String, String, String, i64, i64, i64)> = conn
-        .query_row(
-            "SELECT id, host_note_id, name, schema, schema_version, created_at, updated_at \
-             FROM databases WHERE id = ?1",
-            params![id],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                ))
-            },
-        )
-        .optional()?;
-    let Some((id, host, name, schema, schema_version, created_at, updated_at)) = row else {
-        return Ok(None);
-    };
-    Ok(Some(Database {
-        id: DatabaseId::from_stored(id),
-        host_note_id: NoteId::from_stored(host),
-        name: BoundedName::from_stored(name),
-        columns: decode_schema(&schema)?,
-        schema_version,
-        created_at,
-        updated_at,
-    }))
+    conn.query_row(
+        "SELECT id, host_note_id, name, schema, schema_version, view, view_version, \
+         created_at, updated_at FROM databases WHERE id = ?1",
+        params![id],
+        |row| {
+            Ok(DatabaseRow {
+                id: row.get(0)?,
+                host_note_id: row.get(1)?,
+                name: row.get(2)?,
+                schema: row.get(3)?,
+                schema_version: row.get(4)?,
+                view: row.get(5)?,
+                view_version: row.get(6)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
+            })
+        },
+    )
+    .optional()?
+    .map(DatabaseRow::into_domain)
+    .transpose()
 }
 
 /// Host note of a database, `None` when the database does not exist.
@@ -118,10 +201,11 @@ fn host_of(conn: &Connection, database_id: &str) -> Result<Option<String>, AppEr
         .optional()?)
 }
 
-/// Row ids of a database (host-independent), newest updated first.
+/// Row ids of a database (host-independent) in creation order, oldest first, so
+/// editing a row never moves it (contract §10.5). A view sort is applied by the UI.
 fn row_ids(conn: &Connection, database_id: &str) -> Result<Vec<String>, AppError> {
     let mut statement = conn
-        .prepare("SELECT id FROM notes WHERE database_id = ?1 ORDER BY updated_at DESC, id ASC")?;
+        .prepare("SELECT id FROM notes WHERE database_id = ?1 ORDER BY created_at ASC, id ASC")?;
     let ids = statement
         .query_map(params![database_id], |row| row.get(0))?
         .collect::<Result<Vec<String>, _>>()?;
@@ -433,6 +517,61 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             let updated = load_database(&tx, id.as_str())?;
             tx.commit()?;
             Ok(updated.map_or(SchemaWriteOutcome::NotFound, SchemaWriteOutcome::Updated))
+        })
+    }
+
+    fn update_view(
+        &self,
+        id: &DatabaseId,
+        expected_view_version: i64,
+        view: DatabaseView,
+    ) -> Result<ViewWriteOutcome, AppError> {
+        self.storage.with_connection(|conn| {
+            // An error below (a column that no longer exists) rolls the write back.
+            let tx = conn.transaction()?;
+            let Some(current) = load_database(&tx, id.as_str())? else {
+                return Ok(ViewWriteOutcome::NotFound);
+            };
+            if current.view_version != expected_view_version {
+                return Ok(ViewWriteOutcome::VersionMismatch);
+            }
+            view.validate_against(&current.columns)?;
+            let changed = tx.execute(
+                "UPDATE databases SET view = ?2, view_version = view_version + 1 \
+                 WHERE id = ?1 AND view_version = ?3",
+                params![id.as_str(), encode_view(&view)?, expected_view_version],
+            )?;
+            if changed == 0 {
+                return Ok(ViewWriteOutcome::VersionMismatch);
+            }
+            let updated = load_database(&tx, id.as_str())?;
+            tx.commit()?;
+            Ok(updated.map_or(ViewWriteOutcome::NotFound, ViewWriteOutcome::Updated))
+        })
+    }
+
+    fn rename_row(
+        &self,
+        id: &NoteId,
+        title: &NoteTitle,
+        expected_version: i64,
+        now: i64,
+    ) -> Result<RenameRowOutcome, AppError> {
+        self.storage.with_connection(|conn| {
+            let tx = conn.transaction()?;
+            let Some(current) = load_note(&tx, id.as_str())? else {
+                return Ok(RenameRowOutcome::NotFound);
+            };
+            if current.database_id.is_none() {
+                return Ok(RenameRowOutcome::NotARow);
+            }
+            let outcome = match apply_update(&tx, id, title, None, expected_version, now)? {
+                UpdateNoteOutcome::Updated(note) => RenameRowOutcome::Renamed(note),
+                UpdateNoteOutcome::NotFound => RenameRowOutcome::NotFound,
+                UpdateNoteOutcome::VersionMismatch => return Ok(RenameRowOutcome::VersionMismatch),
+            };
+            tx.commit()?;
+            Ok(outcome)
         })
     }
 }

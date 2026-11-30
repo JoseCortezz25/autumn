@@ -19,22 +19,62 @@ export type DatabaseId = string & { readonly brand: 'DatabaseId' };
 /** Canonical lowercase hyphenated UUID of a column (key in `properties`). */
 export type ColumnId = string & { readonly brand: 'ColumnId' };
 
-/** Closed set of column types (contract §10.2). */
+/** Closed set of column types a caller may create (contract §10.2). */
 export const COLUMN_TYPES = [
   'text',
   'number',
   'select',
   'checkbox',
-  'date'
+  'date',
+  'url',
+  'email',
+  'phone',
+  'created_time',
+  'last_edited_time'
 ] as const;
 export type ColumnType = (typeof COLUMN_TYPES)[number];
+
+/** Types computed from the row note (`createdAt`, `updatedAt`); never stored. */
+export const COMPUTED_COLUMN_TYPES = [
+  'created_time',
+  'last_edited_time'
+] as const satisfies ReadonlyArray<ColumnType>;
+
+/**
+ * A stored type this build does not know (written by a newer build). It is
+ * read-only here and written back unchanged, so reading never fails on it.
+ */
+export type UnsupportedColumnType = string & {
+  readonly brand: 'UnsupportedColumnType';
+};
+export type StoredColumnType = ColumnType | UnsupportedColumnType;
 
 export interface Column {
   id: ColumnId;
   name: string;
-  type: ColumnType;
+  type: StoredColumnType;
   /** Only `select` columns carry options; empty for every other type. */
   options: string[];
+}
+
+export const SORT_KEY_TITLE = 'title';
+export const SORT_KEY_CREATED_AT = 'createdAt';
+export const SORT_DIRECTIONS = ['ascending', 'descending'] as const;
+export type SortDirection = (typeof SORT_DIRECTIONS)[number];
+
+/** `key` is a column id, `title` or `createdAt`. */
+export interface ViewSort {
+  key: string;
+  direction: SortDirection;
+}
+
+/**
+ * Table view (contract §10.5), stored in `databases.view` apart from the
+ * schema. This server reads it and never writes it; schema changes keep it.
+ */
+export interface DatabaseView {
+  hiddenColumnIds: ColumnId[];
+  sort: ViewSort | null;
 }
 
 export interface Database {
@@ -44,6 +84,10 @@ export interface Database {
   columns: Column[];
   /** Bumped by every schema change; passed back as the optimistic guard. */
   schemaVersion: number;
+  /** Already pruned of columns that no longer exist. */
+  view: DatabaseView;
+  /** Bumped by every view change (the app's); independent of `schemaVersion`. */
+  viewVersion: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -57,6 +101,8 @@ export type SchemaChange =
       name: string;
       type: ColumnType;
       options: string[];
+      /** Index of the new column (0 = first); `null` appends it. */
+      position: number | null;
     }
   | { kind: 'rename_column'; columnId: ColumnId; name: string }
   | {
@@ -117,11 +163,79 @@ export function parseColumnName(raw: string): string {
   return parseBoundedName(raw, MAX_COLUMN_NAME_CHARS, 'column name');
 }
 
+export function isColumnType(raw: string): raw is ColumnType {
+  return (COLUMN_TYPES as readonly string[]).includes(raw);
+}
+
+/** Parses a caller-provided type: only the closed set is accepted. */
 export function parseColumnType(raw: string): ColumnType {
-  if ((COLUMN_TYPES as readonly string[]).includes(raw)) {
-    return raw as ColumnType;
+  if (isColumnType(raw)) {
+    return raw;
   }
-  throw AppError.validation('The column type is not supported.');
+  throw AppError.validation(
+    `The column type is not supported. Use one of: ${COLUMN_TYPES.join(', ')}.`
+  );
+}
+
+/** Reads a stored type; an unknown name is kept as an unsupported type. */
+export function columnTypeFromStored(raw: string): StoredColumnType {
+  return isColumnType(raw) ? raw : (raw as UnsupportedColumnType);
+}
+
+export function isComputedColumnType(type: StoredColumnType): boolean {
+  return (COMPUTED_COLUMN_TYPES as readonly string[]).includes(type);
+}
+
+/** True when row values of this type can be written and validated. */
+export function isWritableColumnType(type: StoredColumnType): boolean {
+  return isColumnType(type) && !isComputedColumnType(type);
+}
+
+/** White space (Unicode `White_Space`) or control characters, like the Rust core. */
+const SPACE_OR_CONTROL = /[\p{White_Space}\p{Cc}]/u;
+
+/**
+ * Lenient absolute URL: `http://` or `https://` (any case), a non-empty host
+ * part, and no white space or control characters (contract §10.3).
+ */
+export function isUrlValue(raw: string): boolean {
+  if (SPACE_OR_CONTROL.test(raw)) {
+    return false;
+  }
+  const separator = raw.indexOf('://');
+  if (separator === -1) {
+    return false;
+  }
+  const scheme = raw.slice(0, separator).toLowerCase();
+  const authority = raw.slice(separator + 3).split(/[/?#]/)[0] ?? '';
+  return (scheme === 'http' || scheme === 'https') && authority !== '';
+}
+
+/**
+ * Lenient `local@domain.tld`: one `@`, a non-empty local part, and a domain of
+ * at least two non-empty dot-separated labels; no white space or control characters.
+ */
+export function isEmailValue(raw: string): boolean {
+  if (SPACE_OR_CONTROL.test(raw)) {
+    return false;
+  }
+  const at = raw.indexOf('@');
+  if (at === -1) {
+    return false;
+  }
+  const local = raw.slice(0, at);
+  const domain = raw.slice(at + 1);
+  return (
+    local !== '' &&
+    !domain.includes('@') &&
+    domain.includes('.') &&
+    domain.split('.').every(label => label !== '')
+  );
+}
+
+/** Digits plus `+ - ( ) .` and spaces, with at least one digit. */
+export function isPhoneValue(raw: string): boolean {
+  return /[0-9]/.test(raw) && /^[0-9+\-(). ]+$/.test(raw);
 }
 
 /** Select options: unique, non-empty, bounded, trimmed. */
@@ -221,18 +335,51 @@ export function validatePropertyValue(column: Column, value: unknown): unknown {
     AppError.validation(
       `The value does not match the column type ${column.type}.`
     );
+  const boundedText = (): string => {
+    if (typeof value !== 'string') {
+      throw invalid();
+    }
+    if (countCharacters(value) > MAX_TEXT_PROPERTY_CHARS) {
+      throw AppError.validation(
+        `A ${column.type} value cannot exceed ${MAX_TEXT_PROPERTY_CHARS} characters.`
+      );
+    }
+    return value;
+  };
+  if (!isColumnType(column.type)) {
+    throw AppError.validation(
+      'This column type is not supported by this version of notacion.'
+    );
+  }
   switch (column.type) {
-    case 'text': {
-      if (typeof value !== 'string') {
-        throw invalid();
-      }
-      if (countCharacters(value) > MAX_TEXT_PROPERTY_CHARS) {
+    case 'text':
+      return boundedText();
+    case 'url':
+      if (!isUrlValue(boundedText())) {
         throw AppError.validation(
-          `A text value cannot exceed ${MAX_TEXT_PROPERTY_CHARS} characters.`
+          'A URL value must be an absolute http or https URL.'
         );
       }
       return value;
-    }
+    case 'email':
+      if (!isEmailValue(boundedText())) {
+        throw AppError.validation(
+          'An email value must look like name@example.com.'
+        );
+      }
+      return value;
+    case 'phone':
+      if (!isPhoneValue(boundedText())) {
+        throw AppError.validation(
+          'A phone value can only hold digits, spaces and + - ( ) . characters.'
+        );
+      }
+      return value;
+    case 'created_time':
+    case 'last_edited_time':
+      throw AppError.validation(
+        'This column is computed from the row and cannot be written.'
+      );
     case 'number':
       if (typeof value !== 'number' || !Number.isFinite(value)) {
         throw invalid();
@@ -276,7 +423,8 @@ export function valueMatchesColumn(column: Column, value: unknown): boolean {
 
 /**
  * Ids of the columns whose stored value does not fit the schema. The raw value
- * stays in `properties`; keys that are not columns are ignored.
+ * stays in `properties`; keys that are not columns are ignored, and so are
+ * computed and unsupported columns (a leftover value is never shown).
  */
 export function invalidColumnIds(
   database: Database,
@@ -285,10 +433,68 @@ export function invalidColumnIds(
   return database.columns
     .filter(
       column =>
+        isWritableColumnType(column.type) &&
         Object.hasOwn(properties, column.id) &&
         !valueMatchesColumn(column, properties[column.id])
     )
     .map(column => column.id);
+}
+
+function parseSortDirection(raw: unknown): SortDirection | null {
+  return typeof raw === 'string' &&
+    (SORT_DIRECTIONS as readonly string[]).includes(raw)
+    ? (raw as SortDirection)
+    : null;
+}
+
+function parseSortKey(raw: unknown): string | null {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  if (raw === SORT_KEY_TITLE || raw === SORT_KEY_CREATED_AT) {
+    return raw;
+  }
+  return parseUuid(raw);
+}
+
+/**
+ * Decodes `databases.view` like the Rust core: leniently (entries that do not
+ * parse are dropped, never an error), then pruned of columns that no longer exist.
+ */
+export function decodeView(raw: string, columns: Column[]): DatabaseView {
+  const empty: DatabaseView = { hiddenColumnIds: [], sort: null };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return empty;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return empty;
+  }
+  const stored = parsed as { hiddenColumnIds?: unknown; sort?: unknown };
+  const exists = (id: string): boolean =>
+    columns.some(column => column.id === id);
+  const hiddenColumnIds = Array.isArray(stored.hiddenColumnIds)
+    ? stored.hiddenColumnIds
+        .map(id => (typeof id === 'string' ? parseUuid(id) : null))
+        .filter((id): id is string => id !== null && exists(id))
+        .map(id => id as ColumnId)
+    : [];
+  let sort: ViewSort | null = null;
+  if (typeof stored.sort === 'object' && stored.sort !== null) {
+    const candidate = stored.sort as { key?: unknown; direction?: unknown };
+    const key = parseSortKey(candidate.key);
+    const direction = parseSortDirection(candidate.direction);
+    const keyExists =
+      key === SORT_KEY_TITLE ||
+      key === SORT_KEY_CREATED_AT ||
+      (key !== null && exists(key));
+    if (key !== null && direction !== null && keyExists) {
+      sort = { key, direction };
+    }
+  }
+  return { hiddenColumnIds, sort };
 }
 
 function columnIndex(database: Database, columnId: ColumnId): number {
@@ -348,15 +554,20 @@ export function applySchemaChange(
     case 'rename_database':
       next.name = change.name;
       break;
-    case 'add_column':
+    case 'add_column': {
       validateColumnCount(next.columns.length + 1);
-      next.columns.push({
+      const index = change.position ?? next.columns.length;
+      if (index > next.columns.length) {
+        throw AppError.validation('The column position is out of range.');
+      }
+      next.columns.splice(index, 0, {
         id: change.id,
         name: change.name,
         type: change.type,
         options: change.options
       });
       break;
+    }
     case 'rename_column':
       columnById(next, change.columnId).name = change.name;
       break;

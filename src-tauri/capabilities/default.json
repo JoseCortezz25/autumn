@@ -62,6 +62,8 @@
     "allow-delete-database-column",
     "allow-reorder-database-columns",
     "allow-rename-database",
+    "allow-update-database-view",
+    "allow-rename-database-row",
     "allow-create-meeting",
     "allow-get-meeting-for-note",
     "allow-start-meeting-recording",

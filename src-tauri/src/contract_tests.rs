@@ -4,8 +4,9 @@
 //! limit on one side without the JSON (and therefore the other side) fails here.
 
 use crate::features::databases::domain::{
-    MAX_COLUMN_NAME_CHARS, MAX_COLUMNS, MAX_DATABASE_NAME_CHARS, MAX_DATABASES_PER_HOST,
-    MAX_SELECT_OPTION_CHARS, MAX_SELECT_OPTIONS, MAX_TEXT_PROPERTY_CHARS,
+    COLUMN_TYPE_NAMES, COMPUTED_COLUMN_TYPE_NAMES, ColumnType, MAX_COLUMN_NAME_CHARS, MAX_COLUMNS,
+    MAX_DATABASE_NAME_CHARS, MAX_DATABASES_PER_HOST, MAX_SELECT_OPTION_CHARS, MAX_SELECT_OPTIONS,
+    MAX_TEXT_PROPERTY_CHARS, SORT_DIRECTION_NAMES, SORT_KEY_CREATED_AT, SORT_KEY_TITLE,
 };
 use crate::features::groups::domain::{MAX_GROUP_NAME_CHARS, MAX_GROUPS};
 use crate::features::images::domain::{ImageMime, MAX_IMAGE_BYTES};
@@ -176,11 +177,33 @@ fn database_limits_match_contract() {
         MAX_TEXT_PROPERTY_CHARS
     );
     assert_eq!(limit("/databases/maxPerHost"), MAX_DATABASES_PER_HOST);
-    assert_eq!(string_list(&contract, "/databases/columnTypes"), {
-        let mut types = vec!["checkbox", "date", "number", "select", "text"];
-        types.sort();
-        types.into_iter().map(str::to_owned).collect::<Vec<_>>()
-    });
+    let sorted = |names: &[&str]| {
+        let mut names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        string_list(&contract, "/databases/columnTypes"),
+        sorted(&COLUMN_TYPE_NAMES)
+    );
+    for name in COLUMN_TYPE_NAMES {
+        assert!(ColumnType::parse(name).is_ok(), "{name} parses");
+    }
+    assert_eq!(
+        string_list(&contract, "/databases/computedColumnTypes"),
+        sorted(&COMPUTED_COLUMN_TYPE_NAMES)
+    );
+    for name in COMPUTED_COLUMN_TYPE_NAMES {
+        assert!(ColumnType::parse(name).expect("known").is_computed());
+    }
+    assert_eq!(
+        string_list(&contract, "/databases/viewSortKeys"),
+        sorted(&[SORT_KEY_TITLE, SORT_KEY_CREATED_AT])
+    );
+    assert_eq!(
+        string_list(&contract, "/databases/viewSortDirections"),
+        sorted(&SORT_DIRECTION_NAMES)
+    );
 }
 
 #[test]
