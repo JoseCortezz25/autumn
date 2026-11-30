@@ -1,0 +1,275 @@
+/* Popover panels of the database block: view settings and "Add property". */
+.ui-menu.database-popover {
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  max-height: min(480px, calc(100vh - 16px));
+}
+
+.database-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.database-panel__header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 2px 4px 6px;
+}
+
+.database-panel__title {
+  flex: 1;
+  overflow: hidden;
+  color: var(--color-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.database-panel__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 3px);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+}
+
+.database-panel__entry {
+  cursor: pointer;
+}
+
+.database-panel__entry:hover,
+.database-panel__entry:focus-visible {
+  background: var(--color-hover);
+  outline: none;
+}
+
+.database-panel__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.database-panel__detail {
+  color: var(--color-text-subtle);
+  white-space: nowrap;
+}
+
+.database-panel__chevron {
+  flex: 0 0 auto;
+  color: var(--color-text-subtle);
+}
+
+.database-panel__section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 6px 2px;
+}
+
+.database-panel__section-title {
+  color: var(--color-text-subtle);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.database-panel__link {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-link);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.database-panel__link:hover,
+.database-panel__link:focus-visible {
+  background: var(--color-hover);
+  outline: none;
+}
+
+.database-panel__field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.database-panel__field:focus-visible {
+  border-color: var(--color-focus);
+  outline: none;
+}
+
+.database-panel__search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  color: var(--color-text-subtle);
+}
+
+.database-panel__search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+}
+
+.database-panel__search-input:focus-visible {
+  outline: none;
+}
+
+.database-panel__search-input::placeholder,
+.database-panel__field::placeholder {
+  color: var(--color-text-subtle);
+}
+
+.database-panel__empty {
+  margin: 0;
+  padding: 6px;
+  color: var(--color-text-subtle);
+}
+
+.database-panel .ui-icon-button {
+  color: var(--color-text-muted);
+}
+
+/* "Add property": name field, type search, two-column type grid. */
+.database-add-property__name {
+  width: 100%;
+}
+
+.database-add-property__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.database-add-property__type {
+  cursor: pointer;
+}
+
+.database-add-property__type:hover,
+.database-add-property__type:focus-visible {
+  background: var(--color-hover);
+  outline: none;
+}
+
+.database-add-property__type .database-type-icon {
+  color: var(--color-text-muted);
+}
+
+/* Property visibility rows: handle, type icon, name, eye toggle. */
+.database-visibility {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.database-visibility__row {
+  padding: 0 2px 0 0;
+}
+
+.database-visibility__row--drop-before {
+  box-shadow: inset 0 2px 0 var(--color-accent);
+}
+
+.database-visibility__row--drop-after {
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+
+.database-visibility__handle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-subtle);
+  cursor: grab;
+}
+
+.database-visibility__handle:hover,
+.database-visibility__handle:focus-visible {
+  background: var(--color-hover);
+  color: var(--color-text);
+  outline: none;
+}
+
+.database-visibility__handle--static {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.database-panel .database-visibility__toggle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Inline name field at the top of a property menu. */
+.database-property-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+}
+
+.database-property-name__type {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.database-property-name__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.database-sort {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 2px 6px 4px;
+}
+
+.database-sort__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.database-sort .ui-button {
+  align-self: flex-start;
+}

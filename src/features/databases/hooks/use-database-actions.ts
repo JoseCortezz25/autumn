@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   addDatabaseColumn,
   changeDatabaseColumnType,
@@ -8,44 +8,66 @@ import {
   moveRowToDatabase,
   renameDatabase,
   renameDatabaseColumn,
+  renameDatabaseRow,
   reorderDatabaseColumns,
   unlinkRow,
   updateDatabaseColumnOptions,
+  updateDatabaseView,
   updateRowProperties
 } from '../api/database-client';
 import type {
   ColumnDto,
   DatabaseDto,
-  DatabaseRowDto
+  DatabaseRowDto,
+  DatabaseViewDto
 } from '../api/database.contracts';
 import type { ColumnType } from '../model/column-value';
-import { moveColumnIds } from '../model/column-order';
+import { newestDatabase } from '../model/database-view';
 import { databaseMessages } from '../messages';
+import type { NoteDto } from '@/features/notes/api/note.contracts';
 import { toAppError } from '@/shared/ipc/app-error';
 import { ERROR_CODES } from '@/shared/ipc/contracts';
+import { openExternalUrl } from '@/shared/ipc/external-link-client';
 import { getSharedErrorMessage } from '@/shared/i18n/messages';
 import { requestNotesReload } from '@/features/notes/hooks/use-notes-changed';
 
 export type CellValue = string | number | boolean | null;
 
+export interface NewColumnInput {
+  name: string;
+  type: ColumnType;
+  options?: string[];
+}
+
+/** Computes the next view from the newest known one. */
+export type ViewChange = (
+  view: DatabaseViewDto,
+  database: DatabaseDto
+) => DatabaseViewDto;
+
 export interface DatabaseActions {
   notice: string | null;
   dismissNotice: () => void;
   reportNotice: (message: string) => void;
+  /** The newest copy of `database` known here (results arrive before refetches). */
+  resolveDatabase: (database: DatabaseDto) => DatabaseDto;
   setCell: (
     row: DatabaseRowDto,
     column: ColumnDto,
     value: CellValue
   ) => Promise<boolean>;
-  addRow: (databaseId: string) => Promise<boolean>;
+  /** Creates an untitled row; resolves to it, or `null` when it failed. */
+  addRow: (databaseId: string) => Promise<NoteDto | null>;
+  /** Renames a row (title only; its content is never written). */
+  renameRow: (row: DatabaseRowDto, title: string) => Promise<boolean>;
   unlinkRow: (row: DatabaseRowDto) => Promise<boolean>;
   moveRow: (row: DatabaseRowDto, targetDatabaseId: string) => Promise<boolean>;
+  /** Adds a column (last, or at `position`); resolves to the updated database. */
   addColumn: (
     database: DatabaseDto,
-    name: string,
-    type: ColumnType,
-    options?: string[]
-  ) => Promise<boolean>;
+    column: NewColumnInput,
+    position?: number
+  ) => Promise<DatabaseDto | null>;
   renameColumn: (
     database: DatabaseDto,
     column: ColumnDto,
@@ -63,143 +85,220 @@ export interface DatabaseActions {
     options: string[]
   ) => Promise<boolean>;
   deleteColumn: (database: DatabaseDto, column: ColumnDto) => Promise<boolean>;
-  moveColumn: (
+  /** `columnIds` lists every column of the database in the new order. */
+  reorderColumns: (
     database: DatabaseDto,
-    column: ColumnDto,
-    direction: -1 | 1
+    columnIds: ReadonlyArray<string>
   ) => Promise<boolean>;
+  /** Writes the table view computed by `change` from the newest view. */
+  updateView: (database: DatabaseDto, change: ViewChange) => Promise<boolean>;
   renameDatabase: (database: DatabaseDto, name: string) => Promise<boolean>;
   deleteDatabase: (database: DatabaseDto) => Promise<boolean>;
+  /** Opens an http(s) link in the system browser. */
+  openLink: (href: string) => void;
 }
 
 /**
- * Every mutation goes through here: on success the database is refetched; on
- * a conflict the copy is refetched and the user is told why; nothing is
- * overwritten silently.
+ * Every mutation goes through here, one at a time and in order: each request
+ * is built when its turn comes, from the newest schema, view and row versions
+ * this hook has seen, so quick successive edits (rename on blur, then a menu
+ * action; hiding two columns) never conflict with each other. On success the
+ * database is refetched; on a conflict the copy is refetched and the user is
+ * told why; nothing is overwritten silently.
  */
 export function useDatabaseActions(refetch: () => void): DatabaseActions {
   const [notice, setNotice] = useState<string | null>(null);
+  const queueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const databasesRef = useRef(new Map<string, DatabaseDto>());
+  const rowVersionsRef = useRef(new Map<string, number>());
 
-  async function run(action: () => Promise<unknown>): Promise<boolean> {
-    try {
-      await action();
-      setNotice(null);
-      refetch();
-      requestNotesReload();
-      return true;
-    } catch (error: unknown) {
-      const appError = toAppError(error);
-      if (appError.code === ERROR_CODES.conflict) {
-        setNotice(databaseMessages.conflict);
-        refetch();
-      } else {
-        setNotice(getSharedErrorMessage(appError.code));
-      }
-      return false;
-    }
+  function resolveDatabase(database: DatabaseDto): DatabaseDto {
+    return newestDatabase(database, databasesRef.current.get(database.id));
   }
 
-  function schemaAction(action: () => Promise<unknown>) {
-    return run(action);
+  function rememberDatabase(database: DatabaseDto): DatabaseDto {
+    databasesRef.current.set(database.id, database);
+    return database;
+  }
+
+  function rememberRow(note: NoteDto): NoteDto {
+    rowVersionsRef.current.set(note.id, note.version);
+    return note;
+  }
+
+  function rowVersion(row: DatabaseRowDto): number {
+    return Math.max(row.version, rowVersionsRef.current.get(row.id) ?? 0);
+  }
+
+  function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const next = queueRef.current.then(task, task);
+    queueRef.current = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Resolves to the action's result, or `null` when it failed (noticed). */
+  function run<T>(action: () => Promise<T>): Promise<T | null> {
+    return enqueue(async () => {
+      try {
+        const result = await action();
+        setNotice(null);
+        refetch();
+        requestNotesReload();
+        return result;
+      } catch (error: unknown) {
+        const appError = toAppError(error);
+        if (appError.code === ERROR_CODES.conflict) {
+          setNotice(databaseMessages.conflict);
+          refetch();
+        } else {
+          setNotice(getSharedErrorMessage(appError.code));
+        }
+        return null;
+      }
+    });
+  }
+
+  async function succeeded(action: () => Promise<unknown>): Promise<boolean> {
+    return (await run(action)) !== null;
+  }
+
+  /** A schema change built from the newest known schema version. */
+  function schemaAction(
+    database: DatabaseDto,
+    action: (expectedSchemaVersion: number) => Promise<DatabaseDto>
+  ): Promise<DatabaseDto | null> {
+    return run(async () =>
+      rememberDatabase(await action(resolveDatabase(database).schemaVersion))
+    );
+  }
+
+  async function schemaSucceeded(
+    database: DatabaseDto,
+    action: (expectedSchemaVersion: number) => Promise<DatabaseDto>
+  ): Promise<boolean> {
+    return (await schemaAction(database, action)) !== null;
   }
 
   return {
     notice,
     dismissNotice: () => setNotice(null),
     reportNotice: message => setNotice(message),
+    resolveDatabase,
     setCell: (row, column, value) =>
-      run(() =>
-        updateRowProperties({
-          noteId: row.id,
-          properties: { [column.id]: value },
-          expectedVersion: row.version
-        })
+      succeeded(async () =>
+        rememberRow(
+          await updateRowProperties({
+            noteId: row.id,
+            properties: { [column.id]: value },
+            expectedVersion: rowVersion(row)
+          })
+        )
       ),
     addRow: databaseId =>
-      run(() =>
-        createDatabaseRow({ databaseId, title: databaseMessages.newRow })
+      run(async () => rememberRow(await createDatabaseRow({ databaseId }))),
+    renameRow: (row, title) =>
+      succeeded(async () =>
+        rememberRow(
+          await renameDatabaseRow({
+            noteId: row.id,
+            title,
+            expectedVersion: rowVersion(row)
+          })
+        )
       ),
     unlinkRow: row =>
-      run(() => unlinkRow({ noteId: row.id, expectedVersion: row.version })),
+      succeeded(() =>
+        unlinkRow({ noteId: row.id, expectedVersion: rowVersion(row) })
+      ),
     moveRow: (row, targetDatabaseId) =>
-      run(() =>
+      succeeded(() =>
         moveRowToDatabase({
           noteId: row.id,
           targetDatabaseId,
-          expectedVersion: row.version
+          expectedVersion: rowVersion(row)
         })
       ),
-    addColumn: (database, name, type, options) =>
-      schemaAction(() =>
+    addColumn: (database, column, position) =>
+      schemaAction(database, expectedSchemaVersion =>
         addDatabaseColumn({
           databaseId: database.id,
-          expectedSchemaVersion: database.schemaVersion,
-          name,
-          type,
-          options
+          expectedSchemaVersion,
+          name: column.name,
+          type: column.type,
+          options: column.options,
+          position
         })
       ),
     renameColumn: (database, column, name) =>
-      schemaAction(() =>
+      schemaSucceeded(database, expectedSchemaVersion =>
         renameDatabaseColumn({
           databaseId: database.id,
-          expectedSchemaVersion: database.schemaVersion,
+          expectedSchemaVersion,
           columnId: column.id,
           name
         })
       ),
     changeColumnType: (database, column, type, options) =>
-      schemaAction(() =>
+      schemaSucceeded(database, expectedSchemaVersion =>
         changeDatabaseColumnType({
           databaseId: database.id,
-          expectedSchemaVersion: database.schemaVersion,
+          expectedSchemaVersion,
           columnId: column.id,
           type,
           options
         })
       ),
     updateOptions: (database, column, options) =>
-      schemaAction(() =>
+      schemaSucceeded(database, expectedSchemaVersion =>
         updateDatabaseColumnOptions({
           databaseId: database.id,
-          expectedSchemaVersion: database.schemaVersion,
+          expectedSchemaVersion,
           columnId: column.id,
           options
         })
       ),
     deleteColumn: (database, column) =>
-      schemaAction(() =>
+      schemaSucceeded(database, expectedSchemaVersion =>
         deleteDatabaseColumn({
           databaseId: database.id,
-          expectedSchemaVersion: database.schemaVersion,
+          expectedSchemaVersion,
           columnId: column.id
         })
       ),
-    moveColumn: (database, column, direction) => {
-      const next = moveColumnIds(
-        database.columns.map(item => item.id),
-        column.id,
-        direction
-      );
-      if (!next) {
-        return Promise.resolve(false);
-      }
-      return schemaAction(() =>
+    reorderColumns: (database, columnIds) =>
+      schemaSucceeded(database, expectedSchemaVersion =>
         reorderDatabaseColumns({
           databaseId: database.id,
-          expectedSchemaVersion: database.schemaVersion,
-          columnIds: next
+          expectedSchemaVersion,
+          columnIds: [...columnIds]
         })
-      );
-    },
+      ),
+    updateView: (database, change) =>
+      succeeded(async () => {
+        const current = resolveDatabase(database);
+        const view = change(current.view, current);
+        return rememberDatabase(
+          await updateDatabaseView({
+            databaseId: database.id,
+            expectedViewVersion: current.viewVersion,
+            hiddenColumnIds: view.hiddenColumnIds,
+            sort: view.sort
+          })
+        );
+      }),
     renameDatabase: (database, name) =>
-      schemaAction(() =>
+      schemaSucceeded(database, expectedSchemaVersion =>
         renameDatabase({
           databaseId: database.id,
-          expectedSchemaVersion: database.schemaVersion,
+          expectedSchemaVersion,
           name
         })
       ),
-    deleteDatabase: database => run(() => deleteDatabase(database.id))
+    deleteDatabase: database => succeeded(() => deleteDatabase(database.id)),
+    openLink: href => {
+      openExternalUrl(href).catch(() =>
+        setNotice(databaseMessages.openLinkFailed)
+      );
+    }
   };
 }

@@ -136,6 +136,8 @@ pub fn run() {
             databases::commands::delete_database_column,
             databases::commands::reorder_database_columns,
             databases::commands::rename_database,
+            databases::commands::update_database_view,
+            databases::commands::rename_database_row,
             meetings::commands::create_meeting,
             meetings::commands::get_meeting_for_note,
             meetings::commands::get_meeting,

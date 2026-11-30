@@ -104,36 +104,101 @@ pub fn parse_column_name(raw: &str) -> Result<BoundedName, AppError> {
     BoundedName::parse(raw, MAX_COLUMN_NAME_CHARS, "column name")
 }
 
-/// Closed set of column types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Column types. Caller input is parsed against the closed set; a stored type
+/// written by a newer build reads as `Unsupported` (read-only here) and its name
+/// is written back unchanged, so an older build never fails on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ColumnType {
     Text,
     Number,
     Select,
     Checkbox,
     Date,
+    Url,
+    Email,
+    Phone,
+    /// Computed from the row note's `created_at`; never stored.
+    CreatedTime,
+    /// Computed from the row note's `updated_at`; never stored.
+    LastEditedTime,
+    Unsupported(String),
 }
 
+/// Every type a caller may create, in display order (contract §10.2).
+pub const COLUMN_TYPE_NAMES: [&str; 10] = [
+    "text",
+    "number",
+    "select",
+    "checkbox",
+    "date",
+    "url",
+    "email",
+    "phone",
+    "created_time",
+    "last_edited_time",
+];
+
+/// Types whose value is computed from the row note instead of stored (mirrored
+/// by `notes-contract.json`; `ColumnType::is_computed` is the runtime rule).
+#[cfg(test)]
+pub const COMPUTED_COLUMN_TYPE_NAMES: [&str; 2] = ["created_time", "last_edited_time"];
+
 impl ColumnType {
-    pub fn parse(raw: &str) -> Result<Self, AppError> {
-        match raw {
-            "text" => Ok(Self::Text),
-            "number" => Ok(Self::Number),
-            "select" => Ok(Self::Select),
-            "checkbox" => Ok(Self::Checkbox),
-            "date" => Ok(Self::Date),
-            _ => Err(AppError::validation("The column type is not supported.")),
-        }
+    fn known(raw: &str) -> Option<Self> {
+        Some(match raw {
+            "text" => Self::Text,
+            "number" => Self::Number,
+            "select" => Self::Select,
+            "checkbox" => Self::Checkbox,
+            "date" => Self::Date,
+            "url" => Self::Url,
+            "email" => Self::Email,
+            "phone" => Self::Phone,
+            "created_time" => Self::CreatedTime,
+            "last_edited_time" => Self::LastEditedTime,
+            _ => return None,
+        })
     }
 
-    pub fn as_str(self) -> &'static str {
+    /// Parses a caller-provided type: only the closed set is accepted.
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        Self::known(raw).ok_or_else(|| {
+            AppError::validation(format!(
+                "The column type is not supported. Use one of: {}.",
+                COLUMN_TYPE_NAMES.join(", ")
+            ))
+        })
+    }
+
+    /// Reads a stored type; an unknown name is kept as `Unsupported`.
+    pub fn from_stored(raw: String) -> Self {
+        Self::known(&raw).unwrap_or(Self::Unsupported(raw))
+    }
+
+    pub fn as_str(&self) -> &str {
         match self {
             Self::Text => "text",
             Self::Number => "number",
             Self::Select => "select",
             Self::Checkbox => "checkbox",
             Self::Date => "date",
+            Self::Url => "url",
+            Self::Email => "email",
+            Self::Phone => "phone",
+            Self::CreatedTime => "created_time",
+            Self::LastEditedTime => "last_edited_time",
+            Self::Unsupported(raw) => raw,
         }
+    }
+
+    /// True for types computed from the row note (no stored value).
+    pub fn is_computed(&self) -> bool {
+        matches!(self, Self::CreatedTime | Self::LastEditedTime)
+    }
+
+    /// True when row values of this type can be written and validated.
+    pub fn is_writable(&self) -> bool {
+        !self.is_computed() && !matches!(self, Self::Unsupported(_))
     }
 }
 
@@ -192,15 +257,14 @@ pub fn parse_type_and_options(
     options: Option<&[String]>,
 ) -> Result<(ColumnType, Vec<String>), AppError> {
     let column_type = ColumnType::parse(column_type)?;
-    let options = match (column_type, options) {
-        (ColumnType::Select, Some(raw)) => parse_select_options(raw)?,
-        (ColumnType::Select, None) => Vec::new(),
-        (_, Some(raw)) if !raw.is_empty() => {
+    let options = match options {
+        Some(raw) if column_type == ColumnType::Select => parse_select_options(raw)?,
+        Some(raw) if !raw.is_empty() => {
             return Err(AppError::validation(
                 "Only select columns can have options.",
             ));
         }
-        (_, _) => Vec::new(),
+        _ => Vec::new(),
     };
     Ok((column_type, options))
 }
@@ -231,6 +295,146 @@ pub fn validate_column_count(count: usize) -> Result<(), AppError> {
     Ok(())
 }
 
+/// What a table view sorts rows by: a column, the row title, or its creation time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SortKey {
+    Title,
+    CreatedAt,
+    Column(ColumnId),
+}
+
+pub const SORT_KEY_TITLE: &str = "title";
+pub const SORT_KEY_CREATED_AT: &str = "createdAt";
+pub const SORT_DIRECTION_NAMES: [&str; 2] = ["ascending", "descending"];
+
+impl SortKey {
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        match raw {
+            SORT_KEY_TITLE => Ok(Self::Title),
+            SORT_KEY_CREATED_AT => Ok(Self::CreatedAt),
+            other => ColumnId::parse(other)
+                .map(Self::Column)
+                .map_err(|_| AppError::validation("The sort key is not valid.")),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Title => SORT_KEY_TITLE,
+            Self::CreatedAt => SORT_KEY_CREATED_AT,
+            Self::Column(id) => id.as_str(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortDirection {
+    Ascending,
+    Descending,
+}
+
+impl SortDirection {
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        match raw {
+            "ascending" => Ok(Self::Ascending),
+            "descending" => Ok(Self::Descending),
+            _ => Err(AppError::validation("The sort direction is not valid.")),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ascending => SORT_DIRECTION_NAMES[0],
+            Self::Descending => SORT_DIRECTION_NAMES[1],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewSort {
+    pub key: SortKey,
+    pub direction: SortDirection,
+}
+
+/// Presentation of the table, stored apart from the schema (`databases.view`,
+/// guarded by `view_version`). Hiding a column never touches the column or its
+/// values. With no sort, rows are listed in creation order.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DatabaseView {
+    pub hidden_column_ids: Vec<ColumnId>,
+    pub sort: Option<ViewSort>,
+}
+
+impl DatabaseView {
+    /// Drops references to columns that are not in `columns` (deleted since).
+    pub fn pruned(self, columns: &[Column]) -> Self {
+        let exists = |id: &ColumnId| columns.iter().any(|column| column.id == *id);
+        let sort = self.sort.filter(|sort| match &sort.key {
+            SortKey::Column(id) => exists(id),
+            SortKey::Title | SortKey::CreatedAt => true,
+        });
+        let hidden_column_ids = self.hidden_column_ids.into_iter().filter(exists).collect();
+        Self {
+            hidden_column_ids,
+            sort,
+        }
+    }
+
+    /// Every column the view names must exist (checked inside the write transaction).
+    pub fn validate_against(&self, columns: &[Column]) -> Result<(), AppError> {
+        let exists = |id: &ColumnId| columns.iter().any(|column| column.id == *id);
+        let sort_column = match self.sort.as_ref().map(|sort| &sort.key) {
+            Some(SortKey::Column(id)) => Some(id),
+            _ => None,
+        };
+        let refers_to_missing = self
+            .hidden_column_ids
+            .iter()
+            .chain(sort_column)
+            .any(|id| !exists(id));
+        if refers_to_missing {
+            return Err(AppError::validation(
+                "The view refers to a column that does not exist.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Parses a view sent by a caller: unique hidden column ids (at most one per
+/// allowed column) and an optional sort. Existence is checked on write.
+pub fn parse_view(
+    hidden_column_ids: &[String],
+    sort: Option<(&str, &str)>,
+) -> Result<DatabaseView, AppError> {
+    if hidden_column_ids.len() > MAX_COLUMNS {
+        return Err(AppError::validation(format!(
+            "A view cannot hide more than {MAX_COLUMNS} columns."
+        )));
+    }
+    let mut hidden: Vec<ColumnId> = Vec::with_capacity(hidden_column_ids.len());
+    for raw in hidden_column_ids {
+        let id = ColumnId::parse(raw)?;
+        if hidden.contains(&id) {
+            return Err(AppError::validation(
+                "A hidden column can be listed only once.",
+            ));
+        }
+        hidden.push(id);
+    }
+    let sort = match sort {
+        Some((key, direction)) => Some(ViewSort {
+            key: SortKey::parse(key)?,
+            direction: SortDirection::parse(direction)?,
+        }),
+        None => None,
+    };
+    Ok(DatabaseView {
+        hidden_column_ids: hidden,
+        sort,
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Database {
     pub id: DatabaseId,
@@ -239,6 +443,10 @@ pub struct Database {
     pub columns: Vec<Column>,
     /// Bumped by every schema change; clients pass it back as an optimistic guard.
     pub schema_version: i64,
+    /// Table view, already pruned of columns that no longer exist.
+    pub view: DatabaseView,
+    /// Bumped by every view change; independent of `schema_version`.
+    pub view_version: i64,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -254,9 +462,11 @@ impl Database {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SchemaChange {
     RenameDatabase(BoundedName),
+    /// Inserts at `position` (0 = first), or appends when `None`.
     AddColumn {
         id: ColumnId,
         column: NewColumn,
+        position: Option<usize>,
     },
     RenameColumn {
         column_id: ColumnId,
@@ -288,14 +498,25 @@ pub enum SchemaChange {
 pub fn apply_schema_change(database: &mut Database, change: SchemaChange) -> Result<(), AppError> {
     match change {
         SchemaChange::RenameDatabase(name) => database.name = name,
-        SchemaChange::AddColumn { id, column } => {
+        SchemaChange::AddColumn {
+            id,
+            column,
+            position,
+        } => {
             validate_column_count(database.columns.len() + 1)?;
-            database.columns.push(Column {
-                id,
-                name: column.name,
-                column_type: column.column_type,
-                options: column.options,
-            });
+            let index = position.unwrap_or(database.columns.len());
+            if index > database.columns.len() {
+                return Err(AppError::validation("The column position is out of range."));
+            }
+            database.columns.insert(
+                index,
+                Column {
+                    id,
+                    name: column.name,
+                    column_type: column.column_type,
+                    options: column.options,
+                },
+            );
         }
         SchemaChange::RenameColumn { column_id, name } => {
             column_mut(database, &column_id)?.name = name;
@@ -374,11 +595,13 @@ pub fn value_matches_column(column: &Column, value: &Value) -> bool {
 }
 
 /// Ids of the columns whose stored value in `properties` does not match the schema.
-/// Keys that are not columns of the database are ignored.
+/// Keys that are not columns of the database are ignored, and so are computed and
+/// unsupported columns (a value left there by a type change is never shown).
 pub fn invalid_column_ids(database: &Database, properties: &Map<String, Value>) -> Vec<String> {
     database
         .columns
         .iter()
+        .filter(|column| column.column_type.is_writable())
         .filter(|column| {
             properties
                 .get(column.id.as_str())
@@ -397,16 +620,54 @@ pub fn validate_property_value(column: &Column, value: &Value) -> Result<Value, 
             column.column_type.as_str()
         ))
     };
-    match column.column_type {
+    let bounded_text = || -> Result<&str, AppError> {
+        let text = value.as_str().ok_or_else(invalid)?;
+        if text.chars().count() > MAX_TEXT_PROPERTY_CHARS {
+            return Err(AppError::validation(format!(
+                "A {} value cannot exceed {MAX_TEXT_PROPERTY_CHARS} characters.",
+                column.column_type.as_str()
+            )));
+        }
+        Ok(text)
+    };
+    match &column.column_type {
         ColumnType::Text => {
-            let text = value.as_str().ok_or_else(invalid)?;
-            if text.chars().count() > MAX_TEXT_PROPERTY_CHARS {
-                return Err(AppError::validation(format!(
-                    "A text value cannot exceed {MAX_TEXT_PROPERTY_CHARS} characters."
-                )));
-            }
+            bounded_text()?;
             Ok(value.clone())
         }
+        ColumnType::Url => {
+            if is_url_value(bounded_text()?) {
+                Ok(value.clone())
+            } else {
+                Err(AppError::validation(
+                    "A URL value must be an absolute http or https URL.",
+                ))
+            }
+        }
+        ColumnType::Email => {
+            if is_email_value(bounded_text()?) {
+                Ok(value.clone())
+            } else {
+                Err(AppError::validation(
+                    "An email value must look like name@example.com.",
+                ))
+            }
+        }
+        ColumnType::Phone => {
+            if is_phone_value(bounded_text()?) {
+                Ok(value.clone())
+            } else {
+                Err(AppError::validation(
+                    "A phone value can only hold digits, spaces and + - ( ) . characters.",
+                ))
+            }
+        }
+        ColumnType::CreatedTime | ColumnType::LastEditedTime => Err(AppError::validation(
+            "This column is computed from the row and cannot be written.",
+        )),
+        ColumnType::Unsupported(_) => Err(AppError::validation(
+            "This column type is not supported by this version of notacion.",
+        )),
         ColumnType::Number => {
             if !value.as_f64().is_some_and(f64::is_finite) {
                 return Err(invalid());
@@ -438,6 +699,48 @@ pub fn validate_property_value(column: &Column, value: &Value) -> Result<Value, 
             }
         }
     }
+}
+
+/// White space or control characters (`char::is_whitespace` / `char::is_control`).
+fn has_space_or_control(raw: &str) -> bool {
+    raw.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// Lenient absolute URL: `http://` or `https://` (any case), a non-empty host
+/// part, and no white space or control characters (contract §10.3).
+pub fn is_url_value(raw: &str) -> bool {
+    if has_space_or_control(raw) {
+        return false;
+    }
+    let Some((scheme, rest)) = raw.split_once("://") else {
+        return false;
+    };
+    let is_web_scheme = scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https");
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    is_web_scheme && !authority.is_empty()
+}
+
+/// Lenient `local@domain.tld`: one `@`, a non-empty local part, and a domain of
+/// at least two non-empty dot-separated labels; no white space or control characters.
+pub fn is_email_value(raw: &str) -> bool {
+    if has_space_or_control(raw) {
+        return false;
+    }
+    let Some((local, domain)) = raw.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && !domain.contains('@')
+        && domain.contains('.')
+        && domain.split('.').all(|label| !label.is_empty())
+}
+
+/// Digits plus `+ - ( ) .` and spaces, with at least one digit.
+pub fn is_phone_value(raw: &str) -> bool {
+    raw.chars().any(|c| c.is_ascii_digit())
+        && raw
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '(' | ')' | '.' | ' '))
 }
 
 /// `YYYY-MM-DD` with a real calendar date (leap years included).
@@ -505,12 +808,175 @@ mod tests {
             ("select", ColumnType::Select),
             ("checkbox", ColumnType::Checkbox),
             ("date", ColumnType::Date),
+            ("url", ColumnType::Url),
+            ("email", ColumnType::Email),
+            ("phone", ColumnType::Phone),
+            ("created_time", ColumnType::CreatedTime),
+            ("last_edited_time", ColumnType::LastEditedTime),
         ] {
             assert_eq!(ColumnType::parse(raw).expect("known"), expected);
             assert_eq!(expected.as_str(), raw);
+            assert!(COLUMN_TYPE_NAMES.contains(&raw));
         }
         assert!(ColumnType::parse("formula").is_err());
         assert!(ColumnType::parse("Text").is_err());
+    }
+
+    #[test]
+    fn unknown_stored_types_are_kept_as_unsupported_and_read_only() {
+        let stored = ColumnType::from_stored("relation".into());
+        assert_eq!(stored, ColumnType::Unsupported("relation".into()));
+        assert_eq!(stored.as_str(), "relation");
+        assert!(!stored.is_writable());
+        assert_eq!(
+            ColumnType::from_stored("url".into()),
+            ColumnType::Url,
+            "known names read as their type"
+        );
+        // A caller can never create an unsupported column.
+        assert!(ColumnType::parse("relation").is_err());
+        let col = column(ColumnType::Unsupported("relation".into()), &[]);
+        assert!(validate_property_value(&col, &json!("x")).is_err());
+    }
+
+    #[test]
+    fn url_values_are_absolute_http_or_https() {
+        for valid in [
+            "https://example.com",
+            "http://example.com/path?q=1#top",
+            "HTTPS://Example.com",
+            "https://localhost:8080",
+        ] {
+            assert!(is_url_value(valid), "{valid}");
+        }
+        for invalid in [
+            "example.com",
+            "ftp://example.com",
+            "https://",
+            "https:///path",
+            "https://exa mple.com",
+            "mailto:me@example.com",
+            "",
+        ] {
+            assert!(!is_url_value(invalid), "{invalid}");
+        }
+        let col = column(ColumnType::Url, &[]);
+        assert!(validate_property_value(&col, &json!("https://a.io")).is_ok());
+        assert!(validate_property_value(&col, &json!("a.io")).is_err());
+        assert!(validate_property_value(&col, &json!(1)).is_err());
+        let long = format!("https://a.io/{}", "x".repeat(1000));
+        assert!(validate_property_value(&col, &json!(long)).is_err());
+    }
+
+    #[test]
+    fn email_values_are_simple_local_at_domain_tld() {
+        for valid in ["a@b.co", "first.last+tag@mail.example.org"] {
+            assert!(is_email_value(valid), "{valid}");
+        }
+        for invalid in [
+            "a@b", "@b.co", "a@.co", "a@b.", "a@b..co", "a@@b.co", "a@b@c.co", "a b@c.co", "",
+        ] {
+            assert!(!is_email_value(invalid), "{invalid}");
+        }
+        let col = column(ColumnType::Email, &[]);
+        assert!(validate_property_value(&col, &json!("me@x.io")).is_ok());
+        assert!(validate_property_value(&col, &json!("me")).is_err());
+    }
+
+    #[test]
+    fn phone_values_are_digits_and_separators_with_a_digit() {
+        for valid in ["+1 (555) 010-0000", "555.0100", "7"] {
+            assert!(is_phone_value(valid), "{valid}");
+        }
+        for invalid in ["", "+-()", "555-CALL", "555\t0100"] {
+            assert!(!is_phone_value(invalid), "{invalid}");
+        }
+        let col = column(ColumnType::Phone, &[]);
+        assert!(validate_property_value(&col, &json!("+44 20 7946 0000")).is_ok());
+        assert!(validate_property_value(&col, &json!("call me")).is_err());
+    }
+
+    #[test]
+    fn computed_columns_reject_writes_and_ignore_leftover_values() {
+        for computed in [ColumnType::CreatedTime, ColumnType::LastEditedTime] {
+            assert!(computed.is_computed());
+            assert!(!computed.is_writable());
+            let col = column(computed, &[]);
+            assert!(validate_property_value(&col, &json!("2024-01-01")).is_err());
+        }
+        let created = column(ColumnType::CreatedTime, &[]);
+        let database = Database {
+            id: DatabaseId::generate(),
+            host_note_id: NoteId::generate(),
+            name: BoundedName::from_stored("Db".into()),
+            columns: vec![created.clone()],
+            schema_version: 1,
+            view: DatabaseView::default(),
+            view_version: 1,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let mut properties = Map::new();
+        properties.insert(created.id.as_str().to_owned(), json!("left over"));
+        assert!(invalid_column_ids(&database, &properties).is_empty());
+    }
+
+    #[test]
+    fn add_column_inserts_at_a_position_within_bounds() {
+        let mut database = Database {
+            id: DatabaseId::generate(),
+            host_note_id: NoteId::generate(),
+            name: BoundedName::from_stored("Db".into()),
+            columns: vec![column(ColumnType::Text, &[]), column(ColumnType::Text, &[])],
+            schema_version: 1,
+            view: DatabaseView::default(),
+            view_version: 1,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let new = |position| SchemaChange::AddColumn {
+            id: ColumnId::generate(),
+            column: NewColumn::parse("New", "url", None).expect("column"),
+            position,
+        };
+        apply_schema_change(&mut database, new(Some(0))).expect("first");
+        assert_eq!(database.columns[0].column_type, ColumnType::Url);
+        apply_schema_change(&mut database, new(Some(3))).expect("last index");
+        assert_eq!(database.columns[3].column_type, ColumnType::Url);
+        assert!(apply_schema_change(&mut database, new(Some(9))).is_err());
+        assert_eq!(database.columns.len(), 4);
+    }
+
+    #[test]
+    fn views_are_parsed_strictly_and_pruned_against_the_schema() {
+        let kept = column(ColumnType::Text, &[]);
+        let gone = column(ColumnType::Number, &[]);
+        let view = parse_view(
+            &[kept.id.as_str().into(), gone.id.as_str().into()],
+            Some((gone.id.as_str(), "descending")),
+        )
+        .expect("valid view");
+        assert!(view.validate_against(std::slice::from_ref(&kept)).is_err());
+        assert!(view.validate_against(&[kept.clone(), gone.clone()]).is_ok());
+        let pruned = view.pruned(std::slice::from_ref(&kept));
+        assert_eq!(pruned.hidden_column_ids, vec![kept.id.clone()]);
+        assert_eq!(pruned.sort, None, "a sort on a deleted column is dropped");
+
+        let by_title = parse_view(&[], Some(("title", "ascending"))).expect("title");
+        assert_eq!(
+            by_title.clone().pruned(&[]).sort.map(|sort| sort.key),
+            Some(SortKey::Title)
+        );
+        assert!(parse_view(&[], Some(("createdAt", "descending"))).is_ok());
+        assert!(parse_view(&[], Some(("updatedAt", "ascending"))).is_err());
+        assert!(parse_view(&[], Some(("title", "up"))).is_err());
+        assert!(parse_view(&["nope".into()], None).is_err());
+        let id = kept.id.as_str().to_owned();
+        assert!(parse_view(&[id.clone(), id], None).is_err());
+        let too_many: Vec<String> = (0..=MAX_COLUMNS)
+            .map(|_| ColumnId::generate().as_str().to_owned())
+            .collect();
+        assert!(parse_view(&too_many, None).is_err());
     }
 
     #[test]

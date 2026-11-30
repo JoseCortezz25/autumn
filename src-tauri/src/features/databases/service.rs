@@ -10,11 +10,12 @@
 use super::domain::{
     Column, ColumnId, Database, DatabaseId, MAX_DATABASES_PER_HOST, NewColumn, SchemaChange,
     invalid_column_ids, parse_column_name, parse_database_name, parse_select_options,
-    parse_type_and_options, validate_column_count, validate_property_value,
+    parse_type_and_options, parse_view, validate_column_count, validate_property_value,
 };
 use super::ports::{
     CreateDatabaseOutcome, CreateRowOutcome, DatabaseRepository, DatabaseSummary, DatabaseWithRows,
-    MoveRowOutcome, NewDatabase, NewRow, RowWriteOutcome, SchemaWriteOutcome, UnlinkRowOutcome,
+    MoveRowOutcome, NewDatabase, NewRow, RenameRowOutcome, RowWriteOutcome, SchemaWriteOutcome,
+    UnlinkRowOutcome, ViewWriteOutcome,
 };
 use crate::features::notes::domain::{Note, NoteId, NoteTitle};
 use crate::features::notes::ports::NoteRepository;
@@ -186,6 +187,13 @@ pub fn update_row_properties(
         let column = database.column(&key).ok_or_else(|| {
             AppError::validation("The property is not a column of this database.")
         })?;
+        if !column.column_type.is_writable() {
+            // Computed (created/last edited time) and unsupported columns: no
+            // value can be set or cleared, so a leftover value stays untouched.
+            return Err(AppError::validation(
+                "This column is read-only and cannot be written.",
+            ));
+        }
         if value.is_null() {
             properties.remove(key.as_str());
         } else {
@@ -276,7 +284,9 @@ fn change_schema(
     }
 }
 
-/// Appends a column with a server-generated id. Its values are empty for old rows.
+/// Adds a column with a server-generated id. `position` is its index (0 = first,
+/// at most the current column count, checked against the stored schema); `None`
+/// appends it. Its values are empty for old rows.
 pub fn add_database_column(
     repository: &dyn DatabaseRepository,
     database_id: &str,
@@ -284,15 +294,23 @@ pub fn add_database_column(
     name: &str,
     column_type: &str,
     options: Option<&[String]>,
+    position: Option<i64>,
 ) -> Result<Database, AppError> {
-    let column = NewColumn::parse(name, column_type, options)?;
+    let new_column = NewColumn::parse(name, column_type, options)?;
+    let position = position
+        .map(|position| {
+            usize::try_from(position)
+                .map_err(|_| AppError::validation("The column position is out of range."))
+        })
+        .transpose()?;
     change_schema(
         repository,
         database_id,
         expected_schema_version,
         SchemaChange::AddColumn {
             id: ColumnId::generate(),
-            column,
+            column: new_column,
+            position,
         },
     )
 }
@@ -381,10 +399,61 @@ pub fn rename_database(
     change_schema(repository, database_id, expected_schema_version, change)
 }
 
+/// A view sort as received from the caller: `key` is a column id, `title` or
+/// `createdAt`; `direction` is `ascending` or `descending`.
+pub struct SortRequest<'a> {
+    pub key: &'a str,
+    pub direction: &'a str,
+}
+
+/// Replaces the table view (hidden columns and sort) under the optimistic
+/// `view_version` guard. It never changes the schema or any row value.
+pub fn update_database_view(
+    repository: &dyn DatabaseRepository,
+    database_id: &str,
+    expected_view_version: i64,
+    hidden_column_ids: &[String],
+    sort: Option<SortRequest<'_>>,
+) -> Result<Database, AppError> {
+    let id = DatabaseId::parse(database_id)?;
+    validate_expected_version(expected_view_version)?;
+    let view = parse_view(
+        hidden_column_ids,
+        sort.map(|sort| (sort.key, sort.direction)),
+    )?;
+    match repository.update_view(&id, expected_view_version, view)? {
+        ViewWriteOutcome::Updated(database) => Ok(database),
+        ViewWriteOutcome::NotFound => Err(database_not_found()),
+        ViewWriteOutcome::VersionMismatch => Err(AppError::conflict(
+            "The database view was changed elsewhere. Reload it before changing it again.",
+        )),
+    }
+}
+
+/// Renames a database row. Only the title is written (never the content), with
+/// the rename propagation of a note title change (contract §9.4).
+pub fn rename_database_row(
+    repository: &dyn DatabaseRepository,
+    note_id: &str,
+    title: &str,
+    expected_version: i64,
+) -> Result<Note, AppError> {
+    let id = NoteId::parse(note_id)?;
+    let title = NoteTitle::parse(title)?;
+    validate_expected_version(expected_version)?;
+    match repository.rename_row(&id, &title, expected_version, now_millis())? {
+        RenameRowOutcome::Renamed(note) => Ok(*note),
+        RenameRowOutcome::NotFound => Err(note_not_found()),
+        RenameRowOutcome::VersionMismatch => Err(version_conflict()),
+        RenameRowOutcome::NotARow => Err(not_a_row()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::features::databases::adapters::sqlite::SqliteDatabaseRepository;
+    use crate::features::databases::domain::DatabaseView;
     use crate::features::notes::adapters::sqlite::SqliteNoteRepository;
     use crate::features::notes::service::{CreateNoteInput, create_note, delete_note, get_note};
     use crate::ipc::error::ErrorCode;
@@ -930,8 +999,8 @@ mod tests {
         let status = column_id(&database, "Status");
         let due = column_id(&database, "Due");
 
-        let added =
-            add_database_column(&fixture.databases, &id, 1, "Priority", "text", None).expect("add");
+        let added = add_database_column(&fixture.databases, &id, 1, "Priority", "text", None, None)
+            .expect("add");
         assert_eq!((added.schema_version, added.columns.len()), (2, 6));
         assert_eq!(
             added.columns.last().expect("last").name.as_str(),
@@ -1009,7 +1078,7 @@ mod tests {
         let stale = [
             rename_database(&fixture.databases, &id, 1, "Other").expect_err("stale"),
             delete_database_column(&fixture.databases, &id, 1, &status).expect_err("stale"),
-            add_database_column(&fixture.databases, &id, 1, "Late", "text", None)
+            add_database_column(&fixture.databases, &id, 1, "Late", "text", None, None)
                 .expect_err("stale"),
             reorder_database_columns(&fixture.databases, &id, 1, &[]).expect_err("stale"),
         ];
@@ -1063,6 +1132,7 @@ mod tests {
                 1,
                 "  ",
                 "text",
+                None,
                 None
             )),
             ErrorCode::ValidationFailed
@@ -1074,10 +1144,25 @@ mod tests {
                 1,
                 "Bad",
                 "formula",
+                None,
                 None
             )),
             ErrorCode::ValidationFailed
         );
+        for bad_position in [-1, 6] {
+            assert_eq!(
+                code(add_database_column(
+                    &fixture.databases,
+                    &id,
+                    1,
+                    "Out of range",
+                    "text",
+                    None,
+                    Some(bad_position)
+                )),
+                ErrorCode::ValidationFailed
+            );
+        }
         assert_eq!(
             code(rename_database_column(
                 &fixture.databases,
@@ -1156,12 +1241,21 @@ mod tests {
                 &format!("c{index}"),
                 "text",
                 None,
+                None,
             )
             .expect("add");
             version = added.schema_version;
         }
         assert_eq!(version, 46);
-        let over = add_database_column(&fixture.databases, &id, version, "Extra", "text", None);
+        let over = add_database_column(
+            &fixture.databases,
+            &id,
+            version,
+            "Extra",
+            "text",
+            None,
+            None,
+        );
         assert_eq!(over.expect_err("limit").code, ErrorCode::ValidationFailed);
         let stored = get_database(&fixture.databases, &id).expect("db");
         assert_eq!((stored.columns.len(), stored.schema_version), (50, 46));
@@ -1390,5 +1484,416 @@ mod tests {
         )
         .expect("restore option");
         assert!(invalid_ids_of(&fixture, &restored, &row).is_empty());
+    }
+
+    fn listed_titles(fixture: &Fixture, database: &Database) -> Vec<String> {
+        list_database_rows(&fixture.databases, database.id.as_str())
+            .expect("rows")
+            .rows
+            .into_iter()
+            .map(|row| row.note.title)
+            .collect()
+    }
+
+    /// Sets `created_at` so rows created in the same millisecond still have an order.
+    fn set_created_at(fixture: &Fixture, note: &Note, created_at: i64) {
+        fixture
+            .storage
+            .with_connection(|conn| {
+                conn.execute(
+                    "UPDATE notes SET created_at = ?2 WHERE id = ?1",
+                    rusqlite::params![note.id.as_str(), created_at],
+                )?;
+                Ok(())
+            })
+            .expect("created_at");
+    }
+
+    #[test]
+    fn rows_are_listed_in_creation_order_and_editing_never_moves_them() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let notes = column_id(&database, "Notes");
+        let first = fixture.row(&database, "First");
+        let second = fixture.row(&database, "Second");
+        let third = fixture.row(&database, "Third");
+        for (offset, row) in [&first, &second, &third].into_iter().enumerate() {
+            set_created_at(&fixture, row, 1_000 + i64::try_from(offset).expect("small"));
+        }
+        assert_eq!(
+            listed_titles(&fixture, &database),
+            vec!["First", "Second", "Third"]
+        );
+        set_property(&fixture, &first, json!({ notes: "edited" })).expect("edit first");
+        rename_database_row(&fixture.databases, second.id.as_str(), "Second, renamed", 1)
+            .expect("rename second");
+        assert_eq!(
+            listed_titles(&fixture, &database),
+            vec!["First", "Second, renamed", "Third"]
+        );
+    }
+
+    #[test]
+    fn add_column_inserts_at_the_requested_position() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let id = database.id.as_str().to_owned();
+        let first = add_database_column(&fixture.databases, &id, 1, "Link", "url", None, Some(0))
+            .expect("insert first");
+        assert_eq!(first.columns[0].name.as_str(), "Link");
+        let middle =
+            add_database_column(&fixture.databases, &id, 2, "Mail", "email", None, Some(3))
+                .expect("insert in the middle");
+        assert_eq!(middle.columns[3].name.as_str(), "Mail");
+        let last = add_database_column(&fixture.databases, &id, 3, "Tel", "phone", None, Some(7))
+            .expect("insert at the end");
+        assert_eq!(last.columns.last().expect("last").name.as_str(), "Tel");
+        assert_eq!((last.columns.len(), last.schema_version), (8, 4));
+    }
+
+    #[test]
+    fn url_email_and_phone_values_are_validated_and_switching_with_text_is_lossless() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = fixture.database(
+            &host,
+            vec![
+                column("Link", "url", None),
+                column("Mail", "email", None),
+                column("Tel", "phone", None),
+            ],
+        );
+        let id = database.id.as_str().to_owned();
+        let link = column_id(&database, "Link");
+        let mail = column_id(&database, "Mail");
+        let tel = column_id(&database, "Tel");
+        let row = fixture.row(&database, "Contact");
+        for (key, bad) in [
+            (&link, "example.com"),
+            (&mail, "not-an-email"),
+            (&tel, "call me"),
+        ] {
+            assert_eq!(
+                code(set_property(&fixture, &row, json!({ key.clone(): bad }))),
+                ErrorCode::ValidationFailed,
+                "{bad}"
+            );
+        }
+        set_property(
+            &fixture,
+            &row,
+            json!({
+                link.clone(): "https://example.com/a",
+                mail.clone(): "me@example.com",
+                tel.clone(): "+1 (555) 010-0000"
+            }),
+        )
+        .expect("valid values");
+        let row = fixture.stored(&row);
+
+        let as_text = change_database_column_type(&fixture.databases, &id, 1, &link, "text", None)
+            .expect("url to text");
+        assert!(invalid_ids_of(&fixture, &as_text, &row).is_empty());
+        set_property(&fixture, &row, json!({ link.clone(): "plain words" })).expect("text value");
+        let row = fixture.stored(&row);
+        let back = change_database_column_type(&fixture.databases, &id, 2, &link, "url", None)
+            .expect("text to url");
+        assert_eq!(invalid_ids_of(&fixture, &back, &row), vec![link.clone()]);
+        assert_eq!(
+            raw_properties(&fixture, &row).get(&link),
+            Some(&json!("plain words"))
+        );
+    }
+
+    #[test]
+    fn computed_time_columns_are_read_only_and_ignore_leftover_values() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let id = database.id.as_str().to_owned();
+        let notes = column_id(&database, "Notes");
+        let row = fixture.row(&database, "Task");
+        set_property(&fixture, &row, json!({ notes.clone(): "kept" })).expect("set");
+        let row = fixture.stored(&row);
+
+        let created =
+            change_database_column_type(&fixture.databases, &id, 1, &notes, "created_time", None)
+                .expect("to created time");
+        assert!(
+            invalid_ids_of(&fixture, &created, &row).is_empty(),
+            "a leftover value is ignored, not reported"
+        );
+        for value in [json!("2024-01-01"), Value::Null] {
+            assert_eq!(
+                code(set_property(
+                    &fixture,
+                    &row,
+                    json!({ notes.clone(): value })
+                )),
+                ErrorCode::ValidationFailed
+            );
+        }
+        let edited = add_database_column(
+            &fixture.databases,
+            &id,
+            2,
+            "Edited",
+            "last_edited_time",
+            None,
+            None,
+        )
+        .expect("add last edited time");
+        let edited_id = column_id(&edited, "Edited");
+        assert_eq!(
+            code(set_property(&fixture, &row, json!({ edited_id: 5 }))),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            raw_properties(&fixture, &row).get(&notes),
+            Some(&json!("kept")),
+            "the leftover value stays stored"
+        );
+    }
+
+    #[test]
+    fn a_type_written_by_a_newer_build_is_kept_and_read_only() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let id = database.id.as_str().to_owned();
+        let notes = column_id(&database, "Notes");
+        fixture
+            .storage
+            .with_connection(|conn| {
+                conn.execute(
+                    "UPDATE databases SET schema = replace(schema, '\"type\":\"text\"', '\"type\":\"relation\"') \
+                     WHERE id = ?1",
+                    rusqlite::params![id],
+                )?;
+                Ok(())
+            })
+            .expect("future type");
+        let stored = get_database(&fixture.databases, &id).expect("still readable");
+        assert_eq!(
+            stored.column(&notes).expect("column").column_type.as_str(),
+            "relation"
+        );
+        assert_eq!(list_databases(&fixture.databases).expect("list").len(), 1);
+        let row = fixture.row(&database, "Task");
+        assert_eq!(
+            code(set_property(&fixture, &row, json!({ notes.clone(): "x" }))),
+            ErrorCode::ValidationFailed
+        );
+        // Another schema change writes the unknown type back unchanged.
+        let renamed = rename_database(&fixture.databases, &id, 1, "Renamed").expect("rename");
+        assert_eq!(
+            renamed.column(&notes).expect("column").column_type.as_str(),
+            "relation"
+        );
+    }
+
+    #[test]
+    fn the_view_is_guarded_by_its_own_version_and_never_touches_the_schema() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let id = database.id.as_str().to_owned();
+        let notes = column_id(&database, "Notes");
+        let due = column_id(&database, "Due");
+        assert_eq!(database.view, DatabaseView::default());
+        assert_eq!(database.view_version, 1);
+
+        let updated = update_database_view(
+            &fixture.databases,
+            &id,
+            1,
+            std::slice::from_ref(&notes),
+            Some(SortRequest {
+                key: &due,
+                direction: "descending",
+            }),
+        )
+        .expect("update view");
+        assert_eq!(
+            (updated.view_version, updated.schema_version),
+            (2, 1),
+            "a view change does not bump the schema version"
+        );
+        assert_eq!(updated.view.hidden_column_ids[0].as_str(), notes);
+        assert_eq!(
+            updated.view.sort.as_ref().map(|sort| sort.key.as_str()),
+            Some(due.as_str())
+        );
+
+        let stale = update_database_view(&fixture.databases, &id, 1, &[], None)
+            .expect_err("stale view version");
+        assert_eq!(stale.code, ErrorCode::Conflict);
+
+        // A schema change with the current schema version still succeeds and
+        // keeps the view (the two versions are independent).
+        let renamed = rename_database(&fixture.databases, &id, 1, "Work").expect("schema change");
+        assert_eq!((renamed.schema_version, renamed.view_version), (2, 2));
+        assert_eq!(renamed.view, updated.view);
+
+        let missing_column = ColumnId::generate().as_str().to_owned();
+        assert_eq!(
+            update_database_view(&fixture.databases, &id, 2, &[missing_column], None)
+                .expect_err("unknown column")
+                .code,
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            update_database_view(
+                &fixture.databases,
+                &id,
+                2,
+                &[],
+                Some(SortRequest {
+                    key: "title",
+                    direction: "sideways",
+                }),
+            )
+            .expect_err("bad direction")
+            .code,
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            update_database_view(&fixture.databases, &id, 0, &[], None)
+                .expect_err("invalid version")
+                .code,
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            update_database_view(
+                &fixture.databases,
+                DatabaseId::generate().as_str(),
+                1,
+                &[],
+                None
+            )
+            .expect_err("missing database")
+            .code,
+            ErrorCode::NotFound
+        );
+        let current = get_database(&fixture.databases, &id).expect("current");
+        assert_eq!(current.view_version, 2, "failed updates change nothing");
+    }
+
+    #[test]
+    fn deleting_a_column_prunes_it_from_the_view() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let id = database.id.as_str().to_owned();
+        let notes = column_id(&database, "Notes");
+        let done = column_id(&database, "Done");
+        update_database_view(
+            &fixture.databases,
+            &id,
+            1,
+            &[notes.clone(), done.clone()],
+            Some(SortRequest {
+                key: &notes,
+                direction: "ascending",
+            }),
+        )
+        .expect("view");
+        let deleted = delete_database_column(&fixture.databases, &id, 1, &notes).expect("delete");
+        assert_eq!(
+            deleted
+                .view
+                .hidden_column_ids
+                .iter()
+                .map(ColumnId::as_str)
+                .collect::<Vec<_>>(),
+            vec![done.as_str()]
+        );
+        assert_eq!(deleted.view.sort, None);
+        let cleared = update_database_view(&fixture.databases, &id, 2, &[], None)
+            .expect("the pruned view can be written back");
+        assert!(cleared.view.hidden_column_ids.is_empty());
+    }
+
+    #[test]
+    fn rename_row_writes_only_the_title_under_the_version_guard() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let row = fixture.row(&database, "Untitled");
+        let with_content = crate::features::notes::service::update_note(
+            &fixture.notes,
+            crate::features::notes::service::UpdateNoteInput {
+                note_id: row.id.as_str(),
+                title: "Untitled",
+                content: "Body with [[Host]]".into(),
+                expected_version: 1,
+            },
+        )
+        .expect("content");
+
+        let renamed = rename_database_row(
+            &fixture.databases,
+            row.id.as_str(),
+            "  Plan launch  ",
+            with_content.version,
+        )
+        .expect("rename");
+        assert_eq!(renamed.title, "Plan launch");
+        assert_eq!(renamed.content, "Body with [[Host]]");
+        assert_eq!(renamed.version, with_content.version + 1);
+        assert_eq!(renamed.database_id.as_ref(), Some(&database.id));
+
+        let error = |result: Result<Note, AppError>| result.expect_err("error").code;
+        assert_eq!(
+            error(rename_database_row(
+                &fixture.databases,
+                row.id.as_str(),
+                "Stale",
+                with_content.version
+            )),
+            ErrorCode::Conflict
+        );
+        assert_eq!(
+            error(rename_database_row(
+                &fixture.databases,
+                row.id.as_str(),
+                "   ",
+                renamed.version
+            )),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            error(rename_database_row(
+                &fixture.databases,
+                host.id.as_str(),
+                "Not a row",
+                host.version
+            )),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            error(rename_database_row(
+                &fixture.databases,
+                NoteId::generate().as_str(),
+                "Missing",
+                1
+            )),
+            ErrorCode::NotFound
+        );
+        assert_eq!(fixture.stored(&row).title, "Plan launch");
+    }
+
+    #[test]
+    fn a_row_created_without_a_title_is_untitled() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        for title in [None, Some(""), Some("   ")] {
+            let row =
+                create_database_row(&fixture.databases, database.id.as_str(), title).expect("row");
+            assert_eq!(row.title, "Untitled");
+        }
     }
 }

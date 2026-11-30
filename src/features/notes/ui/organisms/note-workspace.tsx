@@ -17,7 +17,7 @@ import { insertAtSelection } from '../../model/text-insertion';
 import {
   formatNoteCreatedAt,
   formatNoteTimestamp
-} from '../../model/format-timestamp';
+} from '@/shared/i18n/format-timestamp';
 import { shouldClearDefaultTitle } from '../../model/note-composition';
 import { noteMessages } from '../../messages';
 import { SaveStatusLabel } from '../atoms/save-status-label';

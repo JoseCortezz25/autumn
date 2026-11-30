@@ -12,6 +12,19 @@ export interface ColumnDto {
   options?: string[];
 }
 
+/** `key` is a column id, `title` or `createdAt`. */
+export interface DatabaseSortDto {
+  key: string;
+  /** `ascending` or `descending`. */
+  direction: string;
+}
+
+/** Table view: hidden columns and the row sort (`null`: creation order). */
+export interface DatabaseViewDto {
+  hiddenColumnIds: string[];
+  sort: DatabaseSortDto | null;
+}
+
 export interface DatabaseDto {
   id: string;
   hostNoteId: string;
@@ -19,6 +32,9 @@ export interface DatabaseDto {
   columns: ColumnDto[];
   /** Pass back as `expectedSchemaVersion` on every schema change. */
   schemaVersion: number;
+  view: DatabaseViewDto;
+  /** Pass back as `expectedViewVersion` on every view change. */
+  viewVersion: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -89,6 +105,22 @@ export interface AddDatabaseColumnRequest {
   name: string;
   type: ColumnType;
   options?: string[];
+  /** Index of the new column (0 = first); omitted appends it. */
+  position?: number;
+}
+
+export interface UpdateDatabaseViewRequest {
+  databaseId: string;
+  expectedViewVersion: number;
+  hiddenColumnIds: string[];
+  sort: DatabaseSortDto | null;
+}
+
+/** Renames a row without touching its content. */
+export interface RenameDatabaseRowRequest {
+  noteId: string;
+  title: string;
+  expectedVersion: number;
 }
 
 export interface RenameDatabaseColumnRequest {

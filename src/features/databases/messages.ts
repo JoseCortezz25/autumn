@@ -1,3 +1,5 @@
+import { COLUMN_TYPES } from './model/column-value';
+
 export const databaseMessages = {
   defaultName: 'Database',
   defaultColumns: {
@@ -5,8 +7,6 @@ export const databaseMessages = {
     status: 'Status',
     statusOptions: ['Not started', 'In progress', 'Done']
   },
-  newRow: 'New row',
-  newColumn: 'New column',
   untitledRow: 'Untitled',
   loading: 'Loading database…',
   missing: 'This database no longer exists.',
@@ -15,21 +15,41 @@ export const databaseMessages = {
   conflict: 'This database was changed elsewhere. It has been reloaded.',
   invalidValue: 'That value does not fit this column.',
   invalidCell: 'Value does not fit this column',
-  emptyTable: 'This database has no rows yet.',
-  titleColumn: 'Title',
-  addRow: 'Add row',
-  addColumn: 'Add column',
-  addColumnOf: (typeLabel: string) => `Add ${typeLabel} column`,
-  columnMenu: (name: string) => `Options for column ${name}`,
-  renameColumn: 'Rename column',
-  columnActions: {
-    rename: 'Rename',
-    changeType: 'Change type',
-    editOptions: 'Edit options',
-    moveLeft: 'Move left',
-    moveRight: 'Move right',
-    delete: 'Delete column'
+  openLinkFailed: 'The link could not be opened.',
+  /** Header of the title column (it is not a property). */
+  titleColumn: 'Name',
+  titlePlaceholder: 'New database',
+  newRow: 'New',
+  newRowLabel: 'New page',
+  newPage: 'New page',
+  rowTitleLabel: 'Page title',
+  addProperty: 'Add property',
+  newProperty: {
+    dialog: 'New property',
+    namePlaceholder: 'Type property name…',
+    nameLabel: 'Property name',
+    searchPlaceholder: 'Select type',
+    searchLabel: 'Search property types',
+    noTypes: 'No matching type'
   },
+  /** Suffix of a duplicated property's name. */
+  duplicateSuffix: ' copy',
+  propertyMenu: (name: string) => `Property ${name}`,
+  propertyName: 'Property name',
+  propertyActions: {
+    edit: 'Edit property',
+    changeType: 'Change type',
+    sortAscending: 'Sort ascending',
+    sortDescending: 'Sort descending',
+    hide: 'Hide',
+    show: 'Show',
+    insertLeft: 'Insert left',
+    insertRight: 'Insert right',
+    duplicate: 'Duplicate property',
+    delete: 'Delete property'
+  },
+  sortedAscending: (name: string) => `${name}, sorted ascending`,
+  sortedDescending: (name: string) => `${name}, sorted descending`,
   optionsLabel: 'Options (comma separated)',
   optionsSave: 'Save options',
   rowMenu: (title: string) => `Actions for ${title}`,
@@ -55,17 +75,69 @@ export const databaseMessages = {
       'The database and its column layout will be removed. Its rows stay as pages.',
     confirm: 'Delete database'
   },
+  viewSettings: {
+    open: 'View settings',
+    title: 'View settings',
+    back: 'Back',
+    propertyVisibility: 'Property visibility',
+    sort: 'Sort',
+    editProperties: 'Edit properties',
+    searchPlaceholder: 'Search for a property…',
+    searchLabel: 'Search for a property',
+    shownInTable: 'Shown in table',
+    hiddenInTable: 'Hidden in table',
+    hideAll: 'Hide all',
+    showAll: 'Show all',
+    hideProperty: (name: string) => `Hide ${name}`,
+    showProperty: (name: string) => `Show ${name}`,
+    titleAlwaysShown: (name: string) => `${name} is always shown`,
+    reorderProperty: (name: string) =>
+      `Reorder ${name}. Drag, or press Alt and an arrow key to move it.`,
+    noProperties: 'No properties',
+    sortBy: 'Sort by',
+    sortDirection: 'Direction',
+    sortNone: 'None (creation order)',
+    sortCreated: 'Created',
+    sortAscending: 'Ascending',
+    sortDescending: 'Descending',
+    clearSort: 'Clear sort',
+    sortSummary: (name: string) => `By ${name}`,
+    sortSummaryNone: 'Creation order'
+  },
+  /** Keyed like `COLUMN_TYPES`; read through `columnTypeLabel`. */
   typeLabels: {
     text: 'Text',
     number: 'Number',
     select: 'Select',
     checkbox: 'Checkbox',
-    date: 'Date'
+    date: 'Date',
+    url: 'URL',
+    email: 'Email',
+    phone: 'Phone',
+    createdTime: 'Created time',
+    lastEditedTime: 'Last edited time'
   },
+  unsupportedType: (type: string) => `Unsupported type (${type})`,
+  openLink: 'Open link',
   checkboxLabel: (column: string) => `${column}, checked`,
   selectEmpty: 'None',
   cellLabel: (column: string) => `Edit ${column}`,
-  submenu: {
-    type: 'Column type'
-  }
+  readOnlyCell: (column: string) => `${column} (read-only)`
 } as const;
+
+type ColumnTypeLabelKey = keyof typeof databaseMessages.typeLabels;
+
+/**
+ * Display label of a column type (wire string). A type written by a newer
+ * build is labelled as unsupported.
+ */
+export function columnTypeLabel(type: string): string {
+  const key = (
+    Object.keys(COLUMN_TYPES) as Array<keyof typeof COLUMN_TYPES>
+  ).find(candidate => COLUMN_TYPES[candidate] === type);
+  if (key === undefined) {
+    return databaseMessages.unsupportedType(type);
+  }
+  const labelKey: ColumnTypeLabelKey = key;
+  return databaseMessages.typeLabels[labelKey];
+}

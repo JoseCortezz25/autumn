@@ -5,10 +5,10 @@ use super::dto::{
     CreateDatabaseRowRequest, DatabaseDto, DatabaseRowDto, DatabaseRowsDto, DatabaseSummaryDto,
     DeleteDatabaseColumnRequest, DeleteDatabaseRequest, GetDatabaseRequest,
     MoveRowToDatabaseRequest, RenameDatabaseColumnRequest, RenameDatabaseRequest,
-    ReorderDatabaseColumnsRequest, UnlinkRowRequest, UpdateDatabaseColumnOptionsRequest,
-    UpdateRowPropertiesRequest,
+    RenameDatabaseRowRequest, ReorderDatabaseColumnsRequest, UnlinkRowRequest,
+    UpdateDatabaseColumnOptionsRequest, UpdateDatabaseViewRequest, UpdateRowPropertiesRequest,
 };
-use super::service::{self, ColumnDefinition};
+use super::service::{self, ColumnDefinition, SortRequest};
 use crate::app_state::AppState;
 use crate::features::notes::dto::NoteDto;
 use crate::ipc::error::AppErrorDto;
@@ -173,6 +173,7 @@ pub async fn add_database_column(
             &request.name,
             &request.column_type,
             request.options.as_deref(),
+            request.position,
         )
         .map(DatabaseDto::from)
     })
@@ -287,6 +288,47 @@ pub async fn rename_database(
             &request.name,
         )
         .map(DatabaseDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn update_database_view(
+    state: State<'_, AppState>,
+    request: UpdateDatabaseViewRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        let sort = request.sort.as_ref().map(|sort| SortRequest {
+            key: &sort.key,
+            direction: &sort.direction,
+        });
+        service::update_database_view(
+            &repository,
+            &request.database_id,
+            request.expected_view_version,
+            &request.hidden_column_ids,
+            sort,
+        )
+        .map(DatabaseDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn rename_database_row(
+    state: State<'_, AppState>,
+    request: RenameDatabaseRowRequest,
+) -> Result<NoteDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::rename_database_row(
+            &repository,
+            &request.note_id,
+            &request.title,
+            request.expected_version,
+        )
+        .map(NoteDto::from)
     })
     .await
 }

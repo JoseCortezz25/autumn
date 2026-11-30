@@ -12,9 +12,11 @@ import type {
   MoveRowToDatabaseRequest,
   RenameDatabaseColumnRequest,
   RenameDatabaseRequest,
+  RenameDatabaseRowRequest,
   ReorderDatabaseColumnsRequest,
   UnlinkRowRequest,
   UpdateDatabaseColumnOptionsRequest,
+  UpdateDatabaseViewRequest,
   UpdateRowPropertiesRequest
 } from './database.contracts';
 
@@ -104,4 +106,16 @@ export function renameDatabase(
   request: RenameDatabaseRequest
 ): Promise<DatabaseDto> {
   return ipcInvoke<DatabaseDto>('rename_database', { request });
+}
+
+export function updateDatabaseView(
+  request: UpdateDatabaseViewRequest
+): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('update_database_view', { request });
+}
+
+export function renameDatabaseRow(
+  request: RenameDatabaseRowRequest
+): Promise<NoteDto> {
+  return ipcInvoke<NoteDto>('rename_database_row', { request });
 }

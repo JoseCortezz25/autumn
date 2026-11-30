@@ -50,6 +50,8 @@ const COMMANDS: &[&str] = &[
     "delete_database_column",
     "reorder_database_columns",
     "rename_database",
+    "update_database_view",
+    "rename_database_row",
     "create_meeting",
     "get_meeting_for_note",
     "start_meeting_recording",

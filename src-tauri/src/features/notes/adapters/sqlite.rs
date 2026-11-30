@@ -232,11 +232,13 @@ pub(crate) fn insert_note(conn: &Connection, note: &NoteInsert<'_>) -> Result<()
 
 /// Writes a title and/or content change under the optimistic version guard.
 /// Runs inside the caller's transaction; propagates renames (contract §9.4).
-fn apply_update(
+/// `content: None` renames only: the stored content and its link index stay as
+/// they are (the databases feature renames rows this way).
+pub(crate) fn apply_update(
     conn: &Connection,
     id: &NoteId,
     title: &NoteTitle,
-    content: &MarkdownContent,
+    content: Option<&MarkdownContent>,
     expected_version: i64,
     now: i64,
 ) -> Result<UpdateNoteOutcome, AppError> {
@@ -257,19 +259,27 @@ fn apply_update(
     let new_key = normalize_link_key(title.as_str());
     let is_rename = old_key != new_key;
     let was_resolution = is_rename && resolve_key(conn, &old_key)?.as_deref() == Some(id.as_str());
-    conn.execute(
-        "UPDATE notes SET title = ?2, title_key = ?3, content = ?4, version = version + 1, \
-         updated_at = ?5 WHERE id = ?1 AND version = ?6",
-        params![
-            id.as_str(),
-            title.as_str(),
-            new_key,
-            content.as_str(),
-            now,
-            expected_version
-        ],
-    )?;
-    write_link_index(conn, id.as_str(), content.as_str())?;
+    if let Some(content) = content {
+        conn.execute(
+            "UPDATE notes SET title = ?2, title_key = ?3, content = ?4, version = version + 1, \
+             updated_at = ?5 WHERE id = ?1 AND version = ?6",
+            params![
+                id.as_str(),
+                title.as_str(),
+                new_key,
+                content.as_str(),
+                now,
+                expected_version
+            ],
+        )?;
+        write_link_index(conn, id.as_str(), content.as_str())?;
+    } else {
+        conn.execute(
+            "UPDATE notes SET title = ?2, title_key = ?3, version = version + 1, \
+             updated_at = ?4 WHERE id = ?1 AND version = ?5",
+            params![id.as_str(), title.as_str(), new_key, now, expected_version],
+        )?;
+    }
     if was_resolution
         && is_linkable_title(title.as_str())
         && resolve_key(conn, &new_key)?.as_deref() == Some(id.as_str())
@@ -473,7 +483,7 @@ impl NoteRepository for SqliteNoteRepository {
     ) -> Result<UpdateNoteOutcome, AppError> {
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
-            let outcome = apply_update(&tx, id, title, content, expected_version, now)?;
+            let outcome = apply_update(&tx, id, title, Some(content), expected_version, now)?;
             tx.commit()?;
             Ok(outcome)
         })

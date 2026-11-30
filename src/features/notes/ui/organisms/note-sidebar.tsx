@@ -15,7 +15,7 @@ import {
   revealTargetId
 } from '../../model/note-tree';
 import type { NoteTreeNode } from '../../model/note-tree';
-import { formatNoteTimestamp } from '../../model/format-timestamp';
+import { formatNoteTimestamp } from '@/shared/i18n/format-timestamp';
 import { isReorderNoOp, placementFromPointer } from '../../model/note-order';
 import type { NoteReorder } from '../../model/note-order';
 import { selectRecentNotes } from '../../model/recent-notes';

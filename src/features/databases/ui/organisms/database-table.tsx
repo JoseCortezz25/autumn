@@ -1,28 +1,58 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { Button } from '@/shared/ui/atoms/button';
 import { Icon } from '@/shared/ui/atoms/icon';
+import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { ConfirmDialog } from '@/shared/ui/molecules/confirm-dialog';
 import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
-import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
-import type { IconName } from '@/shared/ui/atoms/icon';
+import type {
+  MenuEntry,
+  MenuLeafEntry
+} from '@/shared/ui/molecules/menu-popover';
+import { formatNoteCreatedAt } from '@/shared/i18n/format-timestamp';
+import { ColumnTypeIcon, columnTypeIconName } from '../atoms/column-type-icon';
 import { DatabaseTextField } from '../atoms/database-text-field';
+import { DatabaseTitleInput } from '../atoms/database-title-input';
+import { DatabaseAddPropertyPanel } from '../molecules/database-add-property-panel';
 import { DatabaseCell } from '../molecules/database-cell';
 import { DatabaseColumnHeader } from '../molecules/database-column-header';
-import { DatabaseRenameItem } from '../molecules/database-rename-item';
 import { DatabaseNotice } from '../molecules/database-notice';
 import { DatabaseOptionsForm } from '../molecules/database-options-form';
+import { DatabasePropertyNameField } from '../molecules/database-property-name-field';
+import { DatabaseViewSettingsPanel } from '../molecules/database-view-settings-panel';
 import type {
   ColumnDto,
+  DatabaseDto,
   DatabaseRowDto,
   DatabaseRowsDto
 } from '../../api/database.contracts';
-import type { DatabaseActions } from '../../hooks/use-database-actions';
+import type {
+  DatabaseActions,
+  ViewChange
+} from '../../hooks/use-database-actions';
+import { insertionIndex, placeColumnId } from '../../model/column-order';
+import {
+  duplicateColumnName,
+  resolveNewColumnName
+} from '../../model/column-rename';
 import {
   COLUMN_TYPES,
   COLUMN_TYPE_ORDER,
   isColumnType
 } from '../../model/column-value';
 import type { ColumnType } from '../../model/column-value';
-import { databaseMessages } from '../../messages';
+import {
+  SORT_DIRECTIONS,
+  SORT_KEYS,
+  isSortDirection,
+  sortDirectionOf,
+  sortRows,
+  visibleColumns,
+  withColumnHidden,
+  withEveryColumnHidden,
+  withSort
+} from '../../model/database-view';
+import type { SortDirection } from '../../model/database-view';
+import { columnTypeLabel, databaseMessages } from '../../messages';
 
 export interface MoveTarget {
   id: string;
@@ -31,23 +61,16 @@ export interface MoveTarget {
 
 export interface DatabaseTableProps {
   snapshot: DatabaseRowsDto;
-  /** Other databases shown in the same note: the only move targets. */
+  /** Other databases of the workspace: the row move targets. */
   moveTargets: ReadonlyArray<MoveTarget>;
   actions: DatabaseActions;
   onOpenNote: (noteId: string) => void;
 }
 
-const COLUMN_TYPE_ICONS: Record<ColumnType, IconName> = {
-  text: 'typeText',
-  number: 'typeNumber',
-  select: 'typeSelect',
-  checkbox: 'typeCheckbox',
-  date: 'typeDate'
-};
-
-function typeIconFor(type: string): IconName {
-  return isColumnType(type) ? COLUMN_TYPE_ICONS[type] : 'typeText';
-}
+/** Longest database name the backend accepts. */
+const MAX_DATABASE_NAME_CHARS = 80;
+/** Longest row (note) title the backend accepts. */
+const MAX_ROW_TITLE_CHARS = 200;
 
 function optionsFor(column: ColumnDto): string[] {
   return column.options && column.options.length > 0
@@ -55,107 +78,266 @@ function optionsFor(column: ColumnDto): string[] {
     : [...databaseMessages.defaultColumns.statusOptions];
 }
 
-/** The database as a table: header, rows, and the add controls. */
+function defaultOptionsFor(type: ColumnType): string[] | undefined {
+  return type === COLUMN_TYPES.select
+    ? [...databaseMessages.defaultColumns.statusOptions]
+    : undefined;
+}
+
+/** Text of a computed cell: the row's creation or last edit time. */
+function computedText(
+  row: DatabaseRowDto,
+  column: ColumnDto
+): string | undefined {
+  if (column.type === COLUMN_TYPES.createdTime) {
+    return formatNoteCreatedAt(row.createdAt);
+  }
+  if (column.type === COLUMN_TYPES.lastEditedTime) {
+    return formatNoteCreatedAt(row.updatedAt);
+  }
+  return undefined;
+}
+
+function sortLabelFor(name: string, direction: SortDirection | null): string {
+  if (direction === SORT_DIRECTIONS.ascending) {
+    return databaseMessages.sortedAscending(name);
+  }
+  if (direction === SORT_DIRECTIONS.descending) {
+    return databaseMessages.sortedDescending(name);
+  }
+  return name;
+}
+
+/**
+ * The database block: a title with its controls (view settings and "New"),
+ * then the table. Rows show in the view's sort (or creation order), hidden
+ * columns are left out, and every change goes through `actions`.
+ */
 export function DatabaseTable({
   snapshot,
   moveTargets,
   actions,
   onOpenNote
 }: DatabaseTableProps) {
-  const { database, rows } = snapshot;
+  const database = actions.resolveDatabase(snapshot.database);
+  const { view } = database;
+  const columns = visibleColumns(database.columns, view);
+  const rows = sortRows(snapshot.rows, database.columns, view.sort);
+  const columnIds = database.columns.map(column => column.id);
+
   const [optionsColumnId, setOptionsColumnId] = useState<string | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  /** Column whose property menu is open under its header. */
+  const [menuColumnId, setMenuColumnId] = useState<string | null>(null);
+  /** Column whose property menu is open from "Edit properties". */
+  const [settingsMenuColumnId, setSettingsMenuColumnId] = useState<
+    string | null
+  >(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isAddPropertyOpen, setIsAddPropertyOpen] = useState(false);
+  /** A new row whose title is being typed. */
+  const [editingTitleRowId, setEditingTitleRowId] = useState<string | null>(
+    null
+  );
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const addPropertyButtonRef = useRef<HTMLButtonElement>(null);
+
   const optionsColumn = database.columns.find(
     column => column.id === optionsColumnId
   );
+  const settingsMenuColumn = database.columns.find(
+    column => column.id === settingsMenuColumnId
+  );
 
-  function columnEntries(column: ColumnDto, index: number): MenuEntry[] {
+  function setView(change: ViewChange) {
+    void actions.updateView(database, change);
+  }
+
+  function setSortTo(key: string, direction: SortDirection | null) {
+    setView(current =>
+      withSort(current, direction === null ? null : { key, direction })
+    );
+  }
+
+  /** Adds a column and opens its property menu once it is in the table. */
+  async function addColumnAndEdit(
+    column: { name: string; type: ColumnType; options?: string[] },
+    position?: number
+  ) {
+    const updated = await actions.addColumn(database, column, position);
+    const added =
+      position === undefined
+        ? updated?.columns[updated.columns.length - 1]
+        : updated?.columns[position];
+    if (added) {
+      setMenuColumnId(added.id);
+    }
+  }
+
+  async function handleNewRow() {
+    const created = await actions.addRow(database.id);
+    if (created) {
+      setEditingTitleRowId(created.id);
+    }
+  }
+
+  function handleRowTitleCommit(row: DatabaseRowDto, text: string) {
+    setEditingTitleRowId(null);
+    const title = text.trim();
+    if (title !== '' && title !== row.title) {
+      void actions.renameRow(row, title);
+    }
+  }
+
+  function propertyEntries(
+    column: ColumnDto,
+    current: DatabaseDto
+  ): MenuEntry[] {
     const currentType = isColumnType(column.type) ? column.type : null;
-    const typeEntries: MenuEntry[] = COLUMN_TYPE_ORDER.map<MenuEntry>(type => ({
-      kind: 'item',
-      id: `type-${type}`,
-      label: databaseMessages.typeLabels[type],
-      isChecked: currentType === type,
-      isDisabled: currentType === type,
-      onSelect: () =>
-        void actions.changeColumnType(
-          database,
-          column,
-          type,
-          type === COLUMN_TYPES.select ? optionsFor(column) : undefined
-        )
-    }));
+    const isHidden = current.view.hiddenColumnIds.includes(column.id);
+    const direction = sortDirectionOf(current.view, column.id);
+    const typeEntries: MenuLeafEntry[] = COLUMN_TYPE_ORDER.map<MenuLeafEntry>(
+      type => ({
+        kind: 'item',
+        id: `type-${type}`,
+        label: columnTypeLabel(type),
+        icon: columnTypeIconName(type),
+        isChecked: currentType === type,
+        isDisabled: currentType === type,
+        onSelect: () =>
+          void actions.changeColumnType(
+            current,
+            column,
+            type,
+            type === COLUMN_TYPES.select ? optionsFor(column) : undefined
+          )
+      })
+    );
     const entries: MenuEntry[] = [
       {
         kind: 'custom',
-        id: 'rename',
+        id: 'name',
         render: close => (
-          <DatabaseRenameItem
+          <DatabasePropertyNameField
+            type={column.type}
+            typeLabel={columnTypeLabel(column.type)}
             currentName={column.name}
-            onCommit={name => void actions.renameColumn(database, column, name)}
+            ariaLabel={databaseMessages.propertyName}
+            onRename={name => void actions.renameColumn(current, column, name)}
             onDone={close}
           />
         )
       },
-      { kind: 'separator', id: 'rename-separator' },
-      {
-        kind: 'heading',
-        id: 'type-heading',
-        label: databaseMessages.columnActions.changeType
-      },
-      ...typeEntries,
-      { kind: 'separator', id: 'options-separator' }
+      { kind: 'separator', id: 'name-separator' }
     ];
     if (currentType === COLUMN_TYPES.select) {
       entries.push({
         kind: 'item',
-        id: 'edit-options',
-        label: databaseMessages.columnActions.editOptions,
+        id: 'edit-property',
+        label: databaseMessages.propertyActions.edit,
+        icon: 'sliders',
         onSelect: () => setOptionsColumnId(column.id)
       });
     }
     entries.push(
       {
+        kind: 'submenu',
+        id: 'change-type',
+        label: databaseMessages.propertyActions.changeType,
+        icon: 'swap',
+        entries: typeEntries
+      },
+      { kind: 'separator', id: 'view-separator' },
+      {
         kind: 'item',
-        id: 'move-left',
-        label: databaseMessages.columnActions.moveLeft,
-        isDisabled: index === 0,
-        onSelect: () => void actions.moveColumn(database, column, -1)
+        id: 'sort-ascending',
+        label: databaseMessages.propertyActions.sortAscending,
+        icon: 'arrowUp',
+        isChecked: direction === SORT_DIRECTIONS.ascending,
+        onSelect: () => setSortTo(column.id, SORT_DIRECTIONS.ascending)
       },
       {
         kind: 'item',
-        id: 'move-right',
-        label: databaseMessages.columnActions.moveRight,
-        isDisabled: index === database.columns.length - 1,
-        onSelect: () => void actions.moveColumn(database, column, 1)
+        id: 'sort-descending',
+        label: databaseMessages.propertyActions.sortDescending,
+        icon: 'arrowDown',
+        isChecked: direction === SORT_DIRECTIONS.descending,
+        onSelect: () => setSortTo(column.id, SORT_DIRECTIONS.descending)
       },
-      { kind: 'separator', id: 'delete-separator' },
       {
         kind: 'item',
-        id: 'delete-column',
-        label: databaseMessages.columnActions.delete,
-        isDanger: true,
-        onSelect: () => void actions.deleteColumn(database, column)
+        id: 'hide',
+        label: isHidden
+          ? databaseMessages.propertyActions.show
+          : databaseMessages.propertyActions.hide,
+        icon: isHidden ? 'eye' : 'eyeOff',
+        onSelect: () =>
+          setView((currentView, latest) =>
+            withColumnHidden(currentView, latest.columns, column.id, !isHidden)
+          )
+      },
+      { kind: 'separator', id: 'insert-separator' },
+      {
+        kind: 'item',
+        id: 'insert-left',
+        label: databaseMessages.propertyActions.insertLeft,
+        icon: 'insertLeft',
+        onSelect: () =>
+          void addColumnAndEdit(
+            {
+              name: columnTypeLabel(COLUMN_TYPES.text),
+              type: COLUMN_TYPES.text
+            },
+            insertionIndex(columnIds, column.id, 'left')
+          )
+      },
+      {
+        kind: 'item',
+        id: 'insert-right',
+        label: databaseMessages.propertyActions.insertRight,
+        icon: 'insertRight',
+        onSelect: () =>
+          void addColumnAndEdit(
+            {
+              name: columnTypeLabel(COLUMN_TYPES.text),
+              type: COLUMN_TYPES.text
+            },
+            insertionIndex(columnIds, column.id, 'right')
+          )
       }
     );
-    return entries;
-  }
-
-  function addColumnEntries(): MenuEntry[] {
-    return COLUMN_TYPE_ORDER.map<MenuEntry>(type => ({
+    if (currentType !== null) {
+      entries.push({
+        kind: 'item',
+        id: 'duplicate',
+        label: databaseMessages.propertyActions.duplicate,
+        icon: 'copy',
+        onSelect: () =>
+          void addColumnAndEdit(
+            {
+              name: duplicateColumnName(
+                column.name,
+                databaseMessages.duplicateSuffix
+              ),
+              type: currentType,
+              options:
+                currentType === COLUMN_TYPES.select
+                  ? [...(column.options ?? [])]
+                  : undefined
+            },
+            insertionIndex(columnIds, column.id, 'right')
+          )
+      });
+    }
+    entries.push({
       kind: 'item',
-      id: `add-${type}`,
-      label: databaseMessages.addColumnOf(databaseMessages.typeLabels[type]),
-      onSelect: () =>
-        void actions.addColumn(
-          database,
-          databaseMessages.newColumn,
-          type,
-          type === COLUMN_TYPES.select
-            ? [...databaseMessages.defaultColumns.statusOptions]
-            : undefined
-        )
-    }));
+      id: 'delete',
+      label: databaseMessages.propertyActions.delete,
+      icon: 'trash',
+      isDanger: true,
+      onSelect: () => void actions.deleteColumn(current, column)
+    });
+    return entries;
   }
 
   function rowEntries(row: DatabaseRowDto): MenuEntry[] {
@@ -205,10 +387,86 @@ export function DatabaseTable({
       kind: 'item',
       id: 'delete-database',
       label: databaseMessages.databaseActions.delete,
+      icon: 'trash',
       isDanger: true,
       onSelect: () => setIsConfirmingDelete(true)
     }
   ];
+
+  const settingsEntries: MenuEntry[] = [
+    {
+      kind: 'custom',
+      id: 'view-settings',
+      render: close => (
+        <DatabaseViewSettingsPanel
+          titleName={databaseMessages.titleColumn}
+          properties={database.columns.map(column => ({
+            id: column.id,
+            name: column.name,
+            type: column.type,
+            isHidden: view.hiddenColumnIds.includes(column.id)
+          }))}
+          sort={
+            view.sort && isSortDirection(view.sort.direction)
+              ? { key: view.sort.key, direction: view.sort.direction }
+              : null
+          }
+          onClose={close}
+          onToggleHidden={(columnId, isHidden) =>
+            setView((current, latest) =>
+              withColumnHidden(current, latest.columns, columnId, isHidden)
+            )
+          }
+          onSetAllHidden={isHidden =>
+            setView((current, latest) =>
+              withEveryColumnHidden(current, latest.columns, isHidden)
+            )
+          }
+          onMove={(movingId, targetId, placement) => {
+            const next = placeColumnId(
+              columnIds,
+              movingId,
+              targetId,
+              placement
+            );
+            if (next) {
+              void actions.reorderColumns(database, next);
+            }
+          }}
+          onSortChange={sort => setView(current => withSort(current, sort))}
+          onEditProperty={columnId => {
+            close();
+            setSettingsMenuColumnId(columnId);
+          }}
+        />
+      )
+    }
+  ];
+
+  const addPropertyEntries: MenuEntry[] = [
+    {
+      kind: 'custom',
+      id: 'add-property',
+      render: close => (
+        <DatabaseAddPropertyPanel
+          types={COLUMN_TYPE_ORDER}
+          typeLabel={columnTypeLabel}
+          labels={databaseMessages.newProperty}
+          onPick={(name, type) => {
+            close();
+            void addColumnAndEdit({
+              name: resolveNewColumnName(name, columnTypeLabel(type)),
+              type,
+              options: defaultOptionsFor(type)
+            });
+          }}
+        />
+      )
+    }
+  ];
+
+  const titleSort = sortDirectionOf(view, SORT_KEYS.title);
+  const columnCount = columns.length + 2;
 
   return (
     <div className="database-block">
@@ -217,10 +475,11 @@ export function DatabaseTable({
           className="database-block__title"
           value={database.name}
           ariaLabel={databaseMessages.databaseActions.rename}
-          maxLength={200}
+          placeholder={databaseMessages.titlePlaceholder}
+          maxLength={MAX_DATABASE_NAME_CHARS}
           onCommit={text => {
             const name = text.trim();
-            if (name !== '') {
+            if (name !== '' && name !== database.name) {
               void actions.renameDatabase(database, name);
             }
           }}
@@ -228,6 +487,55 @@ export function DatabaseTable({
         <MenuPopover
           triggerLabel={databaseMessages.databaseMenu}
           entries={databaseEntries}
+        />
+        <div className="database-block__actions">
+          <IconButton
+            ref={settingsButtonRef}
+            icon="sliders"
+            size="sm"
+            label={databaseMessages.viewSettings.open}
+            className="database-block__settings"
+            aria-haspopup="dialog"
+            aria-expanded={isSettingsOpen}
+            onClick={() => setIsSettingsOpen(!isSettingsOpen)}
+          />
+          <Button
+            variant="primary"
+            size="sm"
+            className="database-block__new"
+            aria-label={databaseMessages.newRowLabel}
+            onClick={() => void handleNewRow()}
+          >
+            {databaseMessages.newRow}
+          </Button>
+        </div>
+        <MenuPopover
+          triggerLabel={databaseMessages.viewSettings.title}
+          role="dialog"
+          entries={settingsEntries}
+          panelClassName="database-popover"
+          showTrigger={false}
+          anchorRef={settingsButtonRef}
+          isOpen={isSettingsOpen}
+          onOpenChange={setIsSettingsOpen}
+        />
+        <MenuPopover
+          triggerLabel={databaseMessages.propertyMenu(
+            settingsMenuColumn?.name ?? ''
+          )}
+          entries={
+            settingsMenuColumn
+              ? propertyEntries(settingsMenuColumn, database)
+              : []
+          }
+          showTrigger={false}
+          anchorRef={settingsButtonRef}
+          isOpen={settingsMenuColumn !== undefined}
+          onOpenChange={isOpen => {
+            if (!isOpen) {
+              setSettingsMenuColumnId(null);
+            }
+          }}
         />
       </div>
       {actions.notice ? (
@@ -240,69 +548,119 @@ export function DatabaseTable({
         <table className="database-table">
           <thead>
             <tr>
-              <th scope="col" className="database-table__title-head">
-                {databaseMessages.titleColumn}
+              <th
+                scope="col"
+                className="database-table__title-head"
+                aria-sort={titleSort ?? undefined}
+              >
+                <span className="database-table__title-label">
+                  <ColumnTypeIcon type="title" />
+                  <span>{databaseMessages.titleColumn}</span>
+                  {titleSort ? (
+                    <Icon
+                      name={
+                        titleSort === SORT_DIRECTIONS.ascending
+                          ? 'arrowUp'
+                          : 'arrowDown'
+                      }
+                      size={12}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </span>
               </th>
-              {database.columns.map((column, index) => (
-                <th scope="col" key={column.id}>
-                  <DatabaseColumnHeader
-                    name={column.name}
-                    typeIcon={typeIconFor(column.type)}
-                    typeLabel={
-                      isColumnType(column.type)
-                        ? databaseMessages.typeLabels[column.type]
-                        : column.type
-                    }
-                    menuLabel={databaseMessages.columnMenu(column.name)}
-                    menuEntries={columnEntries(column, index)}
-                  />
-                </th>
-              ))}
-              <th scope="col" className="database-table__control">
+              {columns.map(column => {
+                const direction = sortDirectionOf(view, column.id);
+                return (
+                  <th
+                    scope="col"
+                    key={column.id}
+                    aria-sort={direction ?? undefined}
+                  >
+                    <DatabaseColumnHeader
+                      name={column.name}
+                      type={column.type}
+                      typeLabel={columnTypeLabel(column.type)}
+                      menuLabel={sortLabelFor(
+                        databaseMessages.propertyMenu(column.name),
+                        direction
+                      )}
+                      menuEntries={
+                        menuColumnId === column.id
+                          ? propertyEntries(column, database)
+                          : []
+                      }
+                      isMenuOpen={menuColumnId === column.id}
+                      onMenuOpenChange={isOpen =>
+                        setMenuColumnId(isOpen ? column.id : null)
+                      }
+                      sortDirection={direction}
+                    />
+                  </th>
+                );
+              })}
+              <th scope="col" className="database-table__add-head">
+                <button
+                  ref={addPropertyButtonRef}
+                  type="button"
+                  className="database-add-property-button"
+                  aria-haspopup="dialog"
+                  aria-expanded={isAddPropertyOpen}
+                  onClick={() => setIsAddPropertyOpen(!isAddPropertyOpen)}
+                >
+                  <Icon name="plus" size={14} aria-hidden="true" />
+                  <span>{databaseMessages.addProperty}</span>
+                </button>
                 <MenuPopover
-                  triggerLabel={databaseMessages.addColumn}
-                  triggerIcon="plus"
-                  triggerClassName="database-add-column"
-                  entries={addColumnEntries()}
+                  triggerLabel={databaseMessages.newProperty.dialog}
+                  role="dialog"
+                  entries={addPropertyEntries}
+                  panelClassName="database-popover"
+                  showTrigger={false}
+                  anchorRef={addPropertyButtonRef}
+                  isOpen={isAddPropertyOpen}
+                  onOpenChange={setIsAddPropertyOpen}
                 />
               </th>
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 ? (
-              <tr>
-                <td
-                  className="database-table__empty"
-                  colSpan={database.columns.length + 2}
-                >
-                  {databaseMessages.emptyTable}
-                </td>
-              </tr>
-            ) : null}
             {rows.map(row => (
               <tr key={row.id}>
                 <td className="database-table__title-cell">
-                  <button
-                    type="button"
-                    className="database-row-title"
-                    onClick={() => onOpenNote(row.id)}
-                  >
-                    {row.title || databaseMessages.untitledRow}
-                  </button>
+                  {editingTitleRowId === row.id ? (
+                    <DatabaseTitleInput
+                      ariaLabel={databaseMessages.rowTitleLabel}
+                      placeholder={databaseMessages.untitledRow}
+                      maxLength={MAX_ROW_TITLE_CHARS}
+                      onCommit={text => handleRowTitleCommit(row, text)}
+                      onCancel={() => setEditingTitleRowId(null)}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="database-row-title"
+                      onClick={() => onOpenNote(row.id)}
+                    >
+                      {row.title || databaseMessages.untitledRow}
+                    </button>
+                  )}
                 </td>
-                {database.columns.map(column => (
+                {columns.map(column => (
                   <td key={column.id}>
                     <DatabaseCell
                       column={column}
                       value={row.properties[column.id]}
                       isInvalid={row.invalidColumnIds.includes(column.id)}
                       ariaLabel={databaseMessages.cellLabel(column.name)}
+                      readOnlyText={computedText(row, column)}
                       onCommit={value =>
                         void actions.setCell(row, column, value)
                       }
                       onInvalidInput={() =>
                         actions.reportNotice(databaseMessages.invalidValue)
                       }
+                      onOpenLink={actions.openLink}
                     />
                   </td>
                 ))}
@@ -316,18 +674,20 @@ export function DatabaseTable({
                 </td>
               </tr>
             ))}
+            <tr className="database-table__new-row">
+              <td colSpan={columnCount}>
+                <button
+                  type="button"
+                  className="database-new-page"
+                  onClick={() => void handleNewRow()}
+                >
+                  <Icon name="plus" size={14} aria-hidden="true" />
+                  <span>{databaseMessages.newPage}</span>
+                </button>
+              </td>
+            </tr>
           </tbody>
         </table>
-      </div>
-      <div className="database-block__footer">
-        <button
-          type="button"
-          className="database-add-row"
-          onClick={() => void actions.addRow(database.id)}
-        >
-          <Icon name="plus" size={14} aria-hidden="true" />
-          <span>{databaseMessages.addRow}</span>
-        </button>
       </div>
       {optionsColumn && optionsColumn.type === COLUMN_TYPES.select ? (
         <DatabaseOptionsForm

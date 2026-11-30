@@ -77,11 +77,22 @@ export interface MenuPopoverProps {
   onOpenChange?: (isOpen: boolean) => void;
 }
 
-const ENABLED_ITEM_SELECTOR = '[role^="menuitem"]:not(:disabled)';
+/**
+ * Menu items, plus text fields a `custom` entry marks with `data-menu-field`
+ * (an inline name field): those join the arrow-key roving like an item.
+ */
+const ENABLED_ITEM_SELECTOR =
+  '[role^="menuitem"]:not(:disabled), [data-menu-field]:not(:disabled)';
 
 function isTextField(target: EventTarget): boolean {
   return (
     target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+  );
+}
+
+function isMenuField(target: EventTarget): boolean {
+  return (
+    target instanceof HTMLElement && target.dataset.menuField !== undefined
   );
 }
 
@@ -90,8 +101,12 @@ function isTextField(target: EventTarget): boolean {
  * that handles the event. Returns whether the key was handled.
  */
 function moveItemFocus(event: KeyboardEvent<HTMLDivElement>): boolean {
-  // A picker inside the panel owns these keys while its field has focus.
-  if (isTextField(event.target)) {
+  // A picker inside the panel owns these keys while its field has focus; a
+  // menu field gives up only ArrowUp/ArrowDown (Home/End still edit its text).
+  const isRovingField =
+    isMenuField(event.target) &&
+    (event.key === 'ArrowUp' || event.key === 'ArrowDown');
+  if (isTextField(event.target) && !isRovingField) {
     return false;
   }
   const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
