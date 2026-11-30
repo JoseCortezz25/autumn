@@ -12,9 +12,9 @@ import {
  * What find in note searches in the block editor, and where each match is.
  * The Live editor searched the note's Markdown; the block editor never shows
  * Markdown syntax, so it searches what it shows (text, wiki-link chips,
- * table cells, image alt text) plus the URL of each link, which it reveals
- * next to the link while that match is active (like Live revealed the
- * hidden `](url)`). Matching itself is Live's: literal, case- and
+ * table cells, image alt text), the URL of each link chip (a match selects
+ * the chip), plus the URL of each link, which it reveals next to the link
+ * while that match is active (like Live revealed the hidden `](url)`). Matching itself is Live's: literal, case- and
  * accent-insensitive (`find-matches.ts`).
  *
  * The searched text is the segments joined by line breaks, so a match never
@@ -163,6 +163,10 @@ function indexTextblock(
       if (typeof alias === 'string') {
         builder.push(FIND_SEGMENT_KINDS.atom, alias, from, from + 1);
       }
+    } else if (child.type.name === BLOCK_NODES.linkChip) {
+      // The chip shows a title, but the URL is the text it stands for.
+      const href = String(child.attrs.href ?? '');
+      builder.push(FIND_SEGMENT_KINDS.atom, href, from, from + 1);
     } else if (child.type.name === BLOCK_NODES.image) {
       const alt = parseImageAlt(String(child.attrs.alt ?? '')).text;
       builder.push(FIND_SEGMENT_KINDS.atom, alt, from, from + 1);

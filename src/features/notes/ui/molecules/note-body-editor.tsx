@@ -95,6 +95,7 @@ export function NoteBodyEditor(props: MarkdownEditorProps) {
           onBlur={props.onBlur}
           onImageFiles={props.onImageFiles}
           onOpenLink={props.onOpenLink}
+          linkPreviews={props.linkPreviews}
           onOpenWikilink={props.onOpenWikilink}
           onOpenImage={props.onOpenImage}
           onCopyImage={props.onCopyImage}

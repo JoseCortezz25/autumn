@@ -3,6 +3,7 @@ pub mod databases;
 pub mod export;
 pub mod groups;
 pub mod images;
+pub mod link_previews;
 pub mod mcp;
 pub mod meeting_popup;
 pub mod meetings;

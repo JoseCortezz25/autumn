@@ -2,6 +2,7 @@ import type { JSONContent } from '@tiptap/core';
 import type { SyntaxNode } from '@lezer/common';
 import { isHighlightColor } from '../../editor/highlight-syntax';
 import { parseCalloutMarker } from '../../model/callout';
+import { chipTargetOf } from '../../model/link-chip';
 import { parseMarkdownTable } from '../../model/markdown-table';
 import type { TableAlignment } from '../../model/markdown-table';
 import {
@@ -409,6 +410,30 @@ function parseImage(
   context.out.push(image);
 }
 
+/**
+ * A bare URL or `<autolink>`: a link chip when it is an `http(s)://` or
+ * `www.` URL outside a `[text](url)` link; otherwise (an email, `mailto:`,
+ * other schemes) the URL as text with a link mark, as before.
+ */
+function urlNode(
+  href: string,
+  marks: ReadonlyArray<MarkJson>,
+  style: LinkStyle
+): JSONContent {
+  const isInLink = marks.some(mark => mark.type === BLOCK_MARKS.link);
+  if (isInLink || chipTargetOf(href) === null) {
+    return textNode(href, [...marks, linkMark(href, null, style)]);
+  }
+  const chip: JSONContent = {
+    type: BLOCK_NODES.linkChip,
+    attrs: { href, markdownStyle: style }
+  };
+  if (marks.length > 0) {
+    chip.marks = [...marks];
+  }
+  return chip;
+}
+
 function parseInlineNode(
   context: InlineContext,
   node: SyntaxNode,
@@ -490,18 +515,14 @@ function parseInlineNode(
       if (!url || `<${href}>` !== source.slice(node.from, node.to)) {
         unsupported();
       }
-      out.push(
-        textNode(href, [...marks, linkMark(href, null, LINK_STYLES.autolink)])
-      );
+      out.push(urlNode(href, marks, LINK_STYLES.autolink));
       return;
     }
-    case 'URL': {
-      const href = source.slice(node.from, node.to);
+    case 'URL':
       out.push(
-        textNode(href, [...marks, linkMark(href, null, LINK_STYLES.bare)])
+        urlNode(source.slice(node.from, node.to), marks, LINK_STYLES.bare)
       );
       return;
-    }
     case 'HardBreak': {
       const text = source.slice(node.from, node.to);
       if (!text.endsWith('\n')) {
@@ -721,7 +742,8 @@ function parseIndentedCode(source: string): JSONContent {
 /** Inline nodes a table cell can hold (one line: no breaks, no images). */
 const TABLE_CELL_INLINE: ReadonlySet<string> = new Set([
   BLOCK_NODES.text,
-  BLOCK_NODES.wikilink
+  BLOCK_NODES.wikilink,
+  BLOCK_NODES.linkChip
 ]);
 
 /**

@@ -28,7 +28,7 @@
       "csp": {
         "default-src": "'self'",
         "script-src": "'self' 'wasm-unsafe-eval'",
-        "img-src": "'self' notacion-image: http://notacion-image.localhost",
+        "img-src": "'self' notacion-image: http://notacion-image.localhost notacion-favicon: http://notacion-favicon.localhost",
         "font-src": "'self'",
         "object-src": "'none'",
         "base-uri": "'none'",
@@ -41,7 +41,7 @@
       "devCsp": {
         "default-src": "'self'",
         "script-src": "'self' 'wasm-unsafe-eval'",
-        "img-src": "'self' notacion-image: http://notacion-image.localhost",
+        "img-src": "'self' notacion-image: http://notacion-image.localhost notacion-favicon: http://notacion-favicon.localhost",
         "font-src": "'self'",
         "object-src": "'none'",
         "base-uri": "'none'",

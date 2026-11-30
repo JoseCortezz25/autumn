@@ -22,6 +22,8 @@ export const BLOCK_NODES = {
   taskItem: 'taskItem',
   /** `[[target|alias]]`: an inline chip. */
   wikilink: 'wikilink',
+  /** A bare `https://…` / `www.…` URL or `<https://…>` autolink: an inline chip. */
+  linkChip: 'linkChip',
   /** `![alt|N](src "title")`: an inline image (block-sized on its own line). */
   image: 'image',
   /** A GFM table: a header row, then body rows. */

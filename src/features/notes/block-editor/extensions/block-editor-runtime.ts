@@ -5,6 +5,9 @@ import type {
   CalloutHeaderHostOptions,
   CodeBlockLabels
 } from '../../editor/live-preview-widgets';
+import type { DerivedLinkName } from '../../model/link-chip';
+import type { LinkPreviewSource } from '../../model/link-preview-cache';
+import { NO_LINK_PREVIEWS } from '../../model/link-preview-cache';
 import type { LinkResolution } from '../../model/link-resolution';
 import type { FindSummary } from '../../editor/find-in-note-extension';
 import type { ColumnLabels } from './columns-node';
@@ -48,6 +51,15 @@ export interface BlockEditorRuntime extends ImageFrameRuntime {
   onOpenWikilink: (target: string) => void;
   /** Tooltip of a wiki-link chip. */
   wikilinkTitle: (target: string, resolution: LinkResolution) => string;
+  /**
+   * Opens an external URL in the system browser (a link chip's double
+   * click, Enter on a selected chip, `⌘`+click).
+   */
+  onOpenLink: (href: string) => void;
+  /** Page titles and favicons of link chips, asked for as chips mount. */
+  linkPreviews: LinkPreviewSource;
+  /** The name a link chip shows without a page title. */
+  linkChipName: (name: DerivedLinkName) => string;
   /** Title shown at the top of a `[TOC]` block. */
   tocTitle: string;
   /** Shown in a `[TOC]` block when the note has no headings. */
@@ -109,6 +121,10 @@ export const HEADLESS_BLOCK_EDITOR_RUNTIME: BlockEditorRuntime = {
   imageSizeChoiceTitle: choice => choice,
   onOpenWikilink: noop,
   wikilinkTitle: target => target,
+  onOpenLink: noop,
+  linkPreviews: NO_LINK_PREVIEWS,
+  linkChipName: name =>
+    name.detail === null ? name.site : `${name.site} ${name.detail}`,
   tocTitle: '',
   tocEmptyLabel: '',
   mountCalloutHeader: () => noop,

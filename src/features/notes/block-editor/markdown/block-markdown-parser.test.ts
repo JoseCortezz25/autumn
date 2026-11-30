@@ -204,12 +204,39 @@ describe('parsed structure', () => {
     });
   });
 
-  it('marks bare URLs and autolinks with their style', () => {
-    expect(marksOf(parse('<https://a.b> www.c.d'))).toEqual([
-      ['link'],
-      [],
-      ['link']
+  it('makes http(s) and www. bare URLs and autolinks link chips', () => {
+    const json = parse('<https://a.b> www.c.d **https://e.f/g**');
+    expect(
+      json?.content?.map(child => [child.type, child.attrs ?? null])
+    ).toEqual([
+      ['linkChip', { href: 'https://a.b', markdownStyle: 'autolink' }],
+      ['text', null],
+      ['linkChip', { href: 'www.c.d', markdownStyle: 'bare' }],
+      ['text', null],
+      ['linkChip', { href: 'https://e.f/g', markdownStyle: 'bare' }]
     ]);
+    expect(marksOf(json)).toEqual([[], [], [], [], ['bold']]);
+  });
+
+  it('keeps other bare links (emails, mailto:) as text with their style', () => {
+    const json = parse('<mailto:a@b.c> and a@b.c');
+    expect(json?.content?.map(child => child.type)).toEqual([
+      'text',
+      'text',
+      'text'
+    ]);
+    expect(marksOf(json)).toEqual([['link'], [], ['link']]);
+  });
+
+  it('round-trips link chips byte for byte', () => {
+    for (const source of [
+      'see https://example.com/a?b=1&c=2#d, then <https://x.y/z>.',
+      '**https://a.b** and ==www.c.d== ++<https://e.f>++',
+      'https://contoso.sharepoint.com/sites/T/Shared%20Documents/Forms/AllItems.aspx?id=%2Fsites%2FT%2F01_GENERAL%20INFO',
+      '[text](https://a.b) next to https://a.b'
+    ]) {
+      expect(roundTrip(source)).toBe(source);
+    }
   });
 });
 

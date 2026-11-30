@@ -15,6 +15,7 @@ import {
 } from './columns-node';
 import { CodeBlocks } from './code-blocks';
 import { FindInNote } from './find-in-note';
+import { LinkChipKeys, LinkChipNode } from './link-chip-node';
 import { LinkFieldExtension } from './link-field';
 import { ListMarkers } from './list-markers';
 import { MarkdownPaste } from './markdown-paste';
@@ -76,7 +77,8 @@ const TaskItemWithoutTabStop = TaskItem.extend({
 
 /**
  * The block editor's schema and behaviour: StarterKit's blocks and marks,
- * task lists, tables (`table-node.ts`), highlight, inline code that combines with other marks, the
+ * task lists, tables (`table-node.ts`), highlight, inline code that combines with other marks,
+ * link chips for bare URLs (`link-chip-node.ts`), the
  * `markdownSource` fallback block, column layouts, the Markdown style attributes, the
  * app's formatting shortcuts, the editing UI (`/` menu, selection toolbar,
  * `⌘K` link field, find in note, block handle and drag and drop, code
@@ -86,7 +88,7 @@ const TaskItemWithoutTabStop = TaskItem.extend({
  * paragraph, i.e. a blank line, after a final list or code block), link
  * autolinking and link-on-paste (they would add link marks the Markdown does
  * not have) and open-on-click (links open with `⌘`+click, handled by the
- * editor component).
+ * editor component; link chips also open with a double click or Enter).
  */
 export function createBlockEditorExtensions(
   options: BlockEditorExtensionOptions = {}
@@ -126,6 +128,8 @@ export function createBlockEditorExtensions(
       linkIndex: options.linkIndex ?? EMPTY_LINK_TITLE_INDEX
     }),
     WikilinkSuggestion,
+    LinkChipNode.configure({ runtime }),
+    LinkChipKeys.configure({ runtime }),
     ImageNode.configure({ runtime }),
     TableNode.configure({ runtime }),
     TableRowNode,

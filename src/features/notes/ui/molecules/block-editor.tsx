@@ -101,6 +101,9 @@ import type {
   CalloutHeaderHostOptions,
   CodeBlockLabels
 } from '../../editor/live-preview-widgets';
+import type { DerivedLinkName } from '../../model/link-chip';
+import { NO_LINK_PREVIEWS } from '../../model/link-preview-cache';
+import type { LinkPreviewSource } from '../../model/link-preview-cache';
 import type {
   LinkResolution,
   LinkTitleIndex
@@ -145,8 +148,13 @@ export interface BlockEditorProps {
   onBlur: () => void;
   /** Image files pasted from the clipboard, with where to insert them. */
   onImageFiles: (files: File[], selection: TextSelection) => void;
-  /** `⌘`/Ctrl+click on a link. */
+  /**
+   * Opens an external link: `⌘`/Ctrl+click on a link; double click, `⌘`/Ctrl+click
+   * or Enter on a link chip.
+   */
   onOpenLink: (href: string) => void;
+  /** Page titles and favicons of link chips (none: chips show derived names). */
+  linkPreviews?: LinkPreviewSource;
   /** Click on a `[[wiki-link]]` chip. */
   onOpenWikilink: (target: string) => void;
   /** Click (or Enter) on a rendered image; `src` is already resolved. */
@@ -279,6 +287,14 @@ class PropsRuntime implements BlockEditorRuntime {
 
   wikilinkTitle = (target: string, resolution: LinkResolution) =>
     this.labels.wikilinkTitle(target, resolution);
+
+  onOpenLink = (href: string) => this.propsRef.current.onOpenLink(href);
+
+  get linkPreviews(): LinkPreviewSource {
+    return this.propsRef.current.linkPreviews ?? NO_LINK_PREVIEWS;
+  }
+
+  linkChipName = (name: DerivedLinkName) => this.labels.linkChipName(name);
 
   get tocTitle(): string {
     return this.labels.tocTitle;

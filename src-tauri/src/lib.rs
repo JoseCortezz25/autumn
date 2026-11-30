@@ -9,7 +9,10 @@ mod persistence;
 
 use app_state::{AppState, MAIN_WINDOW_LABEL};
 use features::images::protocol::{IMAGE_URI_SCHEME, build_image_response};
-use features::{databases, export, groups, images, mcp, meetings, notes, theme, transcription};
+use features::link_previews::protocol::{FAVICON_URI_SCHEME, build_favicon_response};
+use features::{
+    databases, export, groups, images, link_previews, mcp, meetings, notes, theme, transcription,
+};
 use tauri::http::{Response, StatusCode};
 use tauri::{Manager, RunEvent, WindowEvent};
 
@@ -53,6 +56,21 @@ pub fn run() {
                 responder.respond(build_image_response(&store, &path));
             });
         })
+        .register_asynchronous_uri_scheme_protocol(FAVICON_URI_SCHEME, |ctx, request, responder| {
+            if ctx.webview_label() != MAIN_WINDOW_LABEL {
+                responder.respond(status_response(StatusCode::FORBIDDEN));
+                return;
+            }
+            let Some(state) = ctx.app_handle().try_state::<AppState>() else {
+                responder.respond(status_response(StatusCode::SERVICE_UNAVAILABLE));
+                return;
+            };
+            let cache = state.preview_cache();
+            let path = request.uri().path().to_owned();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(build_favicon_response(cache.as_ref(), &path));
+            });
+        })
         .setup(|app| {
             app_state::initialize(app)?;
             features::quick_note::register_shortcut(app.handle());
@@ -90,6 +108,7 @@ pub fn run() {
             groups::commands::reorder_groups,
             images::commands::add_image,
             images::commands::read_image,
+            link_previews::commands::get_link_preview,
             theme::commands::get_theme,
             theme::commands::set_theme,
             theme::commands::get_editor_mode,

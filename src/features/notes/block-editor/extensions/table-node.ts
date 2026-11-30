@@ -62,8 +62,8 @@ import {
  * added and removed by `table-rows.ts` (also the "+" bar under the table).
  */
 
-/** A cell's content: text and wiki-link chips (no line breaks, no images). */
-const CELL_CONTENT = `(${BLOCK_NODES.text} | ${BLOCK_NODES.wikilink})*`;
+/** A cell's content: text, wiki-link and link chips (no line breaks, no images). */
+const CELL_CONTENT = `(${BLOCK_NODES.text} | ${BLOCK_NODES.wikilink} | ${BLOCK_NODES.linkChip})*`;
 
 const ALIGNMENT_CLASS_PREFIX = 'cm-lp-align-';
 

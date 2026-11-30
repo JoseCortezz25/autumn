@@ -4,6 +4,12 @@ use crate::features::databases::adapters::sqlite::SqliteDatabaseRepository;
 use crate::features::export::pdf_session::PdfExportSessions;
 use crate::features::groups::adapters::sqlite::SqliteGroupRepository;
 use crate::features::images::adapters::sqlite::SqliteImageStore;
+use crate::features::link_previews::LINK_PREVIEWS_DIR_NAME;
+use crate::features::link_previews::adapters::disk_cache::DiskPreviewCache;
+use crate::features::link_previews::adapters::http_fetcher::HttpPageFetcher;
+use crate::features::link_previews::domain::SUCCESS_TTL_SECS;
+use crate::features::link_previews::ports::PreviewCache;
+use crate::features::link_previews::service::LinkPreviewService;
 use crate::features::meetings::adapters::sqlite::SqliteMeetingRepository;
 use crate::features::meetings::recording::{MeetingRecorder, RECORDINGS_DIR_NAME};
 use crate::features::meetings::service as meeting_service;
@@ -34,6 +40,16 @@ pub struct AppState {
     transcription_worker: Arc<TranscriptionWorker>,
     /// The PDF export in progress (in memory only; its own lock).
     pdf_export_sessions: Arc<PdfExportSessions>,
+    /// Link chip previews (their own locks and on-disk cache).
+    link_previews: Arc<LinkPreviewService>,
+    /// The on-disk preview cache, read by the `notacion-favicon` scheme.
+    preview_cache: Arc<dyn PreviewCache>,
+}
+
+/// The link preview use case and the cache it shares with the favicon scheme.
+pub struct LinkPreviewState {
+    pub service: LinkPreviewService,
+    pub cache: Arc<dyn PreviewCache>,
 }
 
 impl AppState {
@@ -41,13 +57,24 @@ impl AppState {
         database: Arc<Database>,
         meeting_recorder: MeetingRecorder,
         transcription_worker: TranscriptionWorker,
+        link_previews: LinkPreviewState,
     ) -> Self {
         Self {
             database,
             meeting_recorder: Arc::new(meeting_recorder),
             transcription_worker: Arc::new(transcription_worker),
             pdf_export_sessions: Arc::new(PdfExportSessions::default()),
+            link_previews: Arc::new(link_previews.service),
+            preview_cache: link_previews.cache,
         }
+    }
+
+    pub fn link_previews(&self) -> Arc<LinkPreviewService> {
+        self.link_previews.clone()
+    }
+
+    pub fn preview_cache(&self) -> Arc<dyn PreviewCache> {
+        self.preview_cache.clone()
     }
 
     pub fn pdf_export_sessions(&self) -> Arc<PdfExportSessions> {
@@ -132,6 +159,29 @@ pub fn initialize(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("[notacion] could not recover transcriptions: {error}");
     }
     worker.wake();
-    app.manage(AppState::new(database, recorder, worker));
+    // Link previews are disposable: without a cache directory they go under
+    // the app-data directory instead of stopping the app.
+    let cache_root = app
+        .path()
+        .app_cache_dir()
+        .unwrap_or_else(|_| data_dir.join("cache"));
+    let link_previews = link_preview_state(cache_root.join(LINK_PREVIEWS_DIR_NAME));
+    app.manage(AppState::new(database, recorder, worker, link_previews));
     Ok(())
+}
+
+/// The link preview service over the network and an on-disk cache in
+/// `cache_dir` (created on the first write). Stale cache files are pruned
+/// in the background.
+fn link_preview_state(cache_dir: std::path::PathBuf) -> LinkPreviewState {
+    let disk_cache = Arc::new(DiskPreviewCache::new(cache_dir));
+    let pruned = disk_cache.clone();
+    std::thread::spawn(move || {
+        pruned.prune(std::time::Duration::from_secs(SUCCESS_TTL_SECS));
+    });
+    let cache: Arc<dyn PreviewCache> = disk_cache;
+    LinkPreviewState {
+        service: LinkPreviewService::new(Arc::new(HttpPageFetcher::new()), cache.clone()),
+        cache,
+    }
 }
