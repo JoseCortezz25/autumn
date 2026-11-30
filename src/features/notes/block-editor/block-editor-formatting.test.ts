@@ -206,7 +206,10 @@ describe('⌘K links (P-FMT-07, P-TB-14)', () => {
   });
 
   it('a selected URL links to itself; outside words the URL is inserted', () => {
-    const editor = openTestEditor('go https://a.b \n');
+    // A URL typed in the editor is text (a loaded bare URL is a link chip).
+    const editor = openTestEditor('go \n');
+    caretAtEnd(editor);
+    type(editor, 'https://a.b ');
     selectText(editor, 'https://a.b');
     press(editor, 'k', { isMod: true });
     expect(markdownOf(editor)).toBe('go [https://a.b](https://a.b) \n');

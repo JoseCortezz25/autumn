@@ -133,6 +133,12 @@ export const noteMessages = {
     updatedAt: (formatted: string) => `Edited ${formatted}`,
     createdAt: (formatted: string) => `Created ${formatted}`
   },
+  /** A bare URL shown as a chip (block editor). */
+  linkChip: {
+    /** The chip's name while the page title is unknown: the site and the last part of the address. */
+    name: ({ site, detail }: { site: string; detail: string | null }) =>
+      detail === null ? site : `${site} · ${detail}`
+  },
   codeBlock: {
     copy: 'Copy',
     copied: 'Copied',

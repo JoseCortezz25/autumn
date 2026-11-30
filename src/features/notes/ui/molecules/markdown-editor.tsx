@@ -17,6 +17,8 @@ import type {
   MarkdownEditorSetup
 } from '../../editor/markdown-editor-setup';
 import { documentReplacement } from '../../editor/live-preview-plan';
+import type { DerivedLinkName } from '../../model/link-chip';
+import type { LinkPreviewSource } from '../../model/link-preview-cache';
 import type { CodeBlockLabels } from '../../editor/live-preview-widgets';
 import { buildDatabaseBlock, mountDatabaseBlock } from '@/features/databases';
 import { mountCalloutHeader } from '../mount-callout-header';
@@ -98,6 +100,8 @@ export interface MarkdownEditorLabels {
   };
   callout: CalloutHeaderLabels & { placeholder: string };
   wikilinkTitle: (target: string, resolution: LinkResolution) => string;
+  /** The name a link chip shows without a page title (block editor). */
+  linkChipName: (name: DerivedLinkName) => string;
   formatting: MarkdownEditorFormattingLabels;
   find: FindBarLabels;
 }
@@ -130,8 +134,10 @@ export interface MarkdownEditorProps {
   onBlur: () => void;
   /** Image files pasted from the clipboard, with the selection they replace. */
   onImageFiles: (files: File[], selection: TextSelection) => void;
-  /** Cmd/Ctrl+click on a link. */
+  /** Cmd/Ctrl+click on a link (and a link chip's double click or Enter). */
   onOpenLink: (href: string) => void;
+  /** Page titles and favicons of the block editor's link chips. */
+  linkPreviews?: LinkPreviewSource;
   /** Opens a note (from an embedded database row). */
   onOpenNote: (noteId: string) => void;
   /** Creates the database a `/database` command inserts; rejects when it cannot. */

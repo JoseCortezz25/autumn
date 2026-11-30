@@ -14,6 +14,7 @@ import {
 import type { TableColumnWidth } from '../../model/table-widths';
 import { databaseFenceOf } from '../extensions/database-node';
 import { imageMarkdown } from '../extensions/image-node';
+import { linkChipMarkdown } from '../extensions/link-chip-node';
 import { wikilinkMarkdown } from '../extensions/wikilink-node';
 import { writeColumnBlocks, writeColumns } from './columns-markdown';
 import { LINE_ENDINGS } from './line-endings';
@@ -54,11 +55,13 @@ interface InlinePiece {
   isGap: boolean;
 }
 
-/** The Markdown of an inline atom (wiki-link, image), or `null`. */
+/** The Markdown of an inline atom (wiki-link, link chip, image), or `null`. */
 export function inlineAtomMarkdown(node: ProseMirrorNode): string | null {
   switch (node.type.name) {
     case BLOCK_NODES.wikilink:
       return wikilinkMarkdown(node);
+    case BLOCK_NODES.linkChip:
+      return linkChipMarkdown(node);
     case BLOCK_NODES.image:
       return imageMarkdown(node);
     default:

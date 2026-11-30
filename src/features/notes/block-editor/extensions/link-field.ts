@@ -1,7 +1,12 @@
 import { Extension } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
 import type { Mark, MarkType, Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import {
+  NodeSelection,
+  Plugin,
+  PluginKey,
+  TextSelection
+} from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { insertLink } from '../../editor/formatting-transforms';
@@ -12,6 +17,13 @@ import { runSourceTransform, sourceContextOf } from '../source-text-bridge';
 import type { BlockEditorRuntime } from './block-editor-runtime';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import { BLOCK_MARKS, LINK_STYLES } from './block-schema';
+import {
+  isLinkChip,
+  linkChipAttributesOf,
+  linkChipAttributesOfMarkdown,
+  selectedLinkChip
+} from './link-chip-node';
+import type { LinkChipAttributes } from './link-chip-node';
 
 /**
  * `⌘K` (and the toolbar's Link button) with the Live editor's rules
@@ -28,6 +40,12 @@ import { BLOCK_MARKS, LINK_STYLES } from './block-schema';
  * Enter in the field sets the URL (empty: the link is removed), Escape
  * leaves the link as it is. In code and Markdown source, Live's transform
  * edits the characters.
+ *
+ * A selected link chip (a bare URL) opens the field with its raw URL: this
+ * is how its URL is seen and edited from the keyboard. Enter sets the new
+ * URL, written the way the chip was (bare or `<autolink>`) when the note's
+ * parser reads it back as a chip, otherwise as `[url](url)`; an empty URL
+ * removes the chip.
  */
 
 interface LinkFieldState {
@@ -143,6 +161,20 @@ export function startLinkEdit(editor: Editor, urlPlaceholder: string): boolean {
     );
     return true;
   }
+  const chip = selectedLinkChip(state);
+  if (chip) {
+    const range = {
+      from: chip.position,
+      to: chip.position + chip.node.nodeSize
+    };
+    view.dispatch(
+      state.tr.setMeta(
+        linkFieldKey,
+        openMeta(range, linkChipAttributesOf(chip.node).href)
+      )
+    );
+    return true;
+  }
   const type = linkType(state);
   const { $from, from, to, empty } = state.selection;
   if (
@@ -212,7 +244,10 @@ export function commitLinkEdit(
   const meta: LinkFieldMeta = { type: 'close' };
   const transaction = view.state.tr.setMeta(linkFieldKey, meta);
   const url = href.trim();
-  if (range && type) {
+  const chip = range ? linkChipIn(view.state.doc, range) : null;
+  if (range && chip) {
+    commitChipEdit(transaction, range, chip, url);
+  } else if (range && type) {
     if (range.from === range.to) {
       if (url !== '') {
         transaction.insert(
@@ -252,12 +287,80 @@ export function commitLinkEdit(
   }
 }
 
+/** The link chip `range` covers exactly, if any. */
+function linkChipIn(
+  doc: ProseMirrorNode,
+  range: DocumentRange
+): ProseMirrorNode | null {
+  const node = doc.nodeAt(range.from);
+  return node && isLinkChip(node) && range.to === range.from + node.nodeSize
+    ? node
+    : null;
+}
+
+/** The chip attributes `url` reads back as, keeping the chip's style first. */
+function chipAttributesFor(
+  url: string,
+  current: LinkChipAttributes
+): LinkChipAttributes | null {
+  const autolink = linkChipAttributesOfMarkdown(`<${url}>`);
+  const bare = linkChipAttributesOfMarkdown(url);
+  const candidates =
+    current.markdownStyle === LINK_STYLES.autolink
+      ? [autolink, bare]
+      : [bare, autolink];
+  return candidates.find(candidate => candidate?.href === url) ?? null;
+}
+
+/**
+ * Sets the URL of the chip at `range`: the same chip with the new URL when
+ * it still reads back as a chip, `[url](url)` text otherwise, nothing when
+ * `url` is empty. The caret goes after it.
+ */
+function commitChipEdit(
+  transaction: Transaction,
+  range: DocumentRange,
+  chip: ProseMirrorNode,
+  url: string
+): void {
+  if (url === '') {
+    transaction.delete(range.from, range.to);
+    transaction.setSelection(TextSelection.create(transaction.doc, range.from));
+    return;
+  }
+  const current = linkChipAttributesOf(chip);
+  const attributes = chipAttributesFor(url, current);
+  let end = range.to;
+  if (attributes) {
+    if (
+      attributes.href !== current.href ||
+      attributes.markdownStyle !== current.markdownStyle
+    ) {
+      transaction.setNodeMarkup(range.from, undefined, attributes);
+    }
+  } else {
+    const { schema } = transaction.doc.type;
+    const link = schema.marks[BLOCK_MARKS.link];
+    const marks = link
+      ? [
+          ...chip.marks,
+          link.create({ href: url, markdownStyle: LINK_STYLES.inline })
+        ]
+      : chip.marks;
+    transaction.replaceWith(range.from, range.to, schema.text(url, marks));
+    end = range.from + url.length;
+  }
+  transaction.setSelection(TextSelection.create(transaction.doc, end));
+}
+
 /** Escape in the field: closes it, the link stays as it is. */
 export function cancelLinkEdit(view: EditorView): void {
   const { range } = linkFieldStateOf(view.state);
   const meta: LinkFieldMeta = { type: 'close' };
   const transaction = view.state.tr.setMeta(linkFieldKey, meta);
-  if (range) {
+  if (range && linkChipIn(view.state.doc, range)) {
+    transaction.setSelection(NodeSelection.create(view.state.doc, range.from));
+  } else if (range) {
     transaction.setSelection(
       TextSelection.create(view.state.doc, range.from, range.to)
     );

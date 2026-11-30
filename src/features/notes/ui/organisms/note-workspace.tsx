@@ -4,6 +4,7 @@ import { useNoteDocument } from '../../hooks/use-note-document';
 import { useNoteTitles } from '../../hooks/use-note-titles';
 import { useBacklinks } from '../../hooks/use-backlinks';
 import { useBackToTop } from '../../hooks/use-back-to-top';
+import { useLinkPreviews } from '../../hooks/use-link-previews';
 import { LINK_STATES } from '../../model/link-resolution';
 import type { LinkResolution } from '../../model/link-resolution';
 import { NOTE_KINDS } from '../../api/note.contracts';
@@ -86,6 +87,7 @@ const EDITOR_LABELS: MarkdownEditorLabels = {
   imageWidth: messages.imageWidth,
   imageSize: messages.imageSize,
   wikilinkTitle,
+  linkChipName: noteMessages.linkChip.name,
   formatting: noteMessages.formatting,
   callout: noteMessages.callout,
   find: noteMessages.find
@@ -230,6 +232,7 @@ export function NoteWorkspace({
   breadcrumb
 }: NoteWorkspaceProps) {
   const noteTitles = useNoteTitles();
+  const linkPreviews = useLinkPreviews();
   const backlinks = useBacklinks(noteId);
   const savedTitleRef = useRef<string | null>(null);
   const noteDocument = useNoteDocument(noteId, {
@@ -606,6 +609,7 @@ export function NoteWorkspace({
                   void handleImageFiles(files, selection);
                 }}
                 onOpenLink={handleOpenLink}
+                linkPreviews={linkPreviews}
                 onOpenWikilink={handleOpenWikilink}
                 onOpenImage={(src, alt) => setViewedImage({ src, alt })}
                 onCopyImage={handleCopyImage}

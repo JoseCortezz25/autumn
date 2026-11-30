@@ -8,6 +8,7 @@ import {
   tableCellNodes
 } from '../block-editor-commands';
 import { BLOCK_MARKS, LINK_STYLES } from './block-schema';
+import { selectedLinkChip } from './link-chip-node';
 import { isTableCellNode } from './table-node';
 
 /**
@@ -17,7 +18,8 @@ import { isTableCellNode } from './table-node';
  *   rules (they would turn pasted URLs into links the text does not have);
  * - a URL (`http(s)://`, `mailto:`, `xmpp:`, `www.`) pasted over a
  *   selection inside one block links it (`[text](url)`; `www.` gets
- *   `https://`), CodeMirror's `pasteURLAsLink`;
+ *   `https://`), CodeMirror's `pasteURLAsLink`; over a selected link chip
+ *   it replaces the chip (the pasted URL becomes a chip);
  * - code and Markdown kept as source take the text as is (ProseMirror);
  * - into a table cell, the text goes on one line (line breaks become
  *   spaces), read as the cell's inline Markdown (marks, links, wiki-links);
@@ -39,6 +41,7 @@ function pasteText(view: EditorView, event: ClipboardEvent): boolean {
     link &&
     PASTED_URL.test(url) &&
     !selection.empty &&
+    !selectedLinkChip(view.state) &&
     selection.$from.sameParent(selection.$to) &&
     selection.$from.parent.type.allowsMarkType(link)
   ) {

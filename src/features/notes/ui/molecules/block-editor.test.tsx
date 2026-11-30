@@ -13,6 +13,7 @@ import {
   pointer
 } from '../../block-editor/block-editor-test-harness';
 import { noteMessages } from '../../messages';
+import { createLinkPreviewCache } from '../../model/link-preview-cache';
 import { buildLinkTitleIndex } from '../../model/link-resolution';
 import { insertAtSelection } from '../../model/text-insertion';
 import { BlockEditor } from './block-editor';
@@ -53,6 +54,7 @@ const LABELS: MarkdownEditorLabels = {
   imageWidth: messages.imageWidth,
   imageSize: messages.imageSize,
   wikilinkTitle: target => target,
+  linkChipName: noteMessages.linkChip.name,
   formatting: noteMessages.formatting,
   callout: noteMessages.callout,
   find: noteMessages.find
@@ -815,5 +817,32 @@ describe('BlockEditor block handle and menu', () => {
     expect((handleButtons().host as HTMLElement | null)?.style.visibility).toBe(
       'hidden'
     );
+  });
+});
+
+describe('link chips', () => {
+  it('shows bare URLs as chips fed by the link previews; a double click opens them', async () => {
+    const fetchPreview = vi.fn(() =>
+      Promise.resolve({ title: 'The post', faviconUrl: null })
+    );
+    const linkPreviews = createLinkPreviewCache(fetchPreview);
+    const note = 'Read https://example.com/post today\n';
+    const { props, editor } = render({ value: note, linkPreviews });
+    expect(fetchPreview).toHaveBeenCalledWith('https://example.com/post');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const chip = editor.view.dom.querySelector('span[data-link-chip]');
+    expect(chip?.textContent).toBe('The post');
+    chip?.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true })
+    );
+    expect(props.onOpenLink).not.toHaveBeenCalled();
+    chip?.dispatchEvent(
+      new MouseEvent('dblclick', { bubbles: true, cancelable: true })
+    );
+    expect(props.onOpenLink).toHaveBeenCalledWith('https://example.com/post');
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onUnsupported).not.toHaveBeenCalled();
   });
 });
