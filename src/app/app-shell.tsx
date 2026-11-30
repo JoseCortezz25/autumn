@@ -70,7 +70,7 @@ import { toAppError } from '@/shared/ipc/app-error';
 import { ERROR_CODES } from '@/shared/ipc/contracts';
 import { getSharedErrorMessage, sharedMessages } from '@/shared/i18n/messages';
 import { resolveNewNoteGroupId } from '@/features/notes/model/note-sections';
-import { formatNoteTimestamp } from '@/features/notes/model/format-timestamp';
+import { formatNoteTimestamp } from '@/shared/i18n/format-timestamp';
 import { CommandPaletteDialog } from '@/features/command-palette/ui/organisms/command-palette-dialog';
 import { useTabLayout } from '@/features/tabs/hooks/use-tab-layout';
 import {

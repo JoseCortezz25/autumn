@@ -24,49 +24,46 @@
 .database-block__header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
+  gap: 4px;
+  margin-bottom: 6px;
 }
 
 /* Scoped under .database-block so it wins over the generic .database-field reset. */
 .database-block .database-block__title {
-  flex: 1;
-  min-width: 0;
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 8ch;
+  field-sizing: content;
+  max-width: 60%;
   color: var(--color-text);
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 1.25;
 }
 
-.database-block__scroll {
-  overflow-x: auto;
+.database-block .database-block__title::placeholder {
+  color: var(--color-text-subtle);
 }
 
-.database-block__footer {
+/* View settings and "New": shown while the block is hovered or focused (or a
+   popover they opened is open), and always reachable by keyboard. */
+.database-block__actions {
   display: flex;
-  margin-top: 2px;
-}
-
-/* Primary add action: visible at rest, with an icon and a hover surface. */
-.database-add-row {
-  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px 6px 6px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
 
-.database-add-row:hover,
-.database-add-row:focus-visible {
-  background: var(--color-hover);
-  outline: none;
+.database-block:hover .database-block__actions,
+.database-block:focus-within .database-block__actions,
+.database-block__actions:has([aria-expanded='true']) {
+  opacity: 1;
+}
+
+.database-block__scroll {
+  overflow-x: auto;
 }
 
 /* Quiet row and header menus: muted until hover or focus. */
@@ -83,9 +80,9 @@
   opacity: 1;
 }
 
-/* The add-column control is the primary action of the header: full contrast. */
-.database-block .database-add-column.ui-icon-button {
-  color: var(--color-text);
+/* The view settings button is an action of the header: full contrast. */
+.database-block .database-block__settings.ui-icon-button {
+  color: var(--color-text-muted);
   opacity: 1;
 }
 
@@ -109,11 +106,16 @@
   outline: none;
 }
 
+.database-field::placeholder {
+  color: var(--color-text-subtle);
+}
+
 .database-checkbox {
-  margin: 0;
+  margin: 0 6px;
   accent-color: var(--color-accent);
 }
 
+/* Light grid: hairlines between rows and between columns. */
 .database-table {
   width: 100%;
   min-width: 360px;
@@ -122,44 +124,108 @@
 
 .database-table th,
 .database-table td {
-  padding: 4px 6px;
+  min-width: 140px;
+  padding: 2px 4px;
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: middle;
 }
 
-/* Column header row: muted, small, caps-style; hairline rows below. */
+.database-table th + th,
+.database-table td + td {
+  border-left: 1px solid var(--color-border);
+}
+
 .database-table th {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.database-table__title-head,
+.database-table__title-cell {
+  min-width: 200px;
+}
+
+.database-table__title-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 4px;
+}
+
+.database-type-icon {
+  flex: 0 0 auto;
   color: var(--color-text-subtle);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
-.database-table tbody tr:last-child td {
-  border-bottom: 0;
+.database-table .database-table__control,
+.database-table .database-table__add-head {
+  width: 1%;
+  min-width: 0;
+  white-space: nowrap;
 }
 
-.database-table__control {
-  width: 36px;
+.database-add-property-button,
+.database-new-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.database-table__empty {
-  padding: 10px 6px;
-  color: var(--color-text-subtle);
+.database-add-property-button:hover,
+.database-add-property-button:focus-visible,
+.database-add-property-button[aria-expanded='true'],
+.database-new-page:hover,
+.database-new-page:focus-visible {
+  background: var(--color-hover);
+  color: var(--color-text);
+  outline: none;
+}
+
+/* "+ New page": a quiet last row, without column lines. */
+.database-table .database-table__new-row td {
+  padding: 4px;
+  border-left: 0;
 }
 
 .database-cell {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 2px;
+  min-height: 28px;
+}
+
+.database-cell--read-only {
+  padding: 0 6px;
+  color: var(--color-text-muted);
+}
+
+.database-cell__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .database-cell__invalid {
   position: absolute;
   right: 6px;
   color: var(--color-accent-strong);
+}
+
+.database-block .database-cell__action.ui-icon-button {
+  flex: 0 0 auto;
 }
 
 /* Row title: normal text color; underline appears on hover only. */
@@ -169,6 +235,7 @@
   background: transparent;
   color: var(--color-text);
   font: inherit;
+  font-weight: 500;
   text-align: left;
   text-decoration: underline;
   text-decoration-color: transparent;
@@ -180,6 +247,11 @@
 .database-row-title:focus-visible {
   text-decoration-color: currentColor;
   outline: none;
+}
+
+.database-block .database-title-input {
+  font-weight: 500;
+  box-shadow: inset 0 -1px 0 var(--color-accent);
 }
 
 .database-options-form {

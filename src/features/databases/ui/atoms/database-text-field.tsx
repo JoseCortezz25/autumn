@@ -1,12 +1,16 @@
 import { useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
+export type DatabaseTextFieldType =
+  'text' | 'number' | 'date' | 'url' | 'email' | 'tel';
+
 export interface DatabaseTextFieldProps {
   value: string;
-  type?: 'text' | 'number' | 'date';
+  type?: DatabaseTextFieldType;
   ariaLabel: string;
   maxLength?: number;
   className?: string;
+  placeholder?: string;
   /** Called with the typed text when it changed and the field loses focus or Enter is pressed. */
   onCommit: (text: string) => void;
 }
@@ -18,6 +22,7 @@ export function DatabaseTextField({
   ariaLabel,
   maxLength,
   className,
+  placeholder,
   onCommit
 }: DatabaseTextFieldProps) {
   const [draft, setDraft] = useState(value);
@@ -55,6 +60,7 @@ export function DatabaseTextField({
       aria-label={ariaLabel}
       value={draft}
       maxLength={maxLength}
+      placeholder={placeholder}
       onChange={event => setDraft(event.target.value)}
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}

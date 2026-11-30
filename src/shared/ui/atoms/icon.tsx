@@ -86,6 +86,31 @@ const ICON_PATHS = {
   typeSelect: 'M4 5h16v14H4zM8.5 10.5L12 14l3.5-3.5',
   typeCheckbox: 'M4 4h16v16H4zM8 12l3 3 5-6',
   typeDate: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+  /** "Aa": the title (name) column of a database. */
+  typeTitle:
+    'M3 18l4.5-12 4.5 12M4.7 13.5h5.6M20.5 12v6M20.5 14.75a2.75 2.75 0 1 1-5.5 0 2.75 2.75 0 0 1 5.5 0',
+  /** "@": an email column. */
+  typeEmail:
+    'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1',
+  typePhone:
+    'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
+  /** A clock: created / last edited time columns. */
+  typeClock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  /** Two sliders: view settings, "edit property". */
+  sliders: 'M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4',
+  eyeOff:
+    'M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.6 3.6M6.6 6.6C3.6 8.5 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2',
+  /** A column edge with an arrow pointing left / right: insert a column. */
+  insertLeft: 'M20 5v14M16 12H5M9 8l-4 4 4 4',
+  insertRight: 'M4 5v14M8 12h11M15 8l4 4-4 4',
+  /** Up and down arrows: sorting. */
+  sort: 'M7 20V4M3.5 7.5L7 4l3.5 3.5M17 4v16M13.5 16.5L17 20l3.5-3.5',
+  /** Two arrows turning around: change a type. */
+  swap: 'M4 8h13M14 5l3 3-3 3M20 16H7M10 13l-3 3 3 3',
+  arrowLeft: 'M19 12H5M11.5 5.5L5 12l6.5 6.5',
+  /** An arrow leaving a box: open outside the app. */
+  externalLink:
+    'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
   record: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
   stop: 'M7 7h10v10H7z',

@@ -1,20 +1,47 @@
+export type DropPlacement = 'before' | 'after';
+
 /**
- * New column order after moving `columnId` one step left (-1) or right (1),
- * or `null` when it cannot move that way. Reorder requests must list every
+ * Full column order with `movingId` placed right before or after `targetId`
+ * (a drag-and-drop or keyboard move in the property list), or `null` when
+ * nothing changes or an id is unknown. Reorder requests must list every
  * column id, so the full order is returned.
  */
-export function moveColumnIds(
+export function placeColumnId(
   columnIds: ReadonlyArray<string>,
-  columnId: string,
-  direction: -1 | 1
+  movingId: string,
+  targetId: string,
+  placement: DropPlacement
 ): string[] | null {
-  const index = columnIds.indexOf(columnId);
-  const target = index + direction;
-  if (index < 0 || target < 0 || target >= columnIds.length) {
+  if (
+    movingId === targetId ||
+    !columnIds.includes(movingId) ||
+    !columnIds.includes(targetId)
+  ) {
     return null;
   }
-  const next = [...columnIds];
-  next[index] = columnIds[target];
-  next[target] = columnId;
-  return next;
+  const rest = columnIds.filter(id => id !== movingId);
+  const targetIndex = rest.indexOf(targetId);
+  rest.splice(
+    placement === 'before' ? targetIndex : targetIndex + 1,
+    0,
+    movingId
+  );
+  const isUnchanged = rest.every((id, index) => id === columnIds[index]);
+  return isUnchanged ? null : rest;
+}
+
+/**
+ * Where a new column goes when inserted next to `columnId` (Insert left /
+ * right, Duplicate): its index in the full column list.
+ */
+export function insertionIndex(
+  columnIds: ReadonlyArray<string>,
+  columnId: string,
+  side: 'left' | 'right'
+): number {
+  const index = columnIds.indexOf(columnId);
+  if (index === -1) {
+    return columnIds.length;
+  }
+  return side === 'left' ? index : index + 1;
 }

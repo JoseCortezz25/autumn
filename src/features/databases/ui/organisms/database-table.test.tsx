@@ -1,0 +1,596 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  ColumnDto,
+  DatabaseDto,
+  DatabaseRowDto,
+  DatabaseRowsDto,
+  DatabaseViewDto
+} from '../../api/database.contracts';
+import type {
+  DatabaseActions,
+  ViewChange
+} from '../../hooks/use-database-actions';
+import { EMPTY_VIEW } from '../../model/database-view';
+import { databaseMessages } from '../../messages';
+import { DatabaseTable } from './database-table';
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const STATUS: ColumnDto = {
+  id: 'status',
+  name: 'Status',
+  type: 'select',
+  options: ['Todo', 'Done']
+};
+const LINK: ColumnDto = { id: 'link', name: 'Website', type: 'url' };
+const CREATED: ColumnDto = {
+  id: 'created',
+  name: 'Created',
+  type: 'created_time'
+};
+
+function database(
+  columns: ColumnDto[],
+  view: DatabaseViewDto = EMPTY_VIEW
+): DatabaseDto {
+  return {
+    id: 'db',
+    hostNoteId: 'host',
+    name: 'Tasks',
+    columns,
+    schemaVersion: 1,
+    view,
+    viewVersion: 1,
+    createdAt: 0,
+    updatedAt: 0
+  };
+}
+
+function row(
+  id: string,
+  title: string,
+  properties: Record<string, unknown> = {},
+  createdAt = 1
+): DatabaseRowDto {
+  return {
+    id,
+    title,
+    kind: 'page',
+    groupId: null,
+    version: 1,
+    createdAt,
+    updatedAt: createdAt,
+    parentId: 'host',
+    databaseId: 'db',
+    properties,
+    invalidColumnIds: [],
+    content: '',
+    pinnedAt: null
+  };
+}
+
+function fakeActions(
+  overrides: Partial<DatabaseActions> = {}
+): DatabaseActions {
+  return {
+    notice: null,
+    dismissNotice: vi.fn(),
+    reportNotice: vi.fn(),
+    resolveDatabase: value => value,
+    setCell: vi.fn(async () => true),
+    addRow: vi.fn(async () => null),
+    renameRow: vi.fn(async () => true),
+    unlinkRow: vi.fn(async () => true),
+    moveRow: vi.fn(async () => true),
+    addColumn: vi.fn(async () => null),
+    renameColumn: vi.fn(async () => true),
+    changeColumnType: vi.fn(async () => true),
+    updateOptions: vi.fn(async () => true),
+    deleteColumn: vi.fn(async () => true),
+    reorderColumns: vi.fn(async () => true),
+    updateView: vi.fn(async () => true),
+    renameDatabase: vi.fn(async () => true),
+    deleteDatabase: vi.fn(async () => true),
+    openLink: vi.fn(),
+    ...overrides
+  };
+}
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+  document.body.innerHTML = '';
+});
+
+function render(snapshot: DatabaseRowsDto, actions: DatabaseActions) {
+  const element = (
+    <DatabaseTable
+      snapshot={snapshot}
+      moveTargets={[]}
+      actions={actions}
+      onOpenNote={vi.fn()}
+    />
+  );
+  if (!root) {
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+  }
+  act(() => root?.render(element));
+}
+
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+function click(element: Element | null | undefined) {
+  if (!element) {
+    throw new Error('Nothing to click.');
+  }
+  act(() => {
+    (element as HTMLElement).click();
+  });
+}
+
+function typeInto(input: HTMLInputElement, text: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value'
+  )?.set;
+  act(() => {
+    setter?.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+function press(element: Element, key: string, options: KeyboardEventInit = {}) {
+  act(() => {
+    element.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, ...options })
+    );
+  });
+}
+
+function buttonByText(text: string, scope: ParentNode = document): HTMLElement {
+  const match = Array.from(
+    scope.querySelectorAll<HTMLElement>('button, [role^="menuitem"]')
+  ).find(element => element.textContent?.trim() === text);
+  if (!match) {
+    throw new Error(`No button "${text}".`);
+  }
+  return match;
+}
+
+function byLabel<T extends HTMLElement>(label: string): T {
+  const match = document.querySelector<T>(`[aria-label="${label}"]`);
+  if (!match) {
+    throw new Error(`No element labelled "${label}".`);
+  }
+  return match;
+}
+
+/** Runs the view change the table asked for, from `view`. */
+function appliedView(
+  actions: DatabaseActions,
+  current: DatabaseDto,
+  call = 0
+): DatabaseViewDto {
+  const change = vi.mocked(actions.updateView).mock.calls[call]?.[1] as
+    ViewChange | undefined;
+  if (!change) {
+    throw new Error('No view update was requested.');
+  }
+  return change(current.view, current);
+}
+
+const messages = databaseMessages;
+
+describe('DatabaseTable layout', () => {
+  it('shows the Notion-like header, "Aa Name", "Add property" and "New page" without an empty-state text', () => {
+    render({ database: database([STATUS]), rows: [] }, fakeActions());
+    const headers = Array.from(document.querySelectorAll('th')).map(
+      cell => cell.textContent
+    );
+    expect(headers[0]).toBe(messages.titleColumn);
+    expect(headers[headers.length - 1]).toBe(messages.addProperty);
+    expect(document.body.textContent).not.toContain('no rows yet');
+    expect(buttonByText(messages.newPage)).toBeTruthy();
+    expect(byLabel(messages.newRowLabel).textContent).toBe(messages.newRow);
+    expect(byLabel(messages.viewSettings.open)).toBeTruthy();
+    expect(
+      byLabel<HTMLInputElement>(messages.databaseActions.rename).placeholder
+    ).toBe(messages.titlePlaceholder);
+  });
+
+  it('shows computed times read-only and opens URL cells outside the app', () => {
+    const actions = fakeActions();
+    render(
+      {
+        database: database([LINK, CREATED]),
+        rows: [
+          row(
+            'r1',
+            'Site',
+            { link: 'https://example.com' },
+            Date.UTC(2026, 0, 2)
+          )
+        ]
+      },
+      actions
+    );
+    const readOnly = document.querySelector('.database-cell--read-only');
+    expect(readOnly?.querySelector('input')).toBeNull();
+    expect(readOnly?.textContent).toContain('2026');
+    click(byLabel(messages.openLink));
+    expect(actions.openLink).toHaveBeenCalledWith('https://example.com');
+  });
+});
+
+describe('new row with an inline title', () => {
+  const created = row('new', 'Untitled', {}, 5);
+
+  async function startNewRow(actions: DatabaseActions) {
+    render({ database: database([STATUS]), rows: [] }, actions);
+    click(buttonByText(messages.newPage));
+    await flush();
+    render({ database: database([STATUS]), rows: [created] }, actions);
+    return byLabel<HTMLInputElement>(messages.rowTitleLabel);
+  }
+
+  it('creates the row at once and focuses an empty title input; Enter saves the name', async () => {
+    const actions = fakeActions({ addRow: vi.fn(async () => created) });
+    const input = await startNewRow(actions);
+    expect(actions.addRow).toHaveBeenCalledWith('db');
+    expect(input.value).toBe('');
+    expect(input.placeholder).toBe(messages.untitledRow);
+    expect(document.activeElement).toBe(input);
+    typeInto(input, '  Plan launch ');
+    press(input, 'Enter');
+    expect(actions.renameRow).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(actions.renameRow).mock.calls[0]?.[1]).toBe('Plan launch');
+    expect(buttonByText('Untitled')).toBeTruthy();
+  });
+
+  it('saves the typed name on blur', async () => {
+    const actions = fakeActions({ addRow: vi.fn(async () => created) });
+    const input = await startNewRow(actions);
+    typeInto(input, 'Write spec');
+    act(() => input.blur());
+    expect(vi.mocked(actions.renameRow).mock.calls[0]?.[1]).toBe('Write spec');
+  });
+
+  it('leaves the row untitled on Escape', async () => {
+    const actions = fakeActions({ addRow: vi.fn(async () => created) });
+    const input = await startNewRow(actions);
+    typeInto(input, 'Discarded');
+    press(input, 'Escape');
+    expect(actions.renameRow).not.toHaveBeenCalled();
+    expect(
+      document.querySelector(`[aria-label="${messages.rowTitleLabel}"]`)
+    ).toBeNull();
+    expect(buttonByText('Untitled')).toBeTruthy();
+  });
+
+  it('the header "New" button does the same', async () => {
+    const actions = fakeActions({ addRow: vi.fn(async () => created) });
+    render({ database: database([STATUS]), rows: [] }, actions);
+    click(byLabel(messages.newRowLabel));
+    await flush();
+    expect(actions.addRow).toHaveBeenCalledWith('db');
+  });
+});
+
+describe('add property', () => {
+  it('creates the column with the typed name and type, then opens its property menu', async () => {
+    const before = database([STATUS]);
+    const email: ColumnDto = { id: 'mail', name: 'Contact', type: 'email' };
+    const after = { ...before, columns: [STATUS, email], schemaVersion: 2 };
+    const actions = fakeActions({ addColumn: vi.fn(async () => after) });
+    render({ database: before, rows: [] }, actions);
+
+    click(buttonByText(messages.addProperty));
+    const name = byLabel<HTMLInputElement>(messages.newProperty.nameLabel);
+    expect(document.activeElement).toBe(name);
+    expect(name.placeholder).toBe(messages.newProperty.namePlaceholder);
+    const typeButtons = document.querySelectorAll(
+      '.database-add-property__type'
+    );
+    expect(typeButtons).toHaveLength(10);
+
+    typeInto(name, 'Contact');
+    click(buttonByText('Email'));
+    await flush();
+    expect(actions.addColumn).toHaveBeenCalledWith(
+      before,
+      { name: 'Contact', type: 'email', options: undefined },
+      undefined
+    );
+    render({ database: after, rows: [] }, actions);
+    const nameField = byLabel<HTMLInputElement>(messages.propertyName);
+    expect(nameField.value).toBe('Contact');
+    expect(document.activeElement).toBe(nameField);
+  });
+
+  it("uses the type's label when the name is empty and filters types by search", async () => {
+    const actions = fakeActions();
+    render({ database: database([]), rows: [] }, actions);
+    click(buttonByText(messages.addProperty));
+    typeInto(
+      byLabel<HTMLInputElement>(messages.newProperty.searchLabel),
+      'pho'
+    );
+    expect(
+      document.querySelectorAll('.database-add-property__type')
+    ).toHaveLength(1);
+    click(buttonByText('Phone'));
+    await flush();
+    expect(vi.mocked(actions.addColumn).mock.calls[0]?.[1]).toEqual({
+      name: 'Phone',
+      type: 'phone',
+      options: undefined
+    });
+  });
+});
+
+describe('property menu', () => {
+  function openMenu(
+    actions: DatabaseActions,
+    current = database([STATUS, LINK])
+  ) {
+    render({ database: current, rows: [] }, actions);
+    click(byLabel(messages.propertyMenu('Website')));
+  }
+
+  it('lists the actions in Notion order and hides "Edit property" for non-select types', () => {
+    openMenu(fakeActions());
+    const labels = Array.from(
+      document.querySelectorAll('[role="menu"] [role^="menuitem"]')
+    ).map(item => item.textContent?.trim());
+    expect(labels).toEqual([
+      messages.propertyActions.changeType,
+      messages.propertyActions.sortAscending,
+      messages.propertyActions.sortDescending,
+      messages.propertyActions.hide,
+      messages.propertyActions.insertLeft,
+      messages.propertyActions.insertRight,
+      messages.propertyActions.duplicate,
+      messages.propertyActions.delete
+    ]);
+    expect(document.activeElement).toBe(byLabel(messages.propertyName));
+  });
+
+  it('renames from the name field on Enter', () => {
+    const actions = fakeActions();
+    openMenu(actions);
+    const field = byLabel<HTMLInputElement>(messages.propertyName);
+    typeInto(field, 'Homepage');
+    press(field, 'Enter');
+    expect(actions.renameColumn).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'db' }),
+      LINK,
+      'Homepage'
+    );
+  });
+
+  it('inserts, duplicates and deletes next to the column', async () => {
+    const actions = fakeActions();
+    openMenu(actions);
+    click(buttonByText(messages.propertyActions.insertLeft));
+    await flush();
+    expect(actions.addColumn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'db' }),
+      { name: 'Text', type: 'text' },
+      1
+    );
+    click(byLabel(messages.propertyMenu('Website')));
+    click(buttonByText(messages.propertyActions.duplicate));
+    await flush();
+    expect(actions.addColumn).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'db' }),
+      { name: 'Website copy', type: 'url', options: undefined },
+      2
+    );
+    click(byLabel(messages.propertyMenu('Website')));
+    click(buttonByText(messages.propertyActions.delete));
+    expect(actions.deleteColumn).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'db' }),
+      LINK
+    );
+  });
+
+  it('changes the type from the submenu, with the current type checked', () => {
+    const actions = fakeActions();
+    openMenu(actions);
+    click(buttonByText(messages.propertyActions.changeType));
+    const current = Array.from(
+      document.querySelectorAll('[role="menuitemradio"]')
+    ).find(item => item.textContent?.trim() === 'URL');
+    expect(current?.getAttribute('aria-checked')).toBe('true');
+    click(buttonByText('Email'));
+    expect(actions.changeColumnType).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'db' }),
+      LINK,
+      'email',
+      undefined
+    );
+  });
+
+  it('sorts and hides through the view', () => {
+    const current = database([STATUS, LINK]);
+    const actions = fakeActions();
+    openMenu(actions, current);
+    click(buttonByText(messages.propertyActions.sortDescending));
+    expect(appliedView(actions, current).sort).toEqual({
+      key: 'link',
+      direction: 'descending'
+    });
+    click(byLabel(messages.propertyMenu('Website')));
+    click(buttonByText(messages.propertyActions.hide));
+    expect(appliedView(actions, current, 1).hiddenColumnIds).toEqual(['link']);
+  });
+
+  it('offers "Edit property" for select columns', () => {
+    render({ database: database([STATUS]), rows: [] }, fakeActions());
+    click(byLabel(messages.propertyMenu('Status')));
+    click(buttonByText(messages.propertyActions.edit));
+    expect(byLabel(messages.optionsLabel)).toBeTruthy();
+  });
+});
+
+describe('view: sort, hide and show', () => {
+  it('orders rows by the view sort and marks the sorted header', () => {
+    const sorted = database([STATUS], {
+      hiddenColumnIds: [],
+      sort: { key: 'title', direction: 'descending' }
+    });
+    render(
+      {
+        database: sorted,
+        rows: [row('a', 'Alpha', {}, 1), row('b', 'Beta', {}, 2)]
+      },
+      fakeActions()
+    );
+    const titles = Array.from(
+      document.querySelectorAll('.database-row-title')
+    ).map(button => button.textContent);
+    expect(titles).toEqual(['Beta', 'Alpha']);
+    expect(document.querySelector('th')?.getAttribute('aria-sort')).toBe(
+      'descending'
+    );
+  });
+
+  it('keeps creation order without a sort', () => {
+    render(
+      {
+        database: database([STATUS]),
+        rows: [row('b', 'Beta', {}, 1), row('a', 'Alpha', {}, 2)]
+      },
+      fakeActions()
+    );
+    const titles = Array.from(
+      document.querySelectorAll('.database-row-title')
+    ).map(button => button.textContent);
+    expect(titles).toEqual(['Beta', 'Alpha']);
+  });
+
+  it('leaves hidden columns out of the table', () => {
+    render(
+      {
+        database: database([STATUS, LINK], {
+          hiddenColumnIds: ['status'],
+          sort: null
+        }),
+        rows: [row('a', 'Alpha', { status: 'Todo' })]
+      },
+      fakeActions()
+    );
+    const headers = Array.from(document.querySelectorAll('th')).map(
+      cell => cell.textContent
+    );
+    expect(headers).toEqual([
+      messages.titleColumn,
+      'Website',
+      messages.addProperty
+    ]);
+  });
+
+  it('hides and shows properties from Property visibility; the title stays shown', () => {
+    const current = database([STATUS, LINK], {
+      hiddenColumnIds: ['status'],
+      sort: null
+    });
+    const actions = fakeActions();
+    render({ database: current, rows: [] }, actions);
+    click(byLabel(messages.viewSettings.open));
+    click(buttonByText(`${messages.viewSettings.propertyVisibility}2`));
+    const titleToggle = byLabel<HTMLButtonElement>(
+      messages.viewSettings.titleAlwaysShown(messages.titleColumn)
+    );
+    expect(titleToggle.disabled).toBe(true);
+    click(byLabel(messages.viewSettings.hideProperty('Website')));
+    expect(appliedView(actions, current).hiddenColumnIds).toEqual([
+      'status',
+      'link'
+    ]);
+    click(byLabel(messages.viewSettings.showProperty('Status')));
+    expect(appliedView(actions, current, 1).hiddenColumnIds).toEqual([]);
+    click(buttonByText(messages.viewSettings.showAll));
+    expect(appliedView(actions, current, 2).hiddenColumnIds).toEqual([]);
+    click(buttonByText(messages.viewSettings.hideAll));
+    expect(appliedView(actions, current, 3).hiddenColumnIds).toEqual([
+      'status',
+      'link'
+    ]);
+  });
+
+  it('reorders properties with Alt+Arrow on the drag handle', () => {
+    const actions = fakeActions();
+    render({ database: database([STATUS, LINK]), rows: [] }, actions);
+    click(byLabel(messages.viewSettings.open));
+    click(buttonByText(`${messages.viewSettings.propertyVisibility}3`));
+    press(
+      byLabel(messages.viewSettings.reorderProperty('Website')),
+      'ArrowUp',
+      {
+        altKey: true
+      }
+    );
+    expect(actions.reorderColumns).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'db' }),
+      ['link', 'status']
+    );
+  });
+
+  it('sets and clears the sort from the Sort page', () => {
+    const current = database([STATUS, LINK]);
+    const actions = fakeActions();
+    render({ database: current, rows: [] }, actions);
+    click(byLabel(messages.viewSettings.open));
+    click(
+      buttonByText(
+        `${messages.viewSettings.sort}${messages.viewSettings.sortSummaryNone}`
+      )
+    );
+    const select = document.querySelector<HTMLSelectElement>(
+      '.database-sort select'
+    );
+    if (!select) {
+      throw new Error('No sort select.');
+    }
+    act(() => {
+      select.value = 'status';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(appliedView(actions, current).sort).toEqual({
+      key: 'status',
+      direction: 'ascending'
+    });
+  });
+
+  it('opens a property menu from Edit properties', () => {
+    const actions = fakeActions();
+    render({ database: database([STATUS, LINK]), rows: [] }, actions);
+    click(byLabel(messages.viewSettings.open));
+    click(buttonByText(messages.viewSettings.editProperties));
+    click(buttonByText('Website'));
+    expect(byLabel<HTMLInputElement>(messages.propertyName).value).toBe(
+      'Website'
+    );
+    click(buttonByText(messages.propertyActions.hide));
+    expect(actions.updateView).toHaveBeenCalledTimes(1);
+  });
+});
