@@ -932,7 +932,6 @@
   border-radius: var(--radius-md);
   box-shadow: 0 0 0 1px var(--color-border);
   vertical-align: bottom;
-  cursor: zoom-in;
 }
 
 :is(.markdown-editor .cm-editor, .block-editor) .cm-lp-image img:focus-visible {
@@ -1030,6 +1029,8 @@
   width: auto;
   max-height: 1.6em;
   border-radius: 4px;
+  /* A thumbnail opens the viewer on click (framed images use Open image). */
+  cursor: zoom-in;
 }
 
 /*
@@ -1078,7 +1079,7 @@
 }
 
 :is(.markdown-editor .cm-editor, .block-editor)
-  :is(.cm-lp-image-options, .cm-lp-image-copy) {
+  :is(.cm-lp-image-open, .cm-lp-image-copy, .cm-lp-image-options) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1096,12 +1097,12 @@
 }
 
 :is(.markdown-editor .cm-editor, .block-editor)
-  :is(.cm-lp-image-options, .cm-lp-image-copy):hover {
+  :is(.cm-lp-image-open, .cm-lp-image-copy, .cm-lp-image-options):hover {
   background: color-mix(in srgb, var(--color-text) 8%, var(--color-surface));
 }
 
 :is(.markdown-editor .cm-editor, .block-editor)
-  :is(.cm-lp-image-options, .cm-lp-image-copy):active {
+  :is(.cm-lp-image-open, .cm-lp-image-copy, .cm-lp-image-options):active {
   transform: scale(0.94);
 }
 
@@ -1118,7 +1119,7 @@
 @media (prefers-reduced-motion: reduce) {
   :is(.markdown-editor .cm-editor, .block-editor) .cm-lp-image-actions,
   :is(.markdown-editor .cm-editor, .block-editor)
-    :is(.cm-lp-image-options, .cm-lp-image-copy) {
+    :is(.cm-lp-image-open, .cm-lp-image-copy, .cm-lp-image-options) {
     transition: none;
     transform: none;
   }

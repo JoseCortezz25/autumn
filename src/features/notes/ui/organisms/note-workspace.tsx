@@ -324,7 +324,10 @@ export function NoteWorkspace({
       isReady && !isBodyHidden && (editorRef.current?.openFind() ?? false)
   }));
 
-  /** Inserts uploaded images at `selection` (the caret when the files arrived). */
+  /**
+   * Inserts uploaded images at `selection` (the caret when the files
+   * arrived) as a paragraph of their own, one image per line.
+   */
   async function handleImageFiles(files: File[], selection: TextSelection) {
     setIsUploading(true);
     setUploadError(null);

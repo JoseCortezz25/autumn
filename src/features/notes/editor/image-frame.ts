@@ -9,10 +9,12 @@ import type { ImageEdge, ImageSizeChoice } from './image-size';
 /**
  * The DOM of a rendered note image, shared by the Live editors (the
  * CodeMirror image widget and the block editor's image node): the image or
- * its blocked/broken chip, the viewer on click, and the Notion-style
- * controls (side bars and corner dot to drag the width, Copy image, the "⋯"
- * size presets toolbar). The editor that hosts it only says how a new width
- * is written (`commitWidth`).
+ * its blocked/broken chip and the Notion-style controls (side bars and
+ * corner dot to drag the width; hover actions Open image, which opens the
+ * viewer, Copy image and the "⋯" size presets toolbar). A click on a framed
+ * image does nothing; a thumbnail (no room for controls) opens the viewer
+ * on click, Enter or Space. The editor that hosts it only says how a new
+ * width is written (`commitWidth`).
  */
 
 /** Copy, URL policy and labels injected by the editor (no IPC here). */
@@ -102,7 +104,11 @@ const MODIFIER_KEYS = new Set(['Shift', 'Meta', 'Control', 'Alt']);
 const selectionCleanups = new WeakMap<HTMLElement, () => void>();
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-/** Same strokes as the `copy`, `check` and `close` icons of the Icon atom. */
+/**
+ * Same strokes as the `expand`, `copy`, `check` and `close` icons of the
+ * Icon atom.
+ */
+const OPEN_ICON_PATH = 'M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5';
 const COPY_ICON_PATH =
   'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM16 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3';
 const CHECK_ICON_PATH = 'M5 12l5 5 9-10';
@@ -171,9 +177,6 @@ export function createImageElement(options: ImageElementOptions): HTMLElement {
   }
   const image = document.createElement('img');
   image.alt = alt;
-  image.setAttribute('role', 'button');
-  image.setAttribute('aria-label', runtime.imageOpenLabel(alt));
-  image.tabIndex = 0;
   image.decoding = 'async';
   image.draggable = false;
   const known = naturalSizes.get(resolved);
@@ -201,22 +204,27 @@ export function createImageElement(options: ImageElementOptions): HTMLElement {
     image.closest(`.${FRAME_CLASS}`)?.classList.remove(SELECTED_CLASS);
     runtime.onOpenImage(resolved, alt);
   };
+  // A press never starts a native selection or drag, nor moves the caret.
   image.addEventListener('mousedown', event => {
     if (event.button === 0) event.preventDefault();
   });
-  image.addEventListener('click', event => {
-    event.preventDefault();
-    event.stopPropagation();
-    openImage();
-  });
-  image.addEventListener('keydown', event => {
-    if (event.key === 'Enter' || event.key === ' ') {
+  if (options.isThumbnail) {
+    // No room for hover actions: the thumbnail itself opens the viewer.
+    image.setAttribute('role', 'button');
+    image.setAttribute('aria-label', runtime.imageOpenLabel(alt));
+    image.tabIndex = 0;
+    image.addEventListener('click', event => {
       event.preventDefault();
       event.stopPropagation();
       openImage();
-    }
-  });
-  if (options.isThumbnail) {
+    });
+    image.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        event.stopPropagation();
+        openImage();
+      }
+    });
     wrapper.append(image);
     return wrapper;
   }
@@ -227,7 +235,7 @@ export function createImageElement(options: ImageElementOptions): HTMLElement {
   const frame = document.createElement('span');
   frame.className = FRAME_CLASS;
   frame.append(image);
-  attachControls(options, wrapper, frame, image);
+  attachControls(options, wrapper, frame, image, openImage);
   wrapper.append(frame);
   return wrapper;
 }
@@ -244,12 +252,14 @@ export function releaseImageElement(wrapper: HTMLElement): void {
  *   double-click on any of them goes back to the natural width;
  * - an image options button selects it and shows the size presets toolbar;
  *   Escape or a click elsewhere hides it.
+ * The hover actions (Open image, Copy image, "⋯") sit at the top-right.
  */
 function attachControls(
   options: ImageElementOptions,
   wrapper: HTMLElement,
   frame: HTMLElement,
-  image: HTMLImageElement
+  image: HTMLImageElement,
+  openImage: () => void
 ) {
   const { runtime } = options;
   const columnSelector = options.columnSelector ?? '.cm-line';
@@ -283,10 +293,11 @@ function attachControls(
   optionsButton.textContent = '⋯';
   optionsButton.title = runtime.imageOptionsLabel;
   optionsButton.setAttribute('aria-label', runtime.imageOptionsLabel);
+  const open = openButton(runtime.imageOpenLabel(options.alt), openImage);
   const copy = copyButton(runtime, options.src);
   const actions = document.createElement('span');
   actions.className = 'cm-lp-image-actions';
-  actions.append(copy, optionsButton);
+  actions.append(open, copy, optionsButton);
   frame.append(...handles, badge, toolbar, actions);
 
   const initialWidth = image.style.width;
@@ -480,6 +491,24 @@ function resizeHandle(
   handle.title = runtime.imageResizeLabel;
   handle.setAttribute('aria-label', runtime.imageResizeLabel);
   return handle;
+}
+
+/** Hover action that opens the image in the viewer. */
+function openButton(label: string, onOpen: () => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'cm-lp-image-open';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.append(actionIcon(OPEN_ICON_PATH));
+  // Keep the caret and selection where they are.
+  button.addEventListener('mousedown', event => event.preventDefault());
+  button.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    onOpen();
+  });
+  return button;
 }
 
 /** Hover action that copies the image; its icon confirms the outcome. */
