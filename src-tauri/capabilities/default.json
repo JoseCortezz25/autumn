@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window: app data commands, event listening, destroying the window after pending edits are flushed on close, dragging and zooming the window from the custom title bar on macOS (start dragging + toggle maximize on double click, used by Tauri's data-tauri-drag-region handler; no other window control is granted), opening external links, showing the floating meeting controls (the popup window is granted its own capability), reading and changing the call-detection setting (the call prompt window is granted its own capability), exporting notes as Markdown or PDF (the folder picker runs in Rust and Rust names and writes every file; the webview only sends rendered PDF bytes for notes of the active export; no dialog or fs permission is granted to the webview), and reading the AI / MCP setup (sidecar location and embedded tool manifest; the app never spawns the sidecar, so no shell permission is granted).",
+  "description": "Capability for the main window: app data commands, event listening, destroying the window after pending edits are flushed on close, dragging and zooming the window from the custom title bar on macOS (start dragging + toggle maximize on double click, used by Tauri's data-tauri-drag-region handler; no other window control is granted), opening external links, reading link previews (title and favicon of a URL written in a note; Rust fetches the page under its own URL and address policy, and favicons are served through the notacion-favicon scheme to this window only), showing the floating meeting controls (the popup window is granted its own capability), reading and changing the call-detection setting (the call prompt window is granted its own capability), exporting notes as Markdown or PDF (the folder picker runs in Rust and Rust names and writes every file; the webview only sends rendered PDF bytes for notes of the active export; no dialog or fs permission is granted to the webview), and reading the AI / MCP setup (sidecar location and embedded tool manifest; the app never spawns the sidecar, so no shell permission is granted).",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
@@ -34,6 +34,7 @@
     "allow-reorder-groups",
     "allow-add-image",
     "allow-read-image",
+    "allow-get-link-preview",
     "allow-get-theme",
     "allow-set-theme",
     "allow-get-editor-mode",

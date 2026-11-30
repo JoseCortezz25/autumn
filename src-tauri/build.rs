@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "reorder_groups",
     "add_image",
     "read_image",
+    "get_link_preview",
     "get_theme",
     "set_theme",
     "get_editor_mode",
