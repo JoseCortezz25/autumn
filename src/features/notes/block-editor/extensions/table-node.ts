@@ -7,6 +7,7 @@ import {
   TableRow
 } from '@tiptap/extension-table';
 import type { TableOptions } from '@tiptap/extension-table';
+import { closeHistory } from '@tiptap/pm/history';
 import { Slice } from '@tiptap/pm/model';
 import type {
   Fragment,
@@ -28,6 +29,11 @@ import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import type { BlockEditorRuntime } from './block-editor-runtime';
 import { BLOCK_NODES } from './block-schema';
 import { TableColumnsView } from './table-column-resize';
+import {
+  appendTableRowTransaction,
+  deleteLastTableRow,
+  isEmptyBodyRow
+} from './table-rows';
 
 /**
  * GFM tables as real ProseMirror tables (`@tiptap/extension-table`, which
@@ -46,10 +52,14 @@ import { TableColumnsView } from './table-column-resize';
  * drawn and resized by its node view (`table-column-resize.ts`).
  *
  * Keys in a cell (`TableKeys`): Tab / Shift+Tab move through the cells in
- * reading order and leave the table past its last / first cell; Enter
- * moves to the cell below and leaves the table from the last row; arrows
- * cross cell edges; Shift+Enter, `⌘Enter`, block formatting shortcuts and
- * Backspace / Delete at a cell's edge do nothing.
+ * reading order; Tab in the last cell adds a row and goes to its first
+ * cell, Shift+Tab leaves the table before its first cell. Enter moves to
+ * the cell below; in the last row it adds a row (caret in the same
+ * column), and in an empty last body row it removes that row and leaves
+ * the table, like Enter on an empty list item. Arrows cross cell edges and
+ * leave the table past its edges; Shift+Enter, `⌘Enter`, block formatting
+ * shortcuts and Backspace / Delete at a cell's edge do nothing. Rows are
+ * added and removed by `table-rows.ts` (also the "+" bar under the table).
  */
 
 /** A cell's content: text and wiki-link chips (no line breaks, no images). */
@@ -131,7 +141,7 @@ export const TableRowNode = TableRow.extend({
 });
 
 export interface TableNodeOptions extends TableOptions {
-  /** The column resize line's tooltip. */
+  /** Copy of the column resize line and of the add-row bar. */
   runtime: BlockEditorRuntime;
 }
 
@@ -173,15 +183,20 @@ export const TableNode = Table.extend<TableNodeOptions>({
     return ['div', { class: 'cm-lp-table' }, ['table', ['tbody', 0]]];
   },
 
-  /** The same box with its `<colgroup>` and column resize line. */
+  /** The same box with its `<colgroup>`, column resize line and add-row bar. */
   addNodeView() {
     const { runtime } = this.options;
     return ({ node, view, getPos }) =>
-      new TableColumnsView(node, view, getPos, runtime.tableColumnResizeLabel);
+      new TableColumnsView(node, view, getPos, {
+        columnResize: runtime.tableColumnResizeLabel,
+        addRow: runtime.tableAddRowLabel,
+        addRowTitle: runtime.tableAddRowTitle
+      });
   },
 
   addKeyboardShortcuts() {
-    // Tab and Shift+Tab are the cells' own (`TableKeys`): never a new row.
+    // Tab and Shift+Tab are the cells' own (`TableKeys`, which adds the
+    // GFM body row Tab in the last cell needs).
     const inherited = this.parent?.() ?? {};
     return Object.fromEntries(
       Object.entries(inherited).filter(
@@ -319,31 +334,71 @@ function caretInCell(
 }
 
 /**
- * Leaves the table forward (Enter in the last row, Tab past the last
- * cell): the caret goes into the block right after it, or into a new empty
- * paragraph there when that block holds no text (or there is none).
+ * Puts the caret of `transaction` past the table at `tablePosition`: into
+ * the block right after it, or into a new empty paragraph there when that
+ * block holds no text (or there is none). `false` when it cannot.
  */
-function leaveTableForward(
+function caretPastTable(
+  transaction: Transaction,
+  tablePosition: number
+): boolean {
+  const { doc } = transaction;
+  const table = doc.nodeAt(tablePosition);
+  if (!table) {
+    return false;
+  }
+  const after = tablePosition + table.nodeSize;
+  const next = doc.resolve(after).nodeAfter;
+  const inside = next ? Selection.findFrom(doc.resolve(after), 1, true) : null;
+  if (next && inside && inside.to <= after + next.nodeSize) {
+    transaction.setSelection(inside);
+    return true;
+  }
+  const paragraph = doc.type.schema.nodes[BLOCK_NODES.paragraph];
+  if (!paragraph) {
+    return false;
+  }
+  transaction.insert(after, paragraph.create());
+  transaction.setSelection(TextSelection.create(transaction.doc, after + 1));
+  return true;
+}
+
+/**
+ * Enter in an empty last body row: the row goes and the caret leaves the
+ * table forward (`caretPastTable`), as one undo step.
+ */
+function removeEmptyLastRow(
   state: EditorState,
   dispatch: Dispatch,
   place: CellPlace
 ): boolean {
-  const after = place.tablePosition + place.table.nodeSize;
-  const next = state.doc.resolve(after).nodeAfter;
-  const inside = next
-    ? Selection.findFrom(state.doc.resolve(after), 1, true)
-    : null;
-  if (next && inside && inside.to <= after + next.nodeSize) {
-    dispatch(state.tr.setSelection(inside).scrollIntoView());
-    return true;
-  }
-  const paragraph = state.schema.nodes[BLOCK_NODES.paragraph];
-  if (!paragraph) {
+  const transaction = state.tr;
+  if (
+    !deleteLastTableRow(transaction, place.tablePosition) ||
+    !caretPastTable(transaction, place.tablePosition)
+  ) {
     return false;
   }
-  const transaction = state.tr.insert(after, paragraph.create());
-  transaction.setSelection(TextSelection.create(transaction.doc, after + 1));
-  dispatch(transaction.scrollIntoView());
+  dispatch(closeHistory(transaction.scrollIntoView()));
+  return true;
+}
+
+/** Tab in the last cell / Enter in the last row: a new row, caret in its cell at `column`. */
+function appendRow(
+  state: EditorState,
+  dispatch: Dispatch,
+  place: CellPlace,
+  column: number
+): boolean {
+  const transaction = appendTableRowTransaction(
+    state,
+    place.tablePosition,
+    column
+  );
+  if (!transaction) {
+    return false;
+  }
+  dispatch(transaction);
   return true;
 }
 
@@ -360,7 +415,11 @@ function selectionOutside(
   return Selection.findFrom(state.doc.resolve(edge), direction);
 }
 
-/** Tab (`1`) / Shift+Tab (`-1`): the next / previous cell, or out of the table. */
+/**
+ * Tab (`1`) / Shift+Tab (`-1`): the next / previous cell. Tab in the last
+ * cell adds a row and goes to its first cell (Word, Google Docs); Shift+Tab
+ * in the first cell leaves the table backward.
+ */
 function moveByTab(
   state: EditorState,
   dispatch: Dispatch,
@@ -376,26 +435,35 @@ function moveByTab(
     return caretInCell(state, dispatch, target, CARET_AT.end);
   }
   if (direction > 0) {
-    return leaveTableForward(state, dispatch, place);
-  }
-  const before = selectionOutside(state, place, -1);
-  if (before) {
-    dispatch(state.tr.setSelection(before).scrollIntoView());
+    appendRow(state, dispatch, place, 0);
+  } else {
+    const before = selectionOutside(state, place, -1);
+    if (before) {
+      dispatch(state.tr.setSelection(before).scrollIntoView());
+    }
   }
   // Tab never moves focus out of the note.
   return true;
 }
 
-/** Enter: the cell below (caret at its end), or out of the table from the last row. */
+/**
+ * Enter: the cell below (caret at its end). In the last row: a new row
+ * (caret in the same column); in an empty last body row: that row goes and
+ * the caret leaves the table (Enter on an empty list item).
+ */
 function moveByEnter(state: EditorState, dispatch: Dispatch): boolean {
   const place = selectedCellPlace(state);
   if (!place) {
     return false;
   }
   const below = cellPositionAt(place, place.row + 1, place.column);
-  return below === null
-    ? leaveTableForward(state, dispatch, place)
-    : caretInCell(state, dispatch, below, CARET_AT.end);
+  if (below !== null) {
+    return caretInCell(state, dispatch, below, CARET_AT.end);
+  }
+  if (isEmptyBodyRow(place.table, place.row)) {
+    return removeEmptyLastRow(state, dispatch, place);
+  }
+  return appendRow(state, dispatch, place, place.column);
 }
 
 /** The caret (an empty text selection) in a cell, with its place. */

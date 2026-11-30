@@ -154,6 +154,22 @@
   margin-block: var(--block-gap-box);
 }
 
+/*
+ * A table keeps the gap below it as its box's bottom padding (where its
+ * add-row bar shows): no margin below it, none above the next block.
+ */
+.block-editor
+  :is(.block-editor__content, .block-editor__column)
+  > :where(.cm-lp-table) {
+  margin-bottom: 0;
+}
+
+.block-editor
+  :is(.block-editor__content, .block-editor__column)
+  > :where(.cm-lp-table + *) {
+  margin-top: 0;
+}
+
 .block-editor
   :is(.block-editor__content, .block-editor__column)
   > :where(:is(h1, h2, h3, h4, h5, h6) + *) {
@@ -792,6 +808,54 @@
 .block-editor .cm-lp-table--resizing * {
   cursor: col-resize;
   user-select: none;
+}
+
+/*
+ * The add-row bar (`table-column-resize.ts`, Notion's simple table): a
+ * thin "+" strip under the table, as wide as it (its width is set through
+ * the CSSOM), shown while the pointer is over the table. It sits in the
+ * box's bottom padding, which takes the gap below the table (the Live
+ * box's 6 px plus a boxed block's 12 px), so showing it moves nothing.
+ * Pointer only (`tabindex="-1"`): Enter in the last row and Tab in the
+ * last cell add rows from the keyboard. Hidden while a column is resized
+ * and when the editor is read-only.
+ */
+.block-editor .block-editor__content div.cm-lp-table {
+  padding-bottom: calc(6px + var(--block-gap-box));
+}
+
+.block-editor .block-editor__table-add-row {
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-hover);
+  color: var(--color-text-subtle);
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.block-editor .cm-lp-table:hover > .block-editor__table-add-row {
+  visibility: visible;
+}
+
+.block-editor .block-editor__table-add-row:hover {
+  background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  color: var(--color-text);
+}
+
+.block-editor .cm-lp-table--resizing > .block-editor__table-add-row,
+.block-editor
+  .ProseMirror[contenteditable='false']
+  .block-editor__table-add-row {
+  display: none;
 }
 
 /* Chips inside a highlight take its text color (AA contrast). */

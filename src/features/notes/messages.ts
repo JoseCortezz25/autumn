@@ -95,6 +95,8 @@ export const noteMessages = {
     tocEmpty: 'Add headings to this note to list them here.',
     imageResize: 'Drag to resize (double-click to reset)',
     tableColumnResize: 'Drag to resize the column (double-click to reset)',
+    tableAddRow: 'Add a row',
+    tableAddRowTitle: 'Add a row (or press Tab in the last cell)',
     imageOpen: (alt: string) => (alt ? `Open image: ${alt}` : 'Open image'),
     imageOptions: 'Image size options',
     imageCopy: 'Copy image',

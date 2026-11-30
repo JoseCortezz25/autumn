@@ -13,6 +13,7 @@ import {
 import type { TableColumnWidth } from '../../model/table-widths';
 import { tableColumnWidths } from '../markdown/block-markdown-renderer';
 import { BLOCK_NODES } from './block-schema';
+import { appendTableRowTransaction } from './table-rows';
 
 /**
  * Notion-style column widths for the block editor's tables. The widths are
@@ -34,6 +35,15 @@ import { BLOCK_NODES } from './block-schema';
  * Escape during a drag cancels it; a double-click on the line sets the
  * column back to `auto`. The line is never focusable and never handles
  * keys or text: cells, the block handle and the toolbar work as before.
+ *
+ * Under the table, the add-row bar (Notion's simple table): a thin "+"
+ * strip as wide as the table, shown while the pointer is over the table
+ * (CSS), that appends an empty row and puts the caret in its first cell
+ * (`table-rows.ts`, one undo step). A press on it never moves the caret
+ * or the selection; only the click adds the row. It is pointer only (not
+ * a Tab stop): Enter in the last row and Tab in the last cell add rows
+ * from the keyboard (`table-node.ts`), and the tooltip says so. Its width
+ * follows the table's through a `ResizeObserver` (CSSOM, as the widths).
  */
 
 /** Pointer travel (px) before a press on the line becomes a drag. */
@@ -61,6 +71,40 @@ export const COLUMN_RESIZE_CLASS = 'block-editor__column-resize';
 const VISIBLE_HANDLE_CLASS = 'block-editor__column-resize--visible';
 /** The line sits at the end of its hit area (the table's right edge). */
 const END_HANDLE_CLASS = 'block-editor__column-resize--end';
+export const ADD_ROW_CLASS = 'block-editor__table-add-row';
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+/** Same stroke as the `plus` icon of the Icon atom. */
+const PLUS_ICON_PATH = 'M12 5v14M5 12h14';
+
+/** Copy of the table's controls (`messages.ts`, through the runtime). */
+export interface TableViewLabels {
+  /** Tooltip / accessible name of a column's resize line. */
+  columnResize: string;
+  /** Accessible name of the add-row bar. */
+  addRow: string;
+  /** Tooltip of the add-row bar. */
+  addRowTitle: string;
+}
+
+/** The add-row bar's "+" (decorative: the bar has its own name). */
+function plusIcon(doc: Document): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '12');
+  svg.setAttribute('height', '12');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const shape = doc.createElementNS(SVG_NAMESPACE, 'path');
+  shape.setAttribute('d', PLUS_ICON_PATH);
+  svg.append(shape);
+  return svg;
+}
 
 /** Number of columns of a table node (its header row's cells). */
 export function tableColumnCount(table: ProseMirrorNode): number {
@@ -149,7 +193,10 @@ interface ColumnDrag {
   hasMoved: boolean;
 }
 
-/** The table box with its `<colgroup>` and the column resize line. */
+/**
+ * The table box with its `<colgroup>`, the column resize line and the
+ * add-row bar.
+ */
 export class TableColumnsView implements NodeView {
   readonly dom: HTMLElement;
   readonly contentDOM: HTMLElement;
@@ -157,6 +204,8 @@ export class TableColumnsView implements NodeView {
   private readonly table: HTMLTableElement;
   private readonly colgroup: HTMLTableColElement;
   private readonly handle: HTMLElement;
+  private readonly addRowButton: HTMLButtonElement;
+  private readonly tableResize: ResizeObserver | null;
   private node: ProseMirrorNode;
   private drag: ColumnDrag | null = null;
   private releaseDrag: (() => void) | null = null;
@@ -165,7 +214,7 @@ export class TableColumnsView implements NodeView {
     node: ProseMirrorNode,
     private readonly view: EditorView,
     private readonly getPos: () => number | undefined,
-    resizeLabel: string
+    labels: TableViewLabels
   ) {
     this.node = node;
     const doc = view.dom.ownerDocument;
@@ -178,9 +227,17 @@ export class TableColumnsView implements NodeView {
     this.handle = doc.createElement('span');
     this.handle.className = COLUMN_RESIZE_CLASS;
     this.handle.contentEditable = 'false';
-    this.handle.title = resizeLabel;
-    this.handle.setAttribute('aria-label', resizeLabel);
-    this.dom.append(this.table, this.handle);
+    this.handle.title = labels.columnResize;
+    this.handle.setAttribute('aria-label', labels.columnResize);
+    this.addRowButton = doc.createElement('button');
+    this.addRowButton.type = 'button';
+    this.addRowButton.className = ADD_ROW_CLASS;
+    this.addRowButton.contentEditable = 'false';
+    this.addRowButton.tabIndex = -1;
+    this.addRowButton.title = labels.addRowTitle;
+    this.addRowButton.setAttribute('aria-label', labels.addRow);
+    this.addRowButton.append(plusIcon(doc));
+    this.dom.append(this.table, this.handle, this.addRowButton);
     this.applyWidths(columnWidthsOf(node));
 
     this.dom.addEventListener('pointermove', this.handleHover);
@@ -188,6 +245,14 @@ export class TableColumnsView implements NodeView {
     this.handle.addEventListener('pointerdown', this.handlePointerDown);
     this.handle.addEventListener('dblclick', this.handleDoubleClick);
     this.handle.addEventListener('click', this.swallow);
+    this.addRowButton.addEventListener('mousedown', this.handleAddRowPress);
+    this.addRowButton.addEventListener('click', this.handleAddRowClick);
+
+    this.tableResize =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(this.fitAddRowWidth);
+    this.tableResize?.observe(this.table);
   }
 
   update(node: ProseMirrorNode): boolean {
@@ -201,12 +266,16 @@ export class TableColumnsView implements NodeView {
     return true;
   }
 
-  /** The line handles its own pointer events; ProseMirror never sees them. */
+  /** The line and the add-row bar handle their own events; ProseMirror never sees them. */
   stopEvent(event: Event): boolean {
-    return event.target instanceof Node && this.handle.contains(event.target);
+    const { target } = event;
+    return (
+      target instanceof Node &&
+      (this.handle.contains(target) || this.addRowButton.contains(target))
+    );
   }
 
-  /** Widths, the line and the `<colgroup>` are this view's own DOM. */
+  /** Widths, the line, the add-row bar and the `<colgroup>` are this view's own DOM. */
   ignoreMutation(mutation: ViewMutationRecord): boolean {
     if (mutation.type === 'selection') {
       return false;
@@ -214,6 +283,7 @@ export class TableColumnsView implements NodeView {
     const { target } = mutation;
     return (
       this.handle.contains(target) ||
+      this.addRowButton.contains(target) ||
       this.colgroup.contains(target) ||
       (mutation.type === 'attributes' &&
         (target === this.dom || target === this.table))
@@ -224,7 +294,35 @@ export class TableColumnsView implements NodeView {
     this.releaseDrag?.();
     this.releaseDrag = null;
     this.drag = null;
+    this.tableResize?.disconnect();
   }
+
+  /** The add-row bar is as wide as the table (it scrolls with it). */
+  private readonly fitAddRowWidth = () => {
+    const width = this.table.offsetWidth;
+    this.addRowButton.style.width = width > 0 ? `${width}px` : '';
+  };
+
+  /** A press on the add-row bar keeps the caret, the selection and the focus. */
+  private readonly handleAddRowPress = (event: MouseEvent) => {
+    event.preventDefault();
+  };
+
+  /** A click on the add-row bar: a new last row, caret in its first cell. */
+  private readonly handleAddRowClick = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const position = this.getPos();
+    if (!this.view.editable || this.drag || position === undefined) {
+      return;
+    }
+    const transaction = appendTableRowTransaction(this.view.state, position, 0);
+    if (!transaction) {
+      return;
+    }
+    this.view.dispatch(transaction);
+    this.view.focus();
+  };
 
   /** Lays the table out with `widths` (no widths: the Live layout). */
   private applyWidths(widths: ReadonlyArray<TableColumnWidth>): void {

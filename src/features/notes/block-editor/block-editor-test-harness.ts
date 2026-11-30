@@ -54,6 +54,8 @@ export function testRuntime(
     },
     columnLabels: formatting.columns,
     tableColumnResizeLabel: noteMessages.workspace.tableColumnResize,
+    tableAddRowLabel: noteMessages.workspace.tableAddRow,
+    tableAddRowTitle: noteMessages.workspace.tableAddRowTitle,
     ...overrides
   };
 }

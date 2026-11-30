@@ -4,7 +4,9 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import { getSchema } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
+import { noteMessages } from '../messages';
 import {
+  backspace,
   caretIn,
   destroyTestEditors,
   markdownOf,
@@ -15,6 +17,7 @@ import {
 } from './block-editor-test-harness';
 import { createBlockEditorExtensions } from './extensions/block-editor-extensions';
 import { BLOCK_NODES } from './extensions/block-schema';
+import { ADD_ROW_CLASS } from './extensions/table-column-resize';
 import { isSelectionInTable } from './extensions/table-node';
 import {
   BLOCK_ORIGINS,
@@ -330,32 +333,41 @@ describe('cell keys (P-TBL-05/06)', () => {
     expect(markdownOf(editor)).toBe(NOTE);
   });
 
-  it('Tab past the last cell and Shift+Tab before the first leave the table', () => {
+  it('Shift+Tab before the first cell leaves the table', () => {
     const editor = openTestEditor(NOTE);
-    caretInCell(editor, 1, 1);
-    press(editor, 'Tab');
-    expect(caretCell(editor)).toBeNull();
-    expect(editor.state.selection.$head.parent.textContent).toBe('After');
     caretInCell(editor, 0, 0);
-    press(editor, 'Tab', { isShift: true });
+    expect(press(editor, 'Tab', { isShift: true })).toBe(true);
     expect(caretCell(editor)).toBeNull();
     expect(editor.state.selection.$head.parent.textContent).toBe('Before');
     expect(markdownOf(editor)).toBe(NOTE);
   });
 
-  it('Enter moves to the cell below, then leaves the table', () => {
+  it('Enter moves to the cell below, then adds a row from the last row', () => {
     const editor = openTestEditor(NOTE);
     caretInCell(editor, 0, 1, 'start');
     press(editor, 'Enter');
     expect(caretCell(editor)).toEqual({ row: 1, column: 1, offset: 1 });
     press(editor, 'Enter');
+    expect(caretCell(editor)).toEqual({ row: 2, column: 1, offset: 0 });
+  });
+
+  it('ArrowDown and ArrowRight leave the table from its last row', () => {
+    const editor = openTestEditor(NOTE);
+    caretInCell(editor, 1, 0, 'start');
+    expect(press(editor, 'ArrowDown')).toBe(true);
+    expect(caretCell(editor)).toBeNull();
+    expect(editor.state.selection.$head.parent.textContent).toBe('After');
+    caretInCell(editor, 1, 1, 'end');
+    expect(press(editor, 'ArrowRight')).toBe(true);
     expect(editor.state.selection.$head.parent.textContent).toBe('After');
     expect(markdownOf(editor)).toBe(NOTE);
   });
 
-  it('Enter in the last row of a final table opens an empty line after it', () => {
+  it('Enter twice in the last row of a final table opens an empty line after it', () => {
     const editor = openTestEditor(TABLE);
     caretInCell(editor, 1, 0);
+    press(editor, 'Enter');
+    expect(caretCell(editor)).toEqual({ row: 2, column: 0, offset: 0 });
     press(editor, 'Enter');
     expect(caretCell(editor)).toBeNull();
     type(editor, 'next');
@@ -400,6 +412,198 @@ describe('cell keys (P-TBL-05/06)', () => {
       '| A | B |\n| :--- | ---: |\n| 1 | 2 **x** and [[Plan]] |\n'
     );
     expect(tableOf(editor.state.doc).node.childCount).toBe(2);
+  });
+});
+
+describe('adding and removing rows (P-TBL-05/06/12)', () => {
+  const NOTE = `Before\n\n${TABLE}\nAfter\n`;
+  /** `NOTE` with an empty row added to its table (regenerated as GFM). */
+  const ADDED =
+    'Before\n\n| A | B |\n| :--- | ---: |\n| 1 | 2 |\n|  |  |\n\nAfter\n';
+
+  function undo(editor: Editor): void {
+    press(editor, 'z', { isMod: true });
+  }
+
+  it('Enter in the last row adds an empty body row, caret in the same column', () => {
+    const editor = openTestEditor(NOTE);
+    caretInCell(editor, 1, 1);
+    expect(press(editor, 'Enter')).toBe(true);
+    expect(caretCell(editor)).toEqual({ row: 2, column: 1, offset: 0 });
+    expect(markdownOf(editor)).toBe(ADDED);
+    const added = tableOf(editor.state.doc).node.child(2);
+    expect(
+      [0, 1].map(column => [
+        added.child(column).type.name,
+        added.child(column).attrs.align
+      ])
+    ).toEqual([
+      [BLOCK_NODES.tableCell, 'left'],
+      [BLOCK_NODES.tableCell, 'right']
+    ]);
+    const cells = editor.view.dom.querySelectorAll('tr:last-child td');
+    expect(cells[0].className).toContain('cm-lp-align-left');
+    expect(cells[1].className).toContain('cm-lp-align-right');
+    type(editor, 'x');
+    expect(markdownOf(editor)).toBe(ADDED.replace('|  |  |', '|  | x |'));
+  });
+
+  it('Enter in an empty last row removes it and leaves the table', () => {
+    const editor = openTestEditor(NOTE);
+    caretInCell(editor, 1, 0);
+    press(editor, 'Enter');
+    expect(press(editor, 'Enter')).toBe(true);
+    expect(caretCell(editor)).toBeNull();
+    expect(editor.state.selection.$head.parent.textContent).toBe('After');
+    expect(markdownOf(editor)).toBe(NOTE);
+  });
+
+  it('Enter removes an empty last row as written, but not a row with text', () => {
+    const source =
+      '| A | B |\n| --- | --- |\n| 1 | 2 |\n|  | x |\n|  |  |\n\nAfter\n';
+    const editor = openTestEditor(source);
+    caretInCell(editor, 3, 1);
+    press(editor, 'Enter');
+    expect(editor.state.selection.$head.parent.textContent).toBe('After');
+    expect(markdownOf(editor)).toBe(
+      '| A | B |\n| --- | --- |\n| 1 | 2 |\n|  | x |\n\nAfter\n'
+    );
+    caretInCell(editor, 2, 0);
+    press(editor, 'Enter');
+    expect(caretCell(editor)).toEqual({ row: 3, column: 0, offset: 0 });
+    expect(tableOf(editor.state.doc).node.childCount).toBe(4);
+  });
+
+  it('Tab in the last cell adds a row and goes to its first cell', () => {
+    const editor = openTestEditor(NOTE);
+    caretInCell(editor, 1, 1);
+    expect(press(editor, 'Tab')).toBe(true);
+    expect(caretCell(editor)).toEqual({ row: 2, column: 0, offset: 0 });
+    expect(markdownOf(editor)).toBe(ADDED);
+    expect(press(editor, 'Tab', { isShift: true })).toBe(true);
+    expect(caretCell(editor)).toEqual({ row: 1, column: 1, offset: 1 });
+  });
+
+  it('the header row: Enter moves down, and a header-only table gets a body row, never a second header', () => {
+    const editor = openTestEditor('| A | B |\n| :-: | --- |\n');
+    caretInCell(editor, 0, 1);
+    press(editor, 'Enter');
+    expect(caretCell(editor)).toEqual({ row: 1, column: 1, offset: 0 });
+    expect(markdownOf(editor)).toBe('| A | B |\n| :---: | --- |\n|  |  |\n');
+    caretInCell(editor, 0, 0);
+    press(editor, 'Enter');
+    expect(caretCell(editor)).toEqual({ row: 1, column: 0, offset: 0 });
+    const { node } = tableOf(editor.state.doc);
+    expect(node.childCount).toBe(2);
+    expect(node.child(0).child(0).type.name).toBe(BLOCK_NODES.tableHeader);
+    expect(node.child(1).child(0).type.name).toBe(BLOCK_NODES.tableCell);
+    expect(node.child(1).child(0).attrs.align).toBe('center');
+  });
+
+  it('an empty header row is never removed', () => {
+    const editor = openTestEditor('| A |\n| --- |\n');
+    caretInCell(editor, 0, 0);
+    backspace(editor);
+    expect(markdownOf(editor)).toBe('|  |\n| --- |\n');
+    // The empty header is also the last row: Enter and Tab add a body row.
+    expect(press(editor, 'Enter')).toBe(true);
+    expect(caretCell(editor)).toEqual({ row: 1, column: 0, offset: 0 });
+    undo(editor);
+    expect(caretCell(editor)).toEqual({ row: 0, column: 0, offset: 0 });
+    expect(press(editor, 'Tab')).toBe(true);
+    expect(caretCell(editor)).toEqual({ row: 1, column: 0, offset: 0 });
+    const { node } = tableOf(editor.state.doc);
+    expect(node.childCount).toBe(2);
+    expect(node.child(0).child(0).type.name).toBe(BLOCK_NODES.tableHeader);
+    expect(node.child(1).child(0).type.name).toBe(BLOCK_NODES.tableCell);
+  });
+
+  it('undo takes an added row away in one step, and brings a removed one back', () => {
+    const editor = openTestEditor(NOTE);
+    caretIn(editor, '2', 1);
+    type(editor, 'z');
+    const typed = markdownOf(editor);
+    press(editor, 'Enter');
+    expect(markdownOf(editor)).not.toBe(typed);
+    undo(editor);
+    expect(markdownOf(editor)).toBe(typed);
+    expect(caretCell(editor)).toEqual({ row: 1, column: 1, offset: 2 });
+    press(editor, 'Tab');
+    press(editor, 'Enter');
+    expect(markdownOf(editor)).toBe(typed);
+    undo(editor);
+    expect(caretCell(editor)).toEqual({ row: 2, column: 0, offset: 0 });
+    expect(tableOf(editor.state.doc).node.childCount).toBe(3);
+    undo(editor);
+    expect(markdownOf(editor)).toBe(typed);
+    undo(editor);
+    expect(markdownOf(editor)).toBe(NOTE);
+  });
+
+  describe('the "+" bar under the table', () => {
+    function addRowBar(editor: Editor): HTMLButtonElement {
+      const bar = editor.view.dom.querySelector<HTMLButtonElement>(
+        `.cm-lp-table > .${ADD_ROW_CLASS}`
+      );
+      if (!bar) {
+        throw new Error('No add-row bar');
+      }
+      return bar;
+    }
+
+    function click(element: Element): MouseEvent {
+      const event = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        button: 0
+      });
+      element.dispatchEvent(event);
+      return event;
+    }
+
+    it('is a named button outside the tab order, with no text of its own', () => {
+      const editor = openTestEditor(NOTE);
+      const bar = addRowBar(editor);
+      expect(bar.type).toBe('button');
+      expect(bar.tabIndex).toBe(-1);
+      expect(bar.getAttribute('aria-label')).toBe('Add a row');
+      expect(bar.title).toBe(noteMessages.workspace.tableAddRowTitle);
+      expect(bar.textContent).toBe('');
+      expect(bar.querySelector('svg')?.getAttribute('aria-hidden')).toBe(
+        'true'
+      );
+    });
+
+    it('appends a row and puts the caret in its first cell; a press never moves the selection', () => {
+      const editor = openTestEditor(NOTE);
+      caretIn(editor, 'Before', 3);
+      const selection = editor.state.selection;
+      const bar = addRowBar(editor);
+      const mouseDown = new MouseEvent('mousedown', {
+        bubbles: true,
+        cancelable: true,
+        button: 0
+      });
+      bar.dispatchEvent(mouseDown);
+      expect(mouseDown.defaultPrevented).toBe(true);
+      expect(editor.state.selection.eq(selection)).toBe(true);
+      expect(markdownOf(editor)).toBe(NOTE);
+      click(bar);
+      expect(markdownOf(editor)).toBe(ADDED);
+      expect(caretCell(editor)).toEqual({ row: 2, column: 0, offset: 0 });
+      undo(editor);
+      expect(markdownOf(editor)).toBe(NOTE);
+      click(bar);
+      type(editor, 'x');
+      expect(markdownOf(editor)).toBe(ADDED.replace('|  |  |', '| x |  |'));
+    });
+
+    it('does nothing in a read-only editor', () => {
+      const editor = openTestEditor(NOTE);
+      editor.setEditable(false);
+      click(addRowBar(editor));
+      expect(markdownOf(editor)).toBe(NOTE);
+    });
   });
 });
 
