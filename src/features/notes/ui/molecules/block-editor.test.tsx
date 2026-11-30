@@ -41,6 +41,8 @@ const LABELS: MarkdownEditorLabels = {
   tocEmpty: messages.tocEmpty,
   imageResize: messages.imageResize,
   tableColumnResize: messages.tableColumnResize,
+  tableAddRow: messages.tableAddRow,
+  tableAddRowTitle: messages.tableAddRowTitle,
   imageOpen: messages.imageOpen,
   imageOptions: messages.imageOptions,
   imageCopy: {

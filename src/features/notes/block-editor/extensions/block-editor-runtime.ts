@@ -59,6 +59,10 @@ export interface BlockEditorRuntime extends ImageFrameRuntime {
   ) => () => void;
   /** Tooltip / accessible name of a table column's resize line. */
   tableColumnResizeLabel: string;
+  /** Accessible name of the "+" bar under a table that adds a row. */
+  tableAddRowLabel: string;
+  /** Tooltip of the "+" bar under a table (names the keyboard path too). */
+  tableAddRowTitle: string;
   /** Mounts the embedded database table into `host`; returns its unmount function. */
   mountDatabaseBlock: (host: HTMLElement, databaseId: string) => () => void;
   /** Copy of a fenced code block's copy button. */
@@ -109,6 +113,8 @@ export const HEADLESS_BLOCK_EDITOR_RUNTIME: BlockEditorRuntime = {
   tocEmptyLabel: '',
   mountCalloutHeader: () => noop,
   tableColumnResizeLabel: '',
+  tableAddRowLabel: '',
+  tableAddRowTitle: '',
   mountDatabaseBlock: () => noop,
   codeBlock: {
     copy: '',

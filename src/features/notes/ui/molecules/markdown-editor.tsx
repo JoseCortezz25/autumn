@@ -83,6 +83,10 @@ export interface MarkdownEditorLabels {
   imageResize: string;
   /** Tooltip of a table column's resize line (block editor). */
   tableColumnResize: string;
+  /** Accessible name of the "+" bar under a table (block editor). */
+  tableAddRow: string;
+  /** Tooltip of the "+" bar under a table (block editor). */
+  tableAddRowTitle: string;
   imageOpen: (alt: string) => string;
   imageOptions: string;
   imageCopy: { copy: string; copied: string; failed: string };

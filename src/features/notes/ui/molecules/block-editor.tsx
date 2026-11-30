@@ -254,6 +254,14 @@ class PropsRuntime implements BlockEditorRuntime {
     return this.labels.tableColumnResize;
   }
 
+  get tableAddRowLabel(): string {
+    return this.labels.tableAddRow;
+  }
+
+  get tableAddRowTitle(): string {
+    return this.labels.tableAddRowTitle;
+  }
+
   imageWidthLabel = (width: number) => this.labels.imageWidth(width);
 
   get imageSizeToolbarLabel(): string {

@@ -195,6 +195,35 @@ describe('writing the widths comment', () => {
     );
   });
 
+  it('a new row keeps the comment, the alignments and the columns, as one undo step', () => {
+    const editor = openTestEditor(NOTE);
+    caretIn(editor, 'Alpha', 5);
+    press(editor, 'Enter');
+    expect(markdownOf(editor)).toBe(
+      `Intro\n\n${COMMENT}\n${BODY}\n|  |  |  |\n\nOutro\n`
+    );
+    expect(tableOf(editor.state.doc).node.attrs.columnWidths).toEqual([
+      160, 240, 120
+    ]);
+    const box = editor.view.dom.querySelector('.cm-lp-table');
+    expect(box?.querySelectorAll('col')).toHaveLength(3);
+    const cells = [...(box?.querySelectorAll('tr:last-child td') ?? [])];
+    expect(
+      cells.map(cell =>
+        ['left', 'center', 'right'].find(alignment =>
+          cell.classList.contains(`cm-lp-align-${alignment}`)
+        )
+      )
+    ).toEqual(['left', 'center', 'right']);
+    undo(editor);
+    expect(markdownOf(editor)).toBe(NOTE);
+    press(editor, 'Enter');
+    type(editor, 'x');
+    expect(markdownOf(editor)).toBe(
+      `Intro\n\n${COMMENT}\n${BODY}\n| x |  |  |\n\nOutro\n`
+    );
+  });
+
   it('normalizes a comment with another token count once the table is rewritten', () => {
     const editor = openTestEditor(
       `<!-- table-widths: 90 auto 140 300 -->\n${BODY}\n`
