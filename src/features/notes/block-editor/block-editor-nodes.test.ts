@@ -267,9 +267,17 @@ describe('images', () => {
     const images = editor.view.dom.querySelectorAll('.cm-lp-image');
     expect(images[0].className).toContain('cm-lp-image--block');
     expect(images[1].className).toBe('cm-lp-image');
-    expect(
-      images[0].querySelector('img')?.getAttribute('aria-label')
-    ).toBeTruthy();
+    // A block image is no button: its hover actions open it.
+    const blockImage = images[0].querySelector('img');
+    expect(blockImage?.alt).toBe('Cat');
+    expect(blockImage?.hasAttribute('role')).toBe(false);
+    expect(blockImage?.hasAttribute('tabindex')).toBe(false);
+    // A thumbnail has no room for actions: it is the button.
+    const thumbnail = images[1].querySelector('img');
+    expect(thumbnail?.getAttribute('role')).toBe('button');
+    expect(thumbnail?.getAttribute('aria-label')).toBeTruthy();
+    expect(thumbnail?.tabIndex).toBe(0);
+    expect(images[1].querySelector('.cm-lp-image-actions')).toBeNull();
   });
 
   it('lays out a line of images as a row and a list image next to its marker', () => {
@@ -287,13 +295,86 @@ describe('images', () => {
     ).toBe('cat');
   });
 
-  it('opens the viewer on click without selecting or writing', () => {
+  it('a click on a block image does not open the viewer', () => {
     const runtime = testRuntime();
     const editor = openEditor(`${sized}\n`, { runtime });
     const image = element<HTMLImageElement>(editor, '.cm-lp-image img');
+    const press = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0
+    });
+    image.dispatchEvent(press);
     image.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(runtime.onOpenImage).toHaveBeenCalledWith(`blob:${IMAGE_ID}`, 'Cat');
+    image.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    );
+    expect(press.defaultPrevented).toBe(true);
+    expect(runtime.onOpenImage).not.toHaveBeenCalled();
     expect(markdownOf(editor)).toBe(`${sized}\n`);
+  });
+
+  it('opens the viewer from the Open image hover action', () => {
+    const runtime = testRuntime({
+      imageOpenLabel: alt => `Open image: ${alt}`
+    });
+    const editor = openEditor(`Intro\n\n${sized}\n`, { runtime });
+    caretAfter(editor, 'Intro');
+    const caret = editor.state.selection.from;
+    const actions = element<HTMLElement>(editor, '.cm-lp-image-actions');
+    const button = actions.firstElementChild;
+    if (!(button instanceof HTMLButtonElement)) {
+      throw new Error('No Open image button');
+    }
+    // First of the hover actions, before Copy image and "⋯".
+    expect(button.className).toBe('cm-lp-image-open');
+    expect([...actions.children].map(child => child.className)).toEqual([
+      'cm-lp-image-open',
+      'cm-lp-image-copy',
+      'cm-lp-image-options'
+    ]);
+    expect(button.type).toBe('button');
+    expect(button.title).toBe('Open image: Cat');
+    expect(button.getAttribute('aria-label')).toBe('Open image: Cat');
+    expect(button.querySelector('svg')).not.toBeNull();
+    const press = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0
+    });
+    button.dispatchEvent(press);
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(press.defaultPrevented).toBe(true);
+    expect(runtime.onOpenImage).toHaveBeenCalledOnce();
+    expect(runtime.onOpenImage).toHaveBeenCalledWith(`blob:${IMAGE_ID}`, 'Cat');
+    // Neither selected nor written; the caret stays in the text.
+    expect(markdownOf(editor)).toBe(`Intro\n\n${sized}\n`);
+    expect(editor.state.selection.from).toBe(caret);
+    expect(
+      editor.view.dom.querySelector('.cm-lp-image-frame--selected')
+    ).toBeNull();
+  });
+
+  it('a thumbnail still opens the viewer on click, Enter or Space', () => {
+    const runtime = testRuntime();
+    const editor = openEditor(`See ![t](notacion-image://${IMAGE_ID}) here\n`, {
+      runtime
+    });
+    const thumbnail = element<HTMLImageElement>(editor, '.cm-lp-image img');
+    thumbnail.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(runtime.onOpenImage).toHaveBeenLastCalledWith(
+      `blob:${IMAGE_ID}`,
+      't'
+    );
+    for (const key of ['Enter', ' ']) {
+      thumbnail.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      );
+    }
+    expect(runtime.onOpenImage).toHaveBeenCalledTimes(3);
+    expect(markdownOf(editor)).toBe(
+      `See ![t](notacion-image://${IMAGE_ID}) here\n`
+    );
   });
 
   it('a size preset rewrites only `|N`, as one undo step', () => {
