@@ -2,6 +2,12 @@ import { GFM, parser } from '@lezer/markdown';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import {
   HIGHLIGHT_NODES,
+  TABLE_METADATA_KINDS,
+  cellTint,
+  fitTableStyle,
+  parseTableStyleComment,
+  tableMetadataKind,
+  tintsByIndex,
   UNDERLINE_NODES,
   calloutBodyText,
   codeInfoWord,
@@ -22,6 +28,7 @@ import {
 import type {
   TableAlignment,
   TableColumnWidth,
+  TableStyle,
   TocHeading,
   WikiLink
 } from '@/features/notes';
@@ -33,6 +40,7 @@ import type {
   PdfImageRef,
   PdfInline,
   PdfListItem,
+  PdfTableStyle,
   PdfTaskState,
   PdfTextStyle,
   PdfTocEntry
@@ -616,26 +624,103 @@ function siblingBlock(
   return sibling ?? null;
 }
 
-/**
- * The widths a `<!-- table-widths: … -->` comment block holds when it sits
- * right above a table (one line break between them, as the editor writes
- * it), else `null`.
- */
-function tableWidthsOf(
+/** The text of a comment block, without its final line break. */
+function commentText(source: MarkdownSource, comment: SyntaxNode): string {
+  return source.text.slice(comment.from, comment.to).replace(/\n$/, '');
+}
+
+/** Whether `below` starts on the line right after `above` (one line break between them). */
+function isRightBelow(
   source: MarkdownSource,
-  comment: SyntaxNode | null
-): TableColumnWidth[] | null {
-  const table = siblingBlock(comment, 1);
-  if (comment?.name !== 'CommentBlock' || table?.name !== 'Table') {
-    return null;
+  above: SyntaxNode,
+  below: SyntaxNode
+): boolean {
+  return source.text.slice(above.to, below.from).split('\n').length === 2;
+}
+
+/** The metadata comment `node` is (a valid widths or style comment block), if any. */
+function metadataKindOf(source: MarkdownSource, node: SyntaxNode | null) {
+  return node?.name === 'CommentBlock'
+    ? tableMetadataKind(commentText(source, node))
+    : null;
+}
+
+/**
+ * The metadata comment blocks of `table`: a valid widths or style comment
+ * right above it (one line break between them, as the editor writes it),
+ * and one of the other kind right above that one.
+ */
+function tableMetadataBlocks(
+  source: MarkdownSource,
+  table: SyntaxNode
+): SyntaxNode[] {
+  const first = siblingBlock(table, -1);
+  const firstKind = metadataKindOf(source, first);
+  if (!first || firstKind === null || !isRightBelow(source, first, table)) {
+    return [];
   }
-  const gap = source.text.slice(comment.to, table.from);
-  if (gap.split('\n').length !== 2) {
-    return null;
+  const second = siblingBlock(first, -1);
+  const secondKind = metadataKindOf(source, second);
+  return second &&
+    secondKind !== null &&
+    secondKind !== firstKind &&
+    isRightBelow(source, second, first)
+    ? [second, first]
+    : [first];
+}
+
+/** Whether a comment block is a table's metadata (never shown as text). */
+function isTableMetadataBlock(
+  source: MarkdownSource,
+  comment: SyntaxNode
+): boolean {
+  if (metadataKindOf(source, comment) === null) {
+    return false;
   }
-  return parseTableWidthsComment(
-    source.text.slice(comment.from, comment.to).replace(/\n$/, '')
+  let next = siblingBlock(comment, 1);
+  if (next && metadataKindOf(source, next) !== null) {
+    next = siblingBlock(next, 1);
+  }
+  return (
+    next?.name === 'Table' &&
+    tableMetadataBlocks(source, next).some(block => block.from === comment.from)
   );
+}
+
+/** The widths and style the metadata comments of `table` hold. */
+function tableMetadataOf(
+  source: MarkdownSource,
+  table: SyntaxNode
+): { widths: TableColumnWidth[] | null; style: TableStyle | null } {
+  let widths: TableColumnWidth[] | null = null;
+  let style: TableStyle | null = null;
+  for (const block of tableMetadataBlocks(source, table)) {
+    const text = commentText(source, block);
+    if (tableMetadataKind(text) === TABLE_METADATA_KINDS.widths) {
+      widths = parseTableWidthsComment(text);
+    } else {
+      style = parseTableStyleComment(text);
+    }
+  }
+  return { widths, style };
+}
+
+/** How a table with a style comment is drawn: its headers and each cell's tint. */
+function pdfTableStyleOf(
+  style: TableStyle,
+  rows: number,
+  columns: number
+): PdfTableStyle {
+  const fitted = fitTableStyle(style, rows, columns);
+  const rowTints = tintsByIndex(fitted.rowTints, rows);
+  const columnTints = tintsByIndex(fitted.columnTints, columns);
+  return {
+    headerRow: fitted.headerRow,
+    headerColumn: fitted.headerColumn,
+    cellTints: rowTints.map(rowTint =>
+      columnTints.map(columnTint => cellTint(rowTint, columnTint))
+    )
+  };
 }
 
 /** Column weights for `widths` (`auto` columns get the average width). */
@@ -663,18 +748,22 @@ function tableOf(source: MarkdownSource, node: SyntaxNode): PdfBlock {
   const alignments = splitTableRow(
     source.text.slice(delimiter.from, delimiter.to)
   ).map(parseAlignment);
-  const widths = tableWidthsOf(source, siblingBlock(node, -1));
+  const { widths, style } = tableMetadataOf(source, node);
   const columnWeights = widths
     ? columnWeightsOf(fitTableWidths(widths, columns))
     : undefined;
+  const rows = childrenNamed(node, 'TableRow').map(row =>
+    fitRow(rowCells(row), columns, null).map(cellInlines)
+  );
   return {
     kind: 'table',
     alignments: fitRow<TableAlignment>(alignments, columns, null),
     header: headerCells.map(cellInlines),
-    rows: childrenNamed(node, 'TableRow').map(row =>
-      fitRow(rowCells(row), columns, null).map(cellInlines)
-    ),
-    ...(columnWeights ? { columnWeights } : {})
+    rows,
+    ...(columnWeights ? { columnWeights } : {}),
+    ...(style
+      ? { style: pdfTableStyleOf(style, rows.length + 1, columns) }
+      : {})
   };
 }
 
@@ -775,8 +864,8 @@ function appendBlock(
       blocks.push(tableOf(source, node));
       return;
     case 'CommentBlock':
-      // A table's widths comment is never text: its table uses it.
-      if (tableWidthsOf(source, node)) {
+      // A table's metadata comments are never text: its table uses them.
+      if (isTableMetadataBlock(source, node)) {
         return;
       }
       blocks.push(

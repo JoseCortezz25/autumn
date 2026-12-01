@@ -12,6 +12,16 @@ import {
   sameTableWidths
 } from '../../model/table-widths';
 import type { TableColumnWidth } from '../../model/table-widths';
+import {
+  fitTableStyle,
+  formatTableStyleComment,
+  hasTintsOutside,
+  isTableTint,
+  parseTableStyleComment,
+  sameTableStyle,
+  tintEntries
+} from '../../model/table-style';
+import type { TableStyle, TableTint } from '../../model/table-style';
 import { databaseFenceOf } from '../extensions/database-node';
 import { imageMarkdown } from '../extensions/image-node';
 import { linkChipMarkdown } from '../extensions/link-chip-node';
@@ -513,11 +523,73 @@ function tableWidthsLine(
   return formatTableWidthsComment(widths);
 }
 
+/** A tint attribute's value, or `null` for none (or anything else). */
+function tintOf(value: unknown): TableTint | null {
+  return isTableTint(value) ? value : null;
+}
+
+/** A table node's column tints (`columnTints`), one per column. */
+export function tableColumnTints(
+  node: ProseMirrorNode,
+  columns: number
+): Array<TableTint | null> {
+  const value: unknown = node.attrs.columnTints;
+  return Array.from({ length: columns }, (_, index) =>
+    Array.isArray(value) ? tintOf(value[index]) : null
+  );
+}
+
+/** A table node's row tints (each row's `tint`), one per row. */
+export function tableRowTints(node: ProseMirrorNode): Array<TableTint | null> {
+  const tints: Array<TableTint | null> = [];
+  node.forEach(row => {
+    tints.push(tintOf(row.attrs.tint));
+  });
+  return tints;
+}
+
+/** The style a table node shows (`model/table-style.ts`). */
+export function tableStyleOf(node: ProseMirrorNode): TableStyle {
+  const columns = node.firstChild?.childCount ?? 0;
+  return {
+    headerRow: node.attrs.headerRow !== false,
+    headerColumn: node.attrs.headerColumn === true,
+    rowTints: tintEntries(tableRowTints(node)),
+    columnTints: tintEntries(tableColumnTints(node, columns))
+  };
+}
+
+/**
+ * The style comment line of a table of `rows` rows and `columns` columns:
+ * as written while it gives the same style (and the table is written as
+ * written, or the comment tints no row or column the table lacks), else
+ * written anew from the node (none for the default style).
+ */
+function tableStyleLine(
+  node: ProseMirrorNode,
+  rows: number,
+  columns: number,
+  isTableVerbatim: boolean
+): string {
+  const style = tableStyleOf(node);
+  const comment = stringAttr(node.attrs, 'styleComment', '');
+  const written = comment === '' ? null : parseTableStyleComment(comment);
+  if (
+    written !== null &&
+    sameTableStyle(fitTableStyle(written, rows, columns), style) &&
+    (isTableVerbatim || !hasTintsOutside(written, rows, columns))
+  ) {
+    return comment;
+  }
+  return formatTableStyleComment(style);
+}
+
 /**
  * The table as written while its cells (as Markdown) and alignments are
  * those it was written with, else regenerated (`serializeMarkdownTable`:
- * padded rows, alignment cells, `|` escaped); its widths comment, if any,
- * on the line above it.
+ * padded rows, alignment cells, `|` escaped); its metadata comments, if
+ * any, on the lines above it: widths then style, unless it was written
+ * with the style comment first.
  */
 function renderTable(node: ProseMirrorNode): string {
   const table = tableMarkdownModel(node);
@@ -526,8 +598,12 @@ function renderTable(node: ProseMirrorNode): string {
   const isVerbatim =
     original !== null && JSON.stringify(original) === JSON.stringify(table);
   const text = isVerbatim ? written : serializeMarkdownTable(table);
-  const widths = tableWidthsLine(node, table.header.length, isVerbatim);
-  return widths === '' ? text : `${widths}\n${text}`;
+  const columns = table.header.length;
+  const widths = tableWidthsLine(node, columns, isVerbatim);
+  const style = tableStyleLine(node, node.childCount, columns, isVerbatim);
+  const lines =
+    node.attrs.isStyleFirst === true ? [style, widths] : [widths, style];
+  return [...lines.filter(line => line !== ''), text].join('\n');
 }
 
 /** A table row as a GFM row (`| a | b |`). */

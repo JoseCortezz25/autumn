@@ -367,6 +367,57 @@ describe('buildPdfDocument — tables', () => {
       undefined
     );
   });
+
+  it('never shows a style comment; its table takes the headers and tints', () => {
+    const block = single(
+      '<!-- table-style: header-row=off header-column=on row-colors=1:blue,7:red column-colors=0:gray,2:teal -->\n| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |'
+    );
+    expect(block.kind === 'table' && block.style).toEqual({
+      headerRow: false,
+      headerColumn: true,
+      // Row 1 is blue (over the gray and teal columns); the index past the
+      // table is ignored.
+      cellTints: [
+        ['gray', null, 'teal'],
+        ['blue', 'blue', 'blue'],
+        ['gray', null, 'teal']
+      ]
+    });
+  });
+
+  it('reads both comments above a table, in either order', () => {
+    for (const comments of [
+      '<!-- table-widths: 100 300 -->\n<!-- table-style: header-column=on -->',
+      '<!-- table-style: header-column=on -->\n<!-- table-widths: 100 300 -->'
+    ]) {
+      const blocks = buildPdfDocument(
+        `${comments}\n| a | b |\n|---|---|\n| 1 | 2 |`
+      );
+      expect(blocks.map(block => block.kind)).toEqual(['table']);
+      const [table] = blocks;
+      expect(table.kind === 'table' && table.columnWeights).toEqual([100, 300]);
+      expect(table.kind === 'table' && table.style?.headerColumn).toBe(true);
+    }
+  });
+
+  it('shows an invalid style comment, or one away from a table, as text', () => {
+    const blocks = buildPdfDocument(
+      '<!-- table-style: zebra=on -->\n| a |\n|---|\n\n<!-- table-style: header-column=on -->\n\n| b |\n|---|'
+    );
+    expect(blocks.map(block => block.kind)).toEqual([
+      'paragraph',
+      'table',
+      'paragraph',
+      'table'
+    ]);
+    expect(blocks[1].kind === 'table' && blocks[1].style).toBe(undefined);
+    // Two style comments: only the one right above the table is its own.
+    const twice = buildPdfDocument(
+      '<!-- table-style: header-row=off -->\n<!-- table-style: header-column=on -->\n| a |\n|---|'
+    );
+    expect(twice.map(block => block.kind)).toEqual(['paragraph', 'table']);
+    expect(twice[1].kind === 'table' && twice[1].style?.headerRow).toBe(true);
+  });
 });
 
 describe('buildPdfDocument — table of contents', () => {

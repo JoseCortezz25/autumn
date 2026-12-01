@@ -27,6 +27,15 @@ export interface MenuItemEntry {
   shortcut?: string;
   /** The same shortcut for assistive technology (`aria-keyshortcuts`). */
   ariaKeyShortcuts?: string;
+  /**
+   * A switch (`menuitemcheckbox`): on or off, drawn as a toggle at the end
+   * of the row. Omit for an ordinary item.
+   */
+  isSwitchOn?: boolean;
+  /** Choosing it leaves the menu open (a switch flipped in place). */
+  keepsOpen?: boolean;
+  /** More words the search field matches besides the label. */
+  keywords?: ReadonlyArray<string>;
 }
 
 /** Any entry but a submenu: what a submenu panel can hold. */
@@ -52,6 +61,19 @@ export interface MenuSubmenuEntry {
 
 export type MenuEntry = MenuLeafEntry | MenuSubmenuEntry;
 
+/**
+ * A "Search actions…" field at the top of the menu: typing keeps the
+ * items and submenu rows whose label (or keywords) contain the text,
+ * Enter runs the first one, ArrowDown moves into the list.
+ */
+export interface MenuSearch {
+  placeholder: string;
+  /** Accessible name of the field. */
+  label: string;
+  /** Shown when no item matches. */
+  noResults: string;
+}
+
 export interface MenuPopoverProps {
   triggerLabel: string;
   triggerIcon?: IconName;
@@ -75,6 +97,8 @@ export interface MenuPopoverProps {
   /** Controlled open state. Omit to let the trigger manage it. */
   isOpen?: boolean;
   onOpenChange?: (isOpen: boolean) => void;
+  /** Adds the search field (menu role only). */
+  search?: MenuSearch;
 }
 
 /**
@@ -88,6 +112,39 @@ function isTextField(target: EventTarget): boolean {
   return (
     target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
   );
+}
+
+/** Lower-cased, without diacritics, for the search field. */
+function searchable(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+/**
+ * The entries the search `query` keeps: the items and submenu rows whose
+ * label or keywords contain it (headings, separators and custom entries
+ * go); every entry for an empty query.
+ */
+export function filterMenuEntries(
+  entries: ReadonlyArray<MenuEntry>,
+  query: string
+): MenuEntry[] {
+  const needle = searchable(query.trim());
+  if (needle === '') {
+    return [...entries];
+  }
+  return entries.filter(entry => {
+    if (entry.kind !== 'item' && entry.kind !== 'submenu') {
+      return false;
+    }
+    const words = [
+      entry.label,
+      ...(entry.kind === 'item' ? (entry.keywords ?? []) : [])
+    ];
+    return words.some(word => searchable(word).includes(needle));
+  });
 }
 
 function isMenuField(target: EventTarget): boolean {
@@ -161,7 +218,8 @@ export function MenuPopover({
   showTrigger = true,
   anchorRef,
   isOpen: controlledIsOpen,
-  onOpenChange
+  onOpenChange,
+  search
 }: MenuPopoverProps) {
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const [position, setPosition] = useState<MenuPosition | null>(null);
@@ -169,6 +227,7 @@ export function MenuPopover({
   const [submenuPosition, setSubmenuPosition] = useState<MenuPosition | null>(
     null
   );
+  const [query, setQuery] = useState('');
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const submenuRef = useRef<HTMLDivElement>(null);
@@ -190,9 +249,15 @@ export function MenuPopover({
     setOpenSubmenuId(null);
     setSubmenuPosition(null);
   }
+  // ...and with an empty search field.
+  if (!isOpen && query !== '') {
+    setQuery('');
+  }
+  const hasSearch = search !== undefined && role === 'menu';
+  const shownEntries = hasSearch ? filterMenuEntries(entries, query) : entries;
 
   const openSubmenu = isOpen
-    ? entries.find(
+    ? shownEntries.find(
         (entry): entry is MenuSubmenuEntry =>
           entry.kind === 'submenu' && entry.id === openSubmenuId
       )
@@ -384,13 +449,26 @@ export function MenuPopover({
   }
 
   function renderItem(entry: MenuItemEntry) {
-    const isCheckable = entry.isChecked !== undefined;
+    const isSwitch = entry.isSwitchOn !== undefined;
+    const isCheckable = !isSwitch && entry.isChecked !== undefined;
     return (
       <button
         key={entry.id}
         type="button"
-        role={isCheckable ? 'menuitemradio' : 'menuitem'}
-        aria-checked={isCheckable ? entry.isChecked : undefined}
+        role={
+          isSwitch
+            ? 'menuitemcheckbox'
+            : isCheckable
+              ? 'menuitemradio'
+              : 'menuitem'
+        }
+        aria-checked={
+          isSwitch
+            ? entry.isSwitchOn
+            : isCheckable
+              ? entry.isChecked
+              : undefined
+        }
         aria-keyshortcuts={entry.ariaKeyShortcuts}
         disabled={entry.isDisabled}
         className={
@@ -399,11 +477,13 @@ export function MenuPopover({
             : 'ui-menu__item'
         }
         onClick={() => {
-          closeMenu(true);
+          if (!entry.keepsOpen) {
+            closeMenu(true);
+          }
           entry.onSelect();
         }}
       >
-        {renderLeadingSlot(entry.icon, entry.isChecked === true)}
+        {renderLeadingSlot(entry.icon, isCheckable && entry.isChecked === true)}
         {entry.swatch ? (
           <span
             className="ui-menu__swatch"
@@ -417,12 +497,67 @@ export function MenuPopover({
             {entry.shortcut}
           </span>
         ) : null}
-        {entry.icon && entry.isChecked ? (
+        {isSwitch ? (
+          <span
+            className={
+              entry.isSwitchOn
+                ? 'ui-menu__switch ui-menu__switch--on'
+                : 'ui-menu__switch'
+            }
+            aria-hidden="true"
+          />
+        ) : null}
+        {isCheckable && entry.icon && entry.isChecked ? (
           <span className="ui-menu__check ui-menu__check--trailing">
             <Icon name="check" size={13} />
           </span>
         ) : null}
       </button>
+    );
+  }
+
+  /** Enter in the search field runs the first item it kept. */
+  function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Enter') {
+      return;
+    }
+    event.preventDefault();
+    menuRef.current
+      ?.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')
+      ?.click();
+  }
+
+  function renderSearch(field: MenuSearch) {
+    const hasResults = shownEntries.some(
+      entry => entry.kind === 'item' || entry.kind === 'submenu'
+    );
+    return (
+      <>
+        <div role="presentation" className="ui-menu__search">
+          <input
+            type="text"
+            className="ui-menu__search-field"
+            data-menu-field=""
+            value={query}
+            placeholder={field.placeholder}
+            aria-label={field.label}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={event => {
+              setQuery(event.target.value);
+              if (openSubmenuId !== null) {
+                closeSubmenu(false);
+              }
+            }}
+            onKeyDown={handleSearchKeyDown}
+          />
+        </div>
+        {hasResults ? null : (
+          <div role="presentation" className="ui-menu__empty">
+            {field.noResults}
+          </div>
+        )}
+      </>
     );
   }
 
@@ -499,7 +634,8 @@ export function MenuPopover({
       }}
       onKeyDown={handleMenuKeyDown}
     >
-      {entries.map(entry =>
+      {hasSearch && search ? renderSearch(search) : null}
+      {shownEntries.map(entry =>
         entry.kind === 'submenu'
           ? renderSubmenuRow(entry)
           : renderLeafEntry(entry)

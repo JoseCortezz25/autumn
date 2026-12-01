@@ -5,10 +5,13 @@ import { parseCalloutMarker } from '../../model/callout';
 import { chipTargetOf } from '../../model/link-chip';
 import { parseMarkdownTable } from '../../model/markdown-table';
 import type { TableAlignment } from '../../model/markdown-table';
+import { splitTableMetadata } from '../../model/table-metadata';
 import {
-  fitTableWidths,
-  splitTableWidthsComment
-} from '../../model/table-widths';
+  DEFAULT_TABLE_STYLE,
+  fitTableStyle,
+  tintsByIndex
+} from '../../model/table-style';
+import { fitTableWidths } from '../../model/table-widths';
 import { extractLinks } from '../../model/wikilink';
 import type { WikiLink } from '../../model/wikilink';
 import {
@@ -792,12 +795,15 @@ function tableCellNode(
  * A GFM table: a header row and body rows of cells, every row as wide as
  * the header (GFM pads short rows and drops extra cells), each cell's
  * alignment from the delimiter row, and the table as written (`markdown`,
- * written back while no cell changes). A widths comment on its first line
- * (`model/table-widths.ts`) gives the column widths (`columnWidths`, one
- * per column) and is kept as written (`widthsComment`).
+ * written back while no cell changes). Its metadata comments on its first
+ * lines (`model/table-metadata.ts`) give the column widths (`columnWidths`,
+ * one per column) and the style (`headerRow`, `headerColumn`,
+ * `columnTints`, each row's `tint`), and are kept as written
+ * (`widthsComment`, `styleComment`, `isStyleFirst`).
  */
 function parseTable(block: string): JSONContent {
-  const { comment, widths, table: source } = splitTableWidthsComment(block);
+  const metadata = splitTableMetadata(block);
+  const source = metadata.table;
   if (onlyNode(source).name !== 'Table') {
     unsupported();
   }
@@ -806,8 +812,20 @@ function parseTable(block: string): JSONContent {
     return unsupported();
   }
   const columns = table.header.length;
-  const row = (cells: ReadonlyArray<string>, type: string): JSONContent => ({
+  const rows = table.rows.length + 1;
+  const style = fitTableStyle(
+    metadata.style ?? DEFAULT_TABLE_STYLE,
+    rows,
+    columns
+  );
+  const rowTints = tintsByIndex(style.rowTints, rows);
+  const row = (
+    cells: ReadonlyArray<string>,
+    type: string,
+    index: number
+  ): JSONContent => ({
     type: BLOCK_NODES.tableRow,
+    attrs: { tint: rowTints[index] ?? null },
     content: Array.from({ length: columns }, (_, column) =>
       tableCellNode(type, cells[column] ?? '', table.alignments[column] ?? null)
     )
@@ -816,12 +834,24 @@ function parseTable(block: string): JSONContent {
     type: BLOCK_NODES.table,
     attrs: {
       markdown: source,
-      columnWidths: widths ? fitTableWidths(widths, columns) : null,
-      widthsComment: comment
+      columnWidths: metadata.widths
+        ? fitTableWidths(metadata.widths, columns)
+        : null,
+      widthsComment: metadata.widthsComment,
+      headerRow: style.headerRow,
+      headerColumn: style.headerColumn,
+      columnTints:
+        style.columnTints.length > 0
+          ? tintsByIndex(style.columnTints, columns)
+          : null,
+      styleComment: metadata.styleComment,
+      isStyleFirst: metadata.isStyleFirst
     },
     content: [
-      row(table.header, BLOCK_NODES.tableHeader),
-      ...table.rows.map(cells => row(cells, BLOCK_NODES.tableCell))
+      row(table.header, BLOCK_NODES.tableHeader, 0),
+      ...table.rows.map((cells, index) =>
+        row(cells, BLOCK_NODES.tableCell, index + 1)
+      )
     ]
   };
 }

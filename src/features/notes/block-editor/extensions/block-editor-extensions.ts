@@ -30,6 +30,8 @@ import {
   TableNode,
   TableRowNode
 } from './table-node';
+import { TableAppearance } from './table-appearance';
+import { TableHandles } from './table-handles';
 import { TableOfContentsNode } from './table-of-contents-node';
 import { WikilinkNode } from './wikilink-node';
 import { WikilinkSuggestion } from './wikilink-suggestion';
@@ -136,6 +138,8 @@ export function createBlockEditorExtensions(
     TableHeaderNode,
     TableCellNode,
     TableKeys,
+    TableAppearance,
+    TableHandles.configure({ runtime }),
     CalloutNode.configure({ runtime }),
     DatabaseNode.configure({ runtime }),
     // Reads the note's Markdown: listed before the sync, so its plugin runs

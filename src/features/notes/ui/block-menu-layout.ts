@@ -18,10 +18,13 @@ import {
 } from '../editor/formatting-shortcuts';
 
 /**
- * The block menu (⋮⋮ click, `⇧F10`): "Turn into" with the kinds the block
- * can become, then Duplicate, Move up, Move down and Delete, each with the
- * key that does the same from the text (the line keys of §25.6), and for a
- * block in a column, Delete columns (the whole layout).
+ * The block menu (⋮⋮ click, `⇧F10`): for a table, a "Table" section first
+ * (Turn into database, Fit to width, the Header row and Header column
+ * switches); "Turn into" with the kinds the block can become, then
+ * Duplicate, Move up, Move down and Delete, each with the key that does
+ * the same from the text (the line keys of §25.6), and for a block in a
+ * column, Delete columns (the whole layout). It opens with a search field
+ * (`MenuPopover`'s `search`).
  */
 
 export interface BlockMenuLabels {
@@ -37,6 +40,13 @@ export interface BlockMenuLabels {
   moveDown: string;
   delete: string;
   deleteColumns: string;
+  table: {
+    heading: string;
+    turnIntoDatabase: string;
+    fitToWidth: string;
+    headerRow: string;
+    headerColumn: string;
+  };
 }
 
 export const BLOCK_MENU_ACTIONS = {
@@ -45,7 +55,11 @@ export const BLOCK_MENU_ACTIONS = {
   moveUp: 'moveUp',
   moveDown: 'moveDown',
   delete: 'delete',
-  deleteColumns: 'deleteColumns'
+  deleteColumns: 'deleteColumns',
+  turnIntoDatabase: 'turnIntoDatabase',
+  fitToWidth: 'fitToWidth',
+  toggleHeaderRow: 'toggleHeaderRow',
+  toggleHeaderColumn: 'toggleHeaderColumn'
 } as const;
 
 export type BlockMenuAction =
@@ -64,6 +78,8 @@ export interface BlockMenuModel {
   canMoveDown: boolean;
   /** The block is in a column: the whole layout can be deleted too. */
   isInColumns: boolean;
+  /** The block is a table: its header settings (`null`: not a table). */
+  table?: { headerRow: boolean; headerColumn: boolean } | null;
 }
 
 /** The key that opens the block menu from the text. */
@@ -115,6 +131,46 @@ export function blockMenuEntries(
   onAction: (action: BlockMenuAction) => void
 ): MenuEntry[] {
   const entries: MenuEntry[] = [];
+  if (model.table) {
+    const { table } = labels;
+    entries.push(
+      { kind: 'heading', id: 'table-heading', label: table.heading },
+      {
+        kind: 'item',
+        id: BLOCK_MENU_ACTIONS.turnIntoDatabase,
+        label: table.turnIntoDatabase,
+        icon: 'database',
+        onSelect: () => onAction({ type: BLOCK_MENU_ACTIONS.turnIntoDatabase })
+      },
+      {
+        kind: 'item',
+        id: BLOCK_MENU_ACTIONS.fitToWidth,
+        label: table.fitToWidth,
+        icon: 'fitWidth',
+        onSelect: () => onAction({ type: BLOCK_MENU_ACTIONS.fitToWidth })
+      },
+      {
+        kind: 'item',
+        id: BLOCK_MENU_ACTIONS.toggleHeaderRow,
+        label: table.headerRow,
+        icon: 'headerRow',
+        isSwitchOn: model.table.headerRow,
+        keepsOpen: true,
+        onSelect: () => onAction({ type: BLOCK_MENU_ACTIONS.toggleHeaderRow })
+      },
+      {
+        kind: 'item',
+        id: BLOCK_MENU_ACTIONS.toggleHeaderColumn,
+        label: table.headerColumn,
+        icon: 'headerColumn',
+        isSwitchOn: model.table.headerColumn,
+        keepsOpen: true,
+        onSelect: () =>
+          onAction({ type: BLOCK_MENU_ACTIONS.toggleHeaderColumn })
+      },
+      { kind: 'separator', id: 'table-separator' }
+    );
+  }
   if (model.choices.length > 0) {
     entries.push(
       {

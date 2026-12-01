@@ -30,7 +30,11 @@ export const SERVER_INSTRUCTIONS =
   'Markdown blocks and a line `:::`, then a line `::::`; `::: {.column width="40%"}` sets a ' +
   'width (others share the rest). A line `<!-- table-widths: 160 auto 120 -->` right above a ' +
   'table (no blank line) sets its column widths in px, one token per column (`auto`: not ' +
-  'fixed); keep it with its table. Read before writing: update_note needs ' +
+  'fixed). A line `<!-- table-style: header-row=off header-column=on row-colors=2:blue ' +
+  "column-colors=0:gray -->` there (either order with the widths line) sets the table's " +
+  'header row (default on) and header column (default off) and tints rows and columns ' +
+  '(0-based; row 0 is the header row; a row tint wins over a column tint; same color names ' +
+  'as highlights). Keep both lines with their table. Read before writing: update_note needs ' +
   'the `version` from get_note and fails with `conflict` if the note changed meanwhile. ' +
   'pin_note and unpin_note pin a note to the top of the app sidebar without changing its ' +
   '`version`. ' +

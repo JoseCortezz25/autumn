@@ -115,6 +115,69 @@ export function clampTableColumnWidth(width: number): number {
   );
 }
 
+/**
+ * Whole-pixel widths that add up to `space` exactly, each column's share in
+ * proportion to `rendered` (its current width; a column with no width
+ * counts as 1 px): Notion's "Fit to width". A column whose share would be
+ * under `MIN_TABLE_COLUMN_WIDTH` gets that minimum and the others share the
+ * rest; when `space` cannot give every column the minimum, every column
+ * gets it (the table is then wider than `space`). Rounding goes to the
+ * largest remainders, so nothing is lost. `[]` for no columns.
+ */
+export function fitTableWidthsToSpace(
+  rendered: ReadonlyArray<number>,
+  space: number
+): number[] {
+  const columns = rendered.length;
+  const total = Math.min(Math.floor(space), columns * MAX_TABLE_COLUMN_WIDTH);
+  if (columns === 0) {
+    return [];
+  }
+  if (total < columns * MIN_TABLE_COLUMN_WIDTH) {
+    return rendered.map(() => MIN_TABLE_COLUMN_WIDTH);
+  }
+  const weights = rendered.map(width =>
+    Number.isFinite(width) && width > 0 ? width : 1
+  );
+  const isPinned = weights.map(() => false);
+  // Columns too narrow for their share are pinned at the minimum, until
+  // every other share is at least the minimum.
+  for (;;) {
+    const free = weights.filter((_, index) => !isPinned[index]);
+    const freeSpace = total - (columns - free.length) * MIN_TABLE_COLUMN_WIDTH;
+    const freeWeight = free.reduce((sum, weight) => sum + weight, 0);
+    const tooNarrow = weights.findIndex(
+      (weight, index) =>
+        !isPinned[index] &&
+        (weight / freeWeight) * freeSpace < MIN_TABLE_COLUMN_WIDTH
+    );
+    if (tooNarrow === -1) {
+      break;
+    }
+    isPinned[tooNarrow] = true;
+  }
+  const freeSpace =
+    total - isPinned.filter(Boolean).length * MIN_TABLE_COLUMN_WIDTH;
+  const freeWeight = weights.reduce(
+    (sum, weight, index) => (isPinned[index] ? sum : sum + weight),
+    0
+  );
+  const exact = weights.map((weight, index) =>
+    isPinned[index] ? MIN_TABLE_COLUMN_WIDTH : (weight / freeWeight) * freeSpace
+  );
+  const widths = exact.map(Math.floor);
+  let left = total - widths.reduce((sum, width) => sum + width, 0);
+  const byRemainder = exact
+    .map((width, index) => ({ index, remainder: width - Math.floor(width) }))
+    .filter(entry => !isPinned[entry.index])
+    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  for (let at = 0; left > 0 && byRemainder.length > 0; at += 1) {
+    widths[byRemainder[at % byRemainder.length].index] += 1;
+    left -= 1;
+  }
+  return widths;
+}
+
 /** The widths comment for `widths` (`''` when every column is `auto`). */
 export function formatTableWidthsComment(
   widths: ReadonlyArray<TableColumnWidth>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clampTableColumnWidth,
   fitTableWidths,
+  fitTableWidthsToSpace,
   formatTableWidthsComment,
   isAutoTableWidths,
   parseTableWidthsComment,
@@ -70,5 +71,35 @@ describe('the rest of the helpers', () => {
       widths: null,
       table: '| a |\n| - |'
     });
+  });
+});
+
+describe('fitTableWidthsToSpace (Fit to width)', () => {
+  const sum = (widths: number[]) => widths.reduce((a, b) => a + b, 0);
+
+  it('fills the space exactly, in proportion to the rendered widths', () => {
+    const widths = fitTableWidthsToSpace([100, 200, 100], 700);
+    expect(widths).toEqual([175, 350, 175]);
+    expect(sum(widths)).toBe(700);
+  });
+
+  it('rounds to whole pixels without losing any', () => {
+    const widths = fitTableWidthsToSpace([100, 100, 100], 701);
+    expect(sum(widths)).toBe(701);
+    expect(widths.every(width => Number.isInteger(width))).toBe(true);
+    expect(widths).toEqual([234, 234, 233]);
+  });
+
+  it('keeps every column at least at the minimum', () => {
+    expect(fitTableWidthsToSpace([10, 1000], 400)).toEqual([48, 352]);
+  });
+
+  it('gives every column the minimum when the space is too narrow', () => {
+    expect(fitTableWidthsToSpace([100, 100, 100], 100)).toEqual([48, 48, 48]);
+  });
+
+  it('shares the space equally among columns that have no width', () => {
+    expect(fitTableWidthsToSpace([0, 0], 300)).toEqual([150, 150]);
+    expect(fitTableWidthsToSpace([], 300)).toEqual([]);
   });
 });

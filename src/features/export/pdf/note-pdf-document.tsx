@@ -16,7 +16,8 @@ import type { ReactElement, ReactNode } from 'react';
 import type {
   CalloutColor,
   HighlightColor,
-  TableAlignment
+  TableAlignment,
+  TableTint
 } from '@/features/notes';
 import { exportMessages } from '../messages';
 import { PDF_TASK_STATES } from '../model/pdf-document';
@@ -109,6 +110,22 @@ const HIGHLIGHTS: Readonly<
   teal: { background: '#bcf1eb', text: '#0f5f57' },
   green: { background: '#c1f4d4', text: '#1d6634' },
   gray: { background: '#e9e8e7', text: '#44403c' }
+};
+
+/**
+ * Row and column tints (`<!-- table-style: … -->`): each highlight
+ * background halfway to white, the soft wash the block editor shows.
+ */
+const TABLE_TINTS: Readonly<Record<TableTint, string>> = {
+  yellow: '#fef5ce',
+  orange: '#ffedde',
+  red: '#feeaea',
+  pink: '#feeaf4',
+  purple: '#f1edfe',
+  blue: '#e6f1fe',
+  teal: '#def8f5',
+  green: '#e0faea',
+  gray: '#f4f4f3'
 };
 
 const CALLOUT_BACKGROUNDS: Readonly<Record<CalloutColor, string>> = {
@@ -419,30 +436,39 @@ function renderTable(
   ctx: RenderContext
 ): ReactElement {
   const fontSize = BODY_SIZE - 1;
-  const renderRow = (cells: PdfInline[][], isHeader: boolean, key: string) => (
-    <View style={styles.row} wrap={false} key={key}>
-      {cells.map((cell, index) => (
-        <View
-          key={index}
-          style={[
-            styles.tableCell,
-            block.columnWeights
-              ? { flexGrow: block.columnWeights[index] ?? 1, flexBasis: 0 }
-              : styles.grow,
-            isHeader ? styles.tableHeader : {}
-          ]}
-        >
-          <Text style={[{ fontSize }, cellAlign(block.alignments[index])]}>
-            {renderInlines(cell, fontSize)}
-          </Text>
-        </View>
-      ))}
+  const { style } = block;
+  const hasHeaderRow = style?.headerRow ?? true;
+  const hasHeaderColumn = style?.headerColumn ?? false;
+  const renderRow = (cells: PdfInline[][], row: number) => (
+    <View style={styles.row} wrap={false} key={row}>
+      {cells.map((cell, index) => {
+        const isHeader =
+          (row === 0 && hasHeaderRow) || (index === 0 && hasHeaderColumn);
+        const tint = style?.cellTints[row]?.[index] ?? null;
+        return (
+          <View
+            key={index}
+            style={[
+              styles.tableCell,
+              block.columnWeights
+                ? { flexGrow: block.columnWeights[index] ?? 1, flexBasis: 0 }
+                : styles.grow,
+              isHeader ? styles.tableHeader : {},
+              tint ? { backgroundColor: TABLE_TINTS[tint] } : {}
+            ]}
+          >
+            <Text style={[{ fontSize }, cellAlign(block.alignments[index])]}>
+              {renderInlines(cell, fontSize)}
+            </Text>
+          </View>
+        );
+      })}
     </View>
   );
   return (
     <View style={[styles.table, spacing(ctx)]}>
-      {renderRow(block.header, true, 'header')}
-      {block.rows.map((row, index) => renderRow(row, false, `row-${index}`))}
+      {renderRow(block.header, 0)}
+      {block.rows.map((row, index) => renderRow(row, index + 1))}
     </View>
   );
 }

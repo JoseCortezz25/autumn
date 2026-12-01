@@ -682,7 +682,12 @@ describe('BlockEditor block handle and menu', () => {
         : [null, 'Alt+Shift+↓', 'Alt+↑', 'Alt+↓', 'Ctrl+Shift+K']
     );
     expect(items[2].getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowUp');
-    expect(document.activeElement).toBe(items[0]);
+    // The menu opens in its "Search actions…" field.
+    const search = menu?.querySelector<HTMLInputElement>(
+      '.ui-menu__search-field'
+    );
+    expect(search?.placeholder).toBe('Search actions…');
+    expect(document.activeElement).toBe(search);
     act(() => items[1].click());
     expect(props.onChange).toHaveBeenLastCalledWith(
       'One\n\nTwo **bold**\n\nTwo **bold**\n\n- item\n'
@@ -844,5 +849,240 @@ describe('link chips', () => {
     expect(props.onOpenLink).toHaveBeenCalledWith('https://example.com/post');
     expect(props.onChange).not.toHaveBeenCalled();
     expect(props.onUnsupported).not.toHaveBeenCalled();
+  });
+});
+
+describe('BlockEditor table menus', () => {
+  const TABLE = '| A | B |\n| --- | --- |\n| 1 | 2 |';
+  const NOTE_WITH_TABLE = `Intro\n\n${TABLE}\n\nOutro\n`;
+  const MENU_KEY = isMac
+    ? { metaKey: true, altKey: true }
+    : { ctrlKey: true, altKey: true };
+
+  /** Renders the note with the caret in the cell holding `text`. */
+  function withCaretIn(
+    text: string,
+    overrides: Partial<BlockEditorProps> = {}
+  ) {
+    const rendered = render({ value: NOTE_WITH_TABLE, ...overrides });
+    const { editor } = rendered;
+    let at = -1;
+    editor.state.doc.descendants((node, position) => {
+      if (at === -1 && node.isText && node.text === text) {
+        at = position + 1;
+      }
+    });
+    act(() => {
+      editor.commands.focus();
+      editor.view.dispatch(
+        editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at))
+      );
+    });
+    return rendered;
+  }
+
+  function openMenu() {
+    return document.querySelector<HTMLElement>('.ui-menu');
+  }
+
+  function labelsOf(menu: Element | null): string[] {
+    return [...(menu?.querySelectorAll('[role^="menuitem"]') ?? [])].map(
+      item => item.querySelector('.ui-menu__label')?.textContent ?? ''
+    );
+  }
+
+  function itemNamed(label: string, menu = openMenu()): HTMLButtonElement {
+    const item = [
+      ...(menu?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? [])
+    ].find(
+      candidate =>
+        candidate.querySelector('.ui-menu__label')?.textContent === label
+    );
+    if (!item) {
+      throw new Error(`No item ${label}`);
+    }
+    return item;
+  }
+
+  it('the row menu key opens the row menu, in its search field', () => {
+    const { editor } = withCaretIn('2');
+    act(() => keydown(editor.view.dom, 'r', MENU_KEY));
+    const menu = openMenu();
+    expect(menu?.getAttribute('aria-label')).toBe('Row options');
+    expect(labelsOf(menu)).toEqual([
+      'Header row',
+      'Color',
+      'Insert above',
+      'Insert below',
+      'Duplicate',
+      'Clear contents',
+      'Delete'
+    ]);
+    expect(document.activeElement).toBe(
+      menu?.querySelector('.ui-menu__search-field')
+    );
+    expect(itemNamed('Header row').getAttribute('role')).toBe(
+      'menuitemcheckbox'
+    );
+    expect(itemNamed('Header row').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('the search field filters the menu; Enter runs the first match', async () => {
+    const { editor, props } = withCaretIn('2');
+    act(() => keydown(editor.view.dom, 'r', MENU_KEY));
+    const field = openMenu()?.querySelector<HTMLInputElement>(
+      '.ui-menu__search-field'
+    );
+    if (!field) {
+      throw new Error('No search field');
+    }
+    act(() => fillInput(field, 'zzz'));
+    expect(labelsOf(openMenu())).toEqual([]);
+    expect(openMenu()?.textContent).toContain('No matching actions');
+    act(() => fillInput(field, 'BELOW'));
+    expect(labelsOf(openMenu())).toEqual(['Insert below']);
+    await act(async () => {
+      keydown(field, 'Enter');
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(openMenu()).toBeNull();
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      'Intro\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n|  |  |\n\nOutro\n'
+    );
+  });
+
+  it('ArrowDown moves from the search field into the items', () => {
+    const { editor } = withCaretIn('2');
+    act(() => keydown(editor.view.dom, 'r', MENU_KEY));
+    const field = openMenu()?.querySelector('.ui-menu__search-field');
+    act(() => keydown(field ?? document.body, 'ArrowDown'));
+    expect(document.activeElement).toBe(itemNamed('Header row'));
+  });
+
+  it('the header switch flips in place; the menu stays open', () => {
+    const { editor, props } = withCaretIn('2');
+    act(() => keydown(editor.view.dom, 'r', MENU_KEY));
+    act(() => itemNamed('Header row').click());
+    expect(openMenu()).not.toBeNull();
+    expect(itemNamed('Header row').getAttribute('aria-checked')).toBe('false');
+    // The row keeps its pill (the menu's anchor) and its outline.
+    const pill = document.querySelector<HTMLElement>(
+      '.block-editor__table-handle--row'
+    );
+    expect(pill?.hidden).toBe(false);
+    expect(pill?.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      document.querySelector<HTMLElement>('.block-editor__table-outline')
+        ?.hidden
+    ).toBe(false);
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      `Intro\n\n<!-- table-style: header-row=off -->\n${TABLE}\n\nOutro\n`
+    );
+  });
+
+  it('Color › Blue tints the row', () => {
+    const { editor, props } = withCaretIn('2');
+    act(() => keydown(editor.view.dom, 'r', MENU_KEY));
+    act(() => itemNamed('Color').click());
+    const submenu = document.querySelectorAll('.ui-menu')[1] ?? null;
+    expect(labelsOf(submenu)).toEqual([
+      'Default',
+      'Yellow',
+      'Orange',
+      'Red',
+      'Pink',
+      'Purple',
+      'Blue',
+      'Teal',
+      'Green',
+      'Gray'
+    ]);
+    expect(
+      itemNamed('Default', submenu as HTMLElement).getAttribute('aria-checked')
+    ).toBe('true');
+    act(() => itemNamed('Blue', submenu as HTMLElement).click());
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      `Intro\n\n<!-- table-style: row-colors=1:blue -->\n${TABLE}\n\nOutro\n`
+    );
+  });
+
+  it('the column menu key opens the column menu; Delete removes the column', () => {
+    const { editor, props } = withCaretIn('2');
+    act(() => keydown(editor.view.dom, 'c', MENU_KEY));
+    expect(openMenu()?.getAttribute('aria-label')).toBe('Column options');
+    expect(labelsOf(openMenu())).toEqual([
+      'Header column',
+      'Color',
+      'Insert left',
+      'Insert right',
+      'Duplicate',
+      'Clear contents',
+      'Delete'
+    ]);
+    act(() => itemNamed('Delete').click());
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      'Intro\n\n| A |\n| --- |\n| 1 |\n\nOutro\n'
+    );
+  });
+
+  it('a table’s block menu starts with its Table section', () => {
+    const { editor } = withCaretIn('2', {
+      onCreateDatabaseFromTable: vi.fn(() => Promise.resolve('db'))
+    });
+    act(() => keydown(editor.view.dom, 'F10', { shiftKey: true }));
+    const menu = openMenu();
+    expect(menu?.querySelector('.ui-menu__heading')?.textContent).toBe('Table');
+    expect(labelsOf(menu)).toEqual([
+      'Turn into database',
+      'Fit to width',
+      'Header row',
+      'Header column',
+      'Duplicate',
+      'Move up',
+      'Move down',
+      'Delete'
+    ]);
+    expect(
+      editor.view.dom
+        .querySelector('.cm-lp-table')
+        ?.classList.contains('block-editor__block--selected')
+    ).toBe(true);
+  });
+
+  it('offers no Turn into database without a way to create one', () => {
+    const { editor } = withCaretIn('2');
+    act(() => keydown(editor.view.dom, 'F10', { shiftKey: true }));
+    expect(labelsOf(openMenu())).not.toContain('Turn into database');
+  });
+
+  it('Turn into database creates it from the cells and puts its block in place of the table', async () => {
+    const databaseId = '0e8400e2-9b1d-41d4-a716-446655440000';
+    const onCreateDatabaseFromTable = vi.fn(() => Promise.resolve(databaseId));
+    const { editor, props } = withCaretIn('2', { onCreateDatabaseFromTable });
+    act(() => keydown(editor.view.dom, 'F10', { shiftKey: true }));
+    await act(async () => {
+      itemNamed('Turn into database').click();
+      await Promise.resolve();
+    });
+    expect(onCreateDatabaseFromTable).toHaveBeenCalledWith({
+      columns: ['B'],
+      rows: [{ title: '1', values: ['2'] }]
+    });
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      `Intro\n\n\`\`\`notacion-database\n${databaseId}\n\`\`\`\n\nOutro\n`
+    );
+  });
+
+  it('Header column from the block menu flips in place', () => {
+    const { editor, props } = withCaretIn('2');
+    act(() => keydown(editor.view.dom, 'F10', { shiftKey: true }));
+    act(() => itemNamed('Header column').click());
+    expect(openMenu()).not.toBeNull();
+    expect(itemNamed('Header column').getAttribute('aria-checked')).toBe(
+      'true'
+    );
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      `Intro\n\n<!-- table-style: header-column=on -->\n${TABLE}\n\nOutro\n`
+    );
   });
 });

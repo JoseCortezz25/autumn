@@ -101,6 +101,7 @@ export function NoteBodyEditor(props: MarkdownEditorProps) {
           onCopyImage={props.onCopyImage}
           onOpenNote={props.onOpenNote}
           onCreateDatabase={props.onCreateDatabase}
+          onCreateDatabaseFromTable={props.onCreateDatabaseFromTable}
           onUnsupported={handleUnsupported}
         />
       ) : (

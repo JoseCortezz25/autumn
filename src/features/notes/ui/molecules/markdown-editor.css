@@ -1366,7 +1366,8 @@
   cursor: text;
 }
 
-:is(.markdown-editor .cm-editor, .block-editor) .cm-lp-table th {
+/* Live's header row; the block editor draws its own (block-editor.css). */
+.markdown-editor .cm-editor .cm-lp-table th {
   color: var(--color-text-subtle);
   font-size: 0.85em;
   font-weight: 600;
@@ -1374,11 +1375,7 @@
   text-transform: uppercase;
 }
 
-:is(.markdown-editor .cm-editor, .block-editor)
-  .cm-lp-table
-  tbody
-  tr:last-child
-  td {
+.markdown-editor .cm-editor .cm-lp-table tbody tr:last-child td {
   border-bottom: 0;
 }
 

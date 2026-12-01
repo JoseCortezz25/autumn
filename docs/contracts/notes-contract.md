@@ -359,6 +359,7 @@ A database is hosted by a note and its rows are child notes of that host.
 | Select `options`   | At most 50 per column; each trimmed, non-empty, at most 80 characters, unique within the column. Only `select` columns carry options. |
 | `schema` (storage) | JSON array of columns in `databases.schema`. The table view is **not** part of it (§10.5). |
 | Column identity    | The stable column `id`. Renaming a column never touches its values.                   |
+| Database from a table | App only (`create_database_from_table`, granted to the `main` window; no MCP tool): the database, one `text` column per name and its rows (title and text values, in order) are created in one transaction under the rules above; at most 1000 rows; a row may not have more values than there are columns; an empty value stores no key; a blank title becomes the default title. |
 | Schema changes     | Add (last, or at `position`: an index from 0 to the column count; anything else is `validation_failed`), rename, change type or options, delete, reorder (permutation of all ids), and rename the database. Each is one transaction and never refused because of existing row values. Deleting a column or removing a select option never deletes stored values. Non-select columns carry no options. |
 
 ### 10.3 Row property values
@@ -488,11 +489,16 @@ Right text
   the attribute forms above. `.md` export writes the content as stored; PDF
   export lays the columns out side by side with their widths.
 
-## 12. Table column widths (note Markdown)
+## 12. Table widths and style (note Markdown)
 
-A GFM table can carry its column widths as an HTML comment on the line right
-above it, with no blank line between them. This is a rendering convention of
-`content`, not a write rule: writers store any Markdown. The app writes:
+A GFM table can carry its column widths (§12.1) and its style (§12.2) as HTML
+comments on the lines right above it, with no blank line between them or
+before the table: at most one of each, in either order. These are rendering
+conventions of `content`, not write rules: writers store any Markdown.
+
+### 12.1 Column widths
+
+The app writes:
 
 ```
 <!-- table-widths: 160 auto 120 -->
@@ -513,3 +519,44 @@ above it, with no blank line between them. This is a rendering convention of
   Raw shows it as text. `.md` export writes the content as stored; PDF export
   never prints the line and gives the table's columns the widths as relative
   weights. GitHub and other Markdown renderers hide the comment.
+
+### 12.2 Style: header row, header column, tints
+
+```
+<!-- table-style: header-row=off header-column=on row-colors=2:blue,4:red column-colors=0:gray -->
+<!-- table-widths: 160 auto 120 -->
+| Name | Status | Notes |
+| --- | --- | --- |
+```
+
+- **Syntax.** `<!--`, optional spaces, `table-style:`, then one or more
+  settings separated by spaces, optional spaces, `-->`, alone on its line and
+  starting it. Settings, each at most once, in any order:
+  `header-row=on|off`, `header-column=on|off`, `row-colors=<tints>`,
+  `column-colors=<tints>`. `<tints>` is a comma-separated list of
+  `index:color`, each index at most once: an index is a row or column of the
+  table counted from 0 (row 0 is the first row, which GFM writes as the
+  header), 0 to 9999; a color is a highlight color name (`yellow`, `orange`,
+  `red`, `pink`, `purple`, `blue`, `teal`, `green`, `gray`).
+- **Lenient reading.** Spaces or tabs around `=`, `,` and `:`, any letter
+  case, and indices past the table's rows or columns (ignored) are accepted.
+  Anything else (an unknown setting or color, a repeated setting or index, no
+  settings, an indented comment, a blank line or no table below it) is an
+  ordinary HTML comment.
+- **Defaults.** Header row on, header column off, no tints: a table without
+  the line, or with a line that only restates them. With the header row off,
+  the first row is still written in the GFM header position; it is only
+  drawn as a body row.
+- **Tints.** A soft background of the highlight color; where a tinted row
+  crosses a tinted column, the row's tint wins.
+- **Writers.** Keep the line with its table, like the widths line. The app
+  writes it only when something differs from the defaults (settings in the
+  order above, indices ascending), keeps it byte for byte while the style is
+  unchanged, and removes it when the style is back to the defaults. Indices
+  follow their rows and columns when the app inserts, deletes, duplicates or
+  moves them.
+- **Consumers.** The block editor draws the headers and tints and never shows
+  the line; Raw and the CodeMirror Live editor show it as text. `.md` export
+  writes the content as stored; PDF export never prints the line and draws the
+  header row (or not), the header column and the tints. GitHub and other
+  Markdown renderers hide the comment.

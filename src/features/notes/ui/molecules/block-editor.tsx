@@ -13,6 +13,7 @@ import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { buildDatabaseBlock, mountDatabaseBlock } from '@/features/databases';
+import type { TableDatabaseSource } from '@/features/databases';
 import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import {
   turnIntoChoices,
@@ -56,6 +57,7 @@ import type {
 import {
   BLOCK_MENU_CLASS,
   blockHandleUnit,
+  keepBlockSelected,
   consumeBlockDrag,
   selectBlockForMenu,
   selectedBlock,
@@ -76,6 +78,40 @@ import {
   startLinkEdit
 } from '../../block-editor/extensions/link-field';
 import { setToolbarFocus } from '../../block-editor/extensions/selection-toolbar';
+import { fitTableToWidth } from '../../block-editor/extensions/table-column-resize';
+import {
+  TABLE_MENU_KEYS,
+  closeTableMenu
+} from '../../block-editor/extensions/table-handles';
+import type {
+  TableHandleLabels,
+  TableMenuRequest
+} from '../../block-editor/extensions/table-handles';
+import {
+  TABLE_AXES,
+  TABLE_HEADERS,
+  clearTableColumnTransaction,
+  clearTableRowTransaction,
+  deleteTableColumnTransaction,
+  deleteTableRowTransaction,
+  duplicateTableColumnTransaction,
+  duplicateTableRowTransaction,
+  insertTableColumnTransaction,
+  insertTableRowTransaction,
+  isTableHeaderOn,
+  setTableColumnTintTransaction,
+  setTableHeaderTransaction,
+  setTableRowTintTransaction,
+  tableNodeAt
+} from '../../block-editor/extensions/table-structure';
+import type { TableHeader } from '../../block-editor/extensions/table-structure';
+import {
+  positionOfNode,
+  replaceTableWithDatabaseTransaction,
+  tableDatabaseSource
+} from '../../block-editor/table-database';
+import { tableColumnTints } from '../../block-editor/markdown/block-markdown-renderer';
+import { isTableTint } from '../../model/table-style';
 import { openSlashMenuOnLine } from '../../block-editor/extensions/slash-menu';
 import {
   currentMarkdown,
@@ -115,6 +151,8 @@ import {
 } from '../block-menu-layout';
 import type { BlockMenuAction, BlockMenuLabels } from '../block-menu-layout';
 import { mountCalloutHeader } from '../mount-callout-header';
+import { TABLE_MENU_ACTIONS, tableMenuEntries } from '../table-menu-layout';
+import type { TableMenuAction } from '../table-menu-layout';
 import {
   HIGHLIGHT_REMOVE_ID,
   highlightColorOfAction,
@@ -165,6 +203,12 @@ export interface BlockEditorProps {
   onOpenNote: (noteId: string) => void;
   /** Creates the database a `/database` command inserts; rejects when it cannot. */
   onCreateDatabase: () => Promise<string>;
+  /**
+   * Creates a database from a table ("Turn into database" in a table's
+   * block menu); resolves with its id, rejects when it cannot. Without it
+   * the item is not offered.
+   */
+  onCreateDatabaseFromTable?: (source: TableDatabaseSource) => Promise<string>;
   /**
    * The note cannot be written back byte for byte by the block editor
    * (checked on load and after every external reload): the parent must show
@@ -218,6 +262,7 @@ interface BlockEditorUi {
   onFindChange: (summary: FindSummary | null) => void;
   onBlockHandleChange: (change: BlockHandleChange) => void;
   onBlockMenuRequest: (unitPosition: number) => void;
+  onTableMenuRequest: (request: TableMenuRequest | null) => void;
 }
 
 class PropsRuntime implements BlockEditorRuntime {
@@ -268,6 +313,23 @@ class PropsRuntime implements BlockEditorRuntime {
 
   get tableAddRowTitle(): string {
     return this.labels.tableAddRowTitle;
+  }
+
+  get tableHandleLabels(): TableHandleLabels {
+    const labels = this.labels.formatting.tableMenu;
+    const isMac = isApplePlatform();
+    return {
+      row: labels.rowHandle,
+      rowTitle: labels.rowHandleTitle(
+        formatShortcutKey(TABLE_MENU_KEYS.row, isMac)
+      ),
+      rowShortcut: ariaShortcutKey(TABLE_MENU_KEYS.row, isMac),
+      column: labels.columnHandle,
+      columnTitle: labels.columnHandleTitle(
+        formatShortcutKey(TABLE_MENU_KEYS.column, isMac)
+      ),
+      columnShortcut: ariaShortcutKey(TABLE_MENU_KEYS.column, isMac)
+    };
   }
 
   imageWidthLabel = (width: number) => this.labels.imageWidth(width);
@@ -348,6 +410,9 @@ class PropsRuntime implements BlockEditorRuntime {
 
   onBlockMenuRequest = (unitPosition: number) =>
     this.uiRef.current.onBlockMenuRequest(unitPosition);
+
+  onTableMenuRequest = (request: TableMenuRequest | null) =>
+    this.uiRef.current.onTableMenuRequest(request);
 }
 
 function blockHandleLabels(
@@ -458,6 +523,13 @@ export function BlockEditor(props: BlockEditorProps) {
   const [handleHost, setHandleHost] = useState<HTMLElement | null>(null);
   /** The block whose menu is open. */
   const [menuBlock, setMenuBlock] = useState<number | null>(null);
+  /** The table row or column whose menu is open. */
+  const [tableMenu, setTableMenu] = useState<TableMenuRequest | null>(null);
+  /**
+   * Bumped after a switch flipped in an open menu: the editor does not
+   * re-render on transactions, so the menu reads the new state this way.
+   */
+  const [, setMenuRevision] = useState(0);
   const handleAnchorRef = useRef<HTMLDivElement>(null);
   const uiRef = useRef<BlockEditorUi>({
     onRequestImage: () => fileInputRef.current?.click(),
@@ -507,6 +579,12 @@ export function BlockEditor(props: BlockEditorProps) {
       showBlockHandleAt(current.view, unitPosition);
       selectBlockForMenu(current.view, unitPosition);
       setMenuBlock(unitPosition);
+    },
+    onTableMenuRequest: request => {
+      setTableMenu(request);
+      if (request === null) {
+        editorRef.current?.view.focus();
+      }
     }
   });
 
@@ -788,10 +866,81 @@ export function BlockEditor(props: BlockEditorProps) {
     view.focus();
   }
 
+  /** Flips a table's header row or column (a switch: its menu stays open). */
+  function toggleTableHeader(position: number, header: TableHeader) {
+    const { view } = editor;
+    const table = tableNodeAt(view.state.doc, position);
+    const transaction = table
+      ? setTableHeaderTransaction(
+          view.state,
+          position,
+          header,
+          !isTableHeaderOn(table, header)
+        )
+      : null;
+    if (transaction) {
+      // The table's attributes change in place: it stays the selected block
+      // while its block menu is open.
+      view.dispatch(
+        selectedBlock(view.state) === position
+          ? keepBlockSelected(transaction, position)
+          : transaction
+      );
+    }
+    setMenuRevision(revision => revision + 1);
+  }
+
+  /**
+   * "Turn into database": the database is created from the table, then the
+   * table block (wherever it is by then) becomes its embed block.
+   */
+  function handleTurnIntoDatabase(position: number) {
+    const create = propsRef.current.onCreateDatabaseFromTable;
+    const table = tableNodeAt(editor.state.doc, position);
+    if (!create || !table) {
+      return;
+    }
+    const source = tableDatabaseSource(
+      table,
+      propsRef.current.labels.formatting.tableHeader
+    );
+    create(source)
+      .then(databaseId => {
+        const current = editorRef.current;
+        if (!current || current.isDestroyed) {
+          return;
+        }
+        const fence = buildDatabaseBlock(databaseId);
+        const at = positionOfNode(current.state.doc, table);
+        const transaction =
+          at === null
+            ? insertBlocksAtCaret(current.state, fence)
+            : replaceTableWithDatabaseTransaction(current.state, at, fence);
+        if (transaction) {
+          current.view.dispatch(transaction);
+          current.view.focus();
+        }
+      })
+      // The workspace reports the failure; the table stays.
+      .catch(() => undefined);
+  }
+
   function handleBlockMenuAction(position: number, action: BlockMenuAction) {
     const { view } = editor;
     const { state } = view;
     switch (action.type) {
+      case BLOCK_MENU_ACTIONS.toggleHeaderRow:
+        toggleTableHeader(position, TABLE_HEADERS.row);
+        return;
+      case BLOCK_MENU_ACTIONS.toggleHeaderColumn:
+        toggleTableHeader(position, TABLE_HEADERS.column);
+        return;
+      case BLOCK_MENU_ACTIONS.turnIntoDatabase:
+        handleTurnIntoDatabase(position);
+        break;
+      case BLOCK_MENU_ACTIONS.fitToWidth:
+        fitTableToWidth(view, position);
+        break;
       case BLOCK_MENU_ACTIONS.turnInto:
         turnUnitInto(editor, position, action.kind);
         break;
@@ -829,16 +978,110 @@ export function BlockEditor(props: BlockEditorProps) {
     if (!unit) {
       return [];
     }
-    return blockMenuEntries(
+    const table = tableNodeAt(editor.state.doc, position);
+    const entries = blockMenuEntries(
       {
         choices: turnIntoChoices(editor.state.doc, position),
         canMoveUp: unit.index > 0,
         canMoveDown: unit.index < unit.parent.childCount - 1,
-        isInColumns: isInColumn(unit)
+        isInColumns: isInColumn(unit),
+        table: table
+          ? {
+              headerRow: isTableHeaderOn(table, TABLE_HEADERS.row),
+              headerColumn: isTableHeaderOn(table, TABLE_HEADERS.column)
+            }
+          : null
       },
       props.labels.formatting.blockMenu,
       isApplePlatform(),
       action => handleBlockMenuAction(position, action)
+    );
+    return props.onCreateDatabaseFromTable
+      ? entries
+      : entries.filter(
+          entry => entry.id !== BLOCK_MENU_ACTIONS.turnIntoDatabase
+        );
+  }
+
+  /** Closes the row / column menu; the editor gets the focus back unless it went elsewhere. */
+  function closeTableMenuPanel() {
+    const anchor = tableMenu?.anchor ?? null;
+    setTableMenu(null);
+    const { view } = editor;
+    closeTableMenu(view);
+    setTimeout(() => restoreEditorFocus(view, anchor), 0);
+  }
+
+  function handleTableMenuAction(
+    request: TableMenuRequest,
+    action: TableMenuAction
+  ) {
+    const { view } = editor;
+    const { state } = view;
+    const { tablePosition: position, index } = request;
+    const isRow = request.axis === TABLE_AXES.row;
+    if (action.type === TABLE_MENU_ACTIONS.toggleHeader) {
+      toggleTableHeader(
+        position,
+        isRow ? TABLE_HEADERS.row : TABLE_HEADERS.column
+      );
+      return;
+    }
+    let transaction = null;
+    switch (action.type) {
+      case TABLE_MENU_ACTIONS.tint:
+        transaction = isRow
+          ? setTableRowTintTransaction(state, position, index, action.tint)
+          : setTableColumnTintTransaction(state, position, index, action.tint);
+        break;
+      case TABLE_MENU_ACTIONS.insert:
+        transaction = isRow
+          ? insertTableRowTransaction(state, position, index, action.side)
+          : insertTableColumnTransaction(state, position, index, action.side);
+        break;
+      case TABLE_MENU_ACTIONS.duplicate:
+        transaction = isRow
+          ? duplicateTableRowTransaction(state, position, index)
+          : duplicateTableColumnTransaction(state, position, index);
+        break;
+      case TABLE_MENU_ACTIONS.clear:
+        transaction = isRow
+          ? clearTableRowTransaction(state, position, index)
+          : clearTableColumnTransaction(state, position, index);
+        break;
+      case TABLE_MENU_ACTIONS.delete:
+        transaction = isRow
+          ? deleteTableRowTransaction(state, position, index)
+          : deleteTableColumnTransaction(state, position, index);
+        break;
+    }
+    if (transaction) {
+      view.dispatch(transaction);
+    }
+    view.focus();
+  }
+
+  function tableMenuOf(request: TableMenuRequest) {
+    const table = tableNodeAt(editor.state.doc, request.tablePosition);
+    if (!table) {
+      return [];
+    }
+    const isRow = request.axis === TABLE_AXES.row;
+    const columns = table.firstChild?.childCount ?? 0;
+    const tint: unknown = isRow
+      ? table.maybeChild(request.index)?.attrs.tint
+      : tableColumnTints(table, columns)[request.index];
+    return tableMenuEntries(
+      {
+        axis: request.axis,
+        isHeaderOn: isTableHeaderOn(
+          table,
+          isRow ? TABLE_HEADERS.row : TABLE_HEADERS.column
+        ),
+        tint: isTableTint(tint) ? tint : null
+      },
+      props.labels.formatting.tableMenu,
+      action => handleTableMenuAction(request, action)
     );
   }
 
@@ -931,9 +1174,30 @@ export function BlockEditor(props: BlockEditorProps) {
           showTrigger={false}
           anchorRef={handleAnchorRef}
           isOpen
+          search={formattingLabels.menuSearch}
           onOpenChange={isOpen => {
             if (!isOpen) {
               closeBlockMenu();
+            }
+          }}
+        />
+      ) : null}
+      {tableMenu ? (
+        <MenuPopover
+          key={`${tableMenu.axis}:${tableMenu.tablePosition}:${tableMenu.index}`}
+          triggerLabel={
+            tableMenu.axis === TABLE_AXES.row
+              ? formattingLabels.tableMenu.rowMenu
+              : formattingLabels.tableMenu.columnMenu
+          }
+          entries={tableMenuOf(tableMenu)}
+          showTrigger={false}
+          anchorRef={{ current: tableMenu.anchor }}
+          isOpen
+          search={formattingLabels.menuSearch}
+          onOpenChange={isOpen => {
+            if (!isOpen) {
+              closeTableMenuPanel();
             }
           }}
         />

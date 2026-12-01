@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import type { TableDatabaseSource } from '@/features/databases';
 import type { ChangeEvent, Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { EditorSelection, Transaction } from '@codemirror/state';
@@ -142,6 +143,8 @@ export interface MarkdownEditorProps {
   onOpenNote: (noteId: string) => void;
   /** Creates the database a `/database` command inserts; rejects when it cannot. */
   onCreateDatabase: () => Promise<string>;
+  /** Creates a database from a table (block editor: "Turn into database"). */
+  onCreateDatabaseFromTable?: (source: TableDatabaseSource) => Promise<string>;
   /** Click on a `[[wiki-link]]` chip, or Cmd/Ctrl+click on its source. */
   onOpenWikilink: (target: string) => void;
   /** Click (or Enter) on a rendered image; `src` is already resolved. */

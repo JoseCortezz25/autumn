@@ -166,6 +166,20 @@ export function selectBlockForMenu(
   setHandleState(view, { selected: position });
 }
 
+/**
+ * `transaction` with the block at `position` kept selected: for a change
+ * that rewrites the block's own node in place (a table's header switches
+ * while its block menu is open), which would otherwise release it.
+ */
+export function keepBlockSelected(
+  transaction: Transaction,
+  position: number
+): Transaction {
+  return transaction.setMeta(blockHandleKey, {
+    selected: transaction.mapping.map(position, -1)
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Geometry                                                            */
 /* ------------------------------------------------------------------ */
