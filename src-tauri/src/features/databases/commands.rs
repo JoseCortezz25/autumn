@@ -1,14 +1,14 @@
 //! Tauri input adapter for databases.
 
 use super::dto::{
-    AddDatabaseColumnRequest, ChangeDatabaseColumnTypeRequest, CreateDatabaseRequest,
-    CreateDatabaseRowRequest, DatabaseDto, DatabaseRowDto, DatabaseRowsDto, DatabaseSummaryDto,
-    DeleteDatabaseColumnRequest, DeleteDatabaseRequest, GetDatabaseRequest,
+    AddDatabaseColumnRequest, ChangeDatabaseColumnTypeRequest, CreateDatabaseFromTableRequest,
+    CreateDatabaseRequest, CreateDatabaseRowRequest, DatabaseDto, DatabaseRowDto, DatabaseRowsDto,
+    DatabaseSummaryDto, DeleteDatabaseColumnRequest, DeleteDatabaseRequest, GetDatabaseRequest,
     MoveRowToDatabaseRequest, RenameDatabaseColumnRequest, RenameDatabaseRequest,
     RenameDatabaseRowRequest, ReorderDatabaseColumnsRequest, UnlinkRowRequest,
     UpdateDatabaseColumnOptionsRequest, UpdateDatabaseViewRequest, UpdateRowPropertiesRequest,
 };
-use super::service::{self, ColumnDefinition, SortRequest};
+use super::service::{self, ColumnDefinition, SortRequest, TableRowDefinition};
 use crate::app_state::AppState;
 use crate::features::notes::dto::NoteDto;
 use crate::ipc::error::AppErrorDto;
@@ -33,6 +33,35 @@ pub async fn create_database(
             .collect();
         service::create_database(&repository, &request.host_note_id, &request.name, columns)
             .map(DatabaseDto::from)
+    })
+    .await
+}
+
+/// Creates a database, its text columns and its rows from a Markdown table in one
+/// transaction. Like `create_database`, it emits no event: the caller refreshes.
+#[tauri::command]
+pub async fn create_database_from_table(
+    state: State<'_, AppState>,
+    request: CreateDatabaseFromTableRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        let rows: Vec<TableRowDefinition> = request
+            .rows
+            .into_iter()
+            .map(|row| TableRowDefinition {
+                title: row.title,
+                values: row.values,
+            })
+            .collect();
+        service::create_database_from_table(
+            &repository,
+            &request.host_note_id,
+            &request.name,
+            &request.columns,
+            &rows,
+        )
+        .map(DatabaseDto::from)
     })
     .await
 }

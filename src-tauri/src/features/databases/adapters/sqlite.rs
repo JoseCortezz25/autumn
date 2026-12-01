@@ -6,8 +6,8 @@ use crate::features::databases::domain::{
 };
 use crate::features::databases::ports::{
     CreateDatabaseOutcome, CreateRowOutcome, DatabaseRepository, DatabaseSummary, DatabaseWithRows,
-    MoveRowOutcome, NewDatabase, NewRow, RenameRowOutcome, RowWriteOutcome, SchemaWriteOutcome,
-    UnlinkRowOutcome, ViewWriteOutcome,
+    MoveRowOutcome, NewDatabase, NewRow, NewTableRow, RenameRowOutcome, RowWriteOutcome,
+    SchemaWriteOutcome, UnlinkRowOutcome, ViewWriteOutcome,
 };
 use crate::features::notes::adapters::sqlite::{apply_update, is_self_or_descendant, load_note};
 use crate::features::notes::domain::{Note, NoteId, NoteTitle};
@@ -236,44 +236,128 @@ fn reparent_ordinary_children(
     Ok(())
 }
 
+/// Why a host cannot take a new database, `None` when it can: the host note
+/// must exist and host fewer than `MAX_DATABASES_PER_HOST` databases.
+fn host_refusal(conn: &Connection, host: &str) -> Result<Option<CreateDatabaseOutcome>, AppError> {
+    let host_exists: Option<i64> = conn
+        .query_row("SELECT 1 FROM notes WHERE id = ?1", params![host], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    if host_exists.is_none() {
+        return Ok(Some(CreateDatabaseOutcome::HostNotFound));
+    }
+    let existing: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM databases WHERE host_note_id = ?1",
+        params![host],
+        |row| row.get(0),
+    )?;
+    if usize::try_from(existing).unwrap_or(usize::MAX) >= MAX_DATABASES_PER_HOST {
+        return Ok(Some(CreateDatabaseOutcome::LimitReached));
+    }
+    Ok(None)
+}
+
+fn insert_database(conn: &Connection, database: &NewDatabase) -> Result<(), AppError> {
+    conn.execute(
+        "INSERT INTO databases (id, host_note_id, name, schema, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+        params![
+            database.id.as_str(),
+            database.host_note_id.as_str(),
+            database.name.as_str(),
+            encode_schema(&database.columns)?,
+            database.now
+        ],
+    )?;
+    Ok(())
+}
+
+/// A new row note: a child of the database's host with empty content, version 1.
+struct RowInsert<'a> {
+    id: &'a str,
+    title: &'a NoteTitle,
+    host: &'a str,
+    database_id: &'a str,
+    properties: &'a Map<String, Value>,
+    created_at: i64,
+}
+
+fn insert_row(conn: &Connection, row: &RowInsert<'_>) -> Result<(), AppError> {
+    conn.execute(
+        "INSERT INTO notes (id, title, title_key, content, parent_id, database_id, properties, \
+         version, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, '', ?4, ?5, ?6, 1, ?7, ?7)",
+        params![
+            row.id,
+            row.title.as_str(),
+            normalize_link_key(row.title.as_str()),
+            row.host,
+            row.database_id,
+            encode_properties(row.properties)?,
+            row.created_at
+        ],
+    )?;
+    Ok(())
+}
+
+/// Creation time of row `index` of `count` rows created together at `now`: one
+/// millisecond apart and the last one at `now`, so the creation order (`created_at`,
+/// contract §10.5) lists them as given and none is later than a row created after.
+fn staggered_created_at(now: i64, index: usize, count: usize) -> i64 {
+    let offset = count.saturating_sub(index.saturating_add(1));
+    now.saturating_sub(i64::try_from(offset).unwrap_or(i64::MAX))
+}
+
+fn read_back_created(conn: &Connection, id: &DatabaseId) -> Result<Database, AppError> {
+    load_database(conn, id.as_str())?
+        .ok_or_else(|| AppError::internal("The created database could not be read back."))
+}
+
 impl DatabaseRepository for SqliteDatabaseRepository {
     fn create(&self, database: NewDatabase) -> Result<CreateDatabaseOutcome, AppError> {
         self.storage.with_connection(|conn| {
             let tx = conn.transaction()?;
-            let host = database.host_note_id.as_str();
-            let host_exists: Option<i64> = tx
-                .query_row("SELECT 1 FROM notes WHERE id = ?1", params![host], |row| {
-                    row.get(0)
-                })
-                .optional()?;
-            if host_exists.is_none() {
-                return Ok(CreateDatabaseOutcome::HostNotFound);
+            if let Some(refusal) = host_refusal(&tx, database.host_note_id.as_str())? {
+                return Ok(refusal);
             }
-            let existing: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM databases WHERE host_note_id = ?1",
-                params![host],
-                |row| row.get(0),
-            )?;
-            if usize::try_from(existing).unwrap_or(usize::MAX) >= MAX_DATABASES_PER_HOST {
-                return Ok(CreateDatabaseOutcome::LimitReached);
-            }
-            let schema = encode_schema(&database.columns)?;
-            tx.execute(
-                "INSERT INTO databases (id, host_note_id, name, schema, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-                params![
-                    database.id.as_str(),
-                    host,
-                    database.name.as_str(),
-                    schema,
-                    database.now
-                ],
-            )?;
-            let created = load_database(&tx, database.id.as_str())?;
+            insert_database(&tx, &database)?;
+            let created = read_back_created(&tx, &database.id)?;
             tx.commit()?;
-            created
-                .map(CreateDatabaseOutcome::Created)
-                .ok_or_else(|| AppError::internal("The created database could not be read back."))
+            Ok(CreateDatabaseOutcome::Created(created))
+        })
+    }
+
+    fn create_with_rows(
+        &self,
+        database: NewDatabase,
+        rows: Vec<NewTableRow>,
+    ) -> Result<CreateDatabaseOutcome, AppError> {
+        self.storage.with_connection(|conn| {
+            // Any error below drops the transaction: no database and no row is kept.
+            let tx = conn.transaction()?;
+            let host = database.host_note_id.as_str();
+            if let Some(refusal) = host_refusal(&tx, host)? {
+                return Ok(refusal);
+            }
+            insert_database(&tx, &database)?;
+            let count = rows.len();
+            for (index, row) in rows.iter().enumerate() {
+                insert_row(
+                    &tx,
+                    &RowInsert {
+                        id: row.id.as_str(),
+                        title: &row.title,
+                        host,
+                        database_id: database.id.as_str(),
+                        properties: &row.properties,
+                        created_at: staggered_created_at(database.now, index, count),
+                    },
+                )?;
+            }
+            let created = read_back_created(&tx, &database.id)?;
+            tx.commit()?;
+            Ok(CreateDatabaseOutcome::Created(created))
         })
     }
 
@@ -335,18 +419,16 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             let Some(host) = host_of(&tx, row.database_id.as_str())? else {
                 return Ok(CreateRowOutcome::DatabaseNotFound);
             };
-            tx.execute(
-                "INSERT INTO notes (id, title, title_key, content, parent_id, database_id, properties, \
-                 version, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, '', ?4, ?5, '{}', 1, ?6, ?6)",
-                params![
-                    row.id.as_str(),
-                    row.title.as_str(),
-                    normalize_link_key(row.title.as_str()),
-                    host,
-                    row.database_id.as_str(),
-                    row.now
-                ],
+            insert_row(
+                &tx,
+                &RowInsert {
+                    id: row.id.as_str(),
+                    title: &row.title,
+                    host: &host,
+                    database_id: row.database_id.as_str(),
+                    properties: &Map::new(),
+                    created_at: row.now,
+                },
             )?;
             let created = load_note(&tx, row.id.as_str())?;
             tx.commit()?;

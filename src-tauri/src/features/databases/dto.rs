@@ -26,6 +26,26 @@ pub struct CreateDatabaseRequest {
     pub columns: Vec<NewColumnRequest>,
 }
 
+/// One row of a Markdown table: its title (the first cell) and the values of
+/// the text columns, in column order.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TableRowRequest {
+    pub title: String,
+    pub values: Vec<String>,
+}
+
+/// Creates a database with text columns and its rows from a Markdown table.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateDatabaseFromTableRequest {
+    pub host_note_id: String,
+    pub name: String,
+    /// Names of the text columns; the title column is not one of them.
+    pub columns: Vec<String>,
+    pub rows: Vec<TableRowRequest>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GetDatabaseRequest {
@@ -401,5 +421,43 @@ mod tests {
         }))
         .expect("add request");
         assert_eq!(add.position, Some(0));
+    }
+
+    #[test]
+    fn create_database_from_table_request_reads_camel_case_and_rejects_unknown_fields() {
+        let request: CreateDatabaseFromTableRequest = serde_json::from_value(json!({
+            "hostNoteId": "h",
+            "name": "Database",
+            "columns": ["Owner", "Due"],
+            "rows": [
+                { "title": "Write spec", "values": ["Ana", "Friday"] },
+                { "title": "", "values": [] }
+            ]
+        }))
+        .expect("table request");
+        assert_eq!(request.host_note_id, "h");
+        assert_eq!(request.name, "Database");
+        assert_eq!(request.columns, vec!["Owner", "Due"]);
+        assert_eq!(request.rows.len(), 2);
+        assert_eq!(request.rows[0].title, "Write spec");
+        assert_eq!(request.rows[0].values, vec!["Ana", "Friday"]);
+        assert!(request.rows[1].values.is_empty());
+        let unknown_top = json!({
+            "hostNoteId": "h",
+            "name": "Database",
+            "columns": [],
+            "rows": [],
+            "host_note_id": "h"
+        });
+        assert!(serde_json::from_value::<CreateDatabaseFromTableRequest>(unknown_top).is_err());
+        let unknown_in_row = json!({
+            "hostNoteId": "h",
+            "name": "Database",
+            "columns": [],
+            "rows": [{ "title": "Row", "values": [], "properties": {} }]
+        });
+        assert!(serde_json::from_value::<CreateDatabaseFromTableRequest>(unknown_in_row).is_err());
+        let missing_rows = json!({ "hostNoteId": "h", "name": "Database", "columns": [] });
+        assert!(serde_json::from_value::<CreateDatabaseFromTableRequest>(missing_rows).is_err());
     }
 }

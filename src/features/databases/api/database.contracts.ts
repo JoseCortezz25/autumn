@@ -76,6 +76,22 @@ export interface CreateDatabaseRequest {
   columns: NewColumnRequest[];
 }
 
+/** One table row: its title (the first cell) and the text column values. */
+export interface TableRowRequest {
+  title: string;
+  /** Values in column order; fewer than the columns is fine, more is refused. */
+  values: string[];
+}
+
+/** Creates a database, its text columns and its rows from a Markdown table. */
+export interface CreateDatabaseFromTableRequest {
+  hostNoteId: string;
+  name: string;
+  /** Text column names, in order; the title column is not one of them. */
+  columns: string[];
+  rows: TableRowRequest[];
+}
+
 export interface CreateDatabaseRowRequest {
   databaseId: string;
   title?: string;

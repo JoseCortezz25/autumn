@@ -3,6 +3,7 @@ import type { NoteDto } from '@/features/notes/api/note.contracts';
 import type {
   AddDatabaseColumnRequest,
   ChangeDatabaseColumnTypeRequest,
+  CreateDatabaseFromTableRequest,
   CreateDatabaseRequest,
   CreateDatabaseRowRequest,
   DatabaseDto,
@@ -24,6 +25,13 @@ export function createDatabase(
   request: CreateDatabaseRequest
 ): Promise<DatabaseDto> {
   return ipcInvoke<DatabaseDto>('create_database', { request });
+}
+
+/** Creates the database, its columns and its rows in one transaction. */
+export function createDatabaseFromTable(
+  request: CreateDatabaseFromTableRequest
+): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('create_database_from_table', { request });
 }
 
 export function listDatabases(): Promise<DatabaseSummaryDto[]> {
