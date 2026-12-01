@@ -48,6 +48,7 @@ const COMMANDS: &[&str] = &[
     "rename_database_column",
     "change_database_column_type",
     "update_database_column_options",
+    "rename_database_select_option",
     "delete_database_column",
     "reorder_database_columns",
     "rename_database",

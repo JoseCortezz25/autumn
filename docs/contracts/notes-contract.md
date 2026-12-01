@@ -357,10 +357,12 @@ A database is hosted by a note and its rows are child notes of that host.
 | Column `type`      | Closed set for writers: `text`, `number`, `select`, `checkbox`, `date`, `url`, `email`, `phone`, `created_time`, `last_edited_time`. |
 | Unknown stored type | A `type` outside that set (written by a newer build) is read as an **unsupported** column, never an error: it is listed with its stored type name, its cells are read-only (writes are `validation_failed`), its values are never reported in `invalidColumnIds`, and any schema change writes its type name and options back unchanged. A writer can still change it to a known type. |
 | Select `options`   | At most 50 per column; each trimmed, non-empty, at most 80 characters, unique within the column. Only `select` columns carry options. |
+| Option colors      | Every select option has a color from the closed set `default`, `gray`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`, `red` (any other caller value is `validation_failed`). Stored as `optionColors` (option name to color) beside the plain `options` name list in the column; an option without an entry, or with a color this build does not know, reads as `default`. Readers return the color of every option as `optionColors`. Replacing the options keeps the color of every option whose name is still listed unless the caller sends a new one; a new option without a color is `default`. |
+| Renaming an option | `rename_database_select_option` renames one option (keeping its color and position) and, in the same transaction, sets every row of the database whose value is the old name to the new name (bumping each such row's `version`). The new name follows the option rules above and must not be another option's name; an unknown old name is `not_found`. |
 | `schema` (storage) | JSON array of columns in `databases.schema`. The table view is **not** part of it (§10.5). |
 | Column identity    | The stable column `id`. Renaming a column never touches its values.                   |
 | Database from a table | App only (`create_database_from_table`, granted to the `main` window; no MCP tool): the database, one `text` column per name and its rows (title and text values, in order) are created in one transaction under the rules above; at most 1000 rows; a row may not have more values than there are columns; an empty value stores no key; a blank title becomes the default title. |
-| Schema changes     | Add (last, or at `position`: an index from 0 to the column count; anything else is `validation_failed`), rename, change type or options, delete, reorder (permutation of all ids), and rename the database. Each is one transaction and never refused because of existing row values. Deleting a column or removing a select option never deletes stored values. Non-select columns carry no options. |
+| Schema changes     | Add (last, or at `position`: an index from 0 to the column count; anything else is `validation_failed`), rename, change type or options, delete, reorder (permutation of all ids), and rename the database. Each is one transaction and never refused because of existing row values. Deleting a column or removing a select option never deletes stored values; renaming a select option is the only change that rewrites them (above). Non-select columns carry no options. |
 
 ### 10.3 Row property values
 
@@ -372,7 +374,8 @@ are never deleted and reappear if the row returns to a database that has the col
 A stored value that does not fit the column's current type (or a select value that is
 not an option) is **not matching**: it is kept raw in `properties`, reported as
 `invalidColumnIds` on the row, and shown as an empty cell. It becomes visible again
-when it fits again. No schema change rewrites or deletes it.
+when it fits again. No schema change deletes it, and only renaming a select option
+rewrites it (to the new name).
 
 | Type               | Value                                                  |
 | ------------------ | ------------------------------------------------------ |

@@ -17,9 +17,11 @@ import type {
   SchemaChange
 } from './database-domain';
 import {
+  DEFAULT_OPTION_COLOR,
   applySchemaChange,
   columnTypeFromStored,
-  decodeView
+  decodeView,
+  optionColorFromStored
 } from './database-domain';
 
 /** Persistence row of `databases`; never leaves this module. */
@@ -38,12 +40,17 @@ interface DatabaseRow {
 const DATABASE_COLUMNS =
   'id, host_note_id, name, schema, schema_version, view, view_version, created_at, updated_at';
 
-/** On-disk shape of one column inside `databases.schema` (matches the Rust core). */
+/**
+ * On-disk shape of one column inside `databases.schema` (matches the Rust
+ * core). Option colors sit beside the plain name list; an option without an
+ * entry is `default`.
+ */
 interface StoredColumn {
   id: string;
   name: string;
   type: string;
   options?: string[];
+  optionColors?: Record<string, string>;
 }
 
 export interface NewDatabase {
@@ -128,6 +135,13 @@ function encodeSchema(columns: Column[]): string {
     if (column.options.length > 0) {
       entry.options = column.options;
     }
+    const colors = Object.entries(column.optionColors).filter(
+      ([name, color]) =>
+        column.options.includes(name) && color !== DEFAULT_OPTION_COLOR
+    );
+    if (colors.length > 0) {
+      entry.optionColors = Object.fromEntries(colors);
+    }
     return entry;
   });
   return JSON.stringify(stored);
@@ -159,11 +173,26 @@ function decodeSchema(raw: string): Column[] {
     ) {
       throw corruptSchema();
     }
+    const options = stored.options ?? [];
+    const storedColors: Record<string, unknown> =
+      typeof stored.optionColors === 'object' && stored.optionColors !== null
+        ? stored.optionColors
+        : {};
     return {
       id: stored.id as ColumnId,
       name: stored.name,
       type: columnTypeFromStored(stored.type),
-      options: stored.options ?? []
+      options,
+      optionColors: Object.fromEntries(
+        options.map(option => [
+          option,
+          optionColorFromStored(
+            Object.hasOwn(storedColors, option)
+              ? storedColors[option]
+              : undefined
+          )
+        ])
+      )
     };
   });
 }
@@ -430,6 +459,15 @@ export class DatabaseRepository {
         return { kind: 'version_mismatch' };
       }
       const next = applySchemaChange(current, change);
+      if (change.kind === 'rename_select_option' && change.from !== change.to) {
+        this.#renameOptionValues(
+          id,
+          change.columnId,
+          change.from,
+          change.to,
+          now
+        );
+      }
       const changed = this.#database
         .query(
           'UPDATE databases SET name = ?2, schema = ?3, schema_version = ?4, updated_at = ?5 ' +
@@ -449,6 +487,47 @@ export class DatabaseRepository {
       return { kind: 'updated', database: this.#loadDatabaseOrThrow(id) };
     });
     return run.immediate();
+  }
+
+  /**
+   * Gives every row of `databaseId` whose `columnId` value is `from` the value
+   * `to`, bumping its version. Runs inside the caller's transaction.
+   */
+  #renameOptionValues(
+    databaseId: DatabaseId,
+    columnId: ColumnId,
+    from: string,
+    to: string,
+    now: number
+  ): void {
+    const rows = this.#database
+      .query<{ id: string; properties: string }, [string]>(
+        'SELECT id, properties FROM notes WHERE database_id = ?'
+      )
+      .all(databaseId);
+    const update = this.#database.query(
+      'UPDATE notes SET properties = ?2, version = version + 1, updated_at = ?3 WHERE id = ?1'
+    );
+    for (const row of rows) {
+      let properties: unknown;
+      try {
+        properties = JSON.parse(row.properties);
+      } catch {
+        continue;
+      }
+      if (
+        typeof properties !== 'object' ||
+        properties === null ||
+        Array.isArray(properties)
+      ) {
+        continue;
+      }
+      const values = properties as Record<string, unknown>;
+      if (!Object.hasOwn(values, columnId) || values[columnId] !== from) {
+        continue;
+      }
+      update.run(row.id, JSON.stringify({ ...values, [columnId]: to }), now);
+    }
   }
 
   /** Moves ordinary child pages (not rows) of `rowId` under `newParent`. */

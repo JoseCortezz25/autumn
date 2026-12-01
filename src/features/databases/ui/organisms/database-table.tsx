@@ -15,6 +15,7 @@ import { DatabaseTextField } from '../atoms/database-text-field';
 import { DatabaseTitleInput } from '../atoms/database-title-input';
 import { DatabaseAddPropertyPanel } from '../molecules/database-add-property-panel';
 import { DatabaseCell } from '../molecules/database-cell';
+import type { DatabaseSelectOptionHandlers } from '../molecules/database-select-cell';
 import { DatabaseColumnHeader } from '../molecules/database-column-header';
 import { DatabaseNotice } from '../molecules/database-notice';
 import { DatabaseOptionsForm } from '../molecules/database-options-form';
@@ -254,6 +255,26 @@ export function DatabaseTable({
     if (added) {
       setMenuColumnId(added.id);
     }
+  }
+
+  /** Option management of a select cell; creating an option also picks it. */
+  function selectHandlersFor(
+    row: DatabaseRowDto,
+    column: ColumnDto
+  ): DatabaseSelectOptionHandlers {
+    return {
+      onCreateOption: async (name, color) => {
+        if (await actions.createOption(database, column, name, color)) {
+          void actions.setCell(row, column, name);
+        }
+      },
+      onRenameOption: (name, newName) =>
+        void actions.renameOption(database, column, name, newName),
+      onRecolorOption: (name, color) =>
+        void actions.recolorOption(database, column, name, color),
+      onDeleteOption: name => void actions.deleteOption(database, column, name),
+      onEditProperty: () => setOptionsColumnId(column.id)
+    };
   }
 
   async function handleNewRow() {
@@ -759,6 +780,7 @@ export function DatabaseTable({
                         actions.reportNotice(databaseMessages.invalidValue)
                       }
                       onOpenLink={actions.openLink}
+                      selectHandlers={selectHandlersFor(row, column)}
                     />
                   </td>
                 ))}

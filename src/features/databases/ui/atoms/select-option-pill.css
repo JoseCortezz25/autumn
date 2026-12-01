@@ -1,0 +1,129 @@
+/*
+ * Select option pills. Tints reuse the highlight palette tokens, which have
+ * light and dark variants in `app/styles/tokens.css`; `default` is neutral.
+ */
+.select-option-pill,
+.select-option-swatch {
+  --pill-bg: var(--color-hover);
+  --pill-text: var(--color-text);
+  --pill-dot: var(--color-text-subtle);
+}
+
+.select-option-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: var(--pill-bg);
+  color: var(--pill-text);
+  font-size: 12.5px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.select-option-pill__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pill-dot);
+}
+
+.select-option-pill__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.select-option-pill__remove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.select-option-pill:hover .select-option-pill__remove,
+.select-option-pill__remove:focus-visible {
+  opacity: 0.7;
+}
+
+.select-option-pill__remove:hover {
+  opacity: 1;
+}
+
+.select-option-pill--gray {
+  --pill-bg: var(--color-highlight-gray-bg);
+  --pill-text: var(--color-highlight-gray-text);
+  --pill-dot: var(--color-highlight-gray-text);
+}
+
+.select-option-pill--orange {
+  --pill-bg: var(--color-highlight-orange-bg);
+  --pill-text: var(--color-highlight-orange-text);
+  --pill-dot: var(--color-highlight-orange-text);
+}
+
+.select-option-pill--yellow {
+  --pill-bg: var(--color-highlight-yellow-bg);
+  --pill-text: var(--color-highlight-yellow-text);
+  --pill-dot: var(--color-highlight-yellow-text);
+}
+
+.select-option-pill--green {
+  --pill-bg: var(--color-highlight-green-bg);
+  --pill-text: var(--color-highlight-green-text);
+  --pill-dot: var(--color-highlight-green-text);
+}
+
+.select-option-pill--teal {
+  --pill-bg: var(--color-highlight-teal-bg);
+  --pill-text: var(--color-highlight-teal-text);
+  --pill-dot: var(--color-highlight-teal-text);
+}
+
+.select-option-pill--blue {
+  --pill-bg: var(--color-highlight-blue-bg);
+  --pill-text: var(--color-highlight-blue-text);
+  --pill-dot: var(--color-highlight-blue-text);
+}
+
+.select-option-pill--purple {
+  --pill-bg: var(--color-highlight-purple-bg);
+  --pill-text: var(--color-highlight-purple-text);
+  --pill-dot: var(--color-highlight-purple-text);
+}
+
+.select-option-pill--pink {
+  --pill-bg: var(--color-highlight-pink-bg);
+  --pill-text: var(--color-highlight-pink-text);
+  --pill-dot: var(--color-highlight-pink-text);
+}
+
+.select-option-pill--red {
+  --pill-bg: var(--color-highlight-red-bg);
+  --pill-text: var(--color-highlight-red-text);
+  --pill-dot: var(--color-highlight-red-text);
+}
+
+/* Color swatch in menus: a small square tinted like the pill. */
+.select-option-swatch {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--pill-bg);
+}

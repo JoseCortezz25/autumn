@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   COLUMN_TYPES,
   COMPUTED_COLUMN_TYPES,
+  SELECT_OPTION_COLORS,
   SORT_DIRECTIONS,
   SORT_KEY_CREATED_AT,
   SORT_KEY_TITLE
@@ -48,7 +49,8 @@ const contractJsonSchema = z.object({
     columnTypes: z.array(z.string()),
     computedColumnTypes: z.array(z.string()),
     viewSortKeys: z.array(z.string()),
-    viewSortDirections: z.array(z.string())
+    viewSortDirections: z.array(z.string()),
+    selectOptionColors: z.array(z.string())
   })
 });
 
@@ -112,7 +114,8 @@ describe('shared notes contract', () => {
       columnTypes: [...COLUMN_TYPES].sort() as string[],
       computedColumnTypes: [...COMPUTED_COLUMN_TYPES].sort() as string[],
       viewSortKeys: [SORT_KEY_CREATED_AT, SORT_KEY_TITLE].sort(),
-      viewSortDirections: [...SORT_DIRECTIONS].sort() as string[]
+      viewSortDirections: [...SORT_DIRECTIONS].sort() as string[],
+      selectOptionColors: [...SELECT_OPTION_COLORS].sort() as string[]
     }).toEqual({
       ...sharedContract.databases,
       columnTypes: [...sharedContract.databases.columnTypes].sort(),
@@ -122,6 +125,9 @@ describe('shared notes contract', () => {
       viewSortKeys: [...sharedContract.databases.viewSortKeys].sort(),
       viewSortDirections: [
         ...sharedContract.databases.viewSortDirections
+      ].sort(),
+      selectOptionColors: [
+        ...sharedContract.databases.selectOptionColors
       ].sort()
     });
   });

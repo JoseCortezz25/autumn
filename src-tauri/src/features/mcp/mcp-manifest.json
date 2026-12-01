@@ -386,7 +386,7 @@
     {
       "name": "get_database",
       "title": "Get database",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema (columns in order) and its `schemaVersion`. Use `schemaVersion` as `expectedSchemaVersion` for schema changes. The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, read-only here) and `viewVersion`.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema (columns in order) and its `schemaVersion`. Select columns list `options` (names, in order) and `optionColors` (the color of every option, by name). Use `schemaVersion` as `expectedSchemaVersion` for schema changes. The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, read-only here) and `viewVersion`.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -654,7 +654,7 @@
     {
       "name": "update_database_column_options",
       "title": "Update select column options",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Replaces the option list of a select column. Removing an option never deletes stored values; rows that use it report the column in `invalidColumnIds`. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Replaces the option list of a select column. Removing an option never deletes stored values; rows that use it report the column in `invalidColumnIds`. Every option has a color (get_database returns them as `optionColors`); pass `optionColors` to set some, and the others keep theirs. To rename an option use rename_database_select_option. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -682,6 +682,52 @@
           "type": "array",
           "required": true,
           "description": "The complete new option list (unique, non-empty)."
+        },
+        {
+          "name": "optionColors",
+          "type": "object | null",
+          "required": false,
+          "description": "Optional option name -> color (default, gray, orange, yellow, green, teal, blue, purple, pink, red). Every key must be in `options`. An option not named here keeps its current color (`default` when new)."
+        }
+      ]
+    },
+    {
+      "name": "rename_database_select_option",
+      "title": "Rename select option",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Renames one option of a select column, keeping its color and position, and in the same write gives every row whose value was the old name the new name (each such row gets a new `version`). Prefer this over update_database_column_options to rename, which would leave those rows on the old name. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "expectedSchemaVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The `schemaVersion` you last read for this database."
+        },
+        {
+          "name": "columnId",
+          "type": "string",
+          "required": true,
+          "description": "Column id (UUID) from get_database."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "Current option name."
+        },
+        {
+          "name": "newName",
+          "type": "string",
+          "required": true,
+          "description": "New option name (1-80 characters, not another option's name)."
         }
       ]
     },

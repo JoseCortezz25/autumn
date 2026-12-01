@@ -26,6 +26,7 @@ interface ColumnDto {
   name: string;
   type: string;
   options?: string[];
+  optionColors?: Record<string, string>;
 }
 
 interface DatabaseViewDto {
@@ -614,6 +615,174 @@ describe('deleting databases and schema changes', () => {
         })
       )
     ).toBe('not_found');
+  });
+
+  test('select options carry colors that name-only updates keep', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id, [
+      { name: 'Status', type: 'select', options: ['Todo', 'Done'] }
+    ]);
+    const status = columnId(db, 'Status');
+    expect(db.columns[0]!.optionColors).toEqual({
+      Todo: 'default',
+      Done: 'default'
+    });
+
+    const colored = structured(
+      await call('update_database_column_options', {
+        databaseId: db.id,
+        expectedSchemaVersion: 1,
+        columnId: status,
+        options: ['Todo', 'Done'],
+        optionColors: { Done: 'green' }
+      })
+    ).database;
+    expect(colored.columns[0]!.optionColors).toEqual({
+      Todo: 'default',
+      Done: 'green'
+    });
+    const stored = database
+      .query<{ schema: string }, [string]>(
+        'SELECT schema FROM databases WHERE id = ?'
+      )
+      .get(db.id);
+    expect(JSON.parse(stored?.schema ?? '[]')[0]).toMatchObject({
+      options: ['Todo', 'Done'],
+      optionColors: { Done: 'green' }
+    });
+
+    const legacy = structured(
+      await call('update_database_column_options', {
+        databaseId: db.id,
+        expectedSchemaVersion: 2,
+        columnId: status,
+        options: ['Done', 'Later']
+      })
+    ).database;
+    expect(legacy.columns[0]!.options).toEqual(['Done', 'Later']);
+    expect(legacy.columns[0]!.optionColors).toEqual({
+      Done: 'green',
+      Later: 'default'
+    });
+    const fetched = structured(
+      await call('get_database', { databaseId: db.id })
+    ).database;
+    expect(fetched.columns[0]!.optionColors).toEqual(
+      legacy.columns[0]!.optionColors
+    );
+
+    for (const optionColors of [{ Done: 'brown' }, { Nope: 'red' }]) {
+      expect(
+        errorCode(
+          await call('update_database_column_options', {
+            databaseId: db.id,
+            expectedSchemaVersion: 3,
+            columnId: status,
+            options: ['Done'],
+            optionColors
+          })
+        )
+      ).toBe('validation_failed');
+    }
+  });
+
+  test('a schema written before colors reads every option as default', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id, [
+      { name: 'Status', type: 'select', options: ['Todo'] }
+    ]);
+    const status = columnId(db, 'Status');
+    database.query('UPDATE databases SET schema = ?2 WHERE id = ?1').run(
+      db.id,
+      JSON.stringify([
+        {
+          id: status,
+          name: 'Status',
+          type: 'select',
+          options: ['Todo', 'Done'],
+          optionColors: { Done: 'magenta' }
+        }
+      ])
+    );
+    const read = structured(
+      await call('get_database', { databaseId: db.id })
+    ).database;
+    expect(read.columns[0]!.optionColors).toEqual({
+      Todo: 'default',
+      Done: 'default'
+    });
+  });
+
+  test('renaming a select option renames the values of its rows', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id, [
+      { name: 'Status', type: 'select', options: ['Todo', 'Done'] }
+    ]);
+    const status = columnId(db, 'Status');
+    await call('update_database_column_options', {
+      databaseId: db.id,
+      expectedSchemaVersion: 1,
+      columnId: status,
+      options: ['Todo', 'Done'],
+      optionColors: { Done: 'green' }
+    });
+    const done = await row(db.id, 'Shipped');
+    const todo = await row(db.id, 'Open');
+    for (const [task, value] of [
+      [done, 'Done'],
+      [todo, 'Todo']
+    ] as const) {
+      const updated = await call('update_row_properties', {
+        noteId: task.id,
+        expectedVersion: 1,
+        properties: { [status]: value }
+      });
+      expect(updated.isError).toBeFalsy();
+    }
+
+    const renamed = structured(
+      await call('rename_database_select_option', {
+        databaseId: db.id,
+        expectedSchemaVersion: 2,
+        columnId: status,
+        name: 'Done',
+        newName: ' Shipped '
+      })
+    ).database;
+    expect(renamed.schemaVersion).toBe(3);
+    expect(renamed.columns[0]!.options).toEqual(['Todo', 'Shipped']);
+    expect(renamed.columns[0]!.optionColors).toEqual({
+      Todo: 'default',
+      Shipped: 'green'
+    });
+    const rows = structured(
+      await call('list_database_rows', { databaseId: db.id })
+    ).rows;
+    const byTitle = new Map(rows.map(entry => [entry.title, entry]));
+    expect(byTitle.get('Shipped')).toMatchObject({
+      version: 3,
+      invalidColumnIds: [],
+      properties: { [status]: 'Shipped' }
+    });
+    expect(byTitle.get('Open')).toMatchObject({
+      version: 2,
+      properties: { [status]: 'Todo' }
+    });
+
+    const attempt = (name: string, newName: string, version = 3) =>
+      call('rename_database_select_option', {
+        databaseId: db.id,
+        expectedSchemaVersion: version,
+        columnId: status,
+        name,
+        newName
+      });
+    expect(errorCode(await attempt('Shipped', 'Todo'))).toBe(
+      'validation_failed'
+    );
+    expect(errorCode(await attempt('Missing', 'Other'))).toBe('not_found');
+    expect(errorCode(await attempt('Todo', '  '))).toBe('validation_failed');
+    expect(errorCode(await attempt('Todo', 'Later', 2))).toBe('conflict');
   });
 
   test('deleting a column keeps its stored values in the rows', async () => {

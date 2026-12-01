@@ -14,6 +14,7 @@ import type {
   RenameDatabaseColumnRequest,
   RenameDatabaseRequest,
   RenameDatabaseRowRequest,
+  RenameDatabaseSelectOptionRequest,
   ReorderDatabaseColumnsRequest,
   UnlinkRowRequest,
   UpdateDatabaseColumnOptionsRequest,
@@ -96,6 +97,12 @@ export function updateDatabaseColumnOptions(
   request: UpdateDatabaseColumnOptionsRequest
 ): Promise<DatabaseDto> {
   return ipcInvoke<DatabaseDto>('update_database_column_options', { request });
+}
+
+export function renameDatabaseSelectOption(
+  request: RenameDatabaseSelectOptionRequest
+): Promise<DatabaseDto> {
+  return ipcInvoke<DatabaseDto>('rename_database_select_option', { request });
 }
 
 export function deleteDatabaseColumn(

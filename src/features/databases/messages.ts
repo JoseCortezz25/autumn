@@ -54,6 +54,35 @@ export const databaseMessages = {
   sortedDescending: (name: string) => `${name}, sorted descending`,
   optionsLabel: 'Options (comma separated)',
   optionsSave: 'Save options',
+  /** The popover that picks the value of a select cell. */
+  selectPicker: {
+    dialog: (column: string) => `Select ${column}`,
+    searchPlaceholder: 'Search for an option…',
+    searchLabel: 'Search or create an option',
+    listLabel: 'Options',
+    hint: 'Select an option or create one',
+    create: 'Create',
+    createLabel: (name: string) => `Create option ${name}`,
+    clear: (name: string) => `Remove ${name}`,
+    optionMenu: (name: string) => `Edit option ${name}`,
+    optionName: 'Option name',
+    colors: 'Colors',
+    colorLabel: (color: string) => `${color} color`,
+    deleteOption: 'Delete option',
+    editProperty: 'Edit property'
+  },
+  optionColors: {
+    default: 'Default',
+    gray: 'Gray',
+    orange: 'Orange',
+    yellow: 'Yellow',
+    green: 'Green',
+    teal: 'Teal',
+    blue: 'Blue',
+    purple: 'Purple',
+    pink: 'Pink',
+    red: 'Red'
+  },
   rowMenu: (title: string) => `Actions for ${title}`,
   rowActions: {
     openAsNote: 'Open as note',
@@ -122,7 +151,6 @@ export const databaseMessages = {
   unsupportedType: (type: string) => `Unsupported type (${type})`,
   openLink: 'Open link',
   checkboxLabel: (column: string) => `${column}, checked`,
-  selectEmpty: 'None',
   cellLabel: (column: string) => `Edit ${column}`,
   readOnlyCell: (column: string) => `${column} (read-only)`,
   datePicker: {
