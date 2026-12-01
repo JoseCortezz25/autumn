@@ -1,6 +1,7 @@
 import { DatabaseCheckbox } from '../atoms/database-checkbox';
 import { DatabaseSelect } from '../atoms/database-select';
 import { DatabaseTextField } from '../atoms/database-text-field';
+import { DatabaseDateCell } from './database-date-cell';
 import type { DatabaseTextFieldType } from '../atoms/database-text-field';
 import type { ColumnDto } from '../../api/database.contracts';
 import {
@@ -37,7 +38,6 @@ export interface DatabaseCellProps {
 
 const INPUT_TYPES: Partial<Record<ColumnType, DatabaseTextFieldType>> = {
   [COLUMN_TYPES.number]: 'number',
-  [COLUMN_TYPES.date]: 'date',
   [COLUMN_TYPES.url]: 'url',
   [COLUMN_TYPES.email]: 'email',
   [COLUMN_TYPES.phone]: 'tel'
@@ -82,6 +82,14 @@ export function DatabaseCell({
             onChange={onCommit}
           />
         );
+      case COLUMN_TYPES.date:
+        return (
+          <DatabaseDateCell
+            value={typeof shownValue === 'string' ? shownValue : null}
+            ariaLabel={ariaLabel}
+            onCommit={onCommit}
+          />
+        );
       case COLUMN_TYPES.select:
         return (
           <DatabaseSelect
@@ -99,9 +107,7 @@ export function DatabaseCell({
             value={isInvalid ? '' : cellText(shownValue)}
             ariaLabel={ariaLabel}
             maxLength={
-              type === COLUMN_TYPES.number || type === COLUMN_TYPES.date
-                ? undefined
-                : MAX_TEXT_VALUE_CHARS
+              type === COLUMN_TYPES.number ? undefined : MAX_TEXT_VALUE_CHARS
             }
             onCommit={text => {
               const parsed = parseCellInput(type, text, options);

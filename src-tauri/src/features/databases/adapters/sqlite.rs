@@ -1,8 +1,9 @@
 //! SQLite adapter for `DatabaseRepository`. Row types stay private to this module.
 
 use crate::features::databases::domain::{
-    BoundedName, Column, ColumnId, ColumnType, Database, DatabaseId, DatabaseView,
-    MAX_DATABASES_PER_HOST, SchemaChange, SortDirection, SortKey, ViewSort, apply_schema_change,
+    BoundedName, Column, ColumnId, ColumnType, ColumnWidth, ColumnWidthKey, Database, DatabaseId,
+    DatabaseView, MAX_COLUMN_WIDTHS, MAX_DATABASES_PER_HOST, SchemaChange, SortDirection, SortKey,
+    ViewSort, apply_schema_change,
 };
 use crate::features::databases::ports::{
     CreateDatabaseOutcome, CreateRowOutcome, DatabaseRepository, DatabaseSummary, DatabaseWithRows,
@@ -18,6 +19,7 @@ use crate::persistence::Database as Storage;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub struct SqliteDatabaseRepository {
@@ -78,6 +80,8 @@ struct StoredView<'a> {
     hidden_column_ids: Vec<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sort: Option<StoredSort<'a>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    column_widths: BTreeMap<&'a str, u32>,
 }
 
 #[derive(Serialize)]
@@ -97,6 +101,11 @@ fn encode_view(view: &DatabaseView) -> Result<String, AppError> {
             key: sort.key.as_str(),
             direction: sort.direction.as_str(),
         }),
+        column_widths: view
+            .column_widths
+            .iter()
+            .map(|width| (width.key.as_str(), width.width))
+            .collect(),
     };
     serde_json::to_string(&stored).map_err(|_| AppError::internal("The view could not be encoded."))
 }
@@ -123,9 +132,23 @@ fn decode_view(raw: &str, columns: &[Column]) -> DatabaseView {
         let direction = SortDirection::parse(sort.get("direction")?.as_str()?).ok()?;
         Some(ViewSort { key, direction })
     });
+    let column_widths = stored
+        .get("columnWidths")
+        .and_then(Value::as_object)
+        .map(|widths| {
+            widths
+                .iter()
+                .filter_map(|(key, width)| {
+                    ColumnWidth::bounded(ColumnWidthKey::parse(key).ok()?, width.as_i64()?)
+                })
+                .take(MAX_COLUMN_WIDTHS)
+                .collect()
+        })
+        .unwrap_or_default();
     DatabaseView {
         hidden_column_ids,
         sort,
+        column_widths,
     }
     .pruned(columns)
 }
@@ -324,7 +347,7 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             insert_database(&tx, &database)?;
             let created = read_back_created(&tx, &database.id)?;
             tx.commit()?;
-            Ok(CreateDatabaseOutcome::Created(created))
+            Ok(CreateDatabaseOutcome::Created(Box::new(created)))
         })
     }
 
@@ -357,7 +380,7 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             }
             let created = read_back_created(&tx, &database.id)?;
             tx.commit()?;
-            Ok(CreateDatabaseOutcome::Created(created))
+            Ok(CreateDatabaseOutcome::Created(Box::new(created)))
         })
     }
 
@@ -598,7 +621,9 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             }
             let updated = load_database(&tx, id.as_str())?;
             tx.commit()?;
-            Ok(updated.map_or(SchemaWriteOutcome::NotFound, SchemaWriteOutcome::Updated))
+            Ok(updated.map_or(SchemaWriteOutcome::NotFound, |database| {
+                SchemaWriteOutcome::Updated(Box::new(database))
+            }))
         })
     }
 
@@ -628,7 +653,9 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             }
             let updated = load_database(&tx, id.as_str())?;
             tx.commit()?;
-            Ok(updated.map_or(ViewWriteOutcome::NotFound, ViewWriteOutcome::Updated))
+            Ok(updated.map_or(ViewWriteOutcome::NotFound, |database| {
+                ViewWriteOutcome::Updated(Box::new(database))
+            }))
         })
     }
 
@@ -655,5 +682,83 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             tx.commit()?;
             Ok(outcome)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn text_column() -> Column {
+        Column {
+            id: ColumnId::generate(),
+            name: BoundedName::from_stored("Notes".into()),
+            column_type: ColumnType::Text,
+            options: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_legacy_view_without_column_widths_still_decodes() {
+        let column = text_column();
+        let raw = json!({
+            "hiddenColumnIds": [column.id.as_str()],
+            "sort": { "key": "title", "direction": "ascending" }
+        })
+        .to_string();
+        let view = decode_view(&raw, std::slice::from_ref(&column));
+        assert_eq!(view.hidden_column_ids, vec![column.id.clone()]);
+        assert!(view.sort.is_some());
+        assert!(view.column_widths.is_empty());
+        assert_eq!(decode_view("{}", &[]), DatabaseView::default());
+        let encoded: Value =
+            serde_json::from_str(&encode_view(&view).expect("encode")).expect("json");
+        let original: Value = serde_json::from_str(&raw).expect("json");
+        assert_eq!(
+            encoded, original,
+            "a view without widths is stored exactly as before"
+        );
+    }
+
+    #[test]
+    fn column_widths_round_trip_and_unreadable_entries_are_dropped() {
+        let kept = text_column();
+        let gone = ColumnId::generate();
+        let raw = json!({
+            "hiddenColumnIds": [],
+            "columnWidths": {
+                "title": 320,
+                (kept.id.as_str()): 180,
+                (gone.as_str()): 200,
+                "createdAt": 200,
+                "not-a-key": 200
+            }
+        })
+        .to_string();
+        let view = decode_view(&raw, std::slice::from_ref(&kept));
+        let mut widths: Vec<(String, u32)> = view
+            .column_widths
+            .iter()
+            .map(|width| (width.key.as_str().to_owned(), width.width))
+            .collect();
+        widths.sort();
+        let mut expected = vec![
+            ("title".to_owned(), 320),
+            (kept.id.as_str().to_owned(), 180),
+        ];
+        expected.sort();
+        assert_eq!(widths, expected);
+        let encoded = encode_view(&view).expect("encode");
+        assert_eq!(decode_view(&encoded, std::slice::from_ref(&kept)), view);
+
+        let out_of_range = json!({ "columnWidths": { "title": 10, (kept.id.as_str()): 180.5 } });
+        assert!(
+            decode_view(&out_of_range.to_string(), std::slice::from_ref(&kept))
+                .column_widths
+                .is_empty()
+        );
+        let not_a_map = json!({ "columnWidths": [320] }).to_string();
+        assert!(decode_view(&not_a_map, &[]).column_widths.is_empty());
     }
 }

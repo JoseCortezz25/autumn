@@ -48,6 +48,8 @@ export const databaseMessages = {
     duplicate: 'Duplicate property',
     delete: 'Delete property'
   },
+  resizeColumn: (name: string) =>
+    `Resize ${name}. Drag or use the arrow keys; double-click to reset.`,
   sortedAscending: (name: string) => `${name}, sorted ascending`,
   sortedDescending: (name: string) => `${name}, sorted descending`,
   optionsLabel: 'Options (comma separated)',
@@ -122,7 +124,17 @@ export const databaseMessages = {
   checkboxLabel: (column: string) => `${column}, checked`,
   selectEmpty: 'None',
   cellLabel: (column: string) => `Edit ${column}`,
-  readOnlyCell: (column: string) => `${column} (read-only)`
+  readOnlyCell: (column: string) => `${column} (read-only)`,
+  datePicker: {
+    dialog: (cell: string) => `${cell}: pick a date`,
+    cellValue: (cell: string, date: string) => `${cell}, ${date}`,
+    input: 'Date',
+    inputPlaceholder: 'YYYY-MM-DD',
+    today: 'Today',
+    previousMonth: 'Previous month',
+    nextMonth: 'Next month',
+    clear: 'Clear'
+  }
 } as const;
 
 type ColumnTypeLabelKey = keyof typeof databaseMessages.typeLabels;

@@ -431,6 +431,7 @@ the MCP server list rows in this order.
 | ----------------- | --------------------------------------------------------------------- |
 | `hiddenColumnIds` | Ids of columns hidden in the table. Unique ids of existing columns, at most 50. Hiding never changes a column or its values; the title column is always shown. |
 | `sort`            | Absent or `null`: creation order. Otherwise `{ "key", "direction" }`: `key` is a column id, `title` or `createdAt`; `direction` is `ascending` or `descending`. |
+| `columnWidths`    | Absent or `{}`: every column at its default width. Otherwise an object from `title` (the title column) or a column id to a whole width in CSS pixels, 100–1200, at most 51 entries. App-only presentation (the MCP server reads the view but does not return or write widths). |
 
 The app sorts the loaded rows itself (every row is loaded): empty values go last in
 both directions and ties keep creation order; select values sort by option order,

@@ -455,7 +455,8 @@ describe('view: sort, hide and show', () => {
   it('orders rows by the view sort and marks the sorted header', () => {
     const sorted = database([STATUS], {
       hiddenColumnIds: [],
-      sort: { key: 'title', direction: 'descending' }
+      sort: { key: 'title', direction: 'descending' },
+      columnWidths: {}
     });
     render(
       {
@@ -492,7 +493,8 @@ describe('view: sort, hide and show', () => {
       {
         database: database([STATUS, LINK], {
           hiddenColumnIds: ['status'],
-          sort: null
+          sort: null,
+          columnWidths: {}
         }),
         rows: [row('a', 'Alpha', { status: 'Todo' })]
       },
@@ -511,7 +513,8 @@ describe('view: sort, hide and show', () => {
   it('hides and shows properties from Property visibility; the title stays shown', () => {
     const current = database([STATUS, LINK], {
       hiddenColumnIds: ['status'],
-      sort: null
+      sort: null,
+      columnWidths: {}
     });
     const actions = fakeActions();
     render({ database: current, rows: [] }, actions);
@@ -592,5 +595,105 @@ describe('view: sort, hide and show', () => {
     );
     click(buttonByText(messages.propertyActions.hide));
     expect(actions.updateView).toHaveBeenCalledTimes(1);
+  });
+});
+
+function pointer(
+  element: Element,
+  type: string,
+  clientX: number,
+  pointerId = 1
+) {
+  act(() => {
+    element.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        pointerId,
+        button: 0
+      })
+    );
+  });
+}
+
+function columnWidths(): string[] {
+  return Array.from(
+    document.querySelectorAll<HTMLTableColElement>('.database-table col')
+  ).map(col => col.style.width);
+}
+
+describe('column resize', () => {
+  it('resizes live while dragging and writes the view once on pointer up', async () => {
+    const current = database([STATUS, LINK]);
+    const actions = fakeActions();
+    render({ database: current, rows: [] }, actions);
+    expect(columnWidths()).toEqual(['280px', '200px', '200px', '']);
+    const handle = byLabel(messages.resizeColumn('Status'));
+    expect(handle.getAttribute('role')).toBe('separator');
+
+    pointer(handle, 'pointerdown', 500);
+    pointer(handle, 'pointermove', 540);
+    pointer(handle, 'pointermove', 580);
+    expect(columnWidths()[1]).toBe('280px');
+    expect(actions.updateView).not.toHaveBeenCalled();
+    // Never narrower than the minimum.
+    pointer(handle, 'pointermove', 0);
+    expect(columnWidths()[1]).toBe('100px');
+    pointer(handle, 'pointermove', 560);
+    pointer(handle, 'pointerup', 560);
+    await flush();
+
+    expect(actions.updateView).toHaveBeenCalledTimes(1);
+    expect(appliedView(actions, current).columnWidths).toEqual({
+      status: 260
+    });
+    expect(appliedView(actions, current).hiddenColumnIds).toEqual([]);
+  });
+
+  it('resizes the title column under its own key', () => {
+    const current = database([STATUS]);
+    const actions = fakeActions();
+    render({ database: current, rows: [] }, actions);
+    const handle = byLabel(messages.resizeColumn(messages.titleColumn));
+    pointer(handle, 'pointerdown', 100);
+    pointer(handle, 'pointermove', 140);
+    pointer(handle, 'pointerup', 140);
+    expect(appliedView(actions, current).columnWidths).toEqual({ title: 320 });
+  });
+
+  it('shows stored widths and resets a column on double-click', () => {
+    const current = database([STATUS, LINK], {
+      hiddenColumnIds: [],
+      sort: null,
+      columnWidths: { title: 320, link: 150 }
+    });
+    const actions = fakeActions();
+    render({ database: current, rows: [] }, actions);
+    expect(columnWidths()).toEqual(['320px', '200px', '150px', '']);
+
+    const handle = byLabel(messages.resizeColumn('Website'));
+    act(() => {
+      handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(actions.updateView).toHaveBeenCalledTimes(1);
+    expect(appliedView(actions, current).columnWidths).toEqual({ title: 320 });
+
+    // A column at its default width has nothing to reset.
+    act(() => {
+      byLabel(messages.resizeColumn('Status')).dispatchEvent(
+        new MouseEvent('dblclick', { bubbles: true })
+      );
+    });
+    expect(actions.updateView).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes nothing for a click without a drag', () => {
+    const actions = fakeActions();
+    render({ database: database([STATUS]), rows: [] }, actions);
+    const handle = byLabel(messages.resizeColumn('Status'));
+    pointer(handle, 'pointerdown', 300);
+    pointer(handle, 'pointerup', 300);
+    expect(actions.updateView).not.toHaveBeenCalled();
   });
 });

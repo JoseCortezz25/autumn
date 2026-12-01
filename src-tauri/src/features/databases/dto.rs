@@ -7,6 +7,7 @@ use super::service::DatabaseRow;
 use crate::features::notes::dto::NoteDto;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -175,6 +176,9 @@ pub struct UpdateDatabaseViewRequest {
     pub hidden_column_ids: Vec<String>,
     /// `null` (or omitted) lists rows in creation order.
     pub sort: Option<DatabaseSortRequest>,
+    /// Column key (`title` or a column id) to width in pixels. Omitted: none.
+    #[serde(default)]
+    pub column_widths: BTreeMap<String, i64>,
 }
 
 /// Renames a row without touching its content.
@@ -224,6 +228,8 @@ pub struct DatabaseViewDto {
     pub hidden_column_ids: Vec<String>,
     /// `null`: rows in creation order.
     pub sort: Option<DatabaseSortDto>,
+    /// Resized columns: `title` or a column id to its width in pixels.
+    pub column_widths: BTreeMap<String, u32>,
 }
 
 impl From<DatabaseView> for DatabaseViewDto {
@@ -238,6 +244,11 @@ impl From<DatabaseView> for DatabaseViewDto {
                 key: sort.key.as_str().to_owned(),
                 direction: sort.direction.as_str().to_owned(),
             }),
+            column_widths: view
+                .column_widths
+                .iter()
+                .map(|width| (width.key.as_str().to_owned(), width.width))
+                .collect(),
         }
     }
 }
@@ -331,7 +342,8 @@ pub struct DatabaseRowsDto {
 mod tests {
     use super::*;
     use crate::features::databases::domain::{
-        BoundedName, ColumnId, DatabaseId, SortDirection, SortKey, ViewSort,
+        BoundedName, ColumnId, ColumnWidth, ColumnWidthKey, DatabaseId, SortDirection, SortKey,
+        ViewSort,
     };
     use crate::features::notes::domain::NoteId;
     use serde_json::json;
@@ -356,6 +368,10 @@ mod tests {
                     key: SortKey::CreatedAt,
                     direction: SortDirection::Descending,
                 }),
+                column_widths: vec![ColumnWidth {
+                    key: ColumnWidthKey::Title,
+                    width: 320,
+                }],
             },
             view_version: 2,
             created_at: 1,
@@ -367,7 +383,8 @@ mod tests {
             value["view"],
             json!({
                 "hiddenColumnIds": [column_id.as_str()],
-                "sort": { "key": "createdAt", "direction": "descending" }
+                "sort": { "key": "createdAt", "direction": "descending" },
+                "columnWidths": { "title": 320 }
             })
         );
         assert_eq!(value["viewVersion"], json!(2));
@@ -385,6 +402,16 @@ mod tests {
         .expect("view request");
         assert_eq!(view.expected_view_version, 1);
         assert_eq!(view.sort.expect("sort").key, "title");
+        assert!(view.column_widths.is_empty(), "omitted widths are empty");
+        let sized: UpdateDatabaseViewRequest = serde_json::from_value(json!({
+            "databaseId": "d",
+            "expectedViewVersion": 1,
+            "hiddenColumnIds": [],
+            "sort": null,
+            "columnWidths": { "title": 240 }
+        }))
+        .expect("widths request");
+        assert_eq!(sized.column_widths.get("title"), Some(&240));
         let cleared: UpdateDatabaseViewRequest = serde_json::from_value(json!({
             "databaseId": "d",
             "expectedViewVersion": 1,
