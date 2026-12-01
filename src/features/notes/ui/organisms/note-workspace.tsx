@@ -48,7 +48,11 @@ import {
 } from '@/shared/markdown/notacion-image-uri';
 import { toCustomSchemeUrl } from '@/shared/ipc/client';
 import { toAppError } from '@/shared/ipc/app-error';
-import { createDefaultDatabase } from '@/features/databases';
+import {
+  createDatabaseFromTable,
+  createDefaultDatabase
+} from '@/features/databases';
+import type { TableDatabaseSource } from '@/features/databases';
 import { openExternalUrl } from '@/shared/ipc/external-link-client';
 import { getSharedErrorMessage, sharedMessages } from '@/shared/i18n/messages';
 import './note-workspace.css';
@@ -302,6 +306,18 @@ export function NoteWorkspace({
   async function handleCreateDatabase(): Promise<string> {
     try {
       return await createDefaultDatabase(noteId);
+    } catch (error: unknown) {
+      setUploadError(getSharedErrorMessage(toAppError(error).code));
+      throw error;
+    }
+  }
+
+  /** "Turn into database" on a table: the database is created from its cells. */
+  async function handleCreateDatabaseFromTable(
+    source: TableDatabaseSource
+  ): Promise<string> {
+    try {
+      return await createDatabaseFromTable(noteId, source);
     } catch (error: unknown) {
       setUploadError(getSharedErrorMessage(toAppError(error).code));
       throw error;
@@ -615,6 +631,7 @@ export function NoteWorkspace({
                 onCopyImage={handleCopyImage}
                 onOpenNote={onOpenNote}
                 onCreateDatabase={handleCreateDatabase}
+                onCreateDatabaseFromTable={handleCreateDatabaseFromTable}
               />
             </div>
 

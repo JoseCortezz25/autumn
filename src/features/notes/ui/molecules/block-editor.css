@@ -785,12 +785,17 @@
  * drag across cells) are tinted like selected text.
  */
 .block-editor .ProseMirror-focused .cm-lp-table .block-editor__active-cell {
-  background: var(--color-hover);
+  /* An image layer: a row or column tint (background color) stays under it. */
+  background-image: linear-gradient(var(--color-hover), var(--color-hover));
   box-shadow: inset 0 -1px 0 var(--color-text-subtle);
 }
 
 .block-editor .cm-lp-table .selectedCell {
-  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  --cell-selection: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  background-image: linear-gradient(
+    var(--cell-selection),
+    var(--cell-selection)
+  );
 }
 
 .block-editor .cm-lp-table .selectedCell ::selection {
@@ -1296,4 +1301,183 @@
   margin-right: 8px;
   color: var(--color-text-muted);
   vertical-align: -3px;
+}
+
+/*
+ * Notion's simple table look (`table-appearance.ts`, `table-handles.ts`):
+ * a light grid on every cell (the outer cells' edges are the table's
+ * border); the header row and header column get a subtle background and
+ * semibold text (a `th` without the header style is a plain cell: the
+ * header row can be off); row and column tints are a soft wash of the
+ * highlight palette (a row tint wins where it crosses a tinted column:
+ * the cell gets one class). The CodeMirror Live table keeps its own look.
+ */
+.block-editor .block-editor__content .cm-lp-table table :is(th, td) {
+  border: 1px solid var(--color-border);
+}
+
+.block-editor .block-editor__content .cm-lp-table table th {
+  font-weight: inherit;
+}
+
+.block-editor
+  .block-editor__content
+  .cm-lp-table
+  table
+  .block-editor__cell--header {
+  background-color: color-mix(in srgb, var(--color-text) 4%, transparent);
+  font-weight: 600;
+}
+
+.block-editor .cm-lp-table .block-editor__cell--tint-yellow {
+  --cell-tint: var(--color-highlight-yellow-bg);
+}
+
+.block-editor .cm-lp-table .block-editor__cell--tint-orange {
+  --cell-tint: var(--color-highlight-orange-bg);
+}
+
+.block-editor .cm-lp-table .block-editor__cell--tint-red {
+  --cell-tint: var(--color-highlight-red-bg);
+}
+
+.block-editor .cm-lp-table .block-editor__cell--tint-pink {
+  --cell-tint: var(--color-highlight-pink-bg);
+}
+
+.block-editor .cm-lp-table .block-editor__cell--tint-purple {
+  --cell-tint: var(--color-highlight-purple-bg);
+}
+
+.block-editor .cm-lp-table .block-editor__cell--tint-blue {
+  --cell-tint: var(--color-highlight-blue-bg);
+}
+
+.block-editor .cm-lp-table .block-editor__cell--tint-teal {
+  --cell-tint: var(--color-highlight-teal-bg);
+}
+
+.block-editor .cm-lp-table .block-editor__cell--tint-green {
+  --cell-tint: var(--color-highlight-green-bg);
+}
+
+.block-editor .cm-lp-table .block-editor__cell--tint-gray {
+  --cell-tint: var(--color-highlight-gray-bg);
+}
+
+.block-editor
+  .block-editor__content
+  .cm-lp-table
+  table
+  [class*='block-editor__cell--tint-'] {
+  background-color: color-mix(in srgb, var(--cell-tint) 50%, transparent);
+}
+
+/*
+ * The table selected from its block handle (its block menu is open): the
+ * whole grid takes the selection tint instead of the box behind it, and
+ * the cell holding the caret an accent outline.
+ */
+.block-editor
+  .block-editor__content
+  .cm-lp-table.block-editor__block--selected {
+  background: none;
+  box-shadow: none;
+}
+
+.block-editor
+  .block-editor__content
+  .cm-lp-table.block-editor__block--selected
+  table
+  :is(th, td) {
+  --cell-selection: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  background-image: linear-gradient(
+    var(--cell-selection),
+    var(--cell-selection)
+  );
+}
+
+.block-editor
+  .block-editor__content
+  .cm-lp-table.block-editor__block--selected
+  .block-editor__active-cell {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+/*
+ * A table's row and column handles: small ⋮⋮ pills on the table's left
+ * edge (rows) and top edge (columns), placed with fixed coordinates by
+ * `table-handles.ts` (CSSOM). Pointer only; the row / column menu keys
+ * are the keyboard route. Accent while their menu is open.
+ */
+.block-editor .block-editor__table-handle {
+  position: fixed;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-text-subtle);
+  box-shadow: var(--shadow-thumb);
+  cursor: grab;
+  touch-action: none;
+}
+
+.block-editor .block-editor__table-handle[hidden] {
+  display: none;
+}
+
+.block-editor .block-editor__table-handle--row {
+  width: 12px;
+  height: 20px;
+}
+
+.block-editor .block-editor__table-handle--column {
+  width: 20px;
+  height: 12px;
+}
+
+.block-editor .block-editor__table-handle svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.block-editor .block-editor__table-handle--column svg {
+  transform: rotate(90deg);
+}
+
+.block-editor .block-editor__table-handle:hover,
+.block-editor .block-editor__table-handle[aria-expanded='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+/* The row or column whose menu is open. */
+.block-editor .block-editor__table-outline {
+  position: fixed;
+  z-index: 9;
+  box-sizing: border-box;
+  border: 2px solid var(--color-accent);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.block-editor .block-editor__table-outline[hidden],
+.block-editor .block-editor__table-drop[hidden] {
+  display: none;
+}
+
+/* Where a dragged row or column will land. */
+.block-editor .block-editor__table-drop {
+  position: fixed;
+  z-index: 11;
+  border-radius: 1px;
+  background: var(--color-accent);
+  pointer-events: none;
 }

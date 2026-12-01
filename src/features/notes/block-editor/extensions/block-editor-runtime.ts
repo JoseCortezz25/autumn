@@ -11,6 +11,7 @@ import { NO_LINK_PREVIEWS } from '../../model/link-preview-cache';
 import type { LinkResolution } from '../../model/link-resolution';
 import type { FindSummary } from '../../editor/find-in-note-extension';
 import type { ColumnLabels } from './columns-node';
+import type { TableHandleLabels, TableMenuRequest } from './table-handles';
 
 /** The selection toolbar's host and the formats at the selection (`null`: hidden). */
 export interface BlockToolbarChange {
@@ -75,6 +76,13 @@ export interface BlockEditorRuntime extends ImageFrameRuntime {
   tableAddRowLabel: string;
   /** Tooltip of the "+" bar under a table (names the keyboard path too). */
   tableAddRowTitle: string;
+  /** Names and tooltips of a table's row and column handles (⋮⋮ pills). */
+  tableHandleLabels: TableHandleLabels;
+  /**
+   * A table's row or column menu is to open, under `request.anchor`;
+   * `null`: the open one is to close (a second click on its pill).
+   */
+  onTableMenuRequest: (request: TableMenuRequest | null) => void;
   /** Mounts the embedded database table into `host`; returns its unmount function. */
   mountDatabaseBlock: (host: HTMLElement, databaseId: string) => () => void;
   /** Copy of a fenced code block's copy button. */
@@ -131,6 +139,15 @@ export const HEADLESS_BLOCK_EDITOR_RUNTIME: BlockEditorRuntime = {
   tableColumnResizeLabel: '',
   tableAddRowLabel: '',
   tableAddRowTitle: '',
+  tableHandleLabels: {
+    row: '',
+    rowTitle: '',
+    rowShortcut: '',
+    column: '',
+    columnTitle: '',
+    columnShortcut: ''
+  },
+  onTableMenuRequest: noop,
   mountDatabaseBlock: () => noop,
   codeBlock: {
     copy: '',

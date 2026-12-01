@@ -35,6 +35,7 @@ const COMMANDS: &[&str] = &[
     "finish_pdf_export",
     "get_mcp_setup",
     "create_database",
+    "create_database_from_table",
     "list_databases",
     "get_database",
     "list_database_rows",

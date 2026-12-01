@@ -137,7 +137,14 @@ export const TableRowNode = TableRow.extend({
   name: BLOCK_NODES.tableRow,
 
   // Between two cells is no place for a gap cursor.
-  allowGapCursor: false
+  allowGapCursor: false,
+
+  addAttributes() {
+    return {
+      /** The row's tint (`model/table-style.ts`): it moves with the row. */
+      tint: { default: null, rendered: false }
+    };
+  }
 });
 
 export interface TableNodeOptions extends TableOptions {
@@ -174,7 +181,17 @@ export const TableNode = Table.extend<TableNodeOptions>({
       /** Column widths in px (`null`: `auto`), one per column; `null`: none. */
       columnWidths: { default: null, rendered: false },
       /** The `<!-- table-widths: … -->` line as written (`''`: none). */
-      widthsComment: { default: '', rendered: false }
+      widthsComment: { default: '', rendered: false },
+      /** The first row shows as a header (GFM writes it as one either way). */
+      headerRow: { default: true, rendered: false },
+      /** The first column shows as a header. */
+      headerColumn: { default: false, rendered: false },
+      /** Column tints (`model/table-style.ts`), one per column; `null`: none. */
+      columnTints: { default: null, rendered: false },
+      /** The `<!-- table-style: … -->` line as written (`''`: none). */
+      styleComment: { default: '', rendered: false },
+      /** Both comments were written with the style line first. */
+      isStyleFirst: { default: false, rendered: false }
     };
   },
 

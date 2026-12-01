@@ -11,10 +11,15 @@ import {
   parseMarkdownTable,
   serializeMarkdownTable
 } from '../model/markdown-table';
+import { splitTableMetadata } from '../model/table-metadata';
+import {
+  fitTableStyle,
+  formatTableStyleComment,
+  hasTintsOutside
+} from '../model/table-style';
 import {
   fitTableWidths,
-  formatTableWidthsComment,
-  splitTableWidthsComment
+  formatTableWidthsComment
 } from '../model/table-widths';
 import { loadBlockDocument } from './markdown/block-document';
 import {
@@ -97,25 +102,36 @@ export function markdownOf(editor: Editor): string | null {
  * `note` after an edit in the table written as `table` (any line endings):
  * the table regenerated (P-TBL-09), everything else as written. Every
  * cell writes back as written (a cell keeps what it cannot hold as text).
- * A widths comment on the table's first line stays as written when it has
- * one token per column, else it is written anew for the table's columns.
+ * The metadata comments above the table stay as written, in their order,
+ * when they fit the table (a widths comment with one token per column, a
+ * style comment tinting no row or column the table lacks), else they are
+ * written anew for the table.
  */
 export function withRegeneratedTable(note: string, table: string): string {
   const lineEnding = detectLineEnding(note);
-  const {
-    comment,
-    widths,
-    table: body
-  } = splitTableWidthsComment(withLineEnding(table, LINE_ENDINGS.lf));
-  const parsed = parseMarkdownTable(body);
-  const columns = parsed?.header.length ?? 0;
+  const metadata = splitTableMetadata(withLineEnding(table, LINE_ENDINGS.lf));
+  const parsed = parseMarkdownTable(metadata.table);
+  if (!parsed) {
+    return note;
+  }
+  const columns = parsed.header.length;
+  const rows = parsed.rows.length + 1;
+  const { widths, style } = metadata;
   const widthsLine =
     widths === null || widths.length === columns
-      ? comment
+      ? metadata.widthsComment
       : formatTableWidthsComment(fitTableWidths(widths, columns));
-  const regenerated = parsed
-    ? `${widthsLine === '' ? '' : `${widthsLine}\n`}${serializeMarkdownTable(parsed)}`
-    : table;
+  const styleLine =
+    style === null || !hasTintsOutside(style, rows, columns)
+      ? metadata.styleComment
+      : formatTableStyleComment(fitTableStyle(style, rows, columns));
+  const lines = metadata.isStyleFirst
+    ? [styleLine, widthsLine]
+    : [widthsLine, styleLine];
+  const regenerated = [
+    ...lines.filter(line => line !== ''),
+    serializeMarkdownTable(parsed)
+  ].join('\n');
   return note.replace(
     withLineEnding(table, lineEnding),
     withLineEnding(regenerated, lineEnding)

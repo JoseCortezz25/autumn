@@ -15,6 +15,17 @@ export { parseAlignment, splitTableRow } from './model/markdown-table';
 export type { TableAlignment } from './model/markdown-table';
 export { fitTableWidths, parseTableWidthsComment } from './model/table-widths';
 export type { TableColumnWidth } from './model/table-widths';
+export {
+  TABLE_METADATA_KINDS,
+  tableMetadataKind
+} from './model/table-metadata';
+export {
+  cellTint,
+  fitTableStyle,
+  parseTableStyleComment,
+  tintsByIndex
+} from './model/table-style';
+export type { TableStyle, TableTint } from './model/table-style';
 export { calloutBodyText, parseCalloutMarker } from './model/callout';
 export type { CalloutColor } from './model/callout';
 export { extractLinks } from './model/wikilink';

@@ -16,6 +16,14 @@ pub struct NewDatabase {
     pub now: i64,
 }
 
+/// A row of a database created from a table: its validated title and values.
+pub struct NewTableRow {
+    pub id: NoteId,
+    pub title: NoteTitle,
+    /// Values keyed by column id (empty cells have no key).
+    pub properties: Map<String, Value>,
+}
+
 pub enum CreateDatabaseOutcome {
     Created(Database),
     HostNotFound,
@@ -96,6 +104,14 @@ pub enum UnlinkRowOutcome {
 
 pub trait DatabaseRepository {
     fn create(&self, database: NewDatabase) -> Result<CreateDatabaseOutcome, AppError>;
+    /// Creates the database and its rows in one transaction, with the host and limit
+    /// checks of `create`: a refusal or a failure writes nothing. Rows are child notes
+    /// of the host, created in the given order (the first row is listed first).
+    fn create_with_rows(
+        &self,
+        database: NewDatabase,
+        rows: Vec<NewTableRow>,
+    ) -> Result<CreateDatabaseOutcome, AppError>;
     fn get(&self, id: &DatabaseId) -> Result<Option<Database>, AppError>;
     /// Every database in the workspace, ordered by name (case-insensitive) then id.
     fn list(&self) -> Result<Vec<DatabaseSummary>, AppError>;

@@ -47,6 +47,7 @@
     "allow-finish-pdf-export",
     "allow-get-mcp-setup",
     "allow-create-database",
+    "allow-create-database-from-table",
     "allow-list-databases",
     "allow-get-database",
     "allow-list-database-rows",

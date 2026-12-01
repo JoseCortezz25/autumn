@@ -13,6 +13,8 @@ pub const MAX_SELECT_OPTIONS: usize = 50;
 pub const MAX_SELECT_OPTION_CHARS: usize = 80;
 pub const MAX_TEXT_PROPERTY_CHARS: usize = 1000;
 pub const MAX_DATABASES_PER_HOST: usize = 20;
+/// Rows a database created from a Markdown table can start with.
+pub const MAX_TABLE_IMPORT_ROWS: usize = 1000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DatabaseId(String);
@@ -290,6 +292,16 @@ pub fn validate_column_count(count: usize) -> Result<(), AppError> {
     if count > MAX_COLUMNS {
         return Err(AppError::validation(format!(
             "A database cannot have more than {MAX_COLUMNS} columns."
+        )));
+    }
+    Ok(())
+}
+
+/// Validates the row count of a database created from a Markdown table.
+pub fn validate_table_import_row_count(count: usize) -> Result<(), AppError> {
+    if count > MAX_TABLE_IMPORT_ROWS {
+        return Err(AppError::validation(format!(
+            "A table cannot be turned into a database with more than {MAX_TABLE_IMPORT_ROWS} rows."
         )));
     }
     Ok(())

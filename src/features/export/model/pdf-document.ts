@@ -1,7 +1,8 @@
 import type {
   CalloutColor,
   HighlightColor,
-  TableAlignment
+  TableAlignment,
+  TableTint
 } from '@/features/notes';
 
 /**
@@ -108,6 +109,12 @@ export type PdfBlock =
        * width equally.
        */
       columnWeights?: number[];
+      /**
+       * The note's `<!-- table-style: … -->` line, when it has one: the
+       * header row (off: the first row is drawn as a body row) and header
+       * column, and each cell's tint (its row's, else its column's).
+       */
+      style?: PdfTableStyle;
     }
   | { kind: 'toc'; entries: PdfTocEntry[] }
   /** One line of images: 2+ images share the line's width side by side. */
@@ -116,6 +123,14 @@ export type PdfBlock =
   | { kind: 'database' }
   /** A column layout: columns side by side, each its share of the width. */
   | { kind: 'columns'; columns: PdfColumn[] };
+
+/** How a table with a style comment is drawn. */
+export interface PdfTableStyle {
+  headerRow: boolean;
+  headerColumn: boolean;
+  /** One per row (the header row first), each a tint per column (`null`: none). */
+  cellTints: Array<Array<TableTint | null>>;
+}
 
 /** One column of a layout. */
 export interface PdfColumn {

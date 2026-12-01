@@ -20,6 +20,8 @@ import type {
   SelectionToolbarButton,
   SelectionToolbarMenu
 } from './molecules/selection-toolbar';
+import type { MenuSearch } from '@/shared/ui/molecules/menu-popover';
+import type { TableMenuLabels } from './table-menu-layout';
 
 /**
  * The selection toolbar's buttons, shared by both note editors (the
@@ -46,6 +48,9 @@ export interface MarkdownEditorFormattingLabels {
   tableHeader: (column: number) => string;
   linkUrlPlaceholder: string;
   blockMenu: BlockMenuLabels;
+  /** The search field of the block, row and column menus. */
+  menuSearch: MenuSearch;
+  tableMenu: TableMenuLabels;
 }
 
 interface ToolbarButtonSpec {

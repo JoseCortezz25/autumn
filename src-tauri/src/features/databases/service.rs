@@ -8,14 +8,15 @@
 //!   rows hosted by the row stay under it.
 
 use super::domain::{
-    Column, ColumnId, Database, DatabaseId, MAX_DATABASES_PER_HOST, NewColumn, SchemaChange,
-    invalid_column_ids, parse_column_name, parse_database_name, parse_select_options,
+    Column, ColumnId, ColumnType, Database, DatabaseId, MAX_DATABASES_PER_HOST, NewColumn,
+    SchemaChange, invalid_column_ids, parse_column_name, parse_database_name, parse_select_options,
     parse_type_and_options, parse_view, validate_column_count, validate_property_value,
+    validate_table_import_row_count,
 };
 use super::ports::{
     CreateDatabaseOutcome, CreateRowOutcome, DatabaseRepository, DatabaseSummary, DatabaseWithRows,
-    MoveRowOutcome, NewDatabase, NewRow, RenameRowOutcome, RowWriteOutcome, SchemaWriteOutcome,
-    UnlinkRowOutcome, ViewWriteOutcome,
+    MoveRowOutcome, NewDatabase, NewRow, NewTableRow, RenameRowOutcome, RowWriteOutcome,
+    SchemaWriteOutcome, UnlinkRowOutcome, ViewWriteOutcome,
 };
 use crate::features::notes::domain::{Note, NoteId, NoteTitle};
 use crate::features::notes::ports::NoteRepository;
@@ -83,6 +84,10 @@ pub fn create_database(
         columns,
         now: now_millis(),
     })?;
+    created_database(outcome)
+}
+
+fn created_database(outcome: CreateDatabaseOutcome) -> Result<Database, AppError> {
     match outcome {
         CreateDatabaseOutcome::Created(database) => Ok(database),
         CreateDatabaseOutcome::HostNotFound => {
@@ -92,6 +97,79 @@ pub fn create_database(
             "A note can host at most {MAX_DATABASES_PER_HOST} databases."
         ))),
     }
+}
+
+/// One table row as received from the caller: its title and the values of the
+/// text columns, in column order.
+pub struct TableRowDefinition {
+    pub title: String,
+    pub values: Vec<String>,
+}
+
+/// Turns a Markdown table into a database hosted by `host_note_id`: one text
+/// column per name in `column_names` (the table's first column is the row title,
+/// so it is not one of them) and one row per table row, in order. A blank title
+/// becomes the default title; an empty value is not stored (an empty cell), and
+/// a missing one stays empty. Everything is validated before anything is written,
+/// and the database, its columns and its rows are written in one transaction.
+pub fn create_database_from_table(
+    repository: &dyn DatabaseRepository,
+    host_note_id: &str,
+    name: &str,
+    column_names: &[String],
+    rows: &[TableRowDefinition],
+) -> Result<Database, AppError> {
+    let host_note_id = NoteId::parse(host_note_id)?;
+    let name = parse_database_name(name)?;
+    validate_column_count(column_names.len())?;
+    validate_table_import_row_count(rows.len())?;
+    let columns = column_names
+        .iter()
+        .map(|column_name| {
+            Ok(Column {
+                id: ColumnId::generate(),
+                name: parse_column_name(column_name)?,
+                column_type: ColumnType::Text,
+                options: Vec::new(),
+            })
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    let rows = rows
+        .iter()
+        .map(|row| parse_table_row(&columns, row))
+        .collect::<Result<Vec<_>, _>>()?;
+    let outcome = repository.create_with_rows(
+        NewDatabase {
+            id: DatabaseId::generate(),
+            host_note_id,
+            name,
+            columns,
+            now: now_millis(),
+        },
+        rows,
+    )?;
+    created_database(outcome)
+}
+
+fn parse_table_row(columns: &[Column], row: &TableRowDefinition) -> Result<NewTableRow, AppError> {
+    if row.values.len() > columns.len() {
+        return Err(AppError::validation(
+            "A table row cannot have more values than the table has columns.",
+        ));
+    }
+    let mut properties = Map::new();
+    for (column, value) in columns.iter().zip(&row.values) {
+        if value.is_empty() {
+            continue;
+        }
+        let stored = validate_property_value(column, &Value::String(value.clone()))?;
+        properties.insert(column.id.as_str().to_owned(), stored);
+    }
+    Ok(NewTableRow {
+        id: NoteId::generate(),
+        title: NoteTitle::parse_or_default(Some(&row.title))?,
+        properties,
+    })
 }
 
 /// Every database in the workspace, for move targets across hosts.
@@ -453,7 +531,7 @@ pub fn rename_database_row(
 mod tests {
     use super::*;
     use crate::features::databases::adapters::sqlite::SqliteDatabaseRepository;
-    use crate::features::databases::domain::DatabaseView;
+    use crate::features::databases::domain::{DatabaseView, MAX_TABLE_IMPORT_ROWS};
     use crate::features::notes::adapters::sqlite::SqliteNoteRepository;
     use crate::features::notes::service::{CreateNoteInput, create_note, delete_note, get_note};
     use crate::ipc::error::ErrorCode;
@@ -1895,5 +1973,321 @@ mod tests {
                 create_database_row(&fixture.databases, database.id.as_str(), title).expect("row");
             assert_eq!(row.title, "Untitled");
         }
+    }
+
+    fn table_row(title: &str, values: &[&str]) -> TableRowDefinition {
+        TableRowDefinition {
+            title: title.into(),
+            values: values.iter().map(|value| (*value).to_owned()).collect(),
+        }
+    }
+
+    fn names(raw: &[&str]) -> Vec<String> {
+        raw.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    fn count(fixture: &Fixture, sql: &str) -> i64 {
+        fixture
+            .storage
+            .with_connection(|conn| Ok(conn.query_row(sql, [], |row| row.get(0))?))
+            .expect("count")
+    }
+
+    /// Databases and database rows in storage (rows are notes with a `database_id`).
+    fn stored_databases_and_rows(fixture: &Fixture) -> (i64, i64) {
+        (
+            count(fixture, "SELECT COUNT(*) FROM databases"),
+            count(
+                fixture,
+                "SELECT COUNT(*) FROM notes WHERE database_id IS NOT NULL",
+            ),
+        )
+    }
+
+    #[test]
+    fn create_database_from_table_writes_text_columns_and_rows_in_order() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let rows = vec![
+            table_row("Write spec", &["Ana", "Friday"]),
+            table_row("Review", &["Luis"]),
+            table_row("Ship", &["", "Monday"]),
+            table_row("Celebrate", &[]),
+        ];
+        let database = create_database_from_table(
+            &fixture.databases,
+            host.id.as_str(),
+            "Database",
+            &names(&["Owner", "Due"]),
+            &rows,
+        )
+        .expect("database");
+        assert_eq!(database.name.as_str(), "Database");
+        assert_eq!(database.host_note_id, host.id);
+        assert_eq!(database.schema_version, 1);
+        let column_names: Vec<&str> = database
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect();
+        assert_eq!(column_names, vec!["Owner", "Due"]);
+        assert!(
+            database.columns.iter().all(|column| {
+                column.column_type == ColumnType::Text && column.options.is_empty()
+            })
+        );
+        let owner = column_id(&database, "Owner");
+        let due = column_id(&database, "Due");
+        let snapshot = list_database_rows(&fixture.databases, database.id.as_str()).expect("rows");
+        let titles: Vec<&str> = snapshot
+            .rows
+            .iter()
+            .map(|row| row.note.title.as_str())
+            .collect();
+        assert_eq!(titles, vec!["Write spec", "Review", "Ship", "Celebrate"]);
+        let properties: Vec<Map<String, Value>> = snapshot
+            .rows
+            .iter()
+            .map(|row| row.note.properties.clone())
+            .collect();
+        assert_eq!(
+            properties,
+            vec![
+                patch(json!({ owner.clone(): "Ana", due.clone(): "Friday" })),
+                patch(json!({ owner.clone(): "Luis" })),
+                patch(json!({ due.clone(): "Monday" })),
+                Map::new(),
+            ]
+        );
+        for row in &snapshot.rows {
+            assert_eq!(row.note.parent_id.as_ref(), Some(&host.id));
+            assert_eq!(row.note.database_id.as_ref(), Some(&database.id));
+            assert_eq!(row.note.version, 1);
+            assert_eq!(row.note.content, "");
+            assert!(row.invalid_column_ids.is_empty());
+        }
+        // An empty value is not stored at all (no key), like a cleared cell.
+        assert_eq!(
+            raw_properties(&fixture, &snapshot.rows[2].note),
+            patch(json!({ due: "Monday" }))
+        );
+        // A row created afterwards is listed after the imported ones.
+        fixture.row(&database, "Later");
+        let snapshot = list_database_rows(&fixture.databases, database.id.as_str()).expect("rows");
+        assert_eq!(
+            snapshot.rows.last().map(|row| row.note.title.as_str()),
+            Some("Later")
+        );
+    }
+
+    #[test]
+    fn create_database_from_table_allows_no_columns_and_no_rows() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = create_database_from_table(
+            &fixture.databases,
+            host.id.as_str(),
+            "Database",
+            &[],
+            &[table_row("Only a title", &[])],
+        )
+        .expect("database");
+        assert!(database.columns.is_empty());
+        let snapshot = list_database_rows(&fixture.databases, database.id.as_str()).expect("rows");
+        assert_eq!(snapshot.rows.len(), 1);
+        let empty = create_database_from_table(
+            &fixture.databases,
+            host.id.as_str(),
+            "Empty",
+            &names(&["Owner"]),
+            &[],
+        )
+        .expect("empty database");
+        assert!(
+            list_database_rows(&fixture.databases, empty.id.as_str())
+                .expect("rows")
+                .rows
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn create_database_from_table_titles_blank_rows_untitled() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = create_database_from_table(
+            &fixture.databases,
+            host.id.as_str(),
+            "Database",
+            &names(&["Owner"]),
+            &[
+                table_row("", &["Ana"]),
+                table_row("   ", &[]),
+                table_row("  Trimmed  ", &[]),
+            ],
+        )
+        .expect("database");
+        let titles: Vec<String> = list_database_rows(&fixture.databases, database.id.as_str())
+            .expect("rows")
+            .rows
+            .into_iter()
+            .map(|row| row.note.title)
+            .collect();
+        assert_eq!(titles, vec!["Untitled", "Untitled", "Trimmed"]);
+    }
+
+    #[test]
+    fn create_database_from_table_rejects_invalid_tables_and_writes_nothing() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let reject = |name: &str, columns: Vec<String>, rows: Vec<TableRowDefinition>| {
+            let error = create_database_from_table(
+                &fixture.databases,
+                host.id.as_str(),
+                name,
+                &columns,
+                &rows,
+            )
+            .expect_err("invalid table");
+            assert_eq!(stored_databases_and_rows(&fixture), (0, 0));
+            error.code
+        };
+        let owner = || names(&["Owner"]);
+        // More values than columns.
+        assert_eq!(
+            reject("Db", owner(), vec![table_row("Row", &["Ana", "extra"])]),
+            ErrorCode::ValidationFailed
+        );
+        // Database name: blank, too long.
+        assert_eq!(reject("  ", owner(), vec![]), ErrorCode::ValidationFailed);
+        assert_eq!(
+            reject(&"n".repeat(81), owner(), vec![]),
+            ErrorCode::ValidationFailed
+        );
+        // Column names: blank, too long; too many columns.
+        assert_eq!(
+            reject("Db", names(&[""]), vec![]),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            reject("Db", vec!["c".repeat(81)], vec![]),
+            ErrorCode::ValidationFailed
+        );
+        let too_many_columns: Vec<String> = (0..=50).map(|index| format!("c{index}")).collect();
+        assert_eq!(
+            reject("Db", too_many_columns, vec![]),
+            ErrorCode::ValidationFailed
+        );
+        // A text value over the limit, after a valid row.
+        let long_value = "x".repeat(1001);
+        assert_eq!(
+            reject(
+                "Db",
+                owner(),
+                vec![
+                    table_row("Fine", &["Ana"]),
+                    table_row("Too long", &[long_value.as_str()])
+                ]
+            ),
+            ErrorCode::ValidationFailed
+        );
+        // A title over the limit.
+        assert_eq!(
+            reject("Db", owner(), vec![table_row(&"t".repeat(201), &[])]),
+            ErrorCode::ValidationFailed
+        );
+        // Too many rows.
+        let too_many_rows: Vec<TableRowDefinition> = (0..=MAX_TABLE_IMPORT_ROWS)
+            .map(|index| table_row(&format!("Row {index}"), &[]))
+            .collect();
+        assert_eq!(
+            reject("Db", owner(), too_many_rows),
+            ErrorCode::ValidationFailed
+        );
+        // Unknown and malformed host note.
+        let missing_host = create_database_from_table(
+            &fixture.databases,
+            NoteId::generate().as_str(),
+            "Db",
+            &owner(),
+            &[table_row("Row", &["Ana"])],
+        )
+        .expect_err("missing host");
+        assert_eq!(missing_host.code, ErrorCode::NotFound);
+        let malformed_host =
+            create_database_from_table(&fixture.databases, "not-a-uuid", "Db", &owner(), &[])
+                .expect_err("malformed host");
+        assert_eq!(malformed_host.code, ErrorCode::ValidationFailed);
+        assert_eq!(stored_databases_and_rows(&fixture), (0, 0));
+    }
+
+    #[test]
+    fn create_database_from_table_accepts_the_row_limit() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let rows: Vec<TableRowDefinition> = (0..MAX_TABLE_IMPORT_ROWS)
+            .map(|index| table_row(&format!("Row {index}"), &["v"]))
+            .collect();
+        let database = create_database_from_table(
+            &fixture.databases,
+            host.id.as_str(),
+            "Database",
+            &names(&["Value"]),
+            &rows,
+        )
+        .expect("database at the row limit");
+        let snapshot = list_database_rows(&fixture.databases, database.id.as_str()).expect("rows");
+        assert_eq!(snapshot.rows.len(), MAX_TABLE_IMPORT_ROWS);
+        let in_order = snapshot
+            .rows
+            .iter()
+            .enumerate()
+            .all(|(index, row)| row.note.title == format!("Row {index}"));
+        assert!(in_order);
+    }
+
+    #[test]
+    fn create_database_from_table_respects_the_databases_per_host_limit() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        for _ in 0..MAX_DATABASES_PER_HOST {
+            fixture.database(&host, vec![]);
+        }
+        let error = create_database_from_table(
+            &fixture.databases,
+            host.id.as_str(),
+            "Extra",
+            &names(&["Owner"]),
+            &[table_row("Row", &["Ana"])],
+        )
+        .expect_err("limit");
+        assert_eq!(error.code, ErrorCode::ValidationFailed);
+        let max = i64::try_from(MAX_DATABASES_PER_HOST).expect("limit fits");
+        assert_eq!(stored_databases_and_rows(&fixture), (max, 0));
+    }
+
+    #[test]
+    fn create_with_rows_rolls_back_the_database_when_a_row_fails() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        // Two rows with the same id: the second insert fails mid-transaction.
+        let duplicate = NoteId::generate();
+        let row = |title: &str| NewTableRow {
+            id: duplicate.clone(),
+            title: NoteTitle::parse(title).expect("title"),
+            properties: Map::new(),
+        };
+        let result = fixture.databases.create_with_rows(
+            NewDatabase {
+                id: DatabaseId::generate(),
+                host_note_id: host.id.clone(),
+                name: parse_database_name("Db").expect("name"),
+                columns: Vec::new(),
+                now: now_millis(),
+            },
+            vec![row("First"), row("Second")],
+        );
+        assert!(result.is_err());
+        assert_eq!(stored_databases_and_rows(&fixture), (0, 0));
     }
 }

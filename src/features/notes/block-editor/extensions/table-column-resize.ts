@@ -14,6 +14,7 @@ import type { TableColumnWidth } from '../../model/table-widths';
 import { tableColumnWidths } from '../markdown/block-markdown-renderer';
 import { BLOCK_NODES } from './block-schema';
 import { appendTableRowTransaction } from './table-rows';
+import { fitTableToWidthTransaction } from './table-structure';
 
 /**
  * Notion-style column widths for the block editor's tables. The widths are
@@ -182,6 +183,45 @@ export function draggedWidths(
       ? clampTableColumnWidth((width ?? MIN_TABLE_COLUMN_WIDTH) + delta)
       : width
   );
+}
+
+/** The width (px) of `element`'s content box: the column a table sits in. */
+function contentWidth(element: HTMLElement | null): number {
+  if (!element) {
+    return 0;
+  }
+  const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+  const padding =
+    (Number.parseFloat(style?.paddingLeft ?? '') || 0) +
+    (Number.parseFloat(style?.paddingRight ?? '') || 0);
+  return Math.max(element.clientWidth - padding, 0);
+}
+
+/**
+ * "Fit to width" (the table's block menu): widths that fill the column the
+ * table at `position` sits in exactly, in proportion to its columns'
+ * rendered widths, as one undo step. `false` when nothing was written.
+ */
+export function fitTableToWidth(view: EditorView, position: number): boolean {
+  const box = view.nodeDOM(position);
+  if (!(box instanceof HTMLElement)) {
+    return false;
+  }
+  const header = box.querySelector('tbody')?.firstElementChild;
+  const rendered = header
+    ? [...header.children].map(cell => cell.getBoundingClientRect().width)
+    : [];
+  const transaction = fitTableToWidthTransaction(
+    view.state,
+    position,
+    rendered,
+    contentWidth(box.parentElement)
+  );
+  if (!transaction) {
+    return false;
+  }
+  view.dispatch(transaction);
+  return true;
 }
 
 interface ColumnDrag {

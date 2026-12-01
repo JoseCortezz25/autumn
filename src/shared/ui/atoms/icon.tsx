@@ -144,7 +144,17 @@ const ICON_PATHS = {
   columns2: 'M4 5h16v14H4zM12 5v14',
   columns3: 'M3 5h18v14H3zM9 5v14M15 5v14',
   columns4: 'M3 5h18v14H3zM7.5 5v14M12 5v14M16.5 5v14',
-  columns5: 'M2.5 5h19v14h-19zM6.3 5v14M10.1 5v14M13.9 5v14M17.7 5v14'
+  columns5: 'M2.5 5h19v14h-19zM6.3 5v14M10.1 5v14M13.9 5v14M17.7 5v14',
+  /** A table whose first row is a header (filled band). */
+  headerRow: 'M4 5h16v14H4zM4 10h16M4 7.5h16M4 14.5h16M10 10v9',
+  /** A table whose first column is a header (filled band). */
+  headerColumn: 'M4 5h16v14H4zM10 5v14M7 5v14M10 12h10M15 5v14',
+  /** A paint roller (row and column colors). */
+  paint: 'M5 4h12v5H5zM17 6.5h2.5v5H11v3M10 14.5h2V20h-2z',
+  /** A circled cross (clear contents). */
+  clear: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5l5 5M14.5 9.5l-5 5',
+  /** Arrows out to both sides (fit to width). */
+  fitWidth: 'M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4'
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

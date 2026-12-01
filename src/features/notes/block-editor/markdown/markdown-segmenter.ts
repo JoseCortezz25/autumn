@@ -1,7 +1,8 @@
 import type { SyntaxNode } from '@lezer/common';
 import { parseDatabaseFence } from '@/features/databases';
 import { parseCalloutMarker } from '../../model/callout';
-import { parseTableWidthsComment } from '../../model/table-widths';
+import { tableMetadataKind } from '../../model/table-metadata';
+import type { TableMetadataKind } from '../../model/table-metadata';
 import { extractLinks } from '../../model/wikilink';
 import { isColumnsOpenerLine, parseColumnsAt } from './column-layout';
 import type { ParsedColumn, ParsedColumns } from './column-layout';
@@ -22,8 +23,9 @@ import { noteMarkdownParser } from './note-markdown-parser';
  *
  * A column layout (`:::: columns`, `column-layout.ts`) is one top-level
  * block; each of its columns holds the segmentation of its own lines. A
- * table's widths comment (`<!-- table-widths: … -->` on the line right above
- * it, `model/table-widths.ts`) is part of the table's block.
+ * table's metadata comments (`<!-- table-widths: … -->` and
+ * `<!-- table-style: … -->` on the lines right above it, in either order,
+ * `model/table-metadata.ts`) are part of the table's block.
  */
 
 export const BLOCK_KINDS = {
@@ -664,42 +666,68 @@ function layoutBlock(
   };
 }
 
-/** Whether `range` is a valid `<!-- table-widths: … -->` comment line. */
-function isTableWidthsRange(source: string, range: ScannedRange): boolean {
-  return (
-    range.node?.name === 'CommentBlock' &&
-    parseTableWidthsComment(source.slice(range.from, range.to)) !== null
-  );
+/** Which table metadata comment `range` is (a valid widths or style comment line), if any. */
+function tableMetadataKindOf(
+  source: string,
+  range: ScannedRange
+): TableMetadataKind | null {
+  return range.node?.name === 'CommentBlock'
+    ? tableMetadataKind(source.slice(range.from, range.to))
+    : null;
+}
+
+/** Whether `next` sits right below `range` (one line break), in the same container. */
+function isRightBelow(
+  source: string,
+  range: ScannedRange,
+  next: ScannedRange | undefined
+): next is ScannedRange {
+  if (!next || next.layout || next.base !== range.base) {
+    return false;
+  }
+  const gap = source.slice(range.to, next.from);
+  return gap === '\n' || gap === '\r\n';
 }
 
 /**
- * `ranges` with each valid widths comment that sits right above a table (a
- * single line break between them) joined to the table's range: the widths
- * are the table's, so the comment goes wherever the table goes. Any other
- * comment stays a block of its own.
+ * `ranges` with the metadata comments of each table joined to the table's
+ * range: a valid widths or style comment right above a table (a single
+ * line break between them), and one of the other kind right above that
+ * one (`model/table-metadata.ts`). The metadata is the table's, so the
+ * comments go wherever the table goes. Any other comment stays a block of
+ * its own.
  */
-function withTableWidths(
+function withTableMetadata(
   source: string,
   ranges: ReadonlyArray<ScannedRange>
 ): ScannedRange[] {
+  const isTable = (range: ScannedRange | undefined) =>
+    range?.node?.name === 'Table' && !range.layout;
   const joined: ScannedRange[] = [];
   for (let index = 0; index < ranges.length; index += 1) {
     const range = ranges[index];
+    const kind = tableMetadataKindOf(source, range);
     const next = ranges[index + 1];
-    const gap = next ? source.slice(range.to, next.from) : '';
-    if (
-      next &&
-      next.node?.name === 'Table' &&
-      !next.layout &&
-      next.base === range.base &&
-      (gap === '\n' || gap === '\r\n') &&
-      isTableWidthsRange(source, range)
-    ) {
-      joined.push({ ...next, from: range.from });
-      index += 1;
-    } else {
-      joined.push(range);
+    const afterNext = ranges[index + 2];
+    if (kind !== null && isRightBelow(source, range, next)) {
+      if (isTable(next)) {
+        joined.push({ ...next, from: range.from });
+        index += 1;
+        continue;
+      }
+      const nextKind = tableMetadataKindOf(source, next);
+      if (
+        nextKind !== null &&
+        nextKind !== kind &&
+        isTable(afterNext) &&
+        isRightBelow(source, next, afterNext)
+      ) {
+        joined.push({ ...afterNext, from: range.from });
+        index += 2;
+        continue;
+      }
     }
+    joined.push(range);
   }
   return joined;
 }
@@ -710,7 +738,7 @@ function build(
   labels: ReadonlySet<string>,
   lineEnding: LineEnding
 ): SegmentedMarkdown {
-  const ranges = withTableWidths(source, scanned.ranges);
+  const ranges = withTableMetadata(source, scanned.ranges);
   if (ranges.length === 0) {
     return {
       leading: '',

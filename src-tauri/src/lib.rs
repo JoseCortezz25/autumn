@@ -121,6 +121,7 @@ pub fn run() {
             export::commands::finish_pdf_export,
             mcp::commands::get_mcp_setup,
             databases::commands::create_database,
+            databases::commands::create_database_from_table,
             databases::commands::list_databases,
             databases::commands::get_database,
             databases::commands::list_database_rows,

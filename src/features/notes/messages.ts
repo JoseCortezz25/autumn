@@ -267,7 +267,54 @@ export const noteMessages = {
       moveDown: 'Move down',
       delete: 'Delete',
       /** A block in a column: removes the whole column layout. */
-      deleteColumns: 'Delete columns'
+      deleteColumns: 'Delete columns',
+      /** The section a table's block menu starts with. */
+      table: {
+        heading: 'Table',
+        turnIntoDatabase: 'Turn into database',
+        fitToWidth: 'Fit to width',
+        headerRow: 'Header row',
+        headerColumn: 'Header column'
+      }
+    },
+    /** The search field at the top of the block, row and column menus. */
+    menuSearch: {
+      placeholder: 'Search actions…',
+      label: 'Search actions',
+      noResults: 'No matching actions'
+    },
+    /** A table's row and column handles (⋮⋮ pills) and their menus (block editor). */
+    tableMenu: {
+      rowMenu: 'Row options',
+      columnMenu: 'Column options',
+      rowHandle: 'Row options',
+      rowHandleTitle: (shortcut: string) =>
+        `Drag to move the row\nClick or press ${shortcut} to open the menu`,
+      columnHandle: 'Column options',
+      columnHandleTitle: (shortcut: string) =>
+        `Drag to move the column\nClick or press ${shortcut} to open the menu`,
+      headerRow: 'Header row',
+      headerColumn: 'Header column',
+      color: 'Color',
+      defaultColor: 'Default',
+      colors: {
+        yellow: 'Yellow',
+        orange: 'Orange',
+        red: 'Red',
+        pink: 'Pink',
+        purple: 'Purple',
+        blue: 'Blue',
+        teal: 'Teal',
+        green: 'Green',
+        gray: 'Gray'
+      },
+      insertAbove: 'Insert above',
+      insertBelow: 'Insert below',
+      insertLeft: 'Insert left',
+      insertRight: 'Insert right',
+      duplicate: 'Duplicate',
+      clearContents: 'Clear contents',
+      delete: 'Delete'
     }
   },
   callout: {
