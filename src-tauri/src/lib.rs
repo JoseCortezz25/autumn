@@ -134,6 +134,7 @@ pub fn run() {
             databases::commands::rename_database_column,
             databases::commands::change_database_column_type,
             databases::commands::update_database_column_options,
+            databases::commands::rename_database_select_option,
             databases::commands::delete_database_column,
             databases::commands::reorder_database_columns,
             databases::commands::rename_database,

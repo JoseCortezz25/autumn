@@ -21,8 +21,11 @@ import {
   parseColumnName,
   parseDatabaseId,
   parseDatabaseName,
+  parseOptionColors,
+  parseSelectOptionName,
   parseSelectOptions,
   parseTypeAndOptions,
+  resolveOptionColors,
   validateColumnCount,
   validatePropertyValue
 } from './database-domain';
@@ -93,7 +96,13 @@ export function createDatabase(
   const parsed: Column[] = columns.map(column => {
     const columnName = parseColumnName(column.name);
     const { type, options } = parseTypeAndOptions(column.type, column.options);
-    return { id: randomUUID() as ColumnId, name: columnName, type, options };
+    return {
+      id: randomUUID() as ColumnId,
+      name: columnName,
+      type,
+      options,
+      optionColors: resolveOptionColors(options, {}, {})
+    };
   });
   const outcome = repository.create({
     id: randomUUID() as DatabaseId,
@@ -389,18 +398,46 @@ export function changeDatabaseColumnType(
   return changeSchema(repository, databaseId, expectedSchemaVersion, change);
 }
 
-/** Replaces the option list of a select column. Removed options do not delete values. */
+/**
+ * Replaces the option list of a select column. Removed options do not delete
+ * values. `optionColors` maps option names to colors; an option it does not
+ * name keeps its current color (`default` when new).
+ */
 export function updateDatabaseColumnOptions(
   repository: DatabaseRepository,
   databaseId: string,
   expectedSchemaVersion: number,
   columnId: string,
-  options: string[]
+  options: string[],
+  optionColors?: Readonly<Record<string, string>> | null
 ): Database {
+  const names = parseSelectOptions(options);
   const change: SchemaChange = {
     kind: 'replace_select_options',
     columnId: parseColumnId(columnId),
-    options: parseSelectOptions(options)
+    options: names,
+    optionColors: parseOptionColors(names, optionColors)
+  };
+  return changeSchema(repository, databaseId, expectedSchemaVersion, change);
+}
+
+/**
+ * Renames one option of a select column (keeping its color) and, in the same
+ * transaction, gives every row that held the old name the new one.
+ */
+export function renameDatabaseSelectOption(
+  repository: DatabaseRepository,
+  databaseId: string,
+  expectedSchemaVersion: number,
+  columnId: string,
+  name: string,
+  newName: string
+): Database {
+  const change: SchemaChange = {
+    kind: 'rename_select_option',
+    columnId: parseColumnId(columnId),
+    from: name,
+    to: parseSelectOptionName(newName)
   };
   return changeSchema(repository, databaseId, expectedSchemaVersion, change);
 }

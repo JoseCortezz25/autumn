@@ -6,7 +6,8 @@
 use crate::features::databases::domain::{
     COLUMN_TYPE_NAMES, COMPUTED_COLUMN_TYPE_NAMES, ColumnType, MAX_COLUMN_NAME_CHARS, MAX_COLUMNS,
     MAX_DATABASE_NAME_CHARS, MAX_DATABASES_PER_HOST, MAX_SELECT_OPTION_CHARS, MAX_SELECT_OPTIONS,
-    MAX_TEXT_PROPERTY_CHARS, SORT_DIRECTION_NAMES, SORT_KEY_CREATED_AT, SORT_KEY_TITLE,
+    MAX_TEXT_PROPERTY_CHARS, SELECT_OPTION_COLOR_NAMES, SORT_DIRECTION_NAMES, SORT_KEY_CREATED_AT,
+    SORT_KEY_TITLE,
 };
 use crate::features::groups::domain::{MAX_GROUP_NAME_CHARS, MAX_GROUPS};
 use crate::features::images::domain::{ImageMime, MAX_IMAGE_BYTES};
@@ -203,6 +204,10 @@ fn database_limits_match_contract() {
     assert_eq!(
         string_list(&contract, "/databases/viewSortDirections"),
         sorted(&SORT_DIRECTION_NAMES)
+    );
+    assert_eq!(
+        string_list(&contract, "/databases/selectOptionColors"),
+        sorted(&SELECT_OPTION_COLOR_NAMES)
     );
 }
 

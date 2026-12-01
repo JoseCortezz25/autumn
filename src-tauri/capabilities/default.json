@@ -60,6 +60,7 @@
     "allow-rename-database-column",
     "allow-change-database-column-type",
     "allow-update-database-column-options",
+    "allow-rename-database-select-option",
     "allow-delete-database-column",
     "allow-reorder-database-columns",
     "allow-rename-database",

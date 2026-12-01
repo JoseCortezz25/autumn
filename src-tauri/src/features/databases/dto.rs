@@ -7,6 +7,7 @@ use super::service::DatabaseRow;
 use crate::features::notes::dto::NoteDto;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -130,6 +131,21 @@ pub struct UpdateDatabaseColumnOptionsRequest {
     pub expected_schema_version: i64,
     pub column_id: String,
     pub options: Vec<String>,
+    /// Option name -> color. Omitted (or an option it does not name) keeps the
+    /// option's current color; a new option without one is `default`.
+    #[serde(default)]
+    pub option_colors: Option<BTreeMap<String, String>>,
+}
+
+/// Renames one select option; rows holding the old name get the new one.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RenameDatabaseSelectOptionRequest {
+    pub database_id: String,
+    pub expected_schema_version: i64,
+    pub column_id: String,
+    pub name: String,
+    pub new_name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -193,19 +209,33 @@ pub struct ColumnDto {
     pub name: String,
     #[serde(rename = "type")]
     pub column_type: String,
-    /// Present only for `select` columns.
+    /// Present only for `select` columns: option names, in order.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<String>>,
+    /// Present only for `select` columns: the color of every option, by name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub option_colors: Option<BTreeMap<String, String>>,
 }
 
 impl From<Column> for ColumnDto {
     fn from(column: Column) -> Self {
         let is_select = column.column_type == ColumnType::Select;
+        let names = column
+            .options
+            .iter()
+            .map(|option| option.name.clone())
+            .collect();
+        let colors = column
+            .options
+            .iter()
+            .map(|option| (option.name.clone(), option.color.as_str().to_owned()))
+            .collect();
         Self {
             id: column.id.as_str().to_owned(),
             name: column.name.as_str().to_owned(),
             column_type: column.column_type.as_str().to_owned(),
-            options: is_select.then_some(column.options),
+            options: is_select.then_some(names),
+            option_colors: is_select.then_some(colors),
         }
     }
 }
@@ -372,6 +402,87 @@ mod tests {
         );
         assert_eq!(value["viewVersion"], json!(2));
         assert_eq!(value["schemaVersion"], json!(3));
+    }
+
+    #[test]
+    fn select_columns_expose_option_names_and_colors_in_camel_case() {
+        use crate::features::databases::domain::{OptionColor, SelectOption};
+        let column = Column {
+            id: ColumnId::generate(),
+            name: BoundedName::from_stored("Status".into()),
+            column_type: ColumnType::Select,
+            options: vec![
+                SelectOption {
+                    name: "Todo".into(),
+                    color: OptionColor::Default,
+                },
+                SelectOption {
+                    name: "Done".into(),
+                    color: OptionColor::Green,
+                },
+            ],
+        };
+        let value = serde_json::to_value(ColumnDto::from(column)).expect("json");
+        assert_eq!(value["options"], json!(["Todo", "Done"]));
+        assert_eq!(
+            value["optionColors"],
+            json!({ "Todo": "default", "Done": "green" })
+        );
+        let text = Column {
+            id: ColumnId::generate(),
+            name: BoundedName::from_stored("Notes".into()),
+            column_type: ColumnType::Text,
+            options: Vec::new(),
+        };
+        let value = serde_json::to_value(ColumnDto::from(text)).expect("json");
+        assert!(value.get("options").is_none());
+        assert!(value.get("optionColors").is_none());
+    }
+
+    #[test]
+    fn option_requests_accept_legacy_names_colors_and_renames() {
+        let legacy: UpdateDatabaseColumnOptionsRequest = serde_json::from_value(json!({
+            "databaseId": "d",
+            "expectedSchemaVersion": 1,
+            "columnId": "c",
+            "options": ["Todo"]
+        }))
+        .expect("legacy request");
+        assert!(legacy.option_colors.is_none());
+        let colored: UpdateDatabaseColumnOptionsRequest = serde_json::from_value(json!({
+            "databaseId": "d",
+            "expectedSchemaVersion": 1,
+            "columnId": "c",
+            "options": ["Todo"],
+            "optionColors": { "Todo": "red" }
+        }))
+        .expect("colored request");
+        assert_eq!(
+            colored.option_colors.expect("colors").get("Todo"),
+            Some(&"red".to_owned())
+        );
+        let rename: RenameDatabaseSelectOptionRequest = serde_json::from_value(json!({
+            "databaseId": "d",
+            "expectedSchemaVersion": 2,
+            "columnId": "c",
+            "name": "Todo",
+            "newName": "Later"
+        }))
+        .expect("rename request");
+        assert_eq!(
+            (rename.name.as_str(), rename.new_name.as_str()),
+            ("Todo", "Later")
+        );
+        assert!(
+            serde_json::from_value::<RenameDatabaseSelectOptionRequest>(json!({
+                "databaseId": "d",
+                "expectedSchemaVersion": 2,
+                "columnId": "c",
+                "name": "Todo",
+                "new_name": "Later"
+            }))
+            .is_err()
+        );
     }
 
     #[test]

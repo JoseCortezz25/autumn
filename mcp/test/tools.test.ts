@@ -78,6 +78,7 @@ describe('MCP tool surface', () => {
         'pin_note',
         'rename_database',
         'rename_database_column',
+        'rename_database_select_option',
         'rename_group',
         'reorder_database_columns',
         'search_notes',

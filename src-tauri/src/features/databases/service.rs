@@ -9,9 +9,9 @@
 
 use super::domain::{
     Column, ColumnId, ColumnType, Database, DatabaseId, MAX_DATABASES_PER_HOST, NewColumn,
-    SchemaChange, invalid_column_ids, parse_column_name, parse_database_name, parse_select_options,
-    parse_type_and_options, parse_view, validate_column_count, validate_property_value,
-    validate_table_import_row_count,
+    SchemaChange, invalid_column_ids, parse_column_name, parse_database_name,
+    parse_select_option_name, parse_select_options, parse_type_and_options, parse_view,
+    validate_column_count, validate_property_value, validate_table_import_row_count,
 };
 use super::ports::{
     CreateDatabaseOutcome, CreateRowOutcome, DatabaseRepository, DatabaseSummary, DatabaseWithRows,
@@ -23,6 +23,7 @@ use crate::features::notes::ports::NoteRepository;
 use crate::ipc::error::AppError;
 use crate::persistence::now_millis;
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 /// Column definition as received from the caller (ids are assigned here).
 pub struct ColumnDefinition {
@@ -426,16 +427,37 @@ pub fn change_database_column_type(
 }
 
 /// Replaces the option list of a select column. Removed options do not delete values.
+/// `option_colors` maps option names to colors; an option it does not name keeps
+/// its current color (`default` when new).
 pub fn update_database_column_options(
     repository: &dyn DatabaseRepository,
     database_id: &str,
     expected_schema_version: i64,
     column_id: &str,
     options: &[String],
+    option_colors: Option<&BTreeMap<String, String>>,
 ) -> Result<Database, AppError> {
     let change = SchemaChange::ReplaceSelectOptions {
         column_id: ColumnId::parse(column_id)?,
-        options: parse_select_options(options)?,
+        options: parse_select_options(options, option_colors)?,
+    };
+    change_schema(repository, database_id, expected_schema_version, change)
+}
+
+/// Renames one option of a select column (keeping its color) and, in the same
+/// transaction, gives every row that held the old name the new one.
+pub fn rename_database_select_option(
+    repository: &dyn DatabaseRepository,
+    database_id: &str,
+    expected_schema_version: i64,
+    column_id: &str,
+    name: &str,
+    new_name: &str,
+) -> Result<Database, AppError> {
+    let change = SchemaChange::RenameSelectOption {
+        column_id: ColumnId::parse(column_id)?,
+        from: name.to_owned(),
+        to: parse_select_option_name(new_name)?,
     };
     change_schema(repository, database_id, expected_schema_version, change)
 }
@@ -630,7 +652,7 @@ mod tests {
         )
     }
 
-    fn code(result: Result<Note, AppError>) -> ErrorCode {
+    fn code<T: std::fmt::Debug>(result: Result<T, AppError>) -> ErrorCode {
         result.expect_err("expected an error").code
     }
 
@@ -1108,11 +1130,18 @@ mod tests {
             4,
             &status,
             &["Todo".into(), "Doing".into()],
+            None,
         )
         .expect("options");
         assert_eq!(options.schema_version, 5);
         assert_eq!(
-            options.column(&status).expect("column").options,
+            options
+                .column(&status)
+                .expect("column")
+                .options
+                .iter()
+                .map(|option| option.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["Todo", "Doing"]
         );
 
@@ -1271,7 +1300,8 @@ mod tests {
                 &id,
                 1,
                 &estimate,
-                &["a".into()]
+                &["a".into()],
+                None
             )),
             ErrorCode::ValidationFailed
         );
@@ -1281,7 +1311,8 @@ mod tests {
                 &id,
                 1,
                 &status,
-                &["a".into(), " a ".into()]
+                &["a".into(), " a ".into()],
+                None
             )),
             ErrorCode::ValidationFailed
         );
@@ -1535,9 +1566,15 @@ mod tests {
         set_property(&fixture, &row, json!({ status.clone(): "Done" })).expect("set");
         let row = fixture.stored(&row);
 
-        let removed =
-            update_database_column_options(&fixture.databases, &id, 1, &status, &["Todo".into()])
-                .expect("remove option");
+        let removed = update_database_column_options(
+            &fixture.databases,
+            &id,
+            1,
+            &status,
+            &["Todo".into()],
+            None,
+        )
+        .expect("remove option");
         assert_eq!(
             invalid_ids_of(&fixture, &removed, &row),
             vec![status.clone()]
@@ -1559,9 +1596,223 @@ mod tests {
             2,
             &status,
             &["Todo".into(), "Done".into()],
+            None,
         )
         .expect("restore option");
         assert!(invalid_ids_of(&fixture, &restored, &row).is_empty());
+    }
+
+    fn stored_schema(fixture: &Fixture, database: &Database) -> Value {
+        let raw: String = fixture
+            .storage
+            .with_connection(|conn| {
+                Ok(conn.query_row(
+                    "SELECT schema FROM databases WHERE id = ?1",
+                    rusqlite::params![database.id.as_str()],
+                    |row| row.get(0),
+                )?)
+            })
+            .expect("raw schema");
+        serde_json::from_str(&raw).expect("schema json")
+    }
+
+    fn colors_of(database: &Database, column: &str) -> Vec<(String, &'static str)> {
+        database
+            .column(column)
+            .expect("column")
+            .options
+            .iter()
+            .map(|option| (option.name.clone(), option.color.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn option_colors_persist_beside_the_names_and_name_only_updates_keep_them() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let id = database.id.as_str().to_owned();
+        let status = column_id(&database, "Status");
+        let colors = BTreeMap::from([("Done".to_owned(), "green".to_owned())]);
+        let colored = update_database_column_options(
+            &fixture.databases,
+            &id,
+            1,
+            &status,
+            &["Todo".into(), "Done".into()],
+            Some(&colors),
+        )
+        .expect("colors");
+        assert_eq!(
+            colors_of(&colored, &status),
+            vec![("Todo".into(), "default"), ("Done".into(), "green")]
+        );
+        let schema = stored_schema(&fixture, &colored);
+        let stored_status = schema
+            .as_array()
+            .expect("columns")
+            .iter()
+            .find(|column| column["id"] == json!(status))
+            .expect("status");
+        assert_eq!(stored_status["options"], json!(["Todo", "Done"]));
+        assert_eq!(stored_status["optionColors"], json!({ "Done": "green" }));
+
+        let legacy = update_database_column_options(
+            &fixture.databases,
+            &id,
+            2,
+            &status,
+            &["Done".into(), "Todo".into(), "Later".into()],
+            None,
+        )
+        .expect("legacy names");
+        assert_eq!(
+            colors_of(&legacy, &status),
+            vec![
+                ("Done".into(), "green"),
+                ("Todo".into(), "default"),
+                ("Later".into(), "default")
+            ]
+        );
+        let unknown = BTreeMap::from([("Done".to_owned(), "brown".to_owned())]);
+        assert_eq!(
+            code(update_database_column_options(
+                &fixture.databases,
+                &id,
+                3,
+                &status,
+                &["Done".into()],
+                Some(&unknown),
+            )),
+            ErrorCode::ValidationFailed
+        );
+    }
+
+    #[test]
+    fn a_schema_written_before_colors_reads_every_option_as_default() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let status = column_id(&database, "Status");
+        let legacy = json!([{ "id": status, "name": "Status", "type": "select",
+            "options": ["Todo", "Done"] }]);
+        fixture
+            .storage
+            .with_connection(|conn| {
+                conn.execute(
+                    "UPDATE databases SET schema = ?2 WHERE id = ?1",
+                    rusqlite::params![database.id.as_str(), legacy.to_string()],
+                )?;
+                Ok(())
+            })
+            .expect("legacy schema");
+        let read = get_database(&fixture.databases, database.id.as_str()).expect("read");
+        assert_eq!(
+            colors_of(&read, &status),
+            vec![("Todo".into(), "default"), ("Done".into(), "default")]
+        );
+    }
+
+    #[test]
+    fn renaming_a_select_option_renames_the_values_of_its_rows_in_one_write() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let id = database.id.as_str().to_owned();
+        let status = column_id(&database, "Status");
+        let colors = BTreeMap::from([("Done".to_owned(), "green".to_owned())]);
+        update_database_column_options(
+            &fixture.databases,
+            &id,
+            1,
+            &status,
+            &["Todo".into(), "Done".into()],
+            Some(&colors),
+        )
+        .expect("colors");
+        let done_row = fixture.row(&database, "Shipped task");
+        let todo_row = fixture.row(&database, "Open task");
+        let empty_row = fixture.row(&database, "Empty task");
+        set_property(&fixture, &done_row, json!({ status.clone(): "Done" })).expect("done");
+        set_property(&fixture, &todo_row, json!({ status.clone(): "Todo" })).expect("todo");
+        let done_before = fixture.stored(&done_row);
+        let todo_before = fixture.stored(&todo_row);
+
+        let renamed = rename_database_select_option(
+            &fixture.databases,
+            &id,
+            2,
+            &status,
+            "Done",
+            "  Shipped ",
+        )
+        .expect("rename");
+        assert_eq!(renamed.schema_version, 3);
+        assert_eq!(
+            colors_of(&renamed, &status),
+            vec![("Todo".into(), "default"), ("Shipped".into(), "green")]
+        );
+        assert_eq!(
+            raw_properties(&fixture, &done_row).get(&status),
+            Some(&json!("Shipped"))
+        );
+        assert_eq!(fixture.stored(&done_row).version, done_before.version + 1);
+        assert!(invalid_ids_of(&fixture, &renamed, &done_row).is_empty());
+        assert_eq!(fixture.stored(&todo_row).version, todo_before.version);
+        assert_eq!(
+            raw_properties(&fixture, &todo_row).get(&status),
+            Some(&json!("Todo"))
+        );
+        assert!(raw_properties(&fixture, &empty_row).get(&status).is_none());
+
+        assert_eq!(
+            code(rename_database_select_option(
+                &fixture.databases,
+                &id,
+                3,
+                &status,
+                "Shipped",
+                "Todo"
+            )),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            code(rename_database_select_option(
+                &fixture.databases,
+                &id,
+                3,
+                &status,
+                "Missing",
+                "Other"
+            )),
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            code(rename_database_select_option(
+                &fixture.databases,
+                &id,
+                3,
+                &status,
+                "Todo",
+                "   "
+            )),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            code(rename_database_select_option(
+                &fixture.databases,
+                &id,
+                2,
+                &status,
+                "Todo",
+                "Later"
+            )),
+            ErrorCode::Conflict
+        );
+        assert_eq!(
+            raw_properties(&fixture, &todo_row).get(&status),
+            Some(&json!("Todo"))
+        );
     }
 
     fn listed_titles(fixture: &Fixture, database: &Database) -> Vec<String> {

@@ -4,6 +4,7 @@ import type {
   DatabaseSummary
 } from '../features/databases/database-repository';
 import type { Database } from '../features/databases/database-domain';
+import { SELECT_OPTION_COLORS } from '../features/databases/database-domain';
 import type { NoteRepository } from '../features/notes/note-repository';
 import type { DatabaseRow } from '../features/databases/database-service';
 import {
@@ -19,6 +20,7 @@ import {
   moveRowToDatabase,
   renameDatabase,
   renameDatabaseColumn,
+  renameDatabaseSelectOption,
   reorderDatabaseColumns,
   unlinkRow,
   updateDatabaseColumnOptions,
@@ -115,7 +117,9 @@ function databaseToDto(database: Database): Record<string, unknown> {
       id: column.id,
       name: column.name,
       type: column.type,
-      ...(column.type === 'select' ? { options: column.options } : {})
+      ...(column.type === 'select'
+        ? { options: column.options, optionColors: column.optionColors }
+        : {})
     })),
     schemaVersion: database.schemaVersion,
     view: {
@@ -217,7 +221,8 @@ export const DATABASE_TOOLS: ReadonlyArray<
     title: 'Get database',
     description:
       `${DATABASE_OVERVIEW} Returns the database schema (columns in order) and its ` +
-      '`schemaVersion`. Use `schemaVersion` as `expectedSchemaVersion` for schema changes. ' +
+      '`schemaVersion`. Select columns list `options` (names, in order) and `optionColors` ' +
+      '(the color of every option, by name). Use `schemaVersion` as `expectedSchemaVersion` for schema changes. ' +
       VIEW_NOTE,
     inputSchema: { databaseId: databaseIdField },
     annotations: READ_ONLY,
@@ -476,7 +481,9 @@ export const DATABASE_TOOLS: ReadonlyArray<
     title: 'Update select column options',
     description:
       `${DATABASE_OVERVIEW} Replaces the option list of a select column. Removing an option never ` +
-      'deletes stored values; rows that use it report the column in `invalidColumnIds`. ' +
+      'deletes stored values; rows that use it report the column in `invalidColumnIds`. Every ' +
+      'option has a color (get_database returns them as `optionColors`); pass `optionColors` to ' +
+      'set some, and the others keep theirs. To rename an option use rename_database_select_option. ' +
       SCHEMA_VERSION_NOTE,
     inputSchema: {
       databaseId: databaseIdField,
@@ -484,12 +491,20 @@ export const DATABASE_TOOLS: ReadonlyArray<
       columnId: columnIdField,
       options: z
         .array(z.string())
-        .describe('The complete new option list (unique, non-empty).')
+        .describe('The complete new option list (unique, non-empty).'),
+      optionColors: z
+        .record(z.string(), z.string())
+        .nullable()
+        .optional()
+        .describe(
+          `Optional option name -> color (${SELECT_OPTION_COLORS.join(', ')}). Every key must be in ` +
+            '`options`. An option not named here keeps its current color (`default` when new).'
+        )
     },
     annotations: IDEMPOTENT_WRITE,
     run: (
       context: DatabaseToolContext,
-      { databaseId, expectedSchemaVersion, columnId, options }
+      { databaseId, expectedSchemaVersion, columnId, options, optionColors }
     ) => ({
       database: databaseToDto(
         updateDatabaseColumnOptions(
@@ -497,7 +512,45 @@ export const DATABASE_TOOLS: ReadonlyArray<
           databaseId,
           expectedSchemaVersion,
           columnId,
-          options
+          options,
+          optionColors
+        )
+      )
+    })
+  }),
+
+  defineTool({
+    name: 'rename_database_select_option',
+    title: 'Rename select option',
+    description:
+      `${DATABASE_OVERVIEW} Renames one option of a select column, keeping its color and ` +
+      'position, and in the same write gives every row whose value was the old name the new ' +
+      'name (each such row gets a new `version`). Prefer this over update_database_column_options ' +
+      `to rename, which would leave those rows on the old name. ${SCHEMA_VERSION_NOTE}`,
+    inputSchema: {
+      databaseId: databaseIdField,
+      expectedSchemaVersion: schemaVersionField,
+      columnId: columnIdField,
+      name: z.string().describe('Current option name.'),
+      newName: z
+        .string()
+        .describe(
+          `New option name (1-${MAX_SELECT_OPTION_CHARS} characters, not another option's name).`
+        )
+    },
+    annotations: IDEMPOTENT_WRITE,
+    run: (
+      context: DatabaseToolContext,
+      { databaseId, expectedSchemaVersion, columnId, name, newName }
+    ) => ({
+      database: databaseToDto(
+        renameDatabaseSelectOption(
+          context.databases,
+          databaseId,
+          expectedSchemaVersion,
+          columnId,
+          name,
+          newName
         )
       )
     })

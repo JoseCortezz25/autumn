@@ -55,6 +55,90 @@ export interface Column {
   type: StoredColumnType;
   /** Only `select` columns carry options; empty for every other type. */
   options: string[];
+  /** Color of every option, by name (contract §10.2); empty without options. */
+  optionColors: Record<string, OptionColor>;
+}
+
+/** Closed set of select option colors, in display order (contract §10.2). */
+export const SELECT_OPTION_COLORS = [
+  'default',
+  'gray',
+  'orange',
+  'yellow',
+  'green',
+  'teal',
+  'blue',
+  'purple',
+  'pink',
+  'red'
+] as const;
+export type OptionColor = (typeof SELECT_OPTION_COLORS)[number];
+export const DEFAULT_OPTION_COLOR: OptionColor = 'default';
+
+function isOptionColor(raw: string): raw is OptionColor {
+  return (SELECT_OPTION_COLORS as ReadonlyArray<string>).includes(raw);
+}
+
+/** Reads a stored color; a name this build does not know reads as `default`. */
+export function optionColorFromStored(raw: unknown): OptionColor {
+  return typeof raw === 'string' && isOptionColor(raw)
+    ? raw
+    : DEFAULT_OPTION_COLOR;
+}
+
+/**
+ * Parses caller colors (option name -> color): every key must name one of
+ * `options` and every color must be in the closed set.
+ */
+export function parseOptionColors(
+  options: readonly string[],
+  raw: Readonly<Record<string, string>> | null | undefined
+): Record<string, OptionColor> {
+  const entries = Object.entries(raw ?? {}).map(
+    ([rawName, rawColor]): [string, OptionColor] => {
+      if (!isOptionColor(rawColor)) {
+        throw AppError.validation(
+          `The option color is not supported. Use one of: ${SELECT_OPTION_COLORS.join(', ')}.`
+        );
+      }
+      const name = trimWhiteSpace(rawName);
+      if (!options.includes(name)) {
+        throw AppError.validation(
+          'An option color names an option that is not in the list.'
+        );
+      }
+      return [name, rawColor];
+    }
+  );
+  // `fromEntries` defines own properties, so an option named `__proto__` is safe.
+  return Object.fromEntries(entries);
+}
+
+/** The color stored for `option` (own properties only), if any. */
+export function optionColorOf(
+  colors: Readonly<Record<string, OptionColor>>,
+  option: string
+): OptionColor | undefined {
+  return Object.hasOwn(colors, option) ? colors[option] : undefined;
+}
+
+/**
+ * The color of every option: the one sent, else the current color of the
+ * option with the same name, else `default`.
+ */
+export function resolveOptionColors(
+  options: readonly string[],
+  sent: Readonly<Record<string, OptionColor>>,
+  previous: Readonly<Record<string, OptionColor>>
+): Record<string, OptionColor> {
+  return Object.fromEntries(
+    options.map(option => [
+      option,
+      optionColorOf(sent, option) ??
+        optionColorOf(previous, option) ??
+        DEFAULT_OPTION_COLOR
+    ])
+  );
 }
 
 export const SORT_KEY_TITLE = 'title';
@@ -111,7 +195,19 @@ export type SchemaChange =
       type: ColumnType;
       options: string[];
     }
-  | { kind: 'replace_select_options'; columnId: ColumnId; options: string[] }
+  | {
+      kind: 'replace_select_options';
+      columnId: ColumnId;
+      options: string[];
+      /** Colors sent by the caller; other options keep their current color. */
+      optionColors: Record<string, OptionColor>;
+    }
+  | {
+      kind: 'rename_select_option';
+      columnId: ColumnId;
+      from: string;
+      to: string;
+    }
   | { kind: 'delete_column'; columnId: ColumnId }
   | { kind: 'reorder_columns'; columnIds: ColumnId[] };
 
@@ -238,6 +334,25 @@ export function isPhoneValue(raw: string): boolean {
   return /[0-9]/.test(raw) && /^[0-9+\-(). ]+$/.test(raw);
 }
 
+/** One option name: trimmed, non-empty, bounded, control-free. */
+export function parseSelectOptionName(raw: string): string {
+  const trimmed = trimWhiteSpace(raw);
+  if (trimmed === '') {
+    throw AppError.validation('A select option cannot be empty.');
+  }
+  if (countCharacters(trimmed) > MAX_SELECT_OPTION_CHARS) {
+    throw AppError.validation(
+      `A select option cannot exceed ${MAX_SELECT_OPTION_CHARS} characters.`
+    );
+  }
+  if (hasControlCharacters(trimmed)) {
+    throw AppError.validation(
+      'A select option cannot contain control characters.'
+    );
+  }
+  return trimmed;
+}
+
 /** Select options: unique, non-empty, bounded, trimmed. */
 export function parseSelectOptions(raw: readonly string[]): string[] {
   if (raw.length > MAX_SELECT_OPTIONS) {
@@ -247,20 +362,7 @@ export function parseSelectOptions(raw: readonly string[]): string[] {
   }
   const options: string[] = [];
   for (const option of raw) {
-    const trimmed = trimWhiteSpace(option);
-    if (trimmed === '') {
-      throw AppError.validation('A select option cannot be empty.');
-    }
-    if (countCharacters(trimmed) > MAX_SELECT_OPTION_CHARS) {
-      throw AppError.validation(
-        `A select option cannot exceed ${MAX_SELECT_OPTION_CHARS} characters.`
-      );
-    }
-    if (hasControlCharacters(trimmed)) {
-      throw AppError.validation(
-        'A select option cannot contain control characters.'
-      );
-    }
+    const trimmed = parseSelectOptionName(option);
     if (options.includes(trimmed)) {
       throw AppError.validation('Select options must be unique.');
     }
@@ -535,9 +637,18 @@ function reorderColumns(columns: Column[], columnIds: ColumnId[]): Column[] {
   });
 }
 
+function selectColumnById(database: Database, id: ColumnId): Column {
+  const column = columnById(database, id);
+  if (column.type !== 'select') {
+    throw AppError.validation('Only select columns can have options.');
+  }
+  return column;
+}
+
 /**
  * Applies `change` and bumps `schemaVersion` by one. Never refused because of
- * existing row values; row values are never touched here.
+ * existing row values; row values are never touched here (the repository
+ * renames the values of a renamed option in the same transaction).
  */
 export function applySchemaChange(
   database: Database,
@@ -547,7 +658,8 @@ export function applySchemaChange(
     ...database,
     columns: database.columns.map(column => ({
       ...column,
-      options: [...column.options]
+      options: [...column.options],
+      optionColors: { ...column.optionColors }
     }))
   };
   switch (change.kind) {
@@ -564,7 +676,8 @@ export function applySchemaChange(
         id: change.id,
         name: change.name,
         type: change.type,
-        options: change.options
+        options: change.options,
+        optionColors: resolveOptionColors(change.options, {}, {})
       });
       break;
     }
@@ -574,15 +687,41 @@ export function applySchemaChange(
     case 'change_column_type': {
       const column = columnById(next, change.columnId);
       column.type = change.type;
+      column.optionColors = resolveOptionColors(
+        change.options,
+        {},
+        column.optionColors
+      );
       column.options = change.options;
       break;
     }
     case 'replace_select_options': {
-      const column = columnById(next, change.columnId);
-      if (column.type !== 'select') {
-        throw AppError.validation('Only select columns can have options.');
-      }
+      const column = selectColumnById(next, change.columnId);
+      column.optionColors = resolveOptionColors(
+        change.options,
+        change.optionColors,
+        column.optionColors
+      );
       column.options = change.options;
+      break;
+    }
+    case 'rename_select_option': {
+      const column = selectColumnById(next, change.columnId);
+      const index = column.options.indexOf(change.from);
+      if (index < 0) {
+        throw AppError.notFound('The select option does not exist.');
+      }
+      if (change.from !== change.to && column.options.includes(change.to)) {
+        throw AppError.validation('Select options must be unique.');
+      }
+      const color =
+        optionColorOf(column.optionColors, change.from) ?? DEFAULT_OPTION_COLOR;
+      column.options[index] = change.to;
+      column.optionColors = resolveOptionColors(
+        column.options,
+        Object.fromEntries([[change.to, color]]),
+        column.optionColors
+      );
       break;
     }
     case 'delete_column':

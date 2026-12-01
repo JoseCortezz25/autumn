@@ -5,8 +5,9 @@ use super::dto::{
     CreateDatabaseRequest, CreateDatabaseRowRequest, DatabaseDto, DatabaseRowDto, DatabaseRowsDto,
     DatabaseSummaryDto, DeleteDatabaseColumnRequest, DeleteDatabaseRequest, GetDatabaseRequest,
     MoveRowToDatabaseRequest, RenameDatabaseColumnRequest, RenameDatabaseRequest,
-    RenameDatabaseRowRequest, ReorderDatabaseColumnsRequest, UnlinkRowRequest,
-    UpdateDatabaseColumnOptionsRequest, UpdateDatabaseViewRequest, UpdateRowPropertiesRequest,
+    RenameDatabaseRowRequest, RenameDatabaseSelectOptionRequest, ReorderDatabaseColumnsRequest,
+    UnlinkRowRequest, UpdateDatabaseColumnOptionsRequest, UpdateDatabaseViewRequest,
+    UpdateRowPropertiesRequest,
 };
 use super::service::{self, ColumnDefinition, SortRequest, TableRowDefinition};
 use crate::app_state::AppState;
@@ -261,6 +262,27 @@ pub async fn update_database_column_options(
             request.expected_schema_version,
             &request.column_id,
             &request.options,
+            request.option_colors.as_ref(),
+        )
+        .map(DatabaseDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn rename_database_select_option(
+    state: State<'_, AppState>,
+    request: RenameDatabaseSelectOptionRequest,
+) -> Result<DatabaseDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::rename_database_select_option(
+            &repository,
+            &request.database_id,
+            request.expected_schema_version,
+            &request.column_id,
+            &request.name,
+            &request.new_name,
         )
         .map(DatabaseDto::from)
     })

@@ -4,7 +4,7 @@ use crate::features::notes::domain::NoteId;
 use crate::features::text_rules;
 use crate::ipc::error::AppError;
 use serde_json::{Map, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub const MAX_DATABASE_NAME_CHARS: usize = 80;
 pub const MAX_COLUMN_NAME_CHARS: usize = 80;
@@ -204,35 +204,164 @@ impl ColumnType {
     }
 }
 
-/// Select options: unique, non-empty, bounded.
-pub fn parse_select_options(raw: &[String]) -> Result<Vec<String>, AppError> {
+/// Colors of select options, in display order (contract §10.2). `default` is the
+/// neutral pill; the others share their names with the highlight palette.
+pub const SELECT_OPTION_COLOR_NAMES: [&str; 10] = [
+    "default", "gray", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "red",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OptionColor {
+    #[default]
+    Default,
+    Gray,
+    Orange,
+    Yellow,
+    Green,
+    Teal,
+    Blue,
+    Purple,
+    Pink,
+    Red,
+}
+
+impl OptionColor {
+    fn known(raw: &str) -> Option<Self> {
+        Some(match raw {
+            "default" => Self::Default,
+            "gray" => Self::Gray,
+            "orange" => Self::Orange,
+            "yellow" => Self::Yellow,
+            "green" => Self::Green,
+            "teal" => Self::Teal,
+            "blue" => Self::Blue,
+            "purple" => Self::Purple,
+            "pink" => Self::Pink,
+            "red" => Self::Red,
+            _ => return None,
+        })
+    }
+
+    /// Parses a caller-provided color: only the closed set is accepted.
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        Self::known(raw).ok_or_else(|| {
+            AppError::validation(format!(
+                "The option color is not supported. Use one of: {}.",
+                SELECT_OPTION_COLOR_NAMES.join(", ")
+            ))
+        })
+    }
+
+    /// Reads a stored color; a name this build does not know reads as `default`.
+    pub fn from_stored(raw: &str) -> Self {
+        Self::known(raw).unwrap_or_default()
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Gray => "gray",
+            Self::Orange => "orange",
+            Self::Yellow => "yellow",
+            Self::Green => "green",
+            Self::Teal => "teal",
+            Self::Blue => "blue",
+            Self::Purple => "purple",
+            Self::Pink => "pink",
+            Self::Red => "red",
+        }
+    }
+}
+
+/// One option of a select column. Row values refer to it by `name`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectOption {
+    pub name: String,
+    pub color: OptionColor,
+}
+
+/// A validated option as sent by a caller. `color: None` keeps the color the
+/// option with the same name already has (`default` for a new option), so a
+/// caller that only sends names never loses colors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectOptionSpec {
+    pub name: String,
+    pub color: Option<OptionColor>,
+}
+
+/// One option name: trimmed, non-empty, bounded, control-free.
+pub fn parse_select_option_name(raw: &str) -> Result<String, AppError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::validation("A select option cannot be empty."));
+    }
+    if trimmed.chars().count() > MAX_SELECT_OPTION_CHARS {
+        return Err(AppError::validation(format!(
+            "A select option cannot exceed {MAX_SELECT_OPTION_CHARS} characters."
+        )));
+    }
+    if text_rules::has_control_chars(trimmed) {
+        return Err(AppError::validation(
+            "A select option cannot contain control characters.",
+        ));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Select options: unique, non-empty, bounded. `colors` (optional) maps option
+/// names to colors; every key must name one of the options.
+pub fn parse_select_options(
+    raw: &[String],
+    colors: Option<&BTreeMap<String, String>>,
+) -> Result<Vec<SelectOptionSpec>, AppError> {
     if raw.len() > MAX_SELECT_OPTIONS {
         return Err(AppError::validation(format!(
             "A select column cannot have more than {MAX_SELECT_OPTIONS} options."
         )));
     }
-    let mut options: Vec<String> = Vec::with_capacity(raw.len());
+    let mut options: Vec<SelectOptionSpec> = Vec::with_capacity(raw.len());
     for option in raw {
-        let trimmed = option.trim();
-        if trimmed.is_empty() {
-            return Err(AppError::validation("A select option cannot be empty."));
-        }
-        if trimmed.chars().count() > MAX_SELECT_OPTION_CHARS {
-            return Err(AppError::validation(format!(
-                "A select option cannot exceed {MAX_SELECT_OPTION_CHARS} characters."
-            )));
-        }
-        if text_rules::has_control_chars(trimmed) {
-            return Err(AppError::validation(
-                "A select option cannot contain control characters.",
-            ));
-        }
-        if options.iter().any(|existing| existing == trimmed) {
+        let name = parse_select_option_name(option)?;
+        if options.iter().any(|existing| existing.name == name) {
             return Err(AppError::validation("Select options must be unique."));
         }
-        options.push(trimmed.to_owned());
+        options.push(SelectOptionSpec { name, color: None });
+    }
+    for (raw_name, raw_color) in colors.into_iter().flatten() {
+        let color = OptionColor::parse(raw_color)?;
+        let name = raw_name.trim();
+        let option = options
+            .iter_mut()
+            .find(|option| option.name == name)
+            .ok_or_else(|| {
+                AppError::validation("An option color names an option that is not in the list.")
+            })?;
+        option.color = Some(color);
     }
     Ok(options)
+}
+
+/// Gives every spec its color: the one sent, else the color of the option with
+/// the same name in `previous`, else `default`.
+pub fn resolve_select_options(
+    specs: Vec<SelectOptionSpec>,
+    previous: &[SelectOption],
+) -> Vec<SelectOption> {
+    specs
+        .into_iter()
+        .map(|spec| {
+            let color = spec.color.unwrap_or_else(|| {
+                previous
+                    .iter()
+                    .find(|option| option.name == spec.name)
+                    .map_or(OptionColor::Default, |option| option.color)
+            });
+            SelectOption {
+                name: spec.name,
+                color,
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -241,7 +370,13 @@ pub struct Column {
     pub name: BoundedName,
     pub column_type: ColumnType,
     /// Only `select` columns carry options; empty for every other type.
-    pub options: Vec<String>,
+    pub options: Vec<SelectOption>,
+}
+
+impl Column {
+    pub fn has_option(&self, name: &str) -> bool {
+        self.options.iter().any(|option| option.name == name)
+    }
 }
 
 /// Validated column definition for a new database (id assigned on creation).
@@ -249,7 +384,7 @@ pub struct Column {
 pub struct NewColumn {
     pub name: BoundedName,
     pub column_type: ColumnType,
-    pub options: Vec<String>,
+    pub options: Vec<SelectOption>,
 }
 
 /// Parses a column type and its options. Only `select` carries options; any other
@@ -257,10 +392,10 @@ pub struct NewColumn {
 pub fn parse_type_and_options(
     column_type: &str,
     options: Option<&[String]>,
-) -> Result<(ColumnType, Vec<String>), AppError> {
+) -> Result<(ColumnType, Vec<SelectOptionSpec>), AppError> {
     let column_type = ColumnType::parse(column_type)?;
     let options = match options {
-        Some(raw) if column_type == ColumnType::Select => parse_select_options(raw)?,
+        Some(raw) if column_type == ColumnType::Select => parse_select_options(raw, None)?,
         Some(raw) if !raw.is_empty() => {
             return Err(AppError::validation(
                 "Only select columns can have options.",
@@ -282,7 +417,7 @@ impl NewColumn {
         Ok(Self {
             name,
             column_type,
-            options,
+            options: resolve_select_options(options, &[]),
         })
     }
 }
@@ -470,7 +605,9 @@ impl Database {
 }
 
 /// One schema mutation. Column identity is the stable id, and no change ever
-/// rewrites or deletes stored row values (`notes.properties`).
+/// deletes stored row values (`notes.properties`). Only `RenameSelectOption`
+/// rewrites them: rows holding the old name get the new one, in the same
+/// transaction as the schema change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SchemaChange {
     RenameDatabase(BoundedName),
@@ -488,12 +625,19 @@ pub enum SchemaChange {
     ChangeColumnType {
         column_id: ColumnId,
         column_type: ColumnType,
-        options: Vec<String>,
+        options: Vec<SelectOptionSpec>,
     },
-    /// Replaces the option list of a select column.
+    /// Replaces the option list of a select column. An option sent without a
+    /// color keeps the color of the current option with the same name.
     ReplaceSelectOptions {
         column_id: ColumnId,
-        options: Vec<String>,
+        options: Vec<SelectOptionSpec>,
+    },
+    /// Renames one option of a select column, keeping its color and position.
+    RenameSelectOption {
+        column_id: ColumnId,
+        from: String,
+        to: String,
     },
     /// Removes the column from the schema only.
     DeleteColumn {
@@ -539,17 +683,28 @@ pub fn apply_schema_change(database: &mut Database, change: SchemaChange) -> Res
             options,
         } => {
             let column = column_mut(database, &column_id)?;
+            column.options = resolve_select_options(options, &column.options);
             column.column_type = column_type;
-            column.options = options;
         }
         SchemaChange::ReplaceSelectOptions { column_id, options } => {
-            let column = column_mut(database, &column_id)?;
-            if column.column_type != ColumnType::Select {
-                return Err(AppError::validation(
-                    "Only select columns can have options.",
-                ));
+            let column = select_column_mut(database, &column_id)?;
+            column.options = resolve_select_options(options, &column.options);
+        }
+        SchemaChange::RenameSelectOption {
+            column_id,
+            from,
+            to,
+        } => {
+            let column = select_column_mut(database, &column_id)?;
+            if from != to && column.has_option(&to) {
+                return Err(AppError::validation("Select options must be unique."));
             }
-            column.options = options;
+            let option = column
+                .options
+                .iter_mut()
+                .find(|option| option.name == from)
+                .ok_or_else(|| AppError::not_found("The select option does not exist."))?;
+            option.name = to;
         }
         SchemaChange::DeleteColumn { column_id } => {
             let index = column_index(database, &column_id)?;
@@ -577,6 +732,19 @@ fn column_mut<'a>(
 ) -> Result<&'a mut Column, AppError> {
     let index = column_index(database, column_id)?;
     Ok(&mut database.columns[index])
+}
+
+fn select_column_mut<'a>(
+    database: &'a mut Database,
+    column_id: &ColumnId,
+) -> Result<&'a mut Column, AppError> {
+    let column = column_mut(database, column_id)?;
+    if column.column_type != ColumnType::Select {
+        return Err(AppError::validation(
+            "Only select columns can have options.",
+        ));
+    }
+    Ok(column)
 }
 
 fn reorder_columns(columns: &[Column], column_ids: &[ColumnId]) -> Result<Vec<Column>, AppError> {
@@ -694,7 +862,7 @@ pub fn validate_property_value(column: &Column, value: &Value) -> Result<Value, 
         }
         ColumnType::Select => {
             let option = value.as_str().ok_or_else(invalid)?;
-            if column.options.iter().any(|known| known == option) {
+            if column.has_option(option) {
                 Ok(value.clone())
             } else {
                 Err(AppError::validation(
@@ -795,7 +963,31 @@ mod tests {
             id: ColumnId::generate(),
             name: BoundedName::from_stored("Col".into()),
             column_type,
-            options: options.iter().map(|option| (*option).to_owned()).collect(),
+            options: options
+                .iter()
+                .map(|option| SelectOption {
+                    name: (*option).to_owned(),
+                    color: OptionColor::Default,
+                })
+                .collect(),
+        }
+    }
+
+    fn names(options: &[SelectOptionSpec]) -> Vec<&str> {
+        options.iter().map(|option| option.name.as_str()).collect()
+    }
+
+    fn database_with(columns: Vec<Column>) -> Database {
+        Database {
+            id: DatabaseId::generate(),
+            host_note_id: NoteId::generate(),
+            name: BoundedName::from_stored("Db".into()),
+            columns,
+            schema_version: 1,
+            view: DatabaseView::default(),
+            view_version: 1,
+            created_at: 0,
+            updated_at: 0,
         }
     }
 
@@ -993,13 +1185,126 @@ mod tests {
 
     #[test]
     fn select_options_are_unique_non_empty_and_bounded() {
-        let ok = parse_select_options(&["Todo".into(), " Done ".into()]).expect("valid");
-        assert_eq!(ok, vec!["Todo", "Done"]);
-        assert!(parse_select_options(&["a".into(), " a ".into()]).is_err());
-        assert!(parse_select_options(&["  ".into()]).is_err());
-        assert!(parse_select_options(&["x".repeat(81)]).is_err());
+        let ok = parse_select_options(&["Todo".into(), " Done ".into()], None).expect("valid");
+        assert_eq!(names(&ok), vec!["Todo", "Done"]);
+        assert!(ok.iter().all(|option| option.color.is_none()));
+        assert!(parse_select_options(&["a".into(), " a ".into()], None).is_err());
+        assert!(parse_select_options(&["  ".into()], None).is_err());
+        assert!(parse_select_options(&["x".repeat(81)], None).is_err());
         let too_many: Vec<String> = (0..51).map(|index| format!("o{index}")).collect();
-        assert!(parse_select_options(&too_many).is_err());
+        assert!(parse_select_options(&too_many, None).is_err());
+    }
+
+    #[test]
+    fn option_colors_are_a_closed_set_and_unknown_stored_colors_read_as_default() {
+        for raw in SELECT_OPTION_COLOR_NAMES {
+            assert_eq!(OptionColor::parse(raw).expect("known").as_str(), raw);
+        }
+        assert!(OptionColor::parse("brown").is_err());
+        assert!(OptionColor::parse("Red").is_err());
+        assert_eq!(OptionColor::from_stored("magenta"), OptionColor::Default);
+        assert_eq!(OptionColor::from_stored("teal"), OptionColor::Teal);
+    }
+
+    #[test]
+    fn option_colors_must_name_listed_options_and_known_colors() {
+        let options = vec!["Todo".to_owned(), "Done".to_owned()];
+        let colors = BTreeMap::from([(" Done ".to_owned(), "green".to_owned())]);
+        let parsed = parse_select_options(&options, Some(&colors)).expect("valid");
+        assert_eq!(parsed[0].color, None);
+        assert_eq!(parsed[1].color, Some(OptionColor::Green));
+        let stranger = BTreeMap::from([("Later".to_owned(), "red".to_owned())]);
+        assert!(parse_select_options(&options, Some(&stranger)).is_err());
+        let unknown = BTreeMap::from([("Todo".to_owned(), "brown".to_owned())]);
+        assert!(parse_select_options(&options, Some(&unknown)).is_err());
+    }
+
+    #[test]
+    fn options_without_a_color_keep_the_current_one_or_get_default() {
+        let previous = vec![SelectOption {
+            name: "Todo".into(),
+            color: OptionColor::Red,
+        }];
+        let specs = vec![
+            SelectOptionSpec {
+                name: "Todo".into(),
+                color: None,
+            },
+            SelectOptionSpec {
+                name: "New".into(),
+                color: None,
+            },
+            SelectOptionSpec {
+                name: "Blue".into(),
+                color: Some(OptionColor::Blue),
+            },
+        ];
+        let resolved = resolve_select_options(specs, &previous);
+        let colors: Vec<OptionColor> = resolved.iter().map(|option| option.color).collect();
+        assert_eq!(
+            colors,
+            vec![OptionColor::Red, OptionColor::Default, OptionColor::Blue]
+        );
+    }
+
+    #[test]
+    fn replacing_options_by_name_keeps_colors_and_renaming_keeps_color_and_position() {
+        let mut status = column(ColumnType::Select, &["Todo", "Done"]);
+        status.options[1].color = OptionColor::Green;
+        let status_id = status.id.clone();
+        let mut database = database_with(vec![status, column(ColumnType::Text, &[])]);
+        let text_id = database.columns[1].id.clone();
+        let legacy = parse_select_options(&["Done".into(), "Todo".into()], None).expect("valid");
+        apply_schema_change(
+            &mut database,
+            SchemaChange::ReplaceSelectOptions {
+                column_id: status_id.clone(),
+                options: legacy,
+            },
+        )
+        .expect("replace");
+        assert_eq!(database.columns[0].options[0].color, OptionColor::Green);
+        assert_eq!(database.columns[0].options[1].color, OptionColor::Default);
+
+        apply_schema_change(
+            &mut database,
+            SchemaChange::RenameSelectOption {
+                column_id: status_id.clone(),
+                from: "Done".into(),
+                to: "Shipped".into(),
+            },
+        )
+        .expect("rename");
+        assert_eq!(
+            database.columns[0].options[0],
+            SelectOption {
+                name: "Shipped".into(),
+                color: OptionColor::Green,
+            }
+        );
+        assert_eq!(database.schema_version, 3);
+
+        let rename =
+            |from: &str, to: &str, column_id: &ColumnId| SchemaChange::RenameSelectOption {
+                column_id: column_id.clone(),
+                from: from.into(),
+                to: to.into(),
+            };
+        let mut copy = database.clone();
+        let duplicate = apply_schema_change(&mut copy, rename("Shipped", "Todo", &status_id));
+        assert_eq!(
+            duplicate.expect_err("dup").code.as_str(),
+            "validation_failed"
+        );
+        let mut copy = database.clone();
+        let missing = apply_schema_change(&mut copy, rename("Nope", "Other", &status_id));
+        assert_eq!(missing.expect_err("missing").code.as_str(), "not_found");
+        let mut copy = database.clone();
+        let not_select = apply_schema_change(&mut copy, rename("Todo", "Other", &text_id));
+        assert_eq!(
+            not_select.expect_err("not select").code.as_str(),
+            "validation_failed"
+        );
     }
 
     #[test]

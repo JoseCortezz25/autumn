@@ -81,6 +81,18 @@
     ],
     "computedColumnTypes": ["created_time", "last_edited_time"],
     "viewSortKeys": ["title", "createdAt"],
-    "viewSortDirections": ["ascending", "descending"]
+    "viewSortDirections": ["ascending", "descending"],
+    "selectOptionColors": [
+      "default",
+      "gray",
+      "orange",
+      "yellow",
+      "green",
+      "teal",
+      "blue",
+      "purple",
+      "pink",
+      "red"
+    ]
   }
 }

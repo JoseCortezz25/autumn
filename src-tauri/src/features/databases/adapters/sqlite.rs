@@ -2,7 +2,8 @@
 
 use crate::features::databases::domain::{
     BoundedName, Column, ColumnId, ColumnType, Database, DatabaseId, DatabaseView,
-    MAX_DATABASES_PER_HOST, SchemaChange, SortDirection, SortKey, ViewSort, apply_schema_change,
+    MAX_DATABASES_PER_HOST, OptionColor, SchemaChange, SelectOption, SortDirection, SortKey,
+    ViewSort, apply_schema_change,
 };
 use crate::features::databases::ports::{
     CreateDatabaseOutcome, CreateRowOutcome, DatabaseRepository, DatabaseSummary, DatabaseWithRows,
@@ -18,6 +19,7 @@ use crate::persistence::Database as Storage;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub struct SqliteDatabaseRepository {
@@ -31,6 +33,8 @@ impl SqliteDatabaseRepository {
 }
 
 /// On-disk shape of one column inside `databases.schema` (not an IPC DTO).
+/// Option colors live in a map beside the plain name list, so a build that does
+/// not know colors still reads the options; options without an entry are `default`.
 #[derive(Serialize, Deserialize)]
 struct StoredColumn {
     id: String,
@@ -39,6 +43,12 @@ struct StoredColumn {
     column_type: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     options: Vec<String>,
+    #[serde(
+        default,
+        rename = "optionColors",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    option_colors: BTreeMap<String, String>,
 }
 
 fn encode_schema(columns: &[Column]) -> Result<String, AppError> {
@@ -48,7 +58,17 @@ fn encode_schema(columns: &[Column]) -> Result<String, AppError> {
             id: column.id.as_str().to_owned(),
             name: column.name.as_str().to_owned(),
             column_type: column.column_type.as_str().to_owned(),
-            options: column.options.clone(),
+            options: column
+                .options
+                .iter()
+                .map(|option| option.name.clone())
+                .collect(),
+            option_colors: column
+                .options
+                .iter()
+                .filter(|option| option.color != OptionColor::Default)
+                .map(|option| (option.name.clone(), option.color.as_str().to_owned()))
+                .collect(),
         })
         .collect();
     serde_json::to_string(&stored)
@@ -66,9 +86,55 @@ fn decode_schema(raw: &str) -> Result<Vec<Column>, AppError> {
             id: ColumnId::from_stored(column.id),
             name: BoundedName::from_stored(column.name),
             column_type: ColumnType::from_stored(column.column_type),
-            options: column.options,
+            options: column
+                .options
+                .into_iter()
+                .map(|name| SelectOption {
+                    color: column
+                        .option_colors
+                        .get(&name)
+                        .map_or(OptionColor::Default, |raw| OptionColor::from_stored(raw)),
+                    name,
+                })
+                .collect(),
         })
         .collect())
+}
+
+/// Gives every row of `database_id` whose `column_id` value is the select
+/// option `from` the value `to` (bumping its version). Runs inside the caller's
+/// transaction, together with the schema change that renamed the option.
+fn rename_option_values(
+    conn: &Connection,
+    database_id: &str,
+    column_id: &str,
+    from: &str,
+    to: &str,
+    now: i64,
+) -> Result<(), AppError> {
+    let rows: Vec<(String, String)> = {
+        let mut statement =
+            conn.prepare("SELECT id, properties FROM notes WHERE database_id = ?1")?;
+        let mapped = statement.query_map(params![database_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        mapped.collect::<Result<_, _>>()?
+    };
+    for (id, raw) in rows {
+        let Ok(Value::Object(mut properties)) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        if properties.get(column_id).and_then(Value::as_str) != Some(from) {
+            continue;
+        }
+        properties.insert(column_id.to_owned(), Value::String(to.to_owned()));
+        conn.execute(
+            "UPDATE notes SET properties = ?2, version = version + 1, updated_at = ?3 \
+             WHERE id = ?1",
+            params![id, encode_properties(&properties)?, now],
+        )?;
+    }
+    Ok(())
 }
 
 /// On-disk shape of `databases.view` (camelCase JSON, not an IPC DTO).
@@ -580,7 +646,18 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             if database.schema_version != expected_schema_version {
                 return Ok(SchemaWriteOutcome::VersionMismatch);
             }
+            let renamed_option = match &change {
+                SchemaChange::RenameSelectOption {
+                    column_id,
+                    from,
+                    to,
+                } if from != to => Some((column_id.clone(), from.clone(), to.clone())),
+                _ => None,
+            };
             apply_schema_change(&mut database, change)?;
+            if let Some((column_id, from, to)) = renamed_option {
+                rename_option_values(&tx, id.as_str(), column_id.as_str(), &from, &to, now)?;
+            }
             let changed = tx.execute(
                 "UPDATE databases SET name = ?2, schema = ?3, schema_version = ?4, updated_at = ?5 \
                  WHERE id = ?1 AND schema_version = ?6",
