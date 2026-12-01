@@ -692,6 +692,20 @@ describe('column resize', () => {
     expect(actions.updateView).toHaveBeenCalledTimes(1);
   });
 
+  it('places one grip per column boundary over the whole table, not only the header', () => {
+    render(
+      { database: database([STATUS, LINK]), rows: [row('r1', 'Task')] },
+      fakeActions()
+    );
+    const grip = byLabel(messages.resizeColumn('Status'));
+    expect(grip.closest('thead')).toBeNull();
+    expect(grip.closest('.database-table__resize-layer')).toBeTruthy();
+    const slots = Array.from(
+      document.querySelectorAll<HTMLElement>('.database-table__resize-slot')
+    ).map(slot => slot.style.left);
+    expect(slots).toEqual(['280px', '480px', '680px']);
+  });
+
   it('writes nothing for a click without a drag', () => {
     const actions = fakeActions();
     render({ database: database([STATUS]), rows: [] }, actions);
