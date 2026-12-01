@@ -8,8 +8,10 @@ export interface ColumnDto {
   name: string;
   /** Wire string; one of `ColumnType`. */
   type: string;
-  /** Present only for `select` columns. */
+  /** Present only for `select` columns: option names, in order. */
   options?: string[];
+  /** Present only for `select` columns: the color of every option, by name. */
+  optionColors?: Record<string, string>;
 }
 
 /** `key` is a column id, `title` or `createdAt`. */
@@ -159,6 +161,20 @@ export interface UpdateDatabaseColumnOptionsRequest {
   expectedSchemaVersion: number;
   columnId: string;
   options: string[];
+  /**
+   * Option name -> color. An option it does not name keeps its current color
+   * (`default` when new); omit it to send names only.
+   */
+  optionColors?: Record<string, string>;
+}
+
+/** Renames one select option; rows holding the old name get the new one. */
+export interface RenameDatabaseSelectOptionRequest {
+  databaseId: string;
+  expectedSchemaVersion: number;
+  columnId: string;
+  name: string;
+  newName: string;
 }
 
 export interface DeleteDatabaseColumnRequest {

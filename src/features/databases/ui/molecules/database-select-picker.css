@@ -1,0 +1,214 @@
+/* The select cell itself: its value as a pill, the whole cell clickable. */
+.database-select-cell {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.database-select-cell:hover,
+.database-select-cell[aria-expanded='true'] {
+  background: var(--color-hover);
+}
+
+.database-select-cell:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+/* Picker of a select cell (inside the shared popover panel). */
+.ui-menu.database-select-popover {
+  width: 280px;
+  max-width: calc(100vw - 16px);
+  max-height: min(420px, calc(100vh - 16px));
+  padding: 0;
+}
+
+.select-picker {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+
+.select-picker__field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-hover);
+}
+
+.select-picker__input {
+  flex: 1;
+  min-width: 60px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+}
+
+.select-picker__input::placeholder {
+  color: var(--color-text-subtle);
+}
+
+.select-picker__hint {
+  padding: 8px 10px 4px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.select-picker__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 4px 4px;
+  overflow-y: auto;
+}
+
+.select-picker__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 4px 0 6px;
+  border-radius: calc(var(--radius-md) - 3px);
+  cursor: pointer;
+}
+
+.select-picker__row--active,
+.select-picker__row--menu-open {
+  background: var(--color-hover);
+}
+
+.select-picker__row > .select-option-pill {
+  flex: 0 1 auto;
+}
+
+.select-picker__row-menu {
+  margin-left: auto;
+  opacity: 0;
+}
+
+.select-picker__row:hover .select-picker__row-menu,
+.select-picker__row--active .select-picker__row-menu,
+.select-picker__row--menu-open .select-picker__row-menu,
+.select-picker__row-menu:focus-visible {
+  opacity: 1;
+}
+
+.select-picker__create-label {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.select-picker__separator,
+.select-option-menu__separator {
+  height: 1px;
+  margin: 2px 0;
+  background: var(--color-border);
+}
+
+.select-picker__footer-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  margin: 0 4px 4px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 3px);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.select-picker__footer-action:hover,
+.select-picker__footer-action:focus-visible {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+/* The "⋯" menu of one option: a panel beside the picker, placed by script. */
+.select-option-menu {
+  position: fixed;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 220px;
+  max-height: min(420px, calc(100vh - 16px));
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  font-size: 13px;
+}
+
+.select-option-menu__name {
+  margin: 2px 2px 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: calc(var(--radius-md) - 3px);
+  outline: none;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.select-option-menu__name:focus {
+  border-color: var(--color-focus);
+}
+
+.select-option-menu__heading {
+  padding: 6px 6px 2px;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.select-option-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 3px);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.select-option-menu__item:hover,
+.select-option-menu__item:focus-visible {
+  background: var(--color-hover);
+}
+
+.select-option-menu__item--danger {
+  color: var(--color-danger-text);
+}
+
+.select-option-menu__label {
+  flex: 1;
+}

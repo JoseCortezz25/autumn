@@ -19,6 +19,7 @@ vi.mock('../api/database-client', () => ({
   renameDatabase: vi.fn(),
   renameDatabaseColumn: vi.fn(),
   renameDatabaseRow: vi.fn(),
+  renameDatabaseSelectOption: vi.fn(),
   reorderDatabaseColumns: vi.fn(),
   unlinkRow: vi.fn(),
   updateDatabaseColumnOptions: vi.fn(),
@@ -100,6 +101,114 @@ function current(): DatabaseActions {
   }
   return actions;
 }
+
+const STATUS_DATABASE: DatabaseDto = {
+  ...DATABASE,
+  columns: [
+    {
+      id: 'status',
+      name: 'Status',
+      type: 'select',
+      options: ['Todo', 'Done'],
+      optionColors: { Todo: 'default', Done: 'green' }
+    }
+  ]
+};
+const STATUS = STATUS_DATABASE.columns[0]!;
+
+function withOptions(options: string[], schemaVersion: number): DatabaseDto {
+  return {
+    ...STATUS_DATABASE,
+    schemaVersion,
+    columns: [{ ...STATUS, options }]
+  };
+}
+
+describe('select option actions', () => {
+  it('creates, recolors and deletes options from the newest option list', async () => {
+    vi.mocked(client.updateDatabaseColumnOptions)
+      .mockResolvedValueOnce(withOptions(['Todo', 'Done', 'Blocked'], 2))
+      .mockResolvedValueOnce(withOptions(['Todo', 'Done', 'Blocked'], 3))
+      .mockResolvedValueOnce(withOptions(['Done', 'Blocked'], 4));
+    await act(async () => {
+      await Promise.all([
+        current().createOption(STATUS_DATABASE, STATUS, 'Blocked', 'orange'),
+        current().recolorOption(STATUS_DATABASE, STATUS, 'Blocked', 'red'),
+        current().deleteOption(STATUS_DATABASE, STATUS, 'Todo')
+      ]);
+    });
+    const requests = vi
+      .mocked(client.updateDatabaseColumnOptions)
+      .mock.calls.map(([request]) => request);
+    expect(requests).toEqual([
+      {
+        databaseId: 'db',
+        expectedSchemaVersion: 1,
+        columnId: 'status',
+        options: ['Todo', 'Done', 'Blocked'],
+        optionColors: { Blocked: 'orange' }
+      },
+      {
+        databaseId: 'db',
+        expectedSchemaVersion: 2,
+        columnId: 'status',
+        options: ['Todo', 'Done', 'Blocked'],
+        optionColors: { Blocked: 'red' }
+      },
+      {
+        databaseId: 'db',
+        expectedSchemaVersion: 3,
+        columnId: 'status',
+        options: ['Done', 'Blocked']
+      }
+    ]);
+    expect(refetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('renames an option through its own command', async () => {
+    vi.mocked(client.renameDatabaseSelectOption).mockResolvedValue(
+      withOptions(['Todo', 'Shipped'], 2)
+    );
+    let renamed: unknown = null;
+    await act(async () => {
+      renamed = await current().renameOption(
+        STATUS_DATABASE,
+        STATUS,
+        'Done',
+        'Shipped'
+      );
+    });
+    expect(renamed).toBe(true);
+    expect(client.renameDatabaseSelectOption).toHaveBeenCalledWith({
+      databaseId: 'db',
+      expectedSchemaVersion: 1,
+      columnId: 'status',
+      name: 'Done',
+      newName: 'Shipped'
+    });
+    expect(current().resolveDatabase(STATUS_DATABASE).schemaVersion).toBe(2);
+  });
+
+  it('reports a failed option change and resolves to false', async () => {
+    vi.mocked(client.updateDatabaseColumnOptions).mockRejectedValue({
+      code: 'validation_failed',
+      message: 'bad',
+      retryable: false,
+      requestId: 'r'
+    });
+    let result: unknown = null;
+    await act(async () => {
+      result = await current().createOption(
+        STATUS_DATABASE,
+        STATUS,
+        'Todo',
+        'gray'
+      );
+    });
+    expect(result).toBe(false);
+    expect(current().notice).not.toBeNull();
+  });
+});
 
 describe('useDatabaseActions', () => {
   it('runs quick view changes one after another, each from the newest view', async () => {

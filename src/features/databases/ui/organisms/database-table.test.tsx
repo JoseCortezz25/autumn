@@ -93,6 +93,10 @@ function fakeActions(
     renameColumn: vi.fn(async () => true),
     changeColumnType: vi.fn(async () => true),
     updateOptions: vi.fn(async () => true),
+    createOption: vi.fn(async () => true),
+    renameOption: vi.fn(async () => true),
+    recolorOption: vi.fn(async () => true),
+    deleteOption: vi.fn(async () => true),
     deleteColumn: vi.fn(async () => true),
     reorderColumns: vi.fn(async () => true),
     updateView: vi.fn(async () => true),
@@ -592,5 +596,67 @@ describe('view: sort, hide and show', () => {
     );
     click(buttonByText(messages.propertyActions.hide));
     expect(actions.updateView).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('select cells', () => {
+  function pickerField(): HTMLInputElement {
+    return byLabel<HTMLInputElement>(messages.selectPicker.searchLabel);
+  }
+
+  it('shows the value as a colored pill and sets another option from the picker', () => {
+    const colored: ColumnDto = {
+      ...STATUS,
+      optionColors: { Todo: 'default', Done: 'green' }
+    };
+    const task = row('r1', 'Task', { status: 'Done' });
+    const actions = fakeActions();
+    render({ database: database([colored]), rows: [task] }, actions);
+    const cell = byLabel(messages.cellLabel('Status'));
+    expect(cell.querySelector('.select-option-pill')?.textContent).toBe('Done');
+    expect(
+      cell.querySelector('.select-option-pill')?.getAttribute('data-color')
+    ).toBe('green');
+    click(cell);
+    press(pickerField(), 'Enter');
+    expect(actions.setCell).toHaveBeenCalledWith(task, colored, 'Todo');
+  });
+
+  it('creates a typed option and then selects it in the row', async () => {
+    const task = row('r1', 'Task');
+    const actions = fakeActions();
+    const current = database([STATUS]);
+    render({ database: current, rows: [task] }, actions);
+    click(byLabel(messages.cellLabel('Status')));
+    typeInto(pickerField(), 'Blocked');
+    press(pickerField(), 'Enter');
+    await flush();
+    expect(actions.createOption).toHaveBeenCalledWith(
+      current,
+      STATUS,
+      'Blocked',
+      'yellow'
+    );
+    expect(actions.setCell).toHaveBeenCalledWith(task, STATUS, 'Blocked');
+  });
+
+  it('routes option edits to the actions and "Edit property" to the options editor', () => {
+    const task = row('r1', 'Task');
+    const actions = fakeActions();
+    const current = database([STATUS]);
+    render({ database: current, rows: [task] }, actions);
+    click(byLabel(messages.cellLabel('Status')));
+    click(byLabel(messages.selectPicker.optionMenu('Todo')));
+    click(buttonByText(messages.optionColors.purple));
+    expect(actions.recolorOption).toHaveBeenCalledWith(
+      current,
+      STATUS,
+      'Todo',
+      'purple'
+    );
+    click(buttonByText(messages.selectPicker.deleteOption));
+    expect(actions.deleteOption).toHaveBeenCalledWith(current, STATUS, 'Todo');
+    click(buttonByText(messages.selectPicker.editProperty));
+    expect(byLabel(messages.optionsLabel)).toBeTruthy();
   });
 });

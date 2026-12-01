@@ -9,6 +9,7 @@ import {
   renameDatabase,
   renameDatabaseColumn,
   renameDatabaseRow,
+  renameDatabaseSelectOption,
   reorderDatabaseColumns,
   unlinkRow,
   updateDatabaseColumnOptions,
@@ -22,6 +23,7 @@ import type {
   DatabaseViewDto
 } from '../api/database.contracts';
 import type { ColumnType } from '../model/column-value';
+import type { OptionColor } from '../model/select-options';
 import { newestDatabase } from '../model/database-view';
 import { databaseMessages } from '../messages';
 import type { NoteDto } from '@/features/notes/api/note.contracts';
@@ -83,6 +85,32 @@ export interface DatabaseActions {
     database: DatabaseDto,
     column: ColumnDto,
     options: string[]
+  ) => Promise<boolean>;
+  /** Adds an option (last, with `color`) to a select column. */
+  createOption: (
+    database: DatabaseDto,
+    column: ColumnDto,
+    name: string,
+    color: OptionColor
+  ) => Promise<boolean>;
+  /** Renames an option; rows holding it follow (same write, in Rust). */
+  renameOption: (
+    database: DatabaseDto,
+    column: ColumnDto,
+    name: string,
+    newName: string
+  ) => Promise<boolean>;
+  recolorOption: (
+    database: DatabaseDto,
+    column: ColumnDto,
+    name: string,
+    color: OptionColor
+  ) => Promise<boolean>;
+  /** Removes an option; rows keep their value (reported as not matching). */
+  deleteOption: (
+    database: DatabaseDto,
+    column: ColumnDto,
+    name: string
   ) => Promise<boolean>;
   deleteColumn: (database: DatabaseDto, column: ColumnDto) => Promise<boolean>;
   /** `columnIds` lists every column of the database in the new order. */
@@ -179,6 +207,33 @@ export function useDatabaseActions(refetch: () => void): DatabaseActions {
     return (await schemaAction(database, action)) !== null;
   }
 
+  /** Option names of `column` in the newest known schema. */
+  function optionNamesOf(database: DatabaseDto, column: ColumnDto): string[] {
+    const newest = resolveDatabase(database).columns.find(
+      candidate => candidate.id === column.id
+    );
+    return [...((newest ?? column).options ?? [])];
+  }
+
+  /** Replaces the options with `change(newest names)` (plus any colors). */
+  function optionsSucceeded(
+    database: DatabaseDto,
+    column: ColumnDto,
+    change: (names: string[]) => {
+      options: string[];
+      optionColors?: Record<string, string>;
+    }
+  ): Promise<boolean> {
+    return schemaSucceeded(database, expectedSchemaVersion =>
+      updateDatabaseColumnOptions({
+        databaseId: database.id,
+        expectedSchemaVersion,
+        columnId: column.id,
+        ...change(optionNamesOf(database, column))
+      })
+    );
+  }
+
   return {
     notice,
     dismissNotice: () => setNotice(null),
@@ -257,6 +312,30 @@ export function useDatabaseActions(refetch: () => void): DatabaseActions {
           options
         })
       ),
+    createOption: (database, column, name, color) =>
+      optionsSucceeded(database, column, names => ({
+        options: [...names, name],
+        optionColors: { [name]: color }
+      })),
+    renameOption: (database, column, name, newName) =>
+      schemaSucceeded(database, expectedSchemaVersion =>
+        renameDatabaseSelectOption({
+          databaseId: database.id,
+          expectedSchemaVersion,
+          columnId: column.id,
+          name,
+          newName
+        })
+      ),
+    recolorOption: (database, column, name, color) =>
+      optionsSucceeded(database, column, names => ({
+        options: names,
+        optionColors: { [name]: color }
+      })),
+    deleteOption: (database, column, name) =>
+      optionsSucceeded(database, column, names => ({
+        options: names.filter(option => option !== name)
+      })),
     deleteColumn: (database, column) =>
       schemaSucceeded(database, expectedSchemaVersion =>
         deleteDatabaseColumn({

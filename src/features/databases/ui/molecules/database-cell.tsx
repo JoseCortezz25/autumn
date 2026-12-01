@@ -1,5 +1,4 @@
 import { DatabaseCheckbox } from '../atoms/database-checkbox';
-import { DatabaseSelect } from '../atoms/database-select';
 import { DatabaseTextField } from '../atoms/database-text-field';
 import type { DatabaseTextFieldType } from '../atoms/database-text-field';
 import type { ColumnDto } from '../../api/database.contracts';
@@ -14,7 +13,10 @@ import {
 } from '../../model/column-value';
 import type { ColumnType } from '../../model/column-value';
 import type { CellValue } from '../../hooks/use-database-actions';
+import { nextOptionColor, selectOptionsOf } from '../../model/select-options';
 import { databaseMessages } from '../../messages';
+import { DatabaseSelectCell } from './database-select-cell';
+import type { DatabaseSelectOptionHandlers } from './database-select-cell';
 import { Icon } from '@/shared/ui/atoms/icon';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 
@@ -33,6 +35,8 @@ export interface DatabaseCellProps {
   onInvalidInput: () => void;
   /** Opens a URL cell's link outside the app. */
   onOpenLink: (href: string) => void;
+  /** Option management of a select cell's picker. */
+  selectHandlers: DatabaseSelectOptionHandlers;
 }
 
 const INPUT_TYPES: Partial<Record<ColumnType, DatabaseTextFieldType>> = {
@@ -52,7 +56,8 @@ export function DatabaseCell({
   readOnlyText,
   onCommit,
   onInvalidInput,
-  onOpenLink
+  onOpenLink,
+  selectHandlers
 }: DatabaseCellProps) {
   const options = column.options ?? [];
   const shownValue = isInvalid ? null : value;
@@ -84,12 +89,13 @@ export function DatabaseCell({
         );
       case COLUMN_TYPES.select:
         return (
-          <DatabaseSelect
+          <DatabaseSelectCell
             value={typeof shownValue === 'string' ? shownValue : null}
-            options={options}
+            options={selectOptionsOf(column)}
+            newOptionColor={nextOptionColor(options.length)}
             ariaLabel={ariaLabel}
-            emptyLabel={databaseMessages.selectEmpty}
             onChange={onCommit}
+            handlers={selectHandlers}
           />
         );
       default:
