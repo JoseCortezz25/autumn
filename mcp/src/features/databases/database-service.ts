@@ -7,7 +7,8 @@ import { parseNoteId, parseNoteTitleOrDefault } from '../notes/note-domain';
 import type { NoteRepository } from '../notes/note-repository';
 import type {
   DatabaseRepository,
-  DatabaseSummary
+  DatabaseSummary,
+  RowPlacement
 } from './database-repository';
 import {
   type Column,
@@ -267,6 +268,45 @@ export function moveRowToDatabase(
       throw databaseNotFound();
     case 'into_own_descendant':
       throw intoOwnDescendant();
+  }
+}
+
+/**
+ * Moves a row before or after another row of its database (contract §10.5).
+ * Guarded by `expectedVersion` and membership (a row that left the database is
+ * `conflict`); neither `version` nor `updated_at` change.
+ */
+export function reorderDatabaseRow(
+  repository: DatabaseRepository,
+  databaseId: string,
+  noteId: string,
+  expectedVersion: number,
+  anchorNoteId: string,
+  placement: RowPlacement
+): Note {
+  const database = parseDatabaseId(databaseId);
+  const id = parseNoteId(noteId);
+  assertExpectedVersion(expectedVersion);
+  const anchor = parseNoteId(anchorNoteId);
+  if (anchor === id) {
+    throw AppError.validation('A row cannot be placed next to itself.');
+  }
+  const outcome = repository.reorderRow(
+    id,
+    database,
+    expectedVersion,
+    anchor,
+    placement
+  );
+  switch (outcome.kind) {
+    case 'reordered':
+      return outcome.note;
+    case 'note_not_found':
+      throw noteNotFound();
+    case 'version_mismatch':
+      throw versionConflict();
+    case 'anchor_not_found':
+      throw AppError.notFound('The anchor row is not a row of this database.');
   }
 }
 

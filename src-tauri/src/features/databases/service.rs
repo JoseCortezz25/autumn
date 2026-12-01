@@ -10,15 +10,16 @@
 use super::domain::{
     Column, ColumnId, ColumnType, Database, DatabaseId, MAX_DATABASES_PER_HOST, NewColumn,
     SchemaChange, invalid_column_ids, parse_column_name, parse_column_widths, parse_database_name,
-    parse_select_option_name, parse_select_options, parse_type_and_options, parse_view,
-    validate_column_count, validate_property_value, validate_table_import_row_count,
+    parse_row_ids, parse_select_option_name, parse_select_options, parse_type_and_options,
+    parse_view, validate_column_count, validate_property_value, validate_table_import_row_count,
 };
 use super::ports::{
     CreateDatabaseOutcome, CreateRowOutcome, DatabaseRepository, DatabaseSummary, DatabaseWithRows,
-    MoveRowOutcome, NewDatabase, NewRow, NewTableRow, RenameRowOutcome, RowWriteOutcome,
-    SchemaWriteOutcome, UnlinkRowOutcome, ViewWriteOutcome,
+    DeleteRowsOutcome, DuplicateRowsOutcome, MoveRowOutcome, NewDatabase, NewRow, NewTableRow,
+    RenameRowOutcome, ReorderRowOutcome, RowAnchor, RowCopy, RowWriteOutcome, SchemaWriteOutcome,
+    UnlinkRowOutcome, ViewWriteOutcome,
 };
-use crate::features::notes::domain::{Note, NoteId, NoteTitle};
+use crate::features::notes::domain::{Note, NoteId, NotePlacement, NoteTitle};
 use crate::features::notes::ports::NoteRepository;
 use crate::ipc::error::AppError;
 use crate::persistence::now_millis;
@@ -46,6 +47,22 @@ fn not_a_row() -> AppError {
 
 fn version_conflict() -> AppError {
     AppError::conflict("The note was changed elsewhere. Reload it before saving again.")
+}
+
+fn anchor_not_found() -> AppError {
+    AppError::not_found("The anchor row is not a row of this database.")
+}
+
+fn rows_changed_elsewhere() -> AppError {
+    AppError::conflict("A row was moved to another database elsewhere. Reload the database.")
+}
+
+/// Parses a row anchor: a note id and the side of it a row lands on.
+fn parse_anchor(anchor_note_id: &str, placement: NotePlacement) -> Result<RowAnchor, AppError> {
+    Ok(RowAnchor {
+        anchor_id: NoteId::parse(anchor_note_id)?,
+        placement,
+    })
 }
 
 fn validate_expected_version(expected_version: i64) -> Result<(), AppError> {
@@ -222,22 +239,100 @@ pub fn list_database_rows(
     Ok(DatabaseRowsSnapshot { database, rows })
 }
 
+/// Creates a row last in the database's manual order, or before/after `anchor`
+/// (`(anchor row id, placement)`, a row of the same database).
 pub fn create_database_row(
     repository: &dyn DatabaseRepository,
     database_id: &str,
     title: Option<&str>,
+    anchor: Option<(&str, NotePlacement)>,
 ) -> Result<Note, AppError> {
     let database_id = DatabaseId::parse(database_id)?;
     let title = NoteTitle::parse_or_default(title)?;
+    let anchor = anchor
+        .map(|(anchor_id, placement)| parse_anchor(anchor_id, placement))
+        .transpose()?;
     let row = NewRow {
         id: NoteId::generate(),
         database_id,
         title,
+        anchor,
         now: now_millis(),
     };
     match repository.create_row(row)? {
         CreateRowOutcome::Created(note) => Ok(*note),
         CreateRowOutcome::DatabaseNotFound => Err(database_not_found()),
+        CreateRowOutcome::AnchorNotFound => Err(anchor_not_found()),
+    }
+}
+
+/// Moves a row before or after another row of its database (contract §10.5).
+/// Guarded by `expectedVersion` and by membership (a row that left the database is
+/// `conflict`); neither `version` nor `updated_at` change.
+pub fn reorder_database_row(
+    repository: &dyn DatabaseRepository,
+    database_id: &str,
+    note_id: &str,
+    expected_version: i64,
+    anchor_note_id: &str,
+    placement: NotePlacement,
+) -> Result<Note, AppError> {
+    let database_id = DatabaseId::parse(database_id)?;
+    let id = NoteId::parse(note_id)?;
+    validate_expected_version(expected_version)?;
+    let anchor = parse_anchor(anchor_note_id, placement)?;
+    if anchor.anchor_id == id {
+        return Err(AppError::validation(
+            "A row cannot be placed next to itself.",
+        ));
+    }
+    match repository.reorder_row(&id, &database_id, expected_version, &anchor)? {
+        ReorderRowOutcome::Reordered(note) => Ok(*note),
+        ReorderRowOutcome::NotFound => Err(note_not_found()),
+        ReorderRowOutcome::VersionMismatch => Err(version_conflict()),
+        ReorderRowOutcome::AnchorNotFound => Err(anchor_not_found()),
+    }
+}
+
+/// Duplicates rows of one database in one transaction: each copy (same title,
+/// content and values; new id, version 1, not pinned) is placed right after its
+/// source. Resolves to the copies in the order of `note_ids`.
+pub fn duplicate_database_rows(
+    repository: &dyn DatabaseRepository,
+    database_id: &str,
+    note_ids: &[String],
+) -> Result<Vec<Note>, AppError> {
+    let database_id = DatabaseId::parse(database_id)?;
+    let copies: Vec<RowCopy> = parse_row_ids(note_ids)?
+        .into_iter()
+        .map(|source_id| RowCopy {
+            source_id,
+            copy_id: NoteId::generate(),
+        })
+        .collect();
+    match repository.duplicate_rows(&database_id, &copies, now_millis())? {
+        DuplicateRowsOutcome::Duplicated(notes) => Ok(notes),
+        DuplicateRowsOutcome::DatabaseNotFound => Err(database_not_found()),
+        DuplicateRowsOutcome::RowNotFound => Err(note_not_found()),
+        DuplicateRowsOutcome::NotInDatabase => Err(rows_changed_elsewhere()),
+    }
+}
+
+/// Permanently deletes rows of one database (with their child pages, like any
+/// note) in one transaction. Rows already gone are skipped; a named note that is
+/// not a row of the database refuses the whole call (`conflict`). Resolves to
+/// the ids actually deleted.
+pub fn delete_database_rows(
+    repository: &dyn DatabaseRepository,
+    database_id: &str,
+    note_ids: &[String],
+) -> Result<Vec<NoteId>, AppError> {
+    let database_id = DatabaseId::parse(database_id)?;
+    let ids = parse_row_ids(note_ids)?;
+    match repository.delete_rows(&database_id, &ids)? {
+        DeleteRowsOutcome::Deleted(ids) => Ok(ids),
+        DeleteRowsOutcome::DatabaseNotFound => Err(database_not_found()),
+        DeleteRowsOutcome::NotInDatabase => Err(rows_changed_elsewhere()),
     }
 }
 
@@ -555,7 +650,9 @@ pub fn rename_database_row(
 mod tests {
     use super::*;
     use crate::features::databases::adapters::sqlite::SqliteDatabaseRepository;
-    use crate::features::databases::domain::{DatabaseView, MAX_TABLE_IMPORT_ROWS};
+    use crate::features::databases::domain::{
+        DatabaseView, MAX_ROWS_PER_ACTION, MAX_TABLE_IMPORT_ROWS,
+    };
     use crate::features::notes::adapters::sqlite::SqliteNoteRepository;
     use crate::features::notes::service::{CreateNoteInput, create_note, delete_note, get_note};
     use crate::ipc::error::ErrorCode;
@@ -597,7 +694,8 @@ mod tests {
         }
 
         fn row(&self, database: &Database, title: &str) -> Note {
-            create_database_row(&self.databases, database.id.as_str(), Some(title)).expect("row")
+            create_database_row(&self.databases, database.id.as_str(), Some(title), None)
+                .expect("row")
         }
 
         fn stored(&self, note: &Note) -> Note {
@@ -2285,8 +2383,8 @@ mod tests {
         let host = fixture.note("Host");
         let database = standard_database(&fixture, &host);
         for title in [None, Some(""), Some("   ")] {
-            let row =
-                create_database_row(&fixture.databases, database.id.as_str(), title).expect("row");
+            let row = create_database_row(&fixture.databases, database.id.as_str(), title, None)
+                .expect("row");
             assert_eq!(row.title, "Untitled");
         }
     }
@@ -2605,5 +2703,379 @@ mod tests {
         );
         assert!(result.is_err());
         assert_eq!(stored_databases_and_rows(&fixture), (0, 0));
+    }
+
+    /// Row titles of a database in its listed (manual) order.
+    fn row_titles(fixture: &Fixture, database: &Database) -> Vec<String> {
+        list_database_rows(&fixture.databases, database.id.as_str())
+            .expect("rows")
+            .rows
+            .into_iter()
+            .map(|row| row.note.title)
+            .collect()
+    }
+
+    fn three_rows(fixture: &Fixture) -> (Database, Note, Note, Note) {
+        let host = fixture.note("Host");
+        let database = standard_database(fixture, &host);
+        let a = fixture.row(&database, "A");
+        let b = fixture.row(&database, "B");
+        let c = fixture.row(&database, "C");
+        (database, a, b, c)
+    }
+
+    fn ids(notes: &[&Note]) -> Vec<String> {
+        notes
+            .iter()
+            .map(|note| note.id.as_str().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn new_rows_append_or_land_next_to_an_anchor() {
+        let fixture = Fixture::new();
+        let (database, a, _, c) = three_rows(&fixture);
+        create_database_row(
+            &fixture.databases,
+            database.id.as_str(),
+            Some("Above C"),
+            Some((c.id.as_str(), NotePlacement::Before)),
+        )
+        .expect("above");
+        create_database_row(
+            &fixture.databases,
+            database.id.as_str(),
+            Some("Below A"),
+            Some((a.id.as_str(), NotePlacement::After)),
+        )
+        .expect("below");
+        fixture.row(&database, "Last");
+        assert_eq!(
+            row_titles(&fixture, &database),
+            vec!["A", "Below A", "B", "Above C", "C", "Last"]
+        );
+
+        let other_host = fixture.note("Other host");
+        let other = fixture.database(&other_host, vec![]);
+        let stranger = fixture.row(&other, "Stranger");
+        let refused = create_database_row(
+            &fixture.databases,
+            database.id.as_str(),
+            Some("Nowhere"),
+            Some((stranger.id.as_str(), NotePlacement::After)),
+        );
+        assert_eq!(code(refused), ErrorCode::NotFound);
+        assert_eq!(row_titles(&fixture, &database).len(), 6, "nothing was kept");
+        let bad_anchor = create_database_row(
+            &fixture.databases,
+            database.id.as_str(),
+            None,
+            Some(("not-an-id", NotePlacement::After)),
+        );
+        assert_eq!(code(bad_anchor), ErrorCode::ValidationFailed);
+    }
+
+    #[test]
+    fn reorder_moves_a_row_without_editing_it() {
+        let fixture = Fixture::new();
+        let (database, a, b, c) = three_rows(&fixture);
+        let moved = reorder_database_row(
+            &fixture.databases,
+            database.id.as_str(),
+            c.id.as_str(),
+            c.version,
+            a.id.as_str(),
+            NotePlacement::Before,
+        )
+        .expect("to the top");
+        assert_eq!(row_titles(&fixture, &database), vec!["C", "A", "B"]);
+        assert_eq!(
+            (moved.version, moved.updated_at),
+            (c.version, c.updated_at),
+            "ordering is not an edit"
+        );
+        reorder_database_row(
+            &fixture.databases,
+            database.id.as_str(),
+            c.id.as_str(),
+            c.version,
+            b.id.as_str(),
+            NotePlacement::After,
+        )
+        .expect("to the bottom");
+        assert_eq!(row_titles(&fixture, &database), vec!["A", "B", "C"]);
+        reorder_database_row(
+            &fixture.databases,
+            database.id.as_str(),
+            a.id.as_str(),
+            a.version,
+            b.id.as_str(),
+            NotePlacement::After,
+        )
+        .expect("one down");
+        assert_eq!(row_titles(&fixture, &database), vec!["B", "A", "C"]);
+    }
+
+    #[test]
+    fn reorder_refuses_stale_foreign_missing_and_self_anchors() {
+        let fixture = Fixture::new();
+        let (database, a, b, _) = three_rows(&fixture);
+        let reorder = |row: &Note, version: i64, anchor: &str| {
+            reorder_database_row(
+                &fixture.databases,
+                database.id.as_str(),
+                row.id.as_str(),
+                version,
+                anchor,
+                NotePlacement::Before,
+            )
+        };
+        assert_eq!(
+            code(reorder(&a, a.version + 1, b.id.as_str())),
+            ErrorCode::Conflict
+        );
+        assert_eq!(
+            code(reorder(&a, a.version, a.id.as_str())),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            code(reorder(&a, 0, b.id.as_str())),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            code(reorder(&a, a.version, NoteId::generate().as_str())),
+            ErrorCode::NotFound
+        );
+        let ghost = Note {
+            id: NoteId::generate(),
+            ..a.clone()
+        };
+        assert_eq!(code(reorder(&ghost, 1, b.id.as_str())), ErrorCode::NotFound);
+        // A row that left the database (moved elsewhere) is a conflict.
+        let other = fixture.database(&fixture.note("Elsewhere"), vec![]);
+        let moved = move_row_to_database(
+            &fixture.databases,
+            b.id.as_str(),
+            other.id.as_str(),
+            b.version,
+        )
+        .expect("move");
+        assert_eq!(
+            code(reorder_database_row(
+                &fixture.databases,
+                database.id.as_str(),
+                moved.id.as_str(),
+                moved.version,
+                a.id.as_str(),
+                NotePlacement::After,
+            )),
+            ErrorCode::Conflict
+        );
+        assert_eq!(row_titles(&fixture, &database), vec!["A", "C"]);
+    }
+
+    #[test]
+    fn moved_in_rows_go_last_in_the_target() {
+        let fixture = Fixture::new();
+        let (_, a, _, _) = three_rows(&fixture);
+        let other = fixture.database(&fixture.note("Other"), vec![]);
+        let first = fixture.row(&other, "First");
+        fixture.row(&other, "Second");
+        reorder_database_row(
+            &fixture.databases,
+            other.id.as_str(),
+            first.id.as_str(),
+            first.version,
+            first.id.as_str(),
+            NotePlacement::After,
+        )
+        .expect_err("self anchor");
+        move_row_to_database(
+            &fixture.databases,
+            a.id.as_str(),
+            other.id.as_str(),
+            a.version,
+        )
+        .expect("move");
+        assert_eq!(row_titles(&fixture, &other), vec!["First", "Second", "A"]);
+    }
+
+    #[test]
+    fn duplicate_copies_values_and_content_right_below_each_source() {
+        let fixture = Fixture::new();
+        let (database, a, _, c) = three_rows(&fixture);
+        let status = column_id(&database, "Status");
+        let notes_column = column_id(&database, "Notes");
+        let a = update_row_properties(
+            &fixture.notes,
+            &fixture.databases,
+            a.id.as_str(),
+            patch(json!({ status.clone(): "Done", notes_column.clone(): "hi" })),
+            a.version,
+        )
+        .expect("values");
+        let a = crate::features::notes::service::update_note(
+            &fixture.notes,
+            crate::features::notes::service::UpdateNoteInput {
+                note_id: a.id.as_str(),
+                title: "A",
+                content: "Body with [[C]]".into(),
+                expected_version: a.version,
+            },
+        )
+        .expect("content");
+        crate::features::notes::service::pin_note(&fixture.notes, a.id.as_str()).expect("pin");
+
+        let copies =
+            duplicate_database_rows(&fixture.databases, database.id.as_str(), &ids(&[&a, &c]))
+                .expect("duplicate");
+        assert_eq!(copies.len(), 2);
+        let copy = &copies[0];
+        assert_ne!(copy.id, a.id);
+        assert_eq!(copy.title, "A");
+        assert_eq!(copy.content, "Body with [[C]]");
+        assert_eq!(copy.properties, a.properties);
+        assert_eq!(copy.database_id.as_ref(), Some(&database.id));
+        assert_eq!(copy.parent_id, a.parent_id);
+        assert_eq!(copy.version, 1);
+        assert_eq!(copy.pinned_at, None, "pins are not copied");
+        assert_eq!(
+            row_titles(&fixture, &database),
+            vec!["A", "A", "B", "C", "C"]
+        );
+        let listed: Vec<NoteId> = list_database_rows(&fixture.databases, database.id.as_str())
+            .expect("rows")
+            .rows
+            .into_iter()
+            .map(|row| row.note.id)
+            .collect();
+        assert_eq!(listed[1], copy.id, "the copy sits right below its source");
+        assert_eq!(listed[4], copies[1].id);
+        let links = count(
+            &fixture,
+            &format!(
+                "SELECT COUNT(*) FROM note_links WHERE source_note_id = '{}'",
+                copy.id.as_str()
+            ),
+        );
+        assert_eq!(links, 1, "the copy's links are indexed");
+    }
+
+    #[test]
+    fn duplicate_is_all_or_nothing() {
+        let fixture = Fixture::new();
+        let (database, a, _, _) = three_rows(&fixture);
+        let before = stored_databases_and_rows(&fixture);
+        let missing = duplicate_database_rows(
+            &fixture.databases,
+            database.id.as_str(),
+            &[
+                a.id.as_str().to_owned(),
+                NoteId::generate().as_str().to_owned(),
+            ],
+        );
+        assert_eq!(code(missing), ErrorCode::NotFound);
+        let stranger = fixture.row(&fixture.database(&fixture.note("O"), vec![]), "S");
+        let foreign = duplicate_database_rows(
+            &fixture.databases,
+            database.id.as_str(),
+            &ids(&[&a, &stranger]),
+        );
+        assert_eq!(code(foreign), ErrorCode::Conflict);
+        let (_, rows_before) = before;
+        assert_eq!(stored_databases_and_rows(&fixture).1, rows_before + 1);
+        assert_eq!(
+            code(duplicate_database_rows(
+                &fixture.databases,
+                DatabaseId::generate().as_str(),
+                &ids(&[&a]),
+            )),
+            ErrorCode::NotFound
+        );
+    }
+
+    #[test]
+    fn bulk_row_ids_are_bounded_and_distinct() {
+        let fixture = Fixture::new();
+        let (database, a, _, _) = three_rows(&fixture);
+        let id = database.id.as_str();
+        assert_eq!(
+            code(delete_database_rows(&fixture.databases, id, &[])),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            code(delete_database_rows(
+                &fixture.databases,
+                id,
+                &[a.id.as_str().to_owned(), a.id.as_str().to_owned()],
+            )),
+            ErrorCode::ValidationFailed
+        );
+        let too_many: Vec<String> = (0..=MAX_ROWS_PER_ACTION)
+            .map(|_| NoteId::generate().as_str().to_owned())
+            .collect();
+        assert_eq!(
+            code(delete_database_rows(&fixture.databases, id, &too_many)),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            code(duplicate_database_rows(&fixture.databases, id, &too_many)),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            code(delete_database_rows(
+                &fixture.databases,
+                id,
+                &["x".to_owned()]
+            )),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(row_titles(&fixture, &database).len(), 3);
+    }
+
+    #[test]
+    fn bulk_delete_removes_rows_in_one_transaction() {
+        let fixture = Fixture::new();
+        let (database, a, b, c) = three_rows(&fixture);
+        let child = fixture.note("Child of A");
+        fixture.nest(&child, &a);
+        let gone = NoteId::generate().as_str().to_owned();
+        let deleted = delete_database_rows(
+            &fixture.databases,
+            database.id.as_str(),
+            &[a.id.as_str().to_owned(), gone, c.id.as_str().to_owned()],
+        )
+        .expect("delete");
+        assert_eq!(
+            deleted,
+            vec![a.id.clone(), c.id.clone()],
+            "missing ids are skipped"
+        );
+        assert_eq!(row_titles(&fixture, &database), vec!["B"]);
+        assert_eq!(
+            code(get_note(&fixture.notes, child.id.as_str())),
+            ErrorCode::NotFound,
+            "child pages go with their row, like any note"
+        );
+
+        // A note that is not a row of the database refuses the whole call.
+        let page = fixture.note("Page");
+        let refused =
+            delete_database_rows(&fixture.databases, database.id.as_str(), &ids(&[&b, &page]));
+        assert_eq!(code(refused), ErrorCode::Conflict);
+        assert_eq!(
+            row_titles(&fixture, &database),
+            vec!["B"],
+            "nothing deleted"
+        );
+        fixture.stored(&page);
+        assert_eq!(
+            code(delete_database_rows(
+                &fixture.databases,
+                DatabaseId::generate().as_str(),
+                &ids(&[&b]),
+            )),
+            ErrorCode::NotFound
+        );
     }
 }

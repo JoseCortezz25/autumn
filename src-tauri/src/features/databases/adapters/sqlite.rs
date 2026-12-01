@@ -7,11 +7,14 @@ use crate::features::databases::domain::{
 };
 use crate::features::databases::ports::{
     CreateDatabaseOutcome, CreateRowOutcome, DatabaseRepository, DatabaseSummary, DatabaseWithRows,
-    MoveRowOutcome, NewDatabase, NewRow, NewTableRow, RenameRowOutcome, RowWriteOutcome,
-    SchemaWriteOutcome, UnlinkRowOutcome, ViewWriteOutcome,
+    DeleteRowsOutcome, DuplicateRowsOutcome, MoveRowOutcome, NewDatabase, NewRow, NewTableRow,
+    RenameRowOutcome, ReorderRowOutcome, RowAnchor, RowCopy, RowWriteOutcome, SchemaWriteOutcome,
+    UnlinkRowOutcome, ViewWriteOutcome,
 };
-use crate::features::notes::adapters::sqlite::{apply_update, is_self_or_descendant, load_note};
-use crate::features::notes::domain::{Note, NoteId, NoteTitle};
+use crate::features::notes::adapters::sqlite::{
+    apply_update, is_self_or_descendant, load_note, write_link_index,
+};
+use crate::features::notes::domain::{Note, NoteId, NotePlacement, NoteTitle};
 use crate::features::notes::links::normalize_link_key;
 use crate::features::notes::ports::UpdateNoteOutcome;
 use crate::ipc::error::AppError;
@@ -288,15 +291,67 @@ fn host_of(conn: &Connection, database_id: &str) -> Result<Option<String>, AppEr
         .optional()?)
 }
 
-/// Row ids of a database (host-independent) in creation order, oldest first, so
-/// editing a row never moves it (contract §10.5). A view sort is applied by the UI.
+/// Row ids of a database (host-independent) in their manual order (`row_position`,
+/// then creation order), so editing a row never moves it (contract §10.5). A view
+/// sort is applied by the UI.
 fn row_ids(conn: &Connection, database_id: &str) -> Result<Vec<String>, AppError> {
-    let mut statement = conn
-        .prepare("SELECT id FROM notes WHERE database_id = ?1 ORDER BY created_at ASC, id ASC")?;
+    let mut statement = conn.prepare(
+        "SELECT id FROM notes WHERE database_id = ?1 \
+         ORDER BY row_position ASC, created_at ASC, id ASC",
+    )?;
     let ids = statement
         .query_map(params![database_id], |row| row.get(0))?
         .collect::<Result<Vec<String>, _>>()?;
     Ok(ids)
+}
+
+/// Position that lists a row last in its database.
+fn next_row_position(conn: &Connection, database_id: &str) -> Result<i64, AppError> {
+    let max: Option<i64> = conn.query_row(
+        "SELECT MAX(row_position) FROM notes WHERE database_id = ?1",
+        params![database_id],
+        |row| row.get(0),
+    )?;
+    Ok(max.map_or(0, |max| max.saturating_add(1)))
+}
+
+/// Writes `ordered` as the manual order `0..n` (only changed rows are written;
+/// neither `version` nor `updated_at` change: ordering is not an edit).
+fn renumber_rows(conn: &Connection, ordered: &[String]) -> Result<(), AppError> {
+    let mut update = conn.prepare_cached(
+        "UPDATE notes SET row_position = ?2 WHERE id = ?1 AND row_position <> ?2",
+    )?;
+    for (position, id) in ordered.iter().enumerate() {
+        update.execute(params![id, i64::try_from(position).unwrap_or(i64::MAX)])?;
+    }
+    Ok(())
+}
+
+/// Places row `id` (already a row of `database_id`) next to the anchor and
+/// renumbers the database. Returns `false` when the anchor is not one of its rows.
+fn place_row(
+    conn: &Connection,
+    database_id: &str,
+    id: &str,
+    anchor: &RowAnchor,
+) -> Result<bool, AppError> {
+    let mut ordered: Vec<String> = row_ids(conn, database_id)?
+        .into_iter()
+        .filter(|other| other != id)
+        .collect();
+    let Some(anchor_index) = ordered
+        .iter()
+        .position(|other| other == anchor.anchor_id.as_str())
+    else {
+        return Ok(false);
+    };
+    let index = match anchor.placement {
+        NotePlacement::Before => anchor_index,
+        NotePlacement::After => anchor_index + 1,
+    };
+    ordered.insert(index, id.to_owned());
+    renumber_rows(conn, &ordered)?;
+    Ok(true)
 }
 
 fn load_rows(conn: &Connection, database_id: &str) -> Result<Vec<Note>, AppError> {
@@ -360,32 +415,58 @@ fn insert_database(conn: &Connection, database: &NewDatabase) -> Result<(), AppE
     Ok(())
 }
 
-/// A new row note: a child of the database's host with empty content, version 1.
+/// A new row note: a child of the database's host, version 1.
 struct RowInsert<'a> {
     id: &'a str,
-    title: &'a NoteTitle,
+    title: &'a str,
+    /// Stored Markdown: a new row is empty, a copy keeps its source's content.
+    content: &'a str,
     host: &'a str,
     database_id: &'a str,
     properties: &'a Map<String, Value>,
+    row_position: i64,
     created_at: i64,
 }
 
 fn insert_row(conn: &Connection, row: &RowInsert<'_>) -> Result<(), AppError> {
     conn.execute(
         "INSERT INTO notes (id, title, title_key, content, parent_id, database_id, properties, \
-         version, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, '', ?4, ?5, ?6, 1, ?7, ?7)",
+         version, created_at, updated_at, row_position) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8, ?9)",
         params![
             row.id,
-            row.title.as_str(),
-            normalize_link_key(row.title.as_str()),
+            row.title,
+            normalize_link_key(row.title),
+            row.content,
             row.host,
             row.database_id,
             encode_properties(row.properties)?,
-            row.created_at
+            row.created_at,
+            row.row_position
         ],
     )?;
+    if !row.content.is_empty() {
+        write_link_index(conn, row.id, row.content)?;
+    }
     Ok(())
+}
+
+/// The notes of `ids` that exist, each with its `database_id`.
+fn memberships(
+    conn: &Connection,
+    ids: &[NoteId],
+) -> Result<Vec<(NoteId, Option<String>)>, AppError> {
+    let mut statement = conn.prepare_cached("SELECT database_id FROM notes WHERE id = ?1")?;
+    let mut found = Vec::with_capacity(ids.len());
+    for id in ids {
+        let membership: Option<Option<String>> = statement
+            .query_row(params![id.as_str()], |row| row.get(0))
+            .optional()?;
+        if let Some(database_id) = membership {
+            found.push((id.clone(), database_id));
+        }
+    }
+    Ok(found)
 }
 
 /// Creation time of row `index` of `count` rows created together at `now`: one
@@ -434,10 +515,12 @@ impl DatabaseRepository for SqliteDatabaseRepository {
                     &tx,
                     &RowInsert {
                         id: row.id.as_str(),
-                        title: &row.title,
+                        title: row.title.as_str(),
+                        content: "",
                         host,
                         database_id: database.id.as_str(),
                         properties: &row.properties,
+                        row_position: i64::try_from(index).unwrap_or(i64::MAX),
                         created_at: staggered_created_at(database.now, index, count),
                     },
                 )?;
@@ -506,17 +589,26 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             let Some(host) = host_of(&tx, row.database_id.as_str())? else {
                 return Ok(CreateRowOutcome::DatabaseNotFound);
             };
+            let database_id = row.database_id.as_str();
             insert_row(
                 &tx,
                 &RowInsert {
                     id: row.id.as_str(),
-                    title: &row.title,
+                    title: row.title.as_str(),
+                    content: "",
                     host: &host,
-                    database_id: row.database_id.as_str(),
+                    database_id,
                     properties: &Map::new(),
+                    row_position: next_row_position(&tx, database_id)?,
                     created_at: row.now,
                 },
             )?;
+            if let Some(anchor) = &row.anchor
+                && !place_row(&tx, database_id, row.id.as_str(), anchor)?
+            {
+                // Dropping the transaction removes the inserted row.
+                return Ok(CreateRowOutcome::AnchorNotFound);
+            }
             let created = load_note(&tx, row.id.as_str())?;
             tx.commit()?;
             created
@@ -526,9 +618,138 @@ impl DatabaseRepository for SqliteDatabaseRepository {
         })
     }
 
+    fn reorder_row(
+        &self,
+        id: &NoteId,
+        database_id: &DatabaseId,
+        expected_version: i64,
+        anchor: &RowAnchor,
+    ) -> Result<ReorderRowOutcome, AppError> {
+        self.storage.with_connection(|conn| {
+            let tx = conn.transaction()?;
+            let Some(current) = load_note(&tx, id.as_str())? else {
+                return Ok(ReorderRowOutcome::NotFound);
+            };
+            if current.version != expected_version
+                || current.database_id.as_ref() != Some(database_id)
+            {
+                return Ok(ReorderRowOutcome::VersionMismatch);
+            }
+            if !place_row(&tx, database_id.as_str(), id.as_str(), anchor)? {
+                return Ok(ReorderRowOutcome::AnchorNotFound);
+            }
+            let reordered = load_note(&tx, id.as_str())?;
+            tx.commit()?;
+            Ok(reordered
+                .map(Box::new)
+                .map_or(ReorderRowOutcome::NotFound, ReorderRowOutcome::Reordered))
+        })
+    }
+
+    fn duplicate_rows(
+        &self,
+        database_id: &DatabaseId,
+        copies: &[RowCopy],
+        now: i64,
+    ) -> Result<DuplicateRowsOutcome, AppError> {
+        self.storage.with_connection(|conn| {
+            // Any error or refusal below drops the transaction: no copy is kept.
+            let tx = conn.transaction()?;
+            let Some(host) = host_of(&tx, database_id.as_str())? else {
+                return Ok(DuplicateRowsOutcome::DatabaseNotFound);
+            };
+            let mut sources = Vec::with_capacity(copies.len());
+            for copy in copies {
+                let Some(source) = load_note(&tx, copy.source_id.as_str())? else {
+                    return Ok(DuplicateRowsOutcome::RowNotFound);
+                };
+                if source.database_id.as_ref() != Some(database_id) {
+                    return Ok(DuplicateRowsOutcome::NotInDatabase);
+                }
+                sources.push(source);
+            }
+            let mut ordered = row_ids(&tx, database_id.as_str())?;
+            for (copy, source) in copies.iter().zip(&sources) {
+                insert_row(
+                    &tx,
+                    &RowInsert {
+                        id: copy.copy_id.as_str(),
+                        title: &source.title,
+                        content: &source.content,
+                        host: &host,
+                        database_id: database_id.as_str(),
+                        properties: &source.properties,
+                        row_position: 0,
+                        created_at: now,
+                    },
+                )?;
+                let source_index = ordered
+                    .iter()
+                    .position(|other| other == copy.source_id.as_str())
+                    .ok_or_else(|| AppError::internal("A duplicated row left its database."))?;
+                ordered.insert(source_index + 1, copy.copy_id.as_str().to_owned());
+            }
+            renumber_rows(&tx, &ordered)?;
+            let mut created = Vec::with_capacity(copies.len());
+            for copy in copies {
+                created.push(load_note(&tx, copy.copy_id.as_str())?.ok_or_else(|| {
+                    AppError::internal("A duplicated row could not be read back.")
+                })?);
+            }
+            tx.commit()?;
+            Ok(DuplicateRowsOutcome::Duplicated(created))
+        })
+    }
+
+    fn delete_rows(
+        &self,
+        database_id: &DatabaseId,
+        ids: &[NoteId],
+    ) -> Result<DeleteRowsOutcome, AppError> {
+        self.storage.with_connection(|conn| {
+            let tx = conn.transaction()?;
+            if host_of(&tx, database_id.as_str())?.is_none() {
+                return Ok(DeleteRowsOutcome::DatabaseNotFound);
+            }
+            let existing = memberships(&tx, ids)?;
+            if existing
+                .iter()
+                .any(|(_, membership)| membership.as_deref() != Some(database_id.as_str()))
+            {
+                return Ok(DeleteRowsOutcome::NotInDatabase);
+            }
+            // A recording meeting cannot lose its note while the microphone is open.
+            let mut recording = tx.prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM meetings WHERE note_id = ?1 AND status = 'recording')",
+            )?;
+            for (id, _) in &existing {
+                let is_recording: bool =
+                    recording.query_row(params![id.as_str()], |row| row.get(0))?;
+                if is_recording {
+                    return Err(AppError::validation(
+                        "Stop the recording before deleting this meeting.",
+                    ));
+                }
+            }
+            drop(recording);
+            let mut delete = tx.prepare_cached("DELETE FROM notes WHERE id = ?1")?;
+            let mut deleted = Vec::with_capacity(existing.len());
+            for (id, _) in existing {
+                // A row hosted by an earlier row of this list went with it.
+                if delete.execute(params![id.as_str()])? > 0 {
+                    deleted.push(id);
+                }
+            }
+            drop(delete);
+            tx.commit()?;
+            Ok(DeleteRowsOutcome::Deleted(deleted))
+        })
+    }
+
     fn update_row_properties(
         &self,
         id: &NoteId,
+
         expected_version: i64,
         database_id: &DatabaseId,
         properties: Map<String, Value>,
@@ -589,10 +810,24 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             }
             let old_parent = current.parent_id.as_ref().map(NoteId::as_str);
             reparent_ordinary_children(&tx, id.as_str(), old_parent)?;
+            // A moved-in row goes last in the target's manual order.
+            let row_position = if current.database_id.as_ref() == Some(target) {
+                None
+            } else {
+                Some(next_row_position(&tx, target.as_str())?)
+            };
             let changed = tx.execute(
                 "UPDATE notes SET parent_id = ?2, database_id = ?3, version = version + 1, \
-                 updated_at = ?4 WHERE id = ?1 AND version = ?5",
-                params![id.as_str(), host, target.as_str(), now, expected_version],
+                 updated_at = ?4, row_position = COALESCE(?6, row_position) \
+                 WHERE id = ?1 AND version = ?5",
+                params![
+                    id.as_str(),
+                    host,
+                    target.as_str(),
+                    now,
+                    expected_version,
+                    row_position
+                ],
             )?;
             if changed == 0 {
                 return Ok(MoveRowOutcome::VersionMismatch);

@@ -8,14 +8,17 @@ import type {
   CreateDatabaseRowRequest,
   DatabaseDto,
   DatabaseRowsDto,
+  DatabaseRowsRequest,
   DatabaseSummaryDto,
   DeleteDatabaseColumnRequest,
+  DeletedRowsDto,
   MoveRowToDatabaseRequest,
   RenameDatabaseColumnRequest,
   RenameDatabaseRequest,
   RenameDatabaseRowRequest,
   RenameDatabaseSelectOptionRequest,
   ReorderDatabaseColumnsRequest,
+  ReorderDatabaseRowRequest,
   UnlinkRowRequest,
   UpdateDatabaseColumnOptionsRequest,
   UpdateDatabaseViewRequest,
@@ -57,6 +60,27 @@ export function createDatabaseRow(
   request: CreateDatabaseRowRequest
 ): Promise<NoteDto> {
   return ipcInvoke<NoteDto>('create_database_row', { request });
+}
+
+/** Moves a row before or after another row (manual order; no version bump). */
+export function reorderDatabaseRow(
+  request: ReorderDatabaseRowRequest
+): Promise<NoteDto> {
+  return ipcInvoke<NoteDto>('reorder_database_row', { request });
+}
+
+/** Copies rows (one transaction), each right below its source. */
+export function duplicateDatabaseRows(
+  request: DatabaseRowsRequest
+): Promise<NoteDto[]> {
+  return ipcInvoke<NoteDto[]>('duplicate_database_rows', { request });
+}
+
+/** Permanently deletes rows (one transaction); rows already gone are skipped. */
+export function deleteDatabaseRows(
+  request: DatabaseRowsRequest
+): Promise<DeletedRowsDto> {
+  return ipcInvoke<DeletedRowsDto>('delete_database_rows', { request });
 }
 
 export function updateRowProperties(

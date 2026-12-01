@@ -16,15 +16,15 @@ when either implementation drifts from it. Update all three together.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | File              | `notacion.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 13`                                               |
+| Schema version    | `PRAGMA user_version = 14`                                               |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for (a v1 to v12 database is refused; the
-app migrates it to v13 on its next start).
+it differs from the version it was built for (a v1 to v13 database is refused; the
+app migrates it to v14 on its next start).
 
 Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
 (`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
@@ -99,6 +99,12 @@ database, stored apart from `schema` and guarded by its own version (§10.5). Ev
 existing database starts with the default view (no hidden column, creation order)
 at view version 1; its `schema`, `schema_version` and `updated_at` do not change.
 
+v14 (`v014_database_row_positions.sql`) adds `notes.row_position` (INTEGER, default
+`0`) and the index `(database_id, row_position)`: the manual order of the rows of each
+database (§10.5). The rows of every database are numbered `0..n` from their creation
+order (`created_at ASC, id ASC`), so the visible order does not change on upgrade; no
+`version` or `updated_at` changes. Notes that are not rows keep `0` (meaningless).
+
 ## 2. Identifiers & timestamps
 
 - All ids (`notes.id`, `groups.id`, `images.id`) are lowercase hyphenated UUID
@@ -113,8 +119,9 @@ at view version 1; its `schema`, `schema_version` and `updated_at` do not change
 | `content`    | Markdown text; at most 1 048 576 bytes (UTF-8); no NUL characters. Untrusted when rendered. |
 | `group_id`   | `NULL` (Ungrouped) or the id of an existing group.                                     |
 | `version`    | Starts at `1`. Every title/content update MUST be `version = version + 1` guarded by `WHERE id = ? AND version = <expectedVersion>`. A mismatch is a `conflict`. Moving a note between groups does **not** change `version`. Database row moves, unlinks and property updates DO bump it (§10). |
-| `updated_at` | Set to "now" on every content/title update and every group or parent move. **Not** changed by a reorder (§3.1). Flat lists, search results and child pages are ordered by `updated_at DESC, id ASC`; database rows are listed in creation order (§10.5). |
-| `position`   | Manual order of the top-level notes of one group (§3.1). Lower first; may be negative; need not be contiguous. Meaningless for child pages (they keep the recency order) and database rows (creation order, §10.5). |
+| `updated_at` | Set to "now" on every content/title update and every group or parent move. **Not** changed by a reorder (§3.1). Flat lists, search results and child pages are ordered by `updated_at DESC, id ASC`; database rows are listed in their manual order (§10.5). |
+| `position`   | Manual order of the top-level notes of one group (§3.1). Lower first; may be negative; need not be contiguous. Meaningless for child pages (they keep the recency order) and database rows (they use `row_position`, §10.5). |
+| `row_position` | Manual order of the rows of one database (§10.5). Lower first; ties by creation order. Meaningless for notes that are not rows. |
 | `title_key`  | Always `normalize(title)` (§9.2). Every writer sets it on create and on every title change. |
 | `parent_id`  | `NULL` (top-level) or the id of the host note. Self-reference, `ON DELETE CASCADE`. |
 | `database_id`| `NULL` (ordinary page) or the id of the database this note is a row of. `ON DELETE SET NULL`. Set together with `parent_id` (§10). |
@@ -424,25 +431,56 @@ touches `view` or `view_version`.
 
 ### 10.5 Row order and table view
 
-**Row order.** Rows are listed in creation order: `created_at` ascending, then `id`
-ascending. Editing a row (values, title, content) never moves it. Both the app and
-the MCP server list rows in this order.
+**Row order.** Rows are listed in their manual order: `row_position` ascending, then
+`created_at` ascending, then `id` ascending. Editing a row (values, title, content)
+never moves it. Both the app and the MCP server list rows in this order.
+
+- **Create** (`create_database_row`, app and MCP): the row goes last
+  (`MAX(row_position) + 1` of its database, `0` when it is the first). The app may pass
+  `anchor: { noteId, placement: before|after }`, a row of the same database: the new
+  row is placed next to it and the database is renumbered `0..n`, in the same
+  transaction; an anchor that is not a row of the database is `not_found` and nothing
+  is written. A database created from a table numbers its rows `0..n` in table order.
+- **Move to another database** (`move_row_to_database`): the row goes last in the
+  target. **Unlink** leaves `row_position` as it is (meaningless on a page).
+- **Reorder** (`reorder_database_row { databaseId, noteId, expectedVersion, anchor:
+  { noteId, placement } }` in the app; flat `anchorNoteId` + `placement` in the MCP
+  tool): both notes must be distinct rows of `databaseId`. In one transaction the row
+  is placed before/after the anchor and the rows of the database are renumbered
+  `0..n`. Guarded by `expectedVersion`: a stale version, or a row no longer in
+  `databaseId`, is `conflict`; a missing row or anchor is `not_found`; the row as its
+  own anchor is `validation_failed`. A reorder changes neither `version` nor
+  `updated_at` (ordering is not an edit).
+- **Duplicate** (`duplicate_database_rows { databaseId, noteIds }`, app only): 1 to 500
+  distinct row ids. In one transaction each row is copied (same title, content and
+  `properties`, its link index rebuilt; a new id, `version = 1`, `created_at` and
+  `updated_at` "now", not pinned, no child pages) and placed right after its source.
+  A missing row is `not_found`, a note that is not a row of `databaseId` is
+  `conflict`; either way nothing is written. Returns the copies in request order.
+- **Bulk delete** (`delete_database_rows { databaseId, noteIds }`, app only): 1 to 500
+  distinct row ids, deleted permanently in one transaction (with their child pages,
+  like `delete_note`). Ids that no longer exist are skipped; a note that is not a row
+  of `databaseId` is `conflict` and nothing is deleted; a recording meeting refuses
+  the whole call (`validation_failed`). Returns `deletedNoteIds`.
+- When the table view has a `sort` (below), the app shows that sort and offers no
+  manual reorder; the manual order is kept and reappears when the sort is removed.
+
 
 **Table view.** `databases.view` is a JSON object, presentation only:
 
 | Field             | Value                                                                 |
 | ----------------- | --------------------------------------------------------------------- |
 | `hiddenColumnIds` | Ids of columns hidden in the table. Unique ids of existing columns, at most 50. Hiding never changes a column or its values; the title column is always shown. |
-| `sort`            | Absent or `null`: creation order. Otherwise `{ "key", "direction" }`: `key` is a column id, `title` or `createdAt`; `direction` is `ascending` or `descending`. |
+| `sort`            | Absent or `null`: the manual order. Otherwise `{ "key", "direction" }`: `key` is a column id, `title` or `createdAt`; `direction` is `ascending` or `descending`. |
 | `columnWidths`    | Absent or `{}`: every column at its default width. Otherwise an object from `title` (the title column) or a column id to a whole width in CSS pixels, 100–1200, at most 51 entries. App-only presentation (the MCP server reads the view but does not return or write widths). |
 
 The app sorts the loaded rows itself (every row is loaded): empty values go last in
-both directions and ties keep creation order; select values sort by option order,
+both directions and ties keep the manual order; select values sort by option order,
 checkboxes unchecked first, `created_time` / `last_edited_time` by the row timestamps.
 
 Readers decode the view leniently: an unreadable view or entry is dropped (never an
 error), and ids of columns that no longer exist are removed (a sort on a deleted
-column falls back to creation order). The stored view is rewritten only by a view
+column falls back to the manual order). The stored view is rewritten only by a view
 change. A view change (app command `update_database_view`, which replaces the whole
 view) rejects an id that is not a column of the database with `validation_failed`,
 checked in the same transaction as the write.

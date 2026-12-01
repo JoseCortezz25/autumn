@@ -7,7 +7,7 @@
 export const APP_IDENTIFIER = 'com.alfonsochavarro.notacion';
 export const DATABASE_FILE_NAME = 'notacion.db';
 /** `PRAGMA user_version` this build was written for. Never migrate. */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 export const BUSY_TIMEOUT_MS = 5000;
 
 export const MAX_NOTE_TITLE_CHARS = 200;

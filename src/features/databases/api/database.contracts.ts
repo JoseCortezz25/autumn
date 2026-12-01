@@ -1,6 +1,9 @@
 /** Wire contracts mirroring `src-tauri/src/features/databases/dto.rs` (camelCase). */
 
-import type { NoteDto } from '@/features/notes/api/note.contracts';
+import type {
+  NoteDto,
+  NotePlacement
+} from '@/features/notes/api/note.contracts';
 import type { ColumnType } from '../model/column-value';
 
 export interface ColumnDto {
@@ -98,10 +101,40 @@ export interface CreateDatabaseFromTableRequest {
   rows: TableRowRequest[];
 }
 
+/** A row of the same database and the side of it a row lands on. */
+export interface RowAnchorRequest {
+  noteId: string;
+  placement: NotePlacement;
+}
+
 export interface CreateDatabaseRowRequest {
   databaseId: string;
   title?: string;
+  /** Places the new row next to a row of the database; omitted appends it. */
+  anchor?: RowAnchorRequest;
 }
+
+/** Moves a row in the database's manual order (no version bump). */
+export interface ReorderDatabaseRowRequest {
+  databaseId: string;
+  noteId: string;
+  expectedVersion: number;
+  anchor: RowAnchorRequest;
+}
+
+/** 1 to `MAX_ROWS_PER_ACTION` distinct rows of one database. */
+export interface DatabaseRowsRequest {
+  databaseId: string;
+  noteIds: string[];
+}
+
+export interface DeletedRowsDto {
+  /** Rows actually deleted; rows already gone are left out. */
+  deletedNoteIds: string[];
+}
+
+/** Rows one bulk row command accepts (`MAX_ROWS_PER_ACTION` in Rust). */
+export const MAX_ROWS_PER_ACTION = 500;
 
 export interface UpdateRowPropertiesRequest {
   noteId: string;

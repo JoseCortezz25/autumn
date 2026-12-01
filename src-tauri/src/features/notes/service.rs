@@ -1059,9 +1059,13 @@ mod tests {
         let database =
             database_service::create_database(&databases, host.id.as_str(), "Tasks", vec![])
                 .expect("database");
-        let row =
-            database_service::create_database_row(&databases, database.id.as_str(), Some("Row"))
-                .expect("row");
+        let row = database_service::create_database_row(
+            &databases,
+            database.id.as_str(),
+            Some("Row"),
+            None,
+        )
+        .expect("row");
 
         let error = move_note_to_parent(
             &notes,

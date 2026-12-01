@@ -3,15 +3,16 @@
 use super::dto::{
     AddDatabaseColumnRequest, ChangeDatabaseColumnTypeRequest, CreateDatabaseFromTableRequest,
     CreateDatabaseRequest, CreateDatabaseRowRequest, DatabaseDto, DatabaseRowDto, DatabaseRowsDto,
-    DatabaseSummaryDto, DeleteDatabaseColumnRequest, DeleteDatabaseRequest, GetDatabaseRequest,
-    MoveRowToDatabaseRequest, RenameDatabaseColumnRequest, RenameDatabaseRequest,
-    RenameDatabaseRowRequest, RenameDatabaseSelectOptionRequest, ReorderDatabaseColumnsRequest,
-    UnlinkRowRequest, UpdateDatabaseColumnOptionsRequest, UpdateDatabaseViewRequest,
-    UpdateRowPropertiesRequest,
+    DatabaseRowsRequest, DatabaseSummaryDto, DeleteDatabaseColumnRequest, DeleteDatabaseRequest,
+    DeletedRowsDto, GetDatabaseRequest, MoveRowToDatabaseRequest, RenameDatabaseColumnRequest,
+    RenameDatabaseRequest, RenameDatabaseRowRequest, RenameDatabaseSelectOptionRequest,
+    ReorderDatabaseColumnsRequest, ReorderDatabaseRowRequest, UnlinkRowRequest,
+    UpdateDatabaseColumnOptionsRequest, UpdateDatabaseViewRequest, UpdateRowPropertiesRequest,
 };
 use super::service::{self, ColumnDefinition, SortRequest, TableRowDefinition};
 use crate::app_state::AppState;
-use crate::features::notes::dto::NoteDto;
+use crate::features::notes::domain::NotePlacement;
+use crate::features::notes::dto::{NoteDto, NotePlacementDto};
 use crate::ipc::error::AppErrorDto;
 use crate::ipc::run_blocking;
 use tauri::State;
@@ -123,8 +124,77 @@ pub async fn create_database_row(
 ) -> Result<NoteDto, AppErrorDto> {
     let repository = state.database_repository();
     run_blocking(move || {
-        service::create_database_row(&repository, &request.database_id, request.title.as_deref())
-            .map(NoteDto::from)
+        let anchor = request
+            .anchor
+            .as_ref()
+            .map(|anchor| (anchor.note_id.as_str(), placement_of(anchor.placement)));
+        service::create_database_row(
+            &repository,
+            &request.database_id,
+            request.title.as_deref(),
+            anchor,
+        )
+        .map(NoteDto::from)
+    })
+    .await
+}
+
+fn placement_of(placement: NotePlacementDto) -> NotePlacement {
+    match placement {
+        NotePlacementDto::Before => NotePlacement::Before,
+        NotePlacementDto::After => NotePlacement::After,
+    }
+}
+
+/// Moves a row in its database's manual order. Like other row writes it emits no
+/// event: the caller refetches.
+#[tauri::command]
+pub async fn reorder_database_row(
+    state: State<'_, AppState>,
+    request: ReorderDatabaseRowRequest,
+) -> Result<NoteDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::reorder_database_row(
+            &repository,
+            &request.database_id,
+            &request.note_id,
+            request.expected_version,
+            &request.anchor.note_id,
+            placement_of(request.anchor.placement),
+        )
+        .map(NoteDto::from)
+    })
+    .await
+}
+
+/// Duplicates rows of one database in one transaction; resolves to the copies.
+#[tauri::command]
+pub async fn duplicate_database_rows(
+    state: State<'_, AppState>,
+    request: DatabaseRowsRequest,
+) -> Result<Vec<NoteDto>, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::duplicate_database_rows(&repository, &request.database_id, &request.note_ids)
+            .map(|copies| copies.into_iter().map(NoteDto::from).collect())
+    })
+    .await
+}
+
+/// Permanently deletes rows of one database in one transaction.
+#[tauri::command]
+pub async fn delete_database_rows(
+    state: State<'_, AppState>,
+    request: DatabaseRowsRequest,
+) -> Result<DeletedRowsDto, AppErrorDto> {
+    let repository = state.database_repository();
+    run_blocking(move || {
+        service::delete_database_rows(&repository, &request.database_id, &request.note_ids).map(
+            |ids| DeletedRowsDto {
+                deleted_note_ids: ids.into_iter().map(|id| id.as_str().to_owned()).collect(),
+            },
+        )
     })
     .await
 }
