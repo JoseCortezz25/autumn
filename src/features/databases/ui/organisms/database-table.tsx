@@ -10,6 +10,7 @@ import type {
 } from '@/shared/ui/molecules/menu-popover';
 import { formatNoteCreatedAt } from '@/shared/i18n/format-timestamp';
 import { ColumnTypeIcon, columnTypeIconName } from '../atoms/column-type-icon';
+import { DatabaseColumnResizeHandle } from '../atoms/database-column-resize-handle';
 import { DatabaseTextField } from '../atoms/database-text-field';
 import { DatabaseTitleInput } from '../atoms/database-title-input';
 import { DatabaseAddPropertyPanel } from '../molecules/database-add-property-panel';
@@ -41,13 +42,19 @@ import {
 } from '../../model/column-value';
 import type { ColumnType } from '../../model/column-value';
 import {
+  MAX_COLUMN_WIDTH,
+  MIN_COLUMN_WIDTH,
   SORT_DIRECTIONS,
   SORT_KEYS,
+  TITLE_COLUMN_WIDTH_KEY,
+  columnWidthOf,
   isSortDirection,
+  prunedColumnWidths,
   sortDirectionOf,
   sortRows,
   visibleColumns,
   withColumnHidden,
+  withColumnWidth,
   withEveryColumnHidden,
   withSort
 } from '../../model/database-view';
@@ -71,6 +78,8 @@ export interface DatabaseTableProps {
 const MAX_DATABASE_NAME_CHARS = 80;
 /** Longest row (note) title the backend accepts. */
 const MAX_ROW_TITLE_CHARS = 200;
+/** Room for the last column ("Add property" header, row menus). */
+const TRAILING_COLUMN_WIDTH = 160;
 
 function optionsFor(column: ColumnDto): string[] {
   return column.options && column.options.length > 0
@@ -139,6 +148,11 @@ export function DatabaseTable({
   const [editingTitleRowId, setEditingTitleRowId] = useState<string | null>(
     null
   );
+  /**
+   * Widths being dragged, or saved but not yet in the view, by width key
+   * (`title` or a column id). They win over the view's widths.
+   */
+  const [draftWidths, setDraftWidths] = useState<Record<string, number>>({});
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const addPropertyButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -151,6 +165,74 @@ export function DatabaseTable({
 
   function setView(change: ViewChange) {
     void actions.updateView(database, change);
+  }
+
+  function widthOf(key: string): number {
+    return draftWidths[key] ?? columnWidthOf(view, key);
+  }
+
+  function setDraftWidth(key: string, width: number) {
+    setDraftWidths(current => ({ ...current, [key]: width }));
+  }
+
+  /** Drops the draft of `key` unless a newer one (another drag) replaced it. */
+  function clearDraftWidth(key: string, width: number) {
+    setDraftWidths(current => {
+      if (current[key] !== width) {
+        return current;
+      }
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }
+
+  /** One view write per finished resize; the draft shows until it lands. */
+  function handleResizeEnd(key: string, width: number) {
+    setDraftWidth(key, width);
+    void actions
+      .updateView(database, (current, latest) =>
+        withColumnWidth(
+          {
+            ...current,
+            columnWidths: prunedColumnWidths(current, latest.columns)
+          },
+          key,
+          width
+        )
+      )
+      .finally(() => clearDraftWidth(key, width));
+  }
+
+  function dropDraftWidth(key: string) {
+    setDraftWidths(current => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function handleResetWidth(key: string) {
+    dropDraftWidth(key);
+    if (view.columnWidths[key] === undefined) {
+      return;
+    }
+    setView(current => withColumnWidth(current, key, null));
+  }
+
+  function renderResizeHandle(key: string, name: string) {
+    return (
+      <DatabaseColumnResizeHandle
+        label={databaseMessages.resizeColumn(name)}
+        width={widthOf(key)}
+        minWidth={MIN_COLUMN_WIDTH}
+        maxWidth={MAX_COLUMN_WIDTH}
+        onResize={width => setDraftWidth(key, width)}
+        onResizeEnd={width => handleResizeEnd(key, width)}
+        onResizeCancel={() => dropDraftWidth(key)}
+        onReset={() => handleResetWidth(key)}
+      />
+    );
   }
 
   function setSortTo(key: string, direction: SortDirection | null) {
@@ -467,6 +549,10 @@ export function DatabaseTable({
 
   const titleSort = sortDirectionOf(view, SORT_KEYS.title);
   const columnCount = columns.length + 2;
+  const titleWidth = widthOf(TITLE_COLUMN_WIDTH_KEY);
+  const tableWidth =
+    columns.reduce((total, column) => total + widthOf(column.id), titleWidth) +
+    TRAILING_COLUMN_WIDTH;
 
   return (
     <div className="database-block">
@@ -545,7 +631,14 @@ export function DatabaseTable({
         />
       ) : null}
       <div className="database-block__scroll">
-        <table className="database-table">
+        <table className="database-table" style={{ width: tableWidth }}>
+          <colgroup>
+            <col style={{ width: titleWidth }} />
+            {columns.map(column => (
+              <col key={column.id} style={{ width: widthOf(column.id) }} />
+            ))}
+            <col />
+          </colgroup>
           <thead>
             <tr>
               <th
@@ -568,6 +661,10 @@ export function DatabaseTable({
                     />
                   ) : null}
                 </span>
+                {renderResizeHandle(
+                  TITLE_COLUMN_WIDTH_KEY,
+                  databaseMessages.titleColumn
+                )}
               </th>
               {columns.map(column => {
                 const direction = sortDirectionOf(view, column.id);
@@ -596,6 +693,7 @@ export function DatabaseTable({
                       }
                       sortDirection={direction}
                     />
+                    {renderResizeHandle(column.id, column.name)}
                   </th>
                 );
               })}

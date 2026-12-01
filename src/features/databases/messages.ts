@@ -48,6 +48,8 @@ export const databaseMessages = {
     duplicate: 'Duplicate property',
     delete: 'Delete property'
   },
+  resizeColumn: (name: string) =>
+    `Resize ${name}. Drag or use the arrow keys; double-click to reset.`,
   sortedAscending: (name: string) => `${name}, sorted ascending`,
   sortedDescending: (name: string) => `${name}, sorted descending`,
   optionsLabel: 'Options (comma separated)',

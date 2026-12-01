@@ -19,10 +19,14 @@ export interface DatabaseSortDto {
   direction: string;
 }
 
-/** Table view: hidden columns and the row sort (`null`: creation order). */
+/**
+ * Table view: hidden columns, the row sort (`null`: creation order) and the
+ * resized columns (`title` or a column id to a width in CSS pixels).
+ */
 export interface DatabaseViewDto {
   hiddenColumnIds: string[];
   sort: DatabaseSortDto | null;
+  columnWidths: Record<string, number>;
 }
 
 export interface DatabaseDto {
@@ -130,6 +134,7 @@ export interface UpdateDatabaseViewRequest {
   expectedViewVersion: number;
   hiddenColumnIds: string[];
   sort: DatabaseSortDto | null;
+  columnWidths: Record<string, number>;
 }
 
 /** Renames a row without touching its content. */

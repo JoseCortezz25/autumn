@@ -5,12 +5,21 @@ import type {
   DatabaseRowDto
 } from '../api/database.contracts';
 import {
+  DEFAULT_PROPERTY_COLUMN_WIDTH,
+  DEFAULT_TITLE_COLUMN_WIDTH,
   EMPTY_VIEW,
+  MAX_COLUMN_WIDTH,
+  MIN_COLUMN_WIDTH,
+  TITLE_COLUMN_WIDTH_KEY,
+  clampColumnWidth,
+  columnWidthOf,
   newestDatabase,
+  prunedColumnWidths,
   sortDirectionOf,
   sortRows,
   visibleColumns,
   withColumnHidden,
+  withColumnWidth,
   withEveryColumnHidden,
   withSort
 } from './database-view';
@@ -188,7 +197,7 @@ describe('newestDatabase', () => {
     const renamed = { ...base, name: 'Work', schemaVersion: 3 };
     const hidden = {
       ...base,
-      view: { hiddenColumnIds: ['notes'], sort: null },
+      view: { hiddenColumnIds: ['notes'], sort: null, columnWidths: {} },
       viewVersion: 2
     };
     expect(newestDatabase(base, undefined)).toBe(base);
@@ -198,5 +207,48 @@ describe('newestDatabase', () => {
     expect(merged.view.hiddenColumnIds).toEqual(['notes']);
     expect(merged.viewVersion).toBe(2);
     expect(newestDatabase(renamed, base)).toBe(renamed);
+  });
+});
+
+describe('column widths', () => {
+  it('falls back to the default widths', () => {
+    expect(columnWidthOf(EMPTY_VIEW, TITLE_COLUMN_WIDTH_KEY)).toBe(
+      DEFAULT_TITLE_COLUMN_WIDTH
+    );
+    expect(columnWidthOf(EMPTY_VIEW, 'status')).toBe(
+      DEFAULT_PROPERTY_COLUMN_WIDTH
+    );
+    expect(
+      columnWidthOf({ ...EMPTY_VIEW, columnWidths: { status: 150 } }, 'status')
+    ).toBe(150);
+  });
+
+  it('sets clamped whole widths and removes them on reset', () => {
+    const wide = withColumnWidth(EMPTY_VIEW, 'status', 5000);
+    expect(wide.columnWidths).toEqual({ status: MAX_COLUMN_WIDTH });
+    const narrow = withColumnWidth(wide, 'title', 12.4);
+    expect(narrow.columnWidths).toEqual({
+      status: MAX_COLUMN_WIDTH,
+      title: MIN_COLUMN_WIDTH
+    });
+    expect(withColumnWidth(narrow, 'status', 180.6).columnWidths.status).toBe(
+      181
+    );
+    expect(withColumnWidth(narrow, 'status', null).columnWidths).toEqual({
+      title: MIN_COLUMN_WIDTH
+    });
+    expect(EMPTY_VIEW.columnWidths).toEqual({});
+    expect(clampColumnWidth(150)).toBe(150);
+  });
+
+  it('drops widths of columns that no longer exist', () => {
+    const view = {
+      ...EMPTY_VIEW,
+      columnWidths: { title: 300, status: 150, gone: 400 }
+    };
+    expect(prunedColumnWidths(view, COLUMNS)).toEqual({
+      title: 300,
+      status: 150
+    });
   });
 });

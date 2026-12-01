@@ -282,7 +282,8 @@ export function useDatabaseActions(refetch: () => void): DatabaseActions {
             databaseId: database.id,
             expectedViewVersion: current.viewVersion,
             hiddenColumnIds: view.hiddenColumnIds,
-            sort: view.sort
+            sort: view.sort,
+            columnWidths: view.columnWidths
           })
         );
       }),

@@ -332,12 +332,18 @@ pub async fn update_database_view(
             key: &sort.key,
             direction: &sort.direction,
         });
+        let column_widths: Vec<(&str, i64)> = request
+            .column_widths
+            .iter()
+            .map(|(key, width)| (key.as_str(), *width))
+            .collect();
         service::update_database_view(
             &repository,
             &request.database_id,
             request.expected_view_version,
             &request.hidden_column_ids,
             sort,
+            &column_widths,
         )
         .map(DatabaseDto::from)
     })
