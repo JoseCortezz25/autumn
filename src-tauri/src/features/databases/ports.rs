@@ -25,7 +25,7 @@ pub struct NewTableRow {
 }
 
 pub enum CreateDatabaseOutcome {
-    Created(Database),
+    Created(Box<Database>),
     HostNotFound,
     LimitReached,
 }
@@ -66,14 +66,14 @@ pub enum RowWriteOutcome {
 }
 
 pub enum SchemaWriteOutcome {
-    Updated(Database),
+    Updated(Box<Database>),
     NotFound,
     /// The stored `schema_version` differs from the caller's expected version.
     VersionMismatch,
 }
 
 pub enum ViewWriteOutcome {
-    Updated(Database),
+    Updated(Box<Database>),
     NotFound,
     /// The stored `view_version` differs from the caller's expected version.
     VersionMismatch,

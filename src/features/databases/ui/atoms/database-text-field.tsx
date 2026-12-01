@@ -1,8 +1,7 @@
 import { useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
-export type DatabaseTextFieldType =
-  'text' | 'number' | 'date' | 'url' | 'email' | 'tel';
+export type DatabaseTextFieldType = 'text' | 'number' | 'url' | 'email' | 'tel';
 
 export interface DatabaseTextFieldProps {
   value: string;

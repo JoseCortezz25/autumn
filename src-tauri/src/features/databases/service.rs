@@ -9,7 +9,7 @@
 
 use super::domain::{
     Column, ColumnId, ColumnType, Database, DatabaseId, MAX_DATABASES_PER_HOST, NewColumn,
-    SchemaChange, invalid_column_ids, parse_column_name, parse_database_name,
+    SchemaChange, invalid_column_ids, parse_column_name, parse_column_widths, parse_database_name,
     parse_select_option_name, parse_select_options, parse_type_and_options, parse_view,
     validate_column_count, validate_property_value, validate_table_import_row_count,
 };
@@ -90,7 +90,7 @@ pub fn create_database(
 
 fn created_database(outcome: CreateDatabaseOutcome) -> Result<Database, AppError> {
     match outcome {
-        CreateDatabaseOutcome::Created(database) => Ok(database),
+        CreateDatabaseOutcome::Created(database) => Ok(*database),
         CreateDatabaseOutcome::HostNotFound => {
             Err(AppError::not_found("The host note does not exist."))
         }
@@ -357,7 +357,7 @@ fn change_schema(
     let id = DatabaseId::parse(database_id)?;
     validate_expected_version(expected_schema_version)?;
     match repository.change_schema(&id, expected_schema_version, change, now_millis())? {
-        SchemaWriteOutcome::Updated(database) => Ok(database),
+        SchemaWriteOutcome::Updated(database) => Ok(*database),
         SchemaWriteOutcome::NotFound => Err(database_not_found()),
         SchemaWriteOutcome::VersionMismatch => Err(schema_conflict()),
     }
@@ -514,15 +514,17 @@ pub fn update_database_view(
     expected_view_version: i64,
     hidden_column_ids: &[String],
     sort: Option<SortRequest<'_>>,
+    column_widths: &[(&str, i64)],
 ) -> Result<Database, AppError> {
     let id = DatabaseId::parse(database_id)?;
     validate_expected_version(expected_view_version)?;
     let view = parse_view(
         hidden_column_ids,
         sort.map(|sort| (sort.key, sort.direction)),
-    )?;
+    )?
+    .with_column_widths(parse_column_widths(column_widths)?);
     match repository.update_view(&id, expected_view_version, view)? {
-        ViewWriteOutcome::Updated(database) => Ok(database),
+        ViewWriteOutcome::Updated(database) => Ok(*database),
         ViewWriteOutcome::NotFound => Err(database_not_found()),
         ViewWriteOutcome::VersionMismatch => Err(AppError::conflict(
             "The database view was changed elsewhere. Reload it before changing it again.",
@@ -2043,6 +2045,7 @@ mod tests {
                 key: &due,
                 direction: "descending",
             }),
+            &[],
         )
         .expect("update view");
         assert_eq!(
@@ -2056,7 +2059,7 @@ mod tests {
             Some(due.as_str())
         );
 
-        let stale = update_database_view(&fixture.databases, &id, 1, &[], None)
+        let stale = update_database_view(&fixture.databases, &id, 1, &[], None, &[])
             .expect_err("stale view version");
         assert_eq!(stale.code, ErrorCode::Conflict);
 
@@ -2068,7 +2071,7 @@ mod tests {
 
         let missing_column = ColumnId::generate().as_str().to_owned();
         assert_eq!(
-            update_database_view(&fixture.databases, &id, 2, &[missing_column], None)
+            update_database_view(&fixture.databases, &id, 2, &[missing_column], None, &[])
                 .expect_err("unknown column")
                 .code,
             ErrorCode::ValidationFailed
@@ -2083,13 +2086,14 @@ mod tests {
                     key: "title",
                     direction: "sideways",
                 }),
+                &[],
             )
             .expect_err("bad direction")
             .code,
             ErrorCode::ValidationFailed
         );
         assert_eq!(
-            update_database_view(&fixture.databases, &id, 0, &[], None)
+            update_database_view(&fixture.databases, &id, 0, &[], None, &[])
                 .expect_err("invalid version")
                 .code,
             ErrorCode::ValidationFailed
@@ -2100,7 +2104,8 @@ mod tests {
                 DatabaseId::generate().as_str(),
                 1,
                 &[],
-                None
+                None,
+                &[]
             )
             .expect_err("missing database")
             .code,
@@ -2108,6 +2113,65 @@ mod tests {
         );
         let current = get_database(&fixture.databases, &id).expect("current");
         assert_eq!(current.view_version, 2, "failed updates change nothing");
+    }
+
+    #[test]
+    fn column_widths_are_stored_in_the_view_and_pruned_with_their_column() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let id = database.id.as_str().to_owned();
+        let notes = column_id(&database, "Notes");
+        let due = column_id(&database, "Due");
+        let updated = update_database_view(
+            &fixture.databases,
+            &id,
+            1,
+            &[],
+            None,
+            &[("title", 320), (notes.as_str(), 180), (due.as_str(), 240)],
+        )
+        .expect("widths");
+        assert_eq!(updated.view_version, 2);
+        assert_eq!(updated.view.column_widths.len(), 3);
+        let read = get_database(&fixture.databases, &id).expect("read back");
+        assert_eq!(read.view, updated.view);
+
+        assert_eq!(
+            update_database_view(&fixture.databases, &id, 2, &[], None, &[("title", 20)])
+                .expect_err("too narrow")
+                .code,
+            ErrorCode::ValidationFailed
+        );
+        let missing = ColumnId::generate().as_str().to_owned();
+        assert_eq!(
+            update_database_view(
+                &fixture.databases,
+                &id,
+                2,
+                &[],
+                None,
+                &[(missing.as_str(), 200)]
+            )
+            .expect_err("unknown column")
+            .code,
+            ErrorCode::ValidationFailed
+        );
+
+        let deleted = delete_database_column(&fixture.databases, &id, 1, &notes).expect("delete");
+        let mut keys: Vec<&str> = deleted
+            .view
+            .column_widths
+            .iter()
+            .map(|width| width.key.as_str())
+            .collect();
+        keys.sort_unstable();
+        let mut expected = vec!["title", due.as_str()];
+        expected.sort_unstable();
+        assert_eq!(keys, expected);
+        let cleared = update_database_view(&fixture.databases, &id, 2, &[], None, &[])
+            .expect("widths can be cleared");
+        assert!(cleared.view.column_widths.is_empty());
     }
 
     #[test]
@@ -2127,6 +2191,7 @@ mod tests {
                 key: &notes,
                 direction: "ascending",
             }),
+            &[],
         )
         .expect("view");
         let deleted = delete_database_column(&fixture.databases, &id, 1, &notes).expect("delete");
@@ -2140,7 +2205,7 @@ mod tests {
             vec![done.as_str()]
         );
         assert_eq!(deleted.view.sort, None);
-        let cleared = update_database_view(&fixture.databases, &id, 2, &[], None)
+        let cleared = update_database_view(&fixture.databases, &id, 2, &[], None, &[])
             .expect("the pruned view can be written back");
         assert!(cleared.view.hidden_column_ids.is_empty());
     }

@@ -1,0 +1,109 @@
+/* Date picker inside the cell popover (`.database-date-popover`). */
+.ui-menu.database-date-popover {
+  width: 264px;
+  max-width: calc(100vw - 16px);
+}
+
+.database-date-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.database-date-picker__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: inherit;
+  font: inherit;
+}
+
+.database-date-picker__input:focus-visible {
+  border-color: var(--color-accent);
+  outline: none;
+}
+
+.database-date-picker__input::placeholder {
+  color: var(--color-text-subtle);
+}
+
+.database-date-picker__header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.database-date-picker__month {
+  flex: 1;
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.database-date-picker__grid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.database-date-picker__week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.database-date-picker__weekday {
+  padding: 2px 0;
+  color: var(--color-text-subtle);
+  font-size: 11px;
+  text-align: center;
+}
+
+.database-calendar-day {
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.database-calendar-day:hover {
+  background: var(--color-hover);
+}
+
+.database-calendar-day:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.database-calendar-day--outside {
+  color: var(--color-text-subtle);
+}
+
+.database-calendar-day--today {
+  color: var(--color-accent-strong);
+  font-weight: 600;
+}
+
+.database-calendar-day--selected,
+.database-calendar-day--selected:hover {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.database-date-picker__footer {
+  display: flex;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-border);
+}

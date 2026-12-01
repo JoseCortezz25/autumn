@@ -26,7 +26,73 @@ export const SORT_KEYS = {
   createdAt: 'createdAt'
 } as const;
 
-export const EMPTY_VIEW: DatabaseViewDto = { hiddenColumnIds: [], sort: null };
+export const EMPTY_VIEW: DatabaseViewDto = {
+  hiddenColumnIds: [],
+  sort: null,
+  columnWidths: {}
+};
+
+/** Width key of the title column; property columns use their id. */
+export const TITLE_COLUMN_WIDTH_KEY = 'title';
+
+/** Column width bounds in CSS pixels (the backend enforces the same). */
+export const MIN_COLUMN_WIDTH = 100;
+export const MAX_COLUMN_WIDTH = 1200;
+/** Widths of columns that were never resized. */
+export const DEFAULT_TITLE_COLUMN_WIDTH = 280;
+export const DEFAULT_PROPERTY_COLUMN_WIDTH = 200;
+
+/** A whole number of pixels within the column width bounds. */
+export function clampColumnWidth(width: number): number {
+  return Math.min(
+    MAX_COLUMN_WIDTH,
+    Math.max(MIN_COLUMN_WIDTH, Math.round(width))
+  );
+}
+
+export function defaultColumnWidth(key: string): number {
+  return key === TITLE_COLUMN_WIDTH_KEY
+    ? DEFAULT_TITLE_COLUMN_WIDTH
+    : DEFAULT_PROPERTY_COLUMN_WIDTH;
+}
+
+/** The width a column shows: its stored width, or the default. */
+export function columnWidthOf(view: DatabaseViewDto, key: string): number {
+  const stored = view.columnWidths[key];
+  return typeof stored === 'number' ? stored : defaultColumnWidth(key);
+}
+
+/**
+ * The view with the column `key` resized to `width` (clamped), or back to
+ * its default width when `width` is `null`.
+ */
+export function withColumnWidth(
+  view: DatabaseViewDto,
+  key: string,
+  width: number | null
+): DatabaseViewDto {
+  const columnWidths = { ...view.columnWidths };
+  if (width === null) {
+    delete columnWidths[key];
+  } else {
+    columnWidths[key] = clampColumnWidth(width);
+  }
+  return { ...view, columnWidths };
+}
+
+/** Width keys of columns that no longer exist are left out. */
+export function prunedColumnWidths(
+  view: DatabaseViewDto,
+  columns: ReadonlyArray<ColumnDto>
+): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(view.columnWidths).filter(
+      ([key]) =>
+        key === TITLE_COLUMN_WIDTH_KEY ||
+        columns.some(column => column.id === key)
+    )
+  );
+}
 
 /**
  * The newer of two copies of one database: the schema (name, columns) of the

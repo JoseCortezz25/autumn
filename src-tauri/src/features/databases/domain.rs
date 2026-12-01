@@ -503,13 +503,67 @@ pub struct ViewSort {
     pub direction: SortDirection,
 }
 
+/// Narrowest a table column can be resized to (CSS pixels).
+pub const MIN_COLUMN_WIDTH: i64 = 100;
+/// Widest a table column can be resized to (CSS pixels).
+pub const MAX_COLUMN_WIDTH: i64 = 1200;
+/// At most one width per column, plus the title column.
+pub const MAX_COLUMN_WIDTHS: usize = MAX_COLUMNS + 1;
+pub const COLUMN_WIDTH_KEY_TITLE: &str = "title";
+
+/// The column a width applies to: the row title or a property column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ColumnWidthKey {
+    Title,
+    Column(ColumnId),
+}
+
+impl ColumnWidthKey {
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        match raw {
+            COLUMN_WIDTH_KEY_TITLE => Ok(Self::Title),
+            other => ColumnId::parse(other)
+                .map(Self::Column)
+                .map_err(|_| AppError::validation("The column width key is not valid.")),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Title => COLUMN_WIDTH_KEY_TITLE,
+            Self::Column(id) => id.as_str(),
+        }
+    }
+}
+
+/// A resized column: its width in CSS pixels, within
+/// `MIN_COLUMN_WIDTH..=MAX_COLUMN_WIDTH`. Columns without one use the
+/// table's default width.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnWidth {
+    pub key: ColumnWidthKey,
+    pub width: u32,
+}
+
+impl ColumnWidth {
+    /// A width within bounds, or `None` (lenient readers drop it).
+    pub fn bounded(key: ColumnWidthKey, width: i64) -> Option<Self> {
+        if !(MIN_COLUMN_WIDTH..=MAX_COLUMN_WIDTH).contains(&width) {
+            return None;
+        }
+        u32::try_from(width).ok().map(|width| Self { key, width })
+    }
+}
+
 /// Presentation of the table, stored apart from the schema (`databases.view`,
-/// guarded by `view_version`). Hiding a column never touches the column or its
-/// values. With no sort, rows are listed in creation order.
+/// guarded by `view_version`). Hiding or resizing a column never touches the
+/// column or its values. With no sort, rows are listed in creation order.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DatabaseView {
     pub hidden_column_ids: Vec<ColumnId>,
     pub sort: Option<ViewSort>,
+    /// Columns resized by the user (title and property columns).
+    pub column_widths: Vec<ColumnWidth>,
 }
 
 impl DatabaseView {
@@ -521,9 +575,26 @@ impl DatabaseView {
             SortKey::Title | SortKey::CreatedAt => true,
         });
         let hidden_column_ids = self.hidden_column_ids.into_iter().filter(exists).collect();
+        let column_widths = self
+            .column_widths
+            .into_iter()
+            .filter(|width| match &width.key {
+                ColumnWidthKey::Column(id) => exists(id),
+                ColumnWidthKey::Title => true,
+            })
+            .collect();
         Self {
             hidden_column_ids,
             sort,
+            column_widths,
+        }
+    }
+
+    /// The view with these column widths (replacing the previous ones).
+    pub fn with_column_widths(self, column_widths: Vec<ColumnWidth>) -> Self {
+        Self {
+            column_widths,
+            ..self
         }
     }
 
@@ -534,10 +605,18 @@ impl DatabaseView {
             Some(SortKey::Column(id)) => Some(id),
             _ => None,
         };
+        let width_columns = self
+            .column_widths
+            .iter()
+            .filter_map(|width| match &width.key {
+                ColumnWidthKey::Column(id) => Some(id),
+                ColumnWidthKey::Title => None,
+            });
         let refers_to_missing = self
             .hidden_column_ids
             .iter()
             .chain(sort_column)
+            .chain(width_columns)
             .any(|id| !exists(id));
         if refers_to_missing {
             return Err(AppError::validation(
@@ -579,7 +658,35 @@ pub fn parse_view(
     Ok(DatabaseView {
         hidden_column_ids: hidden,
         sort,
+        column_widths: Vec::new(),
     })
+}
+
+/// Parses the column widths sent by a caller: at most one per column (and
+/// the title), each a whole number of pixels within
+/// `MIN_COLUMN_WIDTH..=MAX_COLUMN_WIDTH`. Existence is checked on write.
+pub fn parse_column_widths(raw: &[(&str, i64)]) -> Result<Vec<ColumnWidth>, AppError> {
+    if raw.len() > MAX_COLUMN_WIDTHS {
+        return Err(AppError::validation(format!(
+            "A view cannot set more than {MAX_COLUMN_WIDTHS} column widths."
+        )));
+    }
+    let mut widths: Vec<ColumnWidth> = Vec::with_capacity(raw.len());
+    for (key, width) in raw {
+        let key = ColumnWidthKey::parse(key)?;
+        if widths.iter().any(|existing| existing.key == key) {
+            return Err(AppError::validation(
+                "A column width can be listed only once.",
+            ));
+        }
+        let width = ColumnWidth::bounded(key, *width).ok_or_else(|| {
+            AppError::validation(format!(
+                "A column width must be between {MIN_COLUMN_WIDTH} and {MAX_COLUMN_WIDTH} pixels."
+            ))
+        })?;
+        widths.push(width);
+    }
+    Ok(widths)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1181,6 +1288,46 @@ mod tests {
             .map(|_| ColumnId::generate().as_str().to_owned())
             .collect();
         assert!(parse_view(&too_many, None).is_err());
+    }
+
+    #[test]
+    fn column_widths_are_parsed_strictly_pruned_and_validated() {
+        let kept = column(ColumnType::Text, &[]);
+        let gone = column(ColumnType::Number, &[]);
+        let widths = parse_column_widths(&[
+            ("title", 320),
+            (kept.id.as_str(), MIN_COLUMN_WIDTH),
+            (gone.id.as_str(), MAX_COLUMN_WIDTH),
+        ])
+        .expect("valid widths");
+        assert_eq!(widths[0].key, ColumnWidthKey::Title);
+        assert_eq!(widths[0].width, 320);
+        let view = DatabaseView::default().with_column_widths(widths);
+        assert!(view.validate_against(std::slice::from_ref(&kept)).is_err());
+        assert!(view.validate_against(&[kept.clone(), gone.clone()]).is_ok());
+        let pruned = view.pruned(std::slice::from_ref(&kept));
+        let keys: Vec<&str> = pruned
+            .column_widths
+            .iter()
+            .map(|width| width.key.as_str())
+            .collect();
+        assert_eq!(keys, vec!["title", kept.id.as_str()]);
+
+        assert!(parse_column_widths(&[]).expect("empty").is_empty());
+        assert!(parse_column_widths(&[("title", MIN_COLUMN_WIDTH - 1)]).is_err());
+        assert!(parse_column_widths(&[("title", MAX_COLUMN_WIDTH + 1)]).is_err());
+        assert!(parse_column_widths(&[("title", -200)]).is_err());
+        assert!(parse_column_widths(&[("createdAt", 200)]).is_err());
+        assert!(parse_column_widths(&[("nope", 200)]).is_err());
+        assert!(parse_column_widths(&[("title", 200), ("title", 300)]).is_err());
+        let ids: Vec<String> = (0..MAX_COLUMN_WIDTHS)
+            .map(|_| ColumnId::generate().as_str().to_owned())
+            .collect();
+        let too_many: Vec<(&str, i64)> = std::iter::once(("title", 200))
+            .chain(ids.iter().map(|id| (id.as_str(), 200)))
+            .collect();
+        assert!(parse_column_widths(&too_many).is_err());
+        assert!(parse_column_widths(&too_many[1..]).is_ok());
     }
 
     #[test]

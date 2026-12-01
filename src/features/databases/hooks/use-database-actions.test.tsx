@@ -4,7 +4,12 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DatabaseDto, DatabaseRowDto } from '../api/database.contracts';
-import { EMPTY_VIEW, withColumnHidden } from '../model/database-view';
+import {
+  EMPTY_VIEW,
+  TITLE_COLUMN_WIDTH_KEY,
+  withColumnHidden,
+  withColumnWidth
+} from '../model/database-view';
 import { useDatabaseActions } from './use-database-actions';
 import type { DatabaseActions } from './use-database-actions';
 import * as client from '../api/database-client';
@@ -214,7 +219,11 @@ describe('useDatabaseActions', () => {
   it('runs quick view changes one after another, each from the newest view', async () => {
     vi.mocked(client.updateDatabaseView).mockImplementation(async request => ({
       ...DATABASE,
-      view: { hiddenColumnIds: request.hiddenColumnIds, sort: request.sort },
+      view: {
+        hiddenColumnIds: request.hiddenColumnIds,
+        sort: request.sort,
+        columnWidths: request.columnWidths
+      },
       viewVersion: request.expectedViewVersion + 1
     }));
     await act(async () => {
@@ -224,16 +233,22 @@ describe('useDatabaseActions', () => {
         ),
         current().updateView(DATABASE, (view, latest) =>
           withColumnHidden(view, latest.columns, 'b', true)
+        ),
+        current().updateView(DATABASE, view =>
+          withColumnWidth(view, TITLE_COLUMN_WIDTH_KEY, 320)
         )
       ]);
     });
     const calls = vi.mocked(client.updateDatabaseView).mock.calls;
     expect(calls.map(([request]) => request.expectedViewVersion)).toEqual([
-      1, 2
+      1, 2, 3
     ]);
     expect(calls[1]?.[0].hiddenColumnIds).toEqual(['a', 'b']);
-    expect(current().resolveDatabase(DATABASE).viewVersion).toBe(3);
-    expect(refetch).toHaveBeenCalledTimes(2);
+    expect(calls[1]?.[0].columnWidths).toEqual({});
+    expect(calls[2]?.[0].hiddenColumnIds).toEqual(['a', 'b']);
+    expect(calls[2]?.[0].columnWidths).toEqual({ title: 320 });
+    expect(current().resolveDatabase(DATABASE).viewVersion).toBe(4);
+    expect(refetch).toHaveBeenCalledTimes(3);
   });
 
   it('builds schema changes from the newest schema version (rename on blur, then a menu action)', async () => {

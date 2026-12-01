@@ -1191,6 +1191,40 @@ describe('row order, new column types and the table view', () => {
     });
   });
 
+  test('reads a view with column widths and never rewrites them', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id, STANDARD_COLUMNS);
+    const notes = columnId(db, 'Notes');
+    const storedView = {
+      hiddenColumnIds: [notes],
+      columnWidths: { title: 320, [notes]: 180 }
+    };
+    database.run(
+      'UPDATE databases SET view = ?1, view_version = 2 WHERE id = ?2',
+      [JSON.stringify(storedView), db.id]
+    );
+    const read = structured(
+      await call('get_database', { databaseId: db.id })
+    ).database;
+    expect(read.view).toEqual({ hiddenColumnIds: [notes], sort: null });
+
+    const renamed = structured(
+      await call('rename_database_column', {
+        databaseId: db.id,
+        expectedSchemaVersion: 1,
+        columnId: notes,
+        name: 'Details'
+      })
+    ).database;
+    expect(renamed.viewVersion).toBe(2);
+    const stored = database
+      .query<{ view: string }, [string]>(
+        'SELECT view FROM databases WHERE id = ?'
+      )
+      .get(db.id);
+    expect(JSON.parse(stored?.view ?? '{}')).toEqual(storedView);
+  });
+
   test('reads a column type written by a newer build and keeps it read-only', async () => {
     const host = await note('Host');
     const db = await createDatabaseFor(host.id, [
