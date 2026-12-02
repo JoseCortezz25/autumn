@@ -66,6 +66,35 @@ export const noteMessages = {
       `“${title}” will be permanently deleted. This cannot be undone.`,
     confirm: 'Delete note'
   },
+  /** A child page shown as a block (`<!-- page: <id> -->`) and `/page`. */
+  pageLink: {
+    command: 'Page',
+    untitled: 'Untitled',
+    notFound: 'Page not found',
+    open: (title: string) => `Open page ${title}`
+  },
+  /** Removing a page block from its parent note deletes the page. */
+  pageDeleteDialog: {
+    title: (title: string) => `Delete «${title}»?`,
+    titleMany: (count: number) => `Delete ${count} pages?`,
+    /** `descendants`: notes below the page(s), deleted with them. */
+    description: (pageCount: number, descendants: number) => {
+      const permanence =
+        pageCount === 1
+          ? 'This page will be permanently deleted. There is no trash.'
+          : 'These pages will be permanently deleted. There is no trash.';
+      if (descendants === 0) {
+        return permanence;
+      }
+      const cascade =
+        descendants === 1
+          ? '1 sub-page will also be deleted.'
+          : `${descendants} sub-pages will also be deleted.`;
+      return `${cascade} ${permanence}`;
+    },
+    confirm: 'Delete permanently',
+    failed: 'The page could not be deleted.'
+  },
   workspace: {
     titleLabel: 'Note title',
     titlePlaceholder: 'Untitled',

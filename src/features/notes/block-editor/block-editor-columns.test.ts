@@ -692,7 +692,7 @@ describe('the block menu, "+" and the line keys in columns', () => {
         '.cm-tooltip-autocomplete .cm-completionLabel'
       ) ?? [])
     ].map(label => label.textContent);
-    expect(labels).toHaveLength(15);
+    expect(labels).toHaveLength(16);
     expect(labels).not.toContain('2 columns');
     type(editor, 'h1');
     press(editor, 'Enter');

@@ -52,7 +52,7 @@ pub fn is_linkable_title(title: &str) -> bool {
 }
 
 #[derive(Clone, Copy)]
-struct Fence {
+pub(crate) struct Fence {
     marker: u8,
     length: usize,
 }
@@ -78,7 +78,7 @@ fn fence_marker(line: &str) -> Option<(u8, usize, &str)> {
     Some((marker, run, &line[indent + run..]))
 }
 
-fn fence_open(line: &str) -> Option<Fence> {
+pub(crate) fn fence_open(line: &str) -> Option<Fence> {
     let (marker, length, info) = fence_marker(line)?;
     if marker == b'`' && info.contains('`') {
         return None;
@@ -86,7 +86,7 @@ fn fence_open(line: &str) -> Option<Fence> {
     Some(Fence { marker, length })
 }
 
-fn closes_fence(line: &str, fence: Fence) -> bool {
+pub(crate) fn closes_fence(line: &str, fence: Fence) -> bool {
     fence_marker(line).is_some_and(|(marker, length, rest)| {
         marker == fence.marker
             && length >= fence.length

@@ -774,6 +774,58 @@
   border-radius: var(--radius-md);
 }
 
+/* A child page (`<!-- page: <id> -->`): page icon and live title; opens it. */
+.block-editor .block-editor__page-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.block-editor button.block-editor__page-link:hover {
+  background: var(--color-hover);
+}
+
+.block-editor button.block-editor__page-link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.block-editor .block-editor__page-icon {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.block-editor .block-editor__page-title {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--color-border);
+  text-underline-offset: 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.block-editor .block-editor__page-link--missing {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.block-editor .block-editor__page-link--missing .block-editor__page-title {
+  font-weight: 400;
+  font-style: italic;
+  text-decoration: none;
+}
+
 .block-editor .ProseMirror-focused .cm-wikilink-chip.ProseMirror-selectednode {
   background: var(--color-accent-soft);
 }

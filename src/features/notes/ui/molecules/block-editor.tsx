@@ -13,6 +13,13 @@ import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { buildDatabaseBlock, mountDatabaseBlock } from '@/features/databases';
+import { pageMarker } from '../../model/page-marker';
+import { confirmPageRemoval } from '../../block-editor/extensions/page-link-node';
+import type {
+  PageLinkLabels,
+  PageRemoval,
+  PageRemovalRequest
+} from '../../block-editor/extensions/page-link-node';
 import type { TableDatabaseSource } from '@/features/databases';
 import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import {
@@ -210,6 +217,18 @@ export interface BlockEditorProps {
    */
   onCreateDatabaseFromTable?: (source: TableDatabaseSource) => Promise<string>;
   /**
+   * Creates the child page a `/page` command inserts; resolves with its id,
+   * rejects when it cannot. Without it `/page` does nothing.
+   */
+  onCreatePage?: () => Promise<string>;
+  /** `/page` inserted the block of the page it created (`noteId`). */
+  onPageCreated?: (noteId: string) => void;
+  /**
+   * An edit removed page blocks: it is held back until the parent confirms
+   * and calls `apply`. Without it the edit applies at once.
+   */
+  onPageBlocksRemoved?: (request: PageRemovalRequest) => void;
+  /**
    * The note cannot be written back byte for byte by the block editor
    * (checked on load and after every external reload): the parent must show
    * it in the CodeMirror editor instead. Nothing has been written.
@@ -257,6 +276,8 @@ function handedSelection(view: EditorView): HandedSelection {
 interface BlockEditorUi {
   onRequestImage: () => void;
   onRequestDatabase: () => void;
+  onRequestPage: () => void;
+  onPageBlocksRemoved: (removal: PageRemoval) => void;
   onSelectionToolbarChange: (change: BlockToolbarChange) => void;
   onLinkFieldChange: (change: BlockLinkFieldChange) => void;
   onFindChange: (summary: FindSummary | null) => void;
@@ -395,6 +416,17 @@ class PropsRuntime implements BlockEditorRuntime {
   onRequestImage = () => this.uiRef.current.onRequestImage();
 
   onRequestDatabase = () => this.uiRef.current.onRequestDatabase();
+
+  get pageLinkLabels(): PageLinkLabels {
+    return this.labels.pageLink;
+  }
+
+  onRequestPage = () => this.uiRef.current.onRequestPage();
+
+  onOpenPage = (noteId: string) => this.propsRef.current.onOpenNote(noteId);
+
+  onPageBlocksRemoved = (removal: PageRemoval) =>
+    this.uiRef.current.onPageBlocksRemoved(removal);
 
   onSelectionToolbarChange = (change: BlockToolbarChange) =>
     this.uiRef.current.onSelectionToolbarChange(change);
@@ -546,6 +578,45 @@ export function BlockEditor(props: BlockEditorProps) {
         })
         // The workspace reports the failure; nothing is inserted.
         .catch(() => undefined);
+    },
+    onRequestPage: () => {
+      const create = propsRef.current.onCreatePage;
+      if (!create) {
+        return;
+      }
+      create()
+        .then(noteId => {
+          const current = editorRef.current;
+          if (!current || current.isDestroyed) {
+            return;
+          }
+          current.view.dispatch(
+            insertBlocksAtCaret(current.state, pageMarker(noteId))
+          );
+          propsRef.current.onPageCreated?.(noteId);
+        })
+        // The workspace reports the failure; nothing is inserted.
+        .catch(() => undefined);
+    },
+    onPageBlocksRemoved: ({ noteIds, transaction }) => {
+      const apply = () => {
+        const current = editorRef.current;
+        if (
+          !current ||
+          current.isDestroyed ||
+          !current.state.doc.eq(transaction.before)
+        ) {
+          return false;
+        }
+        current.view.dispatch(confirmPageRemoval(transaction));
+        return true;
+      };
+      const confirm = propsRef.current.onPageBlocksRemoved;
+      if (confirm) {
+        confirm({ noteIds, apply });
+      } else {
+        apply();
+      }
     },
     onSelectionToolbarChange: ({ host, formats, isInlineOnly }) =>
       setToolbar(current => {

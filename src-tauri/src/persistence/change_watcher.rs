@@ -88,6 +88,7 @@ mod tests {
                 content: MarkdownContent::parse("before".into()).expect("content"),
                 group_id: None,
                 parent_id: None,
+                page_marker: Default::default(),
                 now: 1,
             })
             .expect("create")

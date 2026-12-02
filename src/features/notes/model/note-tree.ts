@@ -92,6 +92,40 @@ export function buildNoteTree(
 }
 
 /**
+ * How many notes below `rootIds` (child pages and database rows, at any
+ * depth) deleting them would delete with them (`ON DELETE CASCADE`). The
+ * roots themselves are not counted, nor counted twice when one is below
+ * another; a parent loop is never followed twice.
+ */
+export function countDescendants(
+  notes: ReadonlyArray<NoteSummaryDto>,
+  rootIds: ReadonlyArray<string>
+): number {
+  const childrenByParent = new Map<string, string[]>();
+  for (const note of notes) {
+    if (note.parentId !== null) {
+      const siblings = childrenByParent.get(note.parentId) ?? [];
+      siblings.push(note.id);
+      childrenByParent.set(note.parentId, siblings);
+    }
+  }
+  // The roots start visited: a root below another root is not counted.
+  const visited = new Set<string>(rootIds);
+  const pending = [...rootIds];
+  let count = 0;
+  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+    for (const childId of childrenByParent.get(id) ?? []) {
+      if (!visited.has(childId)) {
+        visited.add(childId);
+        count += 1;
+        pending.push(childId);
+      }
+    }
+  }
+  return count;
+}
+
+/**
  * Ids from a top-level node down to `noteId` (both included), or `null` when
  * the note is not listed in the tree.
  */

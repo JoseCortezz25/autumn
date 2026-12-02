@@ -7,8 +7,15 @@ import { useBackToTop } from '../../hooks/use-back-to-top';
 import { useLinkPreviews } from '../../hooks/use-link-previews';
 import { LINK_STATES } from '../../model/link-resolution';
 import type { LinkResolution } from '../../model/link-resolution';
-import { NOTE_KINDS } from '../../api/note.contracts';
-import type { NoteDto, NoteKind } from '../../api/note.contracts';
+import { NOTE_KINDS, PAGE_MARKER_PLACEMENTS } from '../../api/note.contracts';
+import type {
+  CreateNoteRequest,
+  NoteDto,
+  NoteKind,
+  NoteSummaryDto
+} from '../../api/note.contracts';
+import { countDescendants } from '../../model/note-tree';
+import type { PageRemovalRequest } from '../../block-editor/extensions/page-link-node';
 import type { NoteBreadcrumbItem } from '../../model/note-breadcrumb';
 import { EDITOR_MODES } from '../../model/editor-mode';
 import type { EditorMode } from '../../model/editor-mode';
@@ -27,6 +34,7 @@ import { NoteBreadcrumb } from '../molecules/note-breadcrumb';
 import { NotePageHeader } from '../molecules/note-page-header';
 import { BacklinksPanel } from '../molecules/backlinks-panel';
 import { ImageViewer } from '../molecules/image-viewer';
+import { PageDeleteDialog } from '../molecules/page-delete-dialog';
 import type {
   ImageViewerImage,
   ImageViewerLabels
@@ -94,7 +102,8 @@ const EDITOR_LABELS: MarkdownEditorLabels = {
   linkChipName: noteMessages.linkChip.name,
   formatting: noteMessages.formatting,
   callout: noteMessages.callout,
-  find: noteMessages.find
+  find: noteMessages.find,
+  pageLink: noteMessages.pageLink
 };
 
 const IMAGE_VIEWER_LABELS: ImageViewerLabels = {
@@ -200,6 +209,26 @@ export interface NoteWorkspaceProps extends NoteWorkspaceSlots {
   onOpenLocalGraph: () => void;
   /** Ancestor trail shown above the title (root first, this note last). */
   breadcrumb: ReadonlyArray<NoteBreadcrumbItem>;
+  /**
+   * The listed notes (pages and rows): titles and sub-pages of a page whose
+   * block is removed, for the delete confirmation.
+   */
+  notes: ReadonlyArray<NoteSummaryDto>;
+  /** Creates a note (`/page`: a child page of this note). */
+  onCreatePage: (request: CreateNoteRequest) => Promise<NoteDto>;
+  /** Opens a page `/page` just created, with its title focused. */
+  onOpenCreatedPage: (noteId: string) => void;
+  /** Deletes pages (and everything below them) after the user confirmed. */
+  onDeletePages: (noteIds: ReadonlyArray<string>) => Promise<void>;
+}
+
+/** A page's title for the delete confirmation ("Untitled" when empty). */
+function pageTitleOf(
+  notes: ReadonlyArray<NoteSummaryDto>,
+  pageId: string
+): string {
+  const title = notes.find(note => note.id === pageId)?.title.trim() ?? '';
+  return title === '' ? noteMessages.pageLink.untitled : title;
 }
 
 function statusTone(status: SaveStatus): 'neutral' | 'busy' | 'error' {
@@ -233,7 +262,11 @@ export function NoteWorkspace({
   onOpenWikilink,
   onOpenNote,
   onOpenLocalGraph,
-  breadcrumb
+  breadcrumb,
+  notes,
+  onCreatePage,
+  onOpenCreatedPage,
+  onDeletePages
 }: NoteWorkspaceProps) {
   const noteTitles = useNoteTitles();
   const linkPreviews = useLinkPreviews();
@@ -264,6 +297,9 @@ export function NoteWorkspace({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [viewedImage, setViewedImage] = useState<ImageViewerImage | null>(null);
+  const [pageRemoval, setPageRemoval] = useState<PageRemovalRequest | null>(
+    null
+  );
 
   const isReady = state.kind === 'ready';
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -323,6 +359,52 @@ export function NoteWorkspace({
       throw error;
     }
   }
+  /** `/page`: creates the child page; the editor inserts its block. */
+  async function handleCreatePage(): Promise<string> {
+    const groupId = state.kind === 'ready' ? state.saved.groupId : null;
+    try {
+      const page = await onCreatePage({
+        parentId: noteId,
+        pageMarker: PAGE_MARKER_PLACEMENTS.insertedByCaller,
+        ...(groupId === null ? {} : { groupId })
+      });
+      noteTitles.refresh();
+      return page.id;
+    } catch (error: unknown) {
+      setUploadError(getSharedErrorMessage(toAppError(error).code));
+      throw error;
+    }
+  }
+
+  /** Saves the block `/page` inserted, then opens the new page. */
+  async function handlePageCreated(pageId: string) {
+    await noteDocument.save();
+    onOpenCreatedPage(pageId);
+  }
+
+  /**
+   * The user confirmed: the held-back edit applies, the note is saved
+   * without the blocks, then the pages are deleted. A note changed since the
+   * edit keeps its blocks and deletes nothing.
+   */
+  async function handleConfirmPageRemoval() {
+    const removal = pageRemoval;
+    setPageRemoval(null);
+    if (!removal?.apply()) {
+      return;
+    }
+    const isSaved = await noteDocument.save();
+    if (!isSaved) {
+      setUploadError(noteMessages.pageDeleteDialog.failed);
+      return;
+    }
+    try {
+      await onDeletePages(removal.noteIds);
+    } catch {
+      setUploadError(noteMessages.pageDeleteDialog.failed);
+    }
+  }
+
   function handleOpenWikilink(target: string) {
     noteDocument.flush();
     onOpenWikilink(target);
@@ -632,6 +714,9 @@ export function NoteWorkspace({
                 onOpenNote={onOpenNote}
                 onCreateDatabase={handleCreateDatabase}
                 onCreateDatabaseFromTable={handleCreateDatabaseFromTable}
+                onCreatePage={handleCreatePage}
+                onPageCreated={pageId => void handlePageCreated(pageId)}
+                onPageBlocksRemoved={setPageRemoval}
               />
             </div>
 
@@ -687,6 +772,19 @@ export function NoteWorkspace({
         image={viewedImage}
         labels={IMAGE_VIEWER_LABELS}
         onClose={() => setViewedImage(null)}
+      />
+
+      <PageDeleteDialog
+        isOpen={pageRemoval !== null}
+        pageTitles={(pageRemoval?.noteIds ?? []).map(pageId =>
+          pageTitleOf(notes, pageId)
+        )}
+        descendantCount={
+          pageRemoval ? countDescendants(notes, pageRemoval.noteIds) : 0
+        }
+        labels={noteMessages.pageDeleteDialog}
+        onConfirm={() => void handleConfirmPageRemoval()}
+        onCancel={() => setPageRemoval(null)}
       />
     </div>
   );

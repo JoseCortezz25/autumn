@@ -34,7 +34,12 @@ export const SERVER_INSTRUCTIONS =
   "column-colors=0:gray -->` there (either order with the widths line) sets the table's " +
   'header row (default on) and header column (default off) and tints rows and columns ' +
   '(0-based; row 0 is the header row; a row tint wins over a column tint; same color names ' +
-  'as highlights). Keep both lines with their table. Read before writing: update_note needs ' +
+  'as highlights). Keep both lines with their table. A line `<!-- page: <note-id> -->` alone ' +
+  'shows a child page of the note as a block (its live title; a click opens it). The app keeps ' +
+  'these lines in sync with the page tree: create_note with a `parentId` appends one to the ' +
+  "parent's content, move_note_to_parent moves it from the old parent to the new one, and " +
+  "delete_note removes it from the parent; each such change bumps the parent's `version`. " +
+  'Read before writing: update_note needs ' +
   'the `version` from get_note and fails with `conflict` if the note changed meanwhile. ' +
   'pin_note and unpin_note pin a note to the top of the app sidebar without changing its ' +
   '`version`. ' +

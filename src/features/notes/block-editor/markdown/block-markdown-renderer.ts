@@ -23,6 +23,7 @@ import {
 } from '../../model/table-style';
 import type { TableStyle, TableTint } from '../../model/table-style';
 import { databaseFenceOf } from '../extensions/database-node';
+import { pageLinkMarkdownOf } from '../extensions/page-link-node';
 import { imageMarkdown } from '../extensions/image-node';
 import { linkChipMarkdown } from '../extensions/link-chip-node';
 import { wikilinkMarkdown } from '../extensions/wikilink-node';
@@ -662,6 +663,8 @@ function renderNode(node: ProseMirrorNode): string {
       return stringAttr(node.attrs, 'marker', '[TOC]');
     case BLOCK_NODES.databaseEmbed:
       return databaseFenceOf(node);
+    case BLOCK_NODES.pageLink:
+      return pageLinkMarkdownOf(node);
     case BLOCK_NODES.blockquote:
       return prefixLines(
         renderChildren(node, node.attrs.tight === true),

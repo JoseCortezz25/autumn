@@ -6,7 +6,7 @@ use super::domain::{
 };
 use super::ports::{
     CreateNoteOutcome, MoveNoteOutcome, MoveNoteToParentOutcome, NewNote, NoteRepository,
-    ReorderNoteOutcome, UpdateNoteOutcome,
+    PageMarkerPlacement, ReorderNoteOutcome, UpdateNoteOutcome,
 };
 use crate::features::groups::domain::GroupId;
 use crate::ipc::error::AppError;
@@ -67,15 +67,31 @@ pub fn get_note(repository: &dyn NoteRepository, note_id: &str) -> Result<Note, 
     repository.get(&id)?.ok_or_else(note_not_found)
 }
 
+/// Creates a note. A page created under a parent gets its page marker
+/// appended to the parent's content (contract §13). The app goes through
+/// `create_note_with_marker`; tests of every feature use this shorthand.
+#[cfg(test)]
 pub fn create_note(
     repository: &dyn NoteRepository,
     input: CreateNoteInput<'_>,
+) -> Result<Note, AppError> {
+    create_note_with_marker(repository, input, PageMarkerPlacement::AppendToParent)
+}
+
+/// `create_note`, saying who writes the page marker into the parent: the
+/// editor's `/page` command inserts it at the caret itself
+/// (`PageMarkerPlacement::InsertedByCaller`), so the parent is not touched.
+pub fn create_note_with_marker(
+    repository: &dyn NoteRepository,
+    input: CreateNoteInput<'_>,
+    page_marker: PageMarkerPlacement,
 ) -> Result<Note, AppError> {
     let new_note = NewNote {
         title: NoteTitle::parse_or_default(input.title)?,
         content: MarkdownContent::parse(input.content.unwrap_or_default())?,
         group_id: parse_optional_group(input.group_id)?,
         parent_id: parse_optional_note(input.parent_id)?,
+        page_marker,
         now: now_millis(),
     };
     match repository.create(new_note)? {
@@ -106,7 +122,7 @@ pub fn update_note(
 
 pub fn delete_note(repository: &dyn NoteRepository, note_id: &str) -> Result<(), AppError> {
     let id = NoteId::parse(note_id)?;
-    if repository.delete(&id)? {
+    if repository.delete(&id, now_millis())? {
         Ok(())
     } else {
         Err(note_not_found())
@@ -1025,10 +1041,22 @@ mod tests {
         let root = create_under(&notes, "Root", None).expect("root");
         let mid = create_under(&notes, "Mid", Some(&root)).expect("mid");
         let leaf = create_under(&notes, "Leaf", Some(&mid)).expect("leaf");
+        // Creating `mid` wrote its page marker into `root` (version 2).
+        let root_version = get_note(&notes, root.id.as_str()).expect("root").version;
 
-        let to_self = move_note_to_parent(&notes, root.id.as_str(), 1, Some(root.id.as_str()));
+        let to_self = move_note_to_parent(
+            &notes,
+            root.id.as_str(),
+            root_version,
+            Some(root.id.as_str()),
+        );
         assert_eq!(to_self.expect_err("self").code, ErrorCode::ValidationFailed);
-        let cycle = move_note_to_parent(&notes, root.id.as_str(), 1, Some(leaf.id.as_str()));
+        let cycle = move_note_to_parent(
+            &notes,
+            root.id.as_str(),
+            root_version,
+            Some(leaf.id.as_str()),
+        );
         assert_eq!(cycle.expect_err("cycle").code, ErrorCode::ValidationFailed);
 
         let stale = move_note_to_parent(&notes, leaf.id.as_str(), 9, None);
@@ -1043,7 +1071,10 @@ mod tests {
             missing_parent.expect_err("missing").code,
             ErrorCode::NotFound
         );
-        assert_eq!(get_note(&notes, root.id.as_str()).expect("root").version, 1);
+        assert_eq!(
+            get_note(&notes, root.id.as_str()).expect("root").version,
+            root_version
+        );
     }
 
     #[test]
@@ -1078,6 +1109,229 @@ mod tests {
         assert_eq!(
             get_note(&notes, row.id.as_str()).expect("row").parent_id,
             row.parent_id
+        );
+    }
+
+    fn marker(note: &Note) -> String {
+        crate::features::notes::page_markers::page_marker(note.id.as_str())
+    }
+
+    fn create_with_content(notes: &SqliteNoteRepository, title: &str, content: &str) -> Note {
+        create_note(
+            notes,
+            CreateNoteInput {
+                title: Some(title),
+                content: Some(content.into()),
+                group_id: None,
+                parent_id: None,
+            },
+        )
+        .expect("create")
+    }
+
+    fn create_inserted_by_caller(notes: &SqliteNoteRepository, parent: &Note) -> Note {
+        create_note_with_marker(
+            notes,
+            CreateNoteInput {
+                title: None,
+                content: None,
+                group_id: None,
+                parent_id: Some(parent.id.as_str()),
+            },
+            PageMarkerPlacement::InsertedByCaller,
+        )
+        .expect("child")
+    }
+
+    #[test]
+    fn creating_a_child_appends_its_marker_to_the_parent() {
+        let (notes, _) = repositories();
+        let host = create_with_content(&notes, "Host", "Intro");
+        tick();
+        let child = create_under(&notes, "Child", Some(&host)).expect("child");
+        let host_after = get_note(&notes, host.id.as_str()).expect("host");
+        assert_eq!(host_after.content, format!("Intro\n\n{}", marker(&child)));
+        assert_eq!(host_after.version, host.version + 1);
+        assert!(host_after.updated_at > host.updated_at);
+        // The child itself is untouched by the sync.
+        assert_eq!(child.version, 1);
+        assert_eq!(child.content, "");
+        // A top-level note touches nobody.
+        assert_eq!(create_under(&notes, "Top", None).expect("top").version, 1);
+    }
+
+    #[test]
+    fn a_caller_inserted_marker_leaves_the_parent_unchanged() {
+        let (notes, _) = repositories();
+        let host = create_with_content(&notes, "Host", "Intro");
+        let child = create_inserted_by_caller(&notes, &host);
+        assert_eq!(child.title, DEFAULT_NOTE_TITLE);
+        assert_eq!(child.parent_id.as_ref(), Some(&host.id));
+        let host_after = get_note(&notes, host.id.as_str()).expect("host");
+        assert_eq!(host_after.content, "Intro");
+        assert_eq!(host_after.version, host.version);
+    }
+
+    #[test]
+    fn moving_a_page_moves_its_marker_between_parents() {
+        let (notes, _) = repositories();
+        let first = create_with_content(&notes, "First", "One");
+        let second = create_with_content(&notes, "Second", "Two");
+        let child = create_under(&notes, "Child", Some(&first)).expect("child");
+        let first_before = get_note(&notes, first.id.as_str()).expect("first");
+        assert!(first_before.content.contains(&marker(&child)));
+
+        let moved = move_note_to_parent(
+            &notes,
+            child.id.as_str(),
+            child.version,
+            Some(second.id.as_str()),
+        )
+        .expect("move");
+        let first_after = get_note(&notes, first.id.as_str()).expect("first");
+        let second_after = get_note(&notes, second.id.as_str()).expect("second");
+        assert_eq!(first_after.content, "One");
+        assert_eq!(first_after.version, first_before.version + 1);
+        assert_eq!(second_after.content, format!("Two\n\n{}", marker(&child)));
+        assert_eq!(second_after.version, second.version + 1);
+
+        // To top level: the marker leaves and goes nowhere.
+        move_note_to_parent(&notes, child.id.as_str(), moved.version, None).expect("detach");
+        let second_detached = get_note(&notes, second.id.as_str()).expect("second");
+        assert_eq!(second_detached.content, "Two");
+        assert_eq!(second_detached.version, second_after.version + 1);
+        assert_eq!(
+            get_note(&notes, first.id.as_str()).expect("first").version,
+            first_after.version
+        );
+    }
+
+    #[test]
+    fn moving_a_page_without_a_marker_only_adds_one_to_the_new_parent() {
+        let (notes, _) = repositories();
+        let old_parent = create_with_content(&notes, "Old", "Old body");
+        let new_parent = create_with_content(&notes, "New", "");
+        let child = create_inserted_by_caller(&notes, &old_parent);
+        move_note_to_parent(&notes, child.id.as_str(), 1, Some(new_parent.id.as_str()))
+            .expect("move");
+        let old_after = get_note(&notes, old_parent.id.as_str()).expect("old");
+        assert_eq!(old_after.version, old_parent.version);
+        assert_eq!(
+            get_note(&notes, new_parent.id.as_str())
+                .expect("new")
+                .content,
+            marker(&child)
+        );
+    }
+
+    #[test]
+    fn a_failed_move_leaves_both_parents_unchanged() {
+        let (notes, _) = repositories();
+        let first = create_with_content(&notes, "First", "One");
+        let second = create_with_content(&notes, "Second", "Two");
+        let child = create_under(&notes, "Child", Some(&first)).expect("child");
+        let first_before = get_note(&notes, first.id.as_str()).expect("first");
+        let stale = move_note_to_parent(&notes, child.id.as_str(), 9, Some(second.id.as_str()));
+        assert_eq!(stale.expect_err("stale").code, ErrorCode::Conflict);
+        assert_eq!(
+            get_note(&notes, first.id.as_str()).expect("first").version,
+            first_before.version
+        );
+        assert_eq!(
+            get_note(&notes, second.id.as_str())
+                .expect("second")
+                .content,
+            "Two"
+        );
+    }
+
+    #[test]
+    fn deleting_a_page_removes_its_marker_from_the_parent() {
+        let (notes, _) = repositories();
+        let host = create_with_content(&notes, "Host", "Intro");
+        let child = create_under(&notes, "Child", Some(&host)).expect("child");
+        let grandchild = create_under(&notes, "Grandchild", Some(&child)).expect("grandchild");
+        let sibling = create_under(&notes, "Sibling", Some(&host)).expect("sibling");
+        let host_before = get_note(&notes, host.id.as_str()).expect("host");
+        assert_eq!(
+            host_before.content,
+            format!("Intro\n\n{}\n\n{}", marker(&child), marker(&sibling))
+        );
+
+        delete_note(&notes, child.id.as_str()).expect("delete");
+        let host_after = get_note(&notes, host.id.as_str()).expect("host");
+        assert_eq!(host_after.content, format!("Intro\n\n{}", marker(&sibling)));
+        assert_eq!(host_after.version, host_before.version + 1);
+        // The cascade removed the subtree.
+        assert_eq!(
+            get_note(&notes, grandchild.id.as_str())
+                .expect_err("grandchild")
+                .code,
+            ErrorCode::NotFound
+        );
+    }
+
+    #[test]
+    fn deleting_a_page_whose_marker_is_gone_keeps_the_parent_version() {
+        let (notes, _) = repositories();
+        let host = create_with_content(&notes, "Host", "Intro");
+        let child = create_under(&notes, "Child", Some(&host)).expect("child");
+        let host_now = get_note(&notes, host.id.as_str()).expect("host");
+        // The editor saves the parent without the block before deleting.
+        let saved = update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: host.id.as_str(),
+                title: "Host",
+                content: "Intro".into(),
+                expected_version: host_now.version,
+            },
+        )
+        .expect("save");
+        delete_note(&notes, child.id.as_str()).expect("delete");
+        let host_after = get_note(&notes, host.id.as_str()).expect("host");
+        assert_eq!(host_after.version, saved.version);
+        assert_eq!(host_after.content, "Intro");
+    }
+
+    #[test]
+    fn a_parent_at_the_content_limit_keeps_its_content() {
+        let (notes, _) = repositories();
+        let full = "x".repeat(MAX_NOTE_CONTENT_BYTES);
+        let host = create_with_content(&notes, "Host", &full);
+        let child = create_under(&notes, "Child", Some(&host)).expect("child is still created");
+        assert_eq!(child.parent_id.as_ref(), Some(&host.id));
+        let host_after = get_note(&notes, host.id.as_str()).expect("host");
+        assert_eq!(host_after.version, host.version);
+        assert_eq!(host_after.content.len(), MAX_NOTE_CONTENT_BYTES);
+    }
+
+    #[test]
+    fn database_rows_never_get_page_markers() {
+        use crate::features::databases::adapters::sqlite::SqliteDatabaseRepository;
+        use crate::features::databases::service as database_service;
+
+        let db = Arc::new(Database::open_in_memory().expect("db"));
+        let notes = SqliteNoteRepository::new(db.clone());
+        let databases = SqliteDatabaseRepository::new(db);
+        let host = create_with_content(&notes, "Host", "Intro");
+        let database =
+            database_service::create_database(&databases, host.id.as_str(), "Tasks", vec![])
+                .expect("database");
+        let host_with_database = get_note(&notes, host.id.as_str()).expect("host");
+        let row = database_service::create_database_row(
+            &databases,
+            database.id.as_str(),
+            Some("Row"),
+            None,
+        )
+        .expect("row");
+        let host_with_row = get_note(&notes, host.id.as_str()).expect("host");
+        assert_eq!(host_with_row.content, host_with_database.content);
+        delete_note(&notes, row.id.as_str()).expect("delete row");
+        assert_eq!(
+            get_note(&notes, host.id.as_str()).expect("host").version,
+            host_with_row.version
         );
     }
 

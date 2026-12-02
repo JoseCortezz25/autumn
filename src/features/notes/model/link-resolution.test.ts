@@ -27,3 +27,17 @@ describe('buildLinkTitleIndex', () => {
     expect(index.titles.map(entry => entry.id)).toEqual(['a', 'c']);
   });
 });
+
+describe('LinkTitleIndex.titleOf', () => {
+  it('knows every note by id, linkable title or not', () => {
+    const index = buildLinkTitleIndex([
+      { id: 'a', title: 'Plan', createdAt: 1 },
+      { id: 'b', title: '', createdAt: 2 }
+    ]);
+    expect(index.titleOf('a')).toBe('Plan');
+    expect(index.titleOf('b')).toBe('');
+    expect(index.titleOf('c')).toBeNull();
+    expect(index.noteCount).toBe(2);
+    expect(buildLinkTitleIndex([]).noteCount).toBe(0);
+  });
+});

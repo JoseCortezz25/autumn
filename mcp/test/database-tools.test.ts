@@ -477,17 +477,18 @@ describe('moving and unlinking rows', () => {
       parentId: task.id
     });
 
+    // Moving the child under the row wrote its page marker there (version 3).
     const moved = structured(
       await call('move_row_to_database', {
         noteId: task.id,
         targetDatabaseId: target.id,
-        expectedVersion: 2
+        expectedVersion: 3
       })
     ).note;
     expect(moved).toMatchObject({
       parentId: newHost.id,
       databaseId: target.id,
-      version: 3
+      version: 4
     });
     expect(moved.properties[notes]).toBe('kept');
     const childAfter = structured(
@@ -556,13 +557,14 @@ describe('moving and unlinking rows', () => {
       parentId: task.id
     });
 
+    // Moving the child under the row wrote its page marker there (version 3).
     const unlinked = structured(
-      await call('unlink_row', { noteId: task.id, expectedVersion: 2 })
+      await call('unlink_row', { noteId: task.id, expectedVersion: 3 })
     ).note;
     expect(unlinked).toMatchObject({
       databaseId: null,
       parentId: host.id,
-      version: 3
+      version: 4
     });
     expect(unlinked.properties[notes]).toBe('kept');
     expect(
@@ -947,11 +949,15 @@ describe('note parents (create_note.parentId and move_note_to_parent)', () => {
     ).note;
     expect(detached.parentId).toBeNull();
 
+    // Page markers bumped the root (mid's marker, then leaf's in and out).
+    const rootVersion = structured(await call('get_note', { id: root.id })).note
+      .version;
+    expect(rootVersion).toBe(4);
     expect(
       errorCode(
         await call('move_note_to_parent', {
           id: root.id,
-          expectedVersion: 1,
+          expectedVersion: rootVersion,
           parentId: mid.id
         })
       )
@@ -960,7 +966,7 @@ describe('note parents (create_note.parentId and move_note_to_parent)', () => {
       errorCode(
         await call('move_note_to_parent', {
           id: root.id,
-          expectedVersion: 1,
+          expectedVersion: rootVersion,
           parentId: root.id
         })
       )

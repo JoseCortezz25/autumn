@@ -1,5 +1,9 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { TableDatabaseSource } from '@/features/databases';
+import type {
+  PageLinkLabels,
+  PageRemovalRequest
+} from '../../block-editor/extensions/page-link-node';
 import type { ChangeEvent, Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { EditorSelection, Transaction } from '@codemirror/state';
@@ -105,6 +109,8 @@ export interface MarkdownEditorLabels {
   linkChipName: (name: DerivedLinkName) => string;
   formatting: MarkdownEditorFormattingLabels;
   find: FindBarLabels;
+  /** Page blocks and `/page` (block editor). */
+  pageLink: PageLinkLabels;
 }
 
 const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp';
@@ -145,6 +151,19 @@ export interface MarkdownEditorProps {
   onCreateDatabase: () => Promise<string>;
   /** Creates a database from a table (block editor: "Turn into database"). */
   onCreateDatabaseFromTable?: (source: TableDatabaseSource) => Promise<string>;
+  /**
+   * Creates the child page a `/page` command inserts (block editor);
+   * resolves with its id, rejects when it cannot. Without it `/page` does
+   * nothing.
+   */
+  onCreatePage?: () => Promise<string>;
+  /** The block of a page `/page` created is in the note (block editor). */
+  onPageCreated?: (noteId: string) => void;
+  /**
+   * An edit removed page blocks (block editor): confirm, then `apply`.
+   * Without it the edit applies at once.
+   */
+  onPageBlocksRemoved?: (request: PageRemovalRequest) => void;
   /** Click on a `[[wiki-link]]` chip, or Cmd/Ctrl+click on its source. */
   onOpenWikilink: (target: string) => void;
   /** Click (or Enter) on a rendered image; `src` is already resolved. */

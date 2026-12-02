@@ -4,6 +4,7 @@ use super::domain::{
     Backlink, DailyNoteCount, Note, NoteGraph, NoteGraphLink, NoteStats, NoteSummary,
     NoteTitleEntry,
 };
+use super::ports::PageMarkerPlacement;
 use crate::features::databases::domain::DatabaseId;
 use crate::features::groups::domain::GroupId;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,27 @@ pub struct CreateNoteRequest {
     pub group_id: Option<String>,
     /// Existing note to create the page under; `null` creates a top-level note.
     pub parent_id: Option<String>,
+    /// Who writes the page marker into the parent (contract §13); `append` when omitted.
+    pub page_marker: Option<PageMarkerPlacementDto>,
+}
+
+/// Closed set mirroring `PageMarkerPlacement`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PageMarkerPlacementDto {
+    /// The core appends the marker to the end of the parent's content.
+    Append,
+    /// The caller (the editor's `/page` command) inserts it itself.
+    InsertedByCaller,
+}
+
+impl From<PageMarkerPlacementDto> for PageMarkerPlacement {
+    fn from(value: PageMarkerPlacementDto) -> Self {
+        match value {
+            PageMarkerPlacementDto::Append => Self::AppendToParent,
+            PageMarkerPlacementDto::InsertedByCaller => Self::InsertedByCaller,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -487,6 +509,20 @@ mod tests {
     fn create_request_fields_are_optional() {
         let request: CreateNoteRequest = serde_json::from_value(json!({})).expect("parse");
         assert!(request.title.is_none() && request.group_id.is_none());
+        assert!(request.page_marker.is_none());
+    }
+
+    #[test]
+    fn create_request_reads_the_page_marker_placement() {
+        let request: CreateNoteRequest =
+            serde_json::from_value(json!({ "pageMarker": "insertedByCaller" })).expect("parse");
+        assert_eq!(
+            request.page_marker.map(PageMarkerPlacement::from),
+            Some(PageMarkerPlacement::InsertedByCaller)
+        );
+        assert!(
+            serde_json::from_value::<CreateNoteRequest>(json!({ "pageMarker": "cursor" })).is_err()
+        );
     }
 
     #[test]

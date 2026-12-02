@@ -8,6 +8,7 @@ import {
 } from '@/features/notes/hooks/use-notes-changed';
 import { useWikilinkNavigation } from '@/features/notes/hooks/use-wikilink-navigation';
 import { useNoteOpenTimes } from '@/features/notes/hooks/use-note-open-times';
+import { pendingEdits } from '@/features/notes/model/pending-edits';
 import { GraphViewLoader } from '@/features/graph/ui/organisms/graph-view-loader';
 import { GRAPH_SCOPES } from '@/features/graph/model/graph-scope';
 import type { GraphScope } from '@/features/graph/model/graph-scope';
@@ -516,13 +517,43 @@ export function AppShell({
     onDropNote: handleDropNote
   });
 
+  /**
+   * Runs a page tree change that also rewrites a parent's page markers
+   * (contract §13): open notes are saved first so the change never races
+   * their edits, then they reload the rewritten parents.
+   */
+  async function changePageTree<T>(change: () => Promise<T>): Promise<T> {
+    await pendingEdits.flushAll();
+    try {
+      return await change();
+    } finally {
+      requestNotesReload();
+    }
+  }
+
   /** Creates a page under `parentId` and opens it with its title focused. */
   async function handleCreateSubpage(parentId: string) {
     try {
-      const note = await noteList.create({ parentId });
+      const note = await changePageTree(() => noteList.create({ parentId }));
       openCreatedNote(note);
     } catch (error: unknown) {
       setErrorMessage(userFacingError(error));
+    }
+  }
+
+  /**
+   * Pages whose block was removed from their parent page, after the user
+   * confirmed (the parent is already saved without the blocks).
+   */
+  async function handleDeletePages(noteIds: ReadonlyArray<string>) {
+    tabs.dispatch({ type: 'removeNotes', noteIds: [...noteIds] });
+    try {
+      for (const noteId of noteIds) {
+        await noteList.remove(noteId);
+      }
+    } finally {
+      bumpNotesRevision();
+      requestNotesReload();
     }
   }
 
@@ -628,7 +659,9 @@ export function AppShell({
     expectedVersion: number
   ) {
     try {
-      await noteList.moveToTopLevel(noteId, expectedVersion);
+      await changePageTree(() =>
+        noteList.moveToTopLevel(noteId, expectedVersion)
+      );
     } catch (error: unknown) {
       setErrorMessage(userFacingError(error));
       refreshAll();
@@ -644,7 +677,7 @@ export function AppShell({
     // Its tab (or pane) closes; a split pair falls back to a single tab.
     tabs.dispatch({ type: 'removeNotes', noteIds: [noteId] });
     try {
-      await noteList.remove(noteId);
+      await changePageTree(() => noteList.remove(noteId));
       bumpNotesRevision();
     } catch (error: unknown) {
       setErrorMessage(userFacingError(error));
@@ -1043,6 +1076,10 @@ export function AppShell({
           setMainView({ kind: 'graph', scope: GRAPH_SCOPES.local })
         }
         onMissing={() => handleNoteMissing(noteId)}
+        notes={noteList.isSearching ? noteCatalog.notes : noteList.notes}
+        onCreatePage={request => noteList.create(request)}
+        onOpenCreatedPage={pageId => openCreatedNote({ id: pageId })}
+        onDeletePages={handleDeletePages}
         onUploadImages={files => imageUpload.uploadImages(files, noteId)}
         onCopyImage={imageClipboard.copyImage}
       />

@@ -102,6 +102,9 @@ export function NoteBodyEditor(props: MarkdownEditorProps) {
           onOpenNote={props.onOpenNote}
           onCreateDatabase={props.onCreateDatabase}
           onCreateDatabaseFromTable={props.onCreateDatabaseFromTable}
+          onCreatePage={props.onCreatePage}
+          onPageCreated={props.onPageCreated}
+          onPageBlocksRemoved={props.onPageBlocksRemoved}
           onUnsupported={handleUnsupported}
         />
       ) : (

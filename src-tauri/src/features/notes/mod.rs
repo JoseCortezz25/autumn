@@ -3,6 +3,7 @@ pub mod commands;
 pub mod domain;
 pub mod dto;
 pub mod links;
+pub mod page_markers;
 pub mod ports;
 pub mod service;
 

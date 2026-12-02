@@ -7,12 +7,26 @@ use super::domain::{
 use crate::features::groups::domain::GroupId;
 use crate::ipc::error::AppError;
 
+/// Who writes the page marker of a new child page into its parent (contract §13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PageMarkerPlacement {
+    /// The repository appends the marker to the parent's content (when absent),
+    /// in the same transaction as the insert.
+    #[default]
+    AppendToParent,
+    /// The caller inserts the marker itself (the editor's `/page` command puts
+    /// it at the caret and saves the parent): the parent is left unchanged.
+    InsertedByCaller,
+}
+
 pub struct NewNote {
     pub title: NoteTitle,
     pub content: MarkdownContent,
     pub group_id: Option<GroupId>,
     /// Host note of the new ordinary page; `None` for a top-level note.
     pub parent_id: Option<NoteId>,
+    /// Ignored for a top-level note.
+    pub page_marker: PageMarkerPlacement,
     pub now: i64,
 }
 
@@ -56,6 +70,9 @@ pub enum ReorderNoteOutcome {
 /// Each mutating method runs in one transaction and checks its invariants atomically.
 /// Writes that set content also rebuild the note's link index, and title changes
 /// propagate to linking notes (contract §9.3–9.4), in the same transaction.
+/// Tree changes keep the parents' page markers in sync (contract §13): `create`
+/// with a parent, `move_to_parent` and `delete` rewrite the parent's content
+/// (bumping its `version` and `updated_at`) only when it actually changes.
 pub trait NoteRepository {
     fn list(&self) -> Result<Vec<NoteSummary>, AppError>;
     fn search(&self, query: &SearchQuery, limit: usize) -> Result<Vec<NoteSummary>, AppError>;
@@ -69,7 +86,9 @@ pub trait NoteRepository {
         expected_version: i64,
         now: i64,
     ) -> Result<UpdateNoteOutcome, AppError>;
-    fn delete(&self, id: &NoteId) -> Result<bool, AppError>;
+    /// Deletes the note (and, by cascade, its descendants); `now` stamps the
+    /// parent whose page marker is removed.
+    fn delete(&self, id: &NoteId, now: i64) -> Result<bool, AppError>;
     /// Every note's title, in resolution priority order (oldest first).
     fn list_titles(&self) -> Result<Vec<NoteTitleEntry>, AppError>;
     /// Note a link with this normalized key resolves to (contract §9.2).

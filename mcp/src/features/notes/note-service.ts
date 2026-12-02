@@ -244,7 +244,7 @@ export function appendToNote(
 }
 
 export function deleteNote(repository: NoteRepository, noteId: string): void {
-  if (!repository.delete(parseNoteId(noteId))) {
+  if (!repository.delete(parseNoteId(noteId), nowMillis())) {
     throw noteNotFound();
   }
 }

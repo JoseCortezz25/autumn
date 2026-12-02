@@ -60,7 +60,7 @@
     {
       "name": "create_note",
       "title": "Create note",
-      "description": "Create a note and return it (version 1). `title` is optional (defaults to \"Untitled\"; trimmed, 1-200 characters, no line breaks). `content` is Markdown, at most 1048576 UTF-8 bytes. `groupId` (from list_groups) files it in a group; omit it or pass null for Ungrouped. `parentId` (a note id) creates the note as a child page of that note; omit it or pass null for a top-level note. The new note is never a database row (use create_database_row for rows). Reference other notes with `[[Note title]]` or `[[Note title|shown text]]` (not inside code). Links match titles case-insensitively; when several notes share a title the oldest one wins. A link to a title that does not exist yet is allowed and resolves once that note is created. Use list_notes or search_notes to find exact titles. Note content is Markdown. Images stored in the app appear as `![alt](notacion-image://<image-id>)`; keep those references intact when rewriting content. Images cannot be uploaded through this server, and remote image URLs are not displayed by the app.",
+      "description": "Create a note and return it (version 1). `title` is optional (defaults to \"Untitled\"; trimmed, 1-200 characters, no line breaks). `content` is Markdown, at most 1048576 UTF-8 bytes. `groupId` (from list_groups) files it in a group; omit it or pass null for Ungrouped. `parentId` (a note id) creates the note as a child page of that note; omit it or pass null for a top-level note. A child page gets a line `<!-- page: <id> -->` appended to its parent's content (the parent's `version` goes up by 1). The new note is never a database row (use create_database_row for rows). Reference other notes with `[[Note title]]` or `[[Note title|shown text]]` (not inside code). Links match titles case-insensitively; when several notes share a title the oldest one wins. A link to a title that does not exist yet is allowed and resolves once that note is created. Use list_notes or search_notes to find exact titles. Note content is Markdown. Images stored in the app appear as `![alt](notacion-image://<image-id>)`; keep those references intact when rewriting content. Images cannot be uploaded through this server, and remote image URLs are not displayed by the app.",
       "readOnly": false,
       "destructive": false,
       "idempotent": false,
@@ -172,7 +172,7 @@
     {
       "name": "move_note_to_parent",
       "title": "Move note to parent",
-      "description": "Make a page a child of another note (`parentId`) or top-level (`parentId: null`). Children move with their parent, and a note cannot move into itself or one of its descendants. Works for ordinary pages only: database rows move with move_row_to_database or unlink_row. Pass the `version` you last read as `expectedVersion`; the call bumps `version` by 1 and fails with `conflict` on a mismatch.",
+      "description": "Make a page a child of another note (`parentId`) or top-level (`parentId: null`). Children move with their parent, and a note cannot move into itself or one of its descendants. Works for ordinary pages only: database rows move with move_row_to_database or unlink_row. Pass the `version` you last read as `expectedVersion`; the call bumps `version` by 1 and fails with `conflict` on a mismatch. The page's `<!-- page: <id> -->` line leaves the old parent's content and is appended to the new parent's (each changed parent's `version` goes up by 1).",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -270,7 +270,7 @@
     {
       "name": "delete_note",
       "title": "Delete note",
-      "description": "Permanently delete a note. This cannot be undone; confirm with the user before calling it unless they explicitly asked for the deletion. Images it referenced are kept but detached.",
+      "description": "Permanently delete a note. This cannot be undone; confirm with the user before calling it unless they explicitly asked for the deletion. Its child pages (and their children) are deleted with it, and its `<!-- page: <id> -->` line is removed from its parent's content. Images it referenced are kept but detached.",
       "readOnly": false,
       "destructive": true,
       "idempotent": true,

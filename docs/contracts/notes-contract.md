@@ -1,4 +1,4 @@
-# Notes Data Contract (v10)
+# Notes Data Contract (v11)
 
 Shared validation contract for every writer of `notacion.db`: the Tauri app
 (Rust core, authoritative implementation in `src-tauri/src/features/*/domain.rs`)
@@ -118,7 +118,7 @@ order (`created_at ASC, id ASC`), so the visible order does not change on upgrad
 | `title`      | Trimmed; 1–200 Unicode characters; no control characters. Create defaults to `Untitled` when missing/blank. Update rejects blank titles. |
 | `content`    | Markdown text; at most 1 048 576 bytes (UTF-8); no NUL characters. Untrusted when rendered. |
 | `group_id`   | `NULL` (Ungrouped) or the id of an existing group.                                     |
-| `version`    | Starts at `1`. Every title/content update MUST be `version = version + 1` guarded by `WHERE id = ? AND version = <expectedVersion>`. A mismatch is a `conflict`. Moving a note between groups does **not** change `version`. Database row moves, unlinks and property updates DO bump it (§10). |
+| `version`    | Starts at `1`. Every title/content update MUST be `version = version + 1` guarded by `WHERE id = ? AND version = <expectedVersion>`. A mismatch is a `conflict`. Moving a note between groups does **not** change `version`. Database row moves, unlinks and property updates DO bump it (§10). A page marker rewrite of a parent (§13) bumps the parent's `version`. |
 | `updated_at` | Set to "now" on every content/title update and every group or parent move. **Not** changed by a reorder (§3.1). Flat lists, search results and child pages are ordered by `updated_at DESC, id ASC`; database rows are listed in their manual order (§10.5). |
 | `position`   | Manual order of the top-level notes of one group (§3.1). Lower first; may be negative; need not be contiguous. Meaningless for child pages (they keep the recency order) and database rows (they use `row_position`, §10.5). |
 | `row_position` | Manual order of the rows of one database (§10.5). Lower first; ties by creation order. Meaningless for notes that are not rows. |
@@ -353,6 +353,8 @@ A database is hosted by a note and its rows are child notes of that host.
   commands). A parent that would create a cycle, including the note itself, is refused.
   The call is guarded by `expectedVersion`, bumps `version`, and sets `updated_at`.
   Creating a page with `parentId` (`create_note`) follows the same parent rules.
+- Creating, moving and deleting an ordinary page also keeps its parent's page
+  marker in sync, in the same transaction (§13).
 
 ### 10.2 Database and column rules
 
@@ -602,3 +604,100 @@ The app writes:
   writes the content as stored; PDF export never prints the line and draws the
   header row (or not), the header column and the tints. GitHub and other
   Markdown renderers hide the comment.
+
+## 13. Page markers (note Markdown)
+
+An ordinary child page (§10.1) is shown in its parent as a **page block**: a
+line in the parent's `content`
+
+```
+<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->
+```
+
+that names the child by id. The block shows the child's current title (so a
+rename never touches the parent), or "Untitled" when the title is empty, and
+opens the child when clicked. An id that names no note shows a muted "Page not
+found".
+
+### 13.1 Grammar
+
+- **Line.** After an optional trailing `\r`: `<!--`, optional spaces/tabs,
+  `page:`, optional spaces/tabs, a lowercase hyphenated UUID, optional
+  spaces/tabs, `-->`, optional trailing spaces/tabs. Alone on its line, with no
+  leading indentation. Writers write exactly `<!-- page: <id> -->`.
+- **Not markers.** A line inside fenced code (the fences of §9.1), an indented
+  line, an uppercase id, an id that is not a UUID, or text after `-->`.
+- **Columns.** A marker line in a column body (§11) is a marker.
+- **Vectors.** `docs/contracts/page-marker-vectors.json` holds the shared
+  cases (parse, ids in a note, append, remove). The Rust core
+  (`src-tauri/src/features/notes/page_markers.rs`), the MCP server
+  (`mcp/src/features/notes/page-markers.ts`) and the editor
+  (`src/features/notes/model/page-marker.ts`) are tested against it.
+
+### 13.2 Sync rules (every writer)
+
+Each rule runs in the transaction of the operation that causes it. Rewriting a
+parent sets its `content`, bumps its `version` (no `expectedVersion` guard:
+the parent is not the note the caller named), sets its `updated_at` and
+rewrites its link index (§9.3). A rewrite that changes nothing is skipped (no
+version bump).
+
+- **Create** (`create_note` with `parentId`): the marker of the new page is
+  appended at the end of the parent, unless the request says the caller placed
+  it (below).
+- **Move** (`move_note_to_parent`): when the parent changes, every marker of
+  the page is removed from the old parent and one is appended to the new
+  parent. Moving to the top level only removes. A move that fails (conflict,
+  cycle, row) changes no parent.
+- **Delete** (`delete_note` of an ordinary page): every marker of the page is
+  removed from its parent before the delete. Descendants deleted by
+  `ON DELETE CASCADE` are not rewritten: their parents are deleted too.
+- **Database rows are not pages.** Rows (`database_id` set) never get a marker
+  and creating, moving or deleting a row never rewrites its host. A row can
+  still be the parent of ordinary child pages, so it gets their markers.
+- **Append.** Skipped when the parent already has a marker for the page, when
+  the parent ends inside an unclosed fence, or when the result would exceed the
+  content limit (§3). Otherwise the marker becomes the last line, after a
+  blank line: no line break at the end of the parent → two line breaks before
+  it, one → one more, two or more → none (an empty parent becomes the marker
+  alone). No line break follows the marker. A parent written with `\r\n` gets
+  `\r\n`.
+- **Remove.** Every marker line of the page goes (fenced code untouched). So
+  that no extra blank line stays, a blank line next to a removed line is
+  removed with it when the removed line was followed by a blank line or the
+  end of the note (the blank line before it, or the one after it when the
+  marker was the first line). Removing the last line also removes the line
+  break before it when the marker had none after it.
+- **No backfill.** Child pages created before this rule have no marker; nothing
+  adds one later.
+
+### 13.3 Placement by the caller (`/page`)
+
+`create_note` takes an optional `pageMarker`: `append` (default) or
+`insertedByCaller`. The block editor's `/page` command creates the child with
+`insertedByCaller`, so the core leaves the parent untouched; the editor then
+inserts the block at the caret and saves the parent through the usual
+`update_note` path. Only one of them ever writes the marker, so there is never
+a duplicate. MCP's `create_note` always appends.
+
+### 13.4 Removing a page block in the editor
+
+Removing a page block by editing (Backspace, Delete, cut, typing over a
+selection) never deletes on its own: the edit is held back and the app asks
+"Delete «Title»?" (with the number of sub-pages deleted with it), saying the
+deletion is permanent (there is no trash). Confirming applies the edit, saves
+the parent without the marker, and then deletes the page (`delete_note`, whose
+marker removal is then a no-op). Cancelling leaves the block where it was.
+Reloads from other writers, a page the titles do not know, and a second block
+of the same page are not held back.
+
+### 13.5 Consumers
+
+- **Block editor.** Shows page blocks and offers `/page`.
+- **Raw and the CodeMirror Live editor.** Show the line as text; deleting it
+  there deletes no page.
+- **Links, search and export.** The line is an HTML comment: it is not a
+  wiki-link (§9), `.md` export writes it as stored, and other Markdown
+  renderers hide it.
+- **Known gap.** Row moves and unlinks that reparent a row's ordinary child
+  pages (§10.1) do not rewrite markers.

@@ -11,9 +11,10 @@ use crate::features::notes::links::{
     extract_links, indexed_links, is_linkable_title, normalize_link_key, rewrite_links,
     snippet_around,
 };
+use crate::features::notes::page_markers::{append_page_marker, remove_page_markers};
 use crate::features::notes::ports::{
     CreateNoteOutcome, MoveNoteOutcome, MoveNoteToParentOutcome, NewNote, NoteRepository,
-    ReorderNoteOutcome, UpdateNoteOutcome,
+    PageMarkerPlacement, ReorderNoteOutcome, UpdateNoteOutcome,
 };
 use crate::ipc::error::AppError;
 use crate::persistence::Database;
@@ -357,6 +358,60 @@ pub(crate) fn backfill_link_index(conn: &rusqlite::Transaction<'_>) -> Result<()
     Ok(())
 }
 
+/// Rewrites `parent_id`'s content with `edit` (contract §13). Runs inside the
+/// caller's transaction. A parent that is missing, that `edit` leaves unchanged
+/// (`None`), or whose new content would exceed the content limit is left as it
+/// is; otherwise it gets `version + 1`, `updated_at = now` and a rebuilt link index.
+fn rewrite_parent_content(
+    conn: &Connection,
+    parent_id: &str,
+    now: i64,
+    edit: impl FnOnce(&str) -> Option<String>,
+) -> Result<(), AppError> {
+    let content: Option<String> = conn
+        .query_row(
+            "SELECT content FROM notes WHERE id = ?1",
+            params![parent_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(next) = content.as_deref().and_then(edit) else {
+        return Ok(());
+    };
+    if next.len() > MAX_NOTE_CONTENT_BYTES {
+        return Ok(());
+    }
+    conn.execute(
+        "UPDATE notes SET content = ?2, version = version + 1, updated_at = ?3 WHERE id = ?1",
+        params![parent_id, next, now],
+    )?;
+    write_link_index(conn, parent_id, &next)
+}
+
+/// Appends `<!-- page: child_id -->` to the parent unless it already has one.
+pub(crate) fn add_page_marker(
+    conn: &Connection,
+    parent_id: &str,
+    child_id: &str,
+    now: i64,
+) -> Result<(), AppError> {
+    rewrite_parent_content(conn, parent_id, now, |content| {
+        append_page_marker(content, child_id)
+    })
+}
+
+/// Removes every `<!-- page: child_id -->` line from the parent.
+pub(crate) fn remove_page_marker(
+    conn: &Connection,
+    parent_id: &str,
+    child_id: &str,
+    now: i64,
+) -> Result<(), AppError> {
+    rewrite_parent_content(conn, parent_id, now, |content| {
+        remove_page_markers(content, child_id)
+    })
+}
+
 fn note_exists(conn: &Connection, note_id: &str) -> Result<bool, AppError> {
     let found: Option<i64> = conn
         .query_row(
@@ -468,6 +523,11 @@ impl NoteRepository for SqliteNoteRepository {
                     now: note.now,
                 },
             )?;
+            if let Some(parent_id) = &note.parent_id
+                && note.page_marker == PageMarkerPlacement::AppendToParent
+            {
+                add_page_marker(&tx, parent_id.as_str(), id.as_str(), note.now)?;
+            }
             let created = load_note(&tx, id.as_str())?;
             tx.commit()?;
             created
@@ -493,7 +553,7 @@ impl NoteRepository for SqliteNoteRepository {
         })
     }
 
-    fn delete(&self, id: &NoteId) -> Result<bool, AppError> {
+    fn delete(&self, id: &NoteId, now: i64) -> Result<bool, AppError> {
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
             // A recording meeting cannot lose its note while the microphone is open.
@@ -506,6 +566,18 @@ impl NoteRepository for SqliteNoteRepository {
                 return Err(AppError::validation(
                     "Stop the recording before deleting this meeting.",
                 ));
+            }
+            // A page leaves its parent's content with it (contract §13); its
+            // descendants go through `ON DELETE CASCADE`.
+            let parent: Option<Option<String>> = tx
+                .query_row(
+                    "SELECT parent_id FROM notes WHERE id = ?1 AND database_id IS NULL",
+                    params![id.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(Some(parent_id)) = parent {
+                remove_page_marker(&tx, &parent_id, id.as_str(), now)?;
             }
             // A meeting note's meeting row goes with it (see the v7 trigger).
             let affected = tx.execute("DELETE FROM notes WHERE id = ?1", params![id.as_str()])?;
@@ -735,6 +807,16 @@ impl NoteRepository for SqliteNoteRepository {
             )?;
             if changed == 0 {
                 return Ok(MoveNoteToParentOutcome::VersionMismatch);
+            }
+            let old_parent = current.parent_id.as_ref().map(NoteId::as_str);
+            let new_parent = parent_id.map(NoteId::as_str);
+            if old_parent != new_parent {
+                if let Some(old_parent) = old_parent {
+                    remove_page_marker(&tx, old_parent, id.as_str(), now)?;
+                }
+                if let Some(new_parent) = new_parent {
+                    add_page_marker(&tx, new_parent, id.as_str(), now)?;
+                }
             }
             let moved = load_note(&tx, id.as_str())?;
             tx.commit()?;

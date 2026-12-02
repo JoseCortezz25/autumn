@@ -33,6 +33,14 @@ import { activeSuggestion } from './extensions/wikilink-suggestion';
 afterEach(destroyTestEditors);
 
 const LABELS = noteMessages.formatting.slashCommands;
+const PAGE_LABEL = noteMessages.pageLink.command;
+
+/** Live's commands with `/page` right after `/database`. */
+function blockCommandLabels(): string[] {
+  const labels: string[] = SLASH_COMMANDS.map(id => LABELS[id]);
+  labels.splice(labels.indexOf(LABELS.database) + 1, 0, PAGE_LABEL);
+  return labels;
+}
 
 function menuLabels(editor: Editor): string[] {
   return [
@@ -45,7 +53,7 @@ function menuLabels(editor: Editor): string[] {
 /** Types `/query` on an empty last line, then picks `label` with the keyboard. */
 function runCommand(editor: Editor, query: string, label: string): void {
   type(editor, `/${query}`);
-  const options = slashMenuOptions(LABELS, query, true);
+  const options = slashMenuOptions(LABELS, query, true, undefined, PAGE_LABEL);
   const index = options.findIndex(option => option.label === label);
   expect(index).toBeGreaterThanOrEqual(0);
   for (let step = 0; step < index; step += 1) {
@@ -61,7 +69,7 @@ describe('where the menu opens', () => {
     type(editor, '/');
     expect(activeSlash(editor.state)?.query).toBe('');
     // Live's 15 commands, then the 4 column layouts.
-    expect(menuLabels(editor)).toHaveLength(19);
+    expect(menuLabels(editor)).toHaveLength(20);
     type(editor, 'ta');
     expect(activeSlash(editor.state)?.query).toBe('ta');
   });
@@ -93,11 +101,11 @@ describe('where the menu opens', () => {
 });
 
 describe('list, ranking and keys', () => {
-  it('lists the 15 commands in Live order with their shortcuts, then the column layouts', () => {
+  it('lists the 15 commands in Live order with their shortcuts and /page, then the column layouts', () => {
     const editor = openTestEditor('');
     type(editor, '/');
     expect(menuLabels(editor)).toEqual([
-      ...SLASH_COMMANDS.map(id => LABELS[id]),
+      ...blockCommandLabels(),
       '2 columns',
       '3 columns',
       '4 columns',

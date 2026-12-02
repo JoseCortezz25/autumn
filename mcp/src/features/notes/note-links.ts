@@ -31,7 +31,7 @@ export interface WikiLink {
   alias: string | null;
 }
 
-interface Fence {
+export interface Fence {
   marker: string;
   length: number;
 }
@@ -71,7 +71,7 @@ function fenceMarker(
   return length < 3 ? null : { marker, length, rest: line.slice(end) };
 }
 
-function fenceOpen(line: string): Fence | null {
+export function fenceOpen(line: string): Fence | null {
   const found = fenceMarker(line);
   if (found === null || (found.marker === '`' && found.rest.includes('`'))) {
     return null;
@@ -79,7 +79,7 @@ function fenceOpen(line: string): Fence | null {
   return { marker: found.marker, length: found.length };
 }
 
-function closesFence(line: string, fence: Fence): boolean {
+export function closesFence(line: string, fence: Fence): boolean {
   const found = fenceMarker(line);
   return (
     found !== null &&

@@ -58,6 +58,7 @@ export function testRuntime(
       slashCommands: formatting.slashCommands
     },
     columnLabels: formatting.columns,
+    pageLinkLabels: noteMessages.pageLink,
     tableColumnResizeLabel: noteMessages.workspace.tableColumnResize,
     tableAddRowLabel: noteMessages.workspace.tableAddRow,
     tableAddRowTitle: noteMessages.workspace.tableAddRowTitle,

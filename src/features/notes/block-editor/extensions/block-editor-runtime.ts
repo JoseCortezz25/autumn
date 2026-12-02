@@ -11,6 +11,7 @@ import { NO_LINK_PREVIEWS } from '../../model/link-preview-cache';
 import type { LinkResolution } from '../../model/link-resolution';
 import type { FindSummary } from '../../editor/find-in-note-extension';
 import type { ColumnLabels } from './columns-node';
+import type { PageLinkLabels, PageRemoval } from './page-link-node';
 import type { TableHandleLabels, TableMenuRequest } from './table-handles';
 
 /** The selection toolbar's host and the formats at the selection (`null`: hidden). */
@@ -95,6 +96,17 @@ export interface BlockEditorRuntime extends ImageFrameRuntime {
   onRequestImage: () => void;
   /** `/database`: creates a database for this note and inserts its block. */
   onRequestDatabase: () => void;
+  /** Copy of page blocks and the `/page` command. */
+  pageLinkLabels: PageLinkLabels;
+  /** `/page`: creates a child page of this note and inserts its block. */
+  onRequestPage: () => void;
+  /** A click on a page block: opens that page. */
+  onOpenPage: (noteId: string) => void;
+  /**
+   * An edit removed page blocks: it is held back until the app confirms
+   * deleting the pages (see `page-link-node.ts`).
+   */
+  onPageBlocksRemoved: (removal: PageRemoval) => void;
   /** The selection toolbar appeared, changed or went away. */
   onSelectionToolbarChange: (change: BlockToolbarChange) => void;
   /** The `⌘K` link field opened or closed. */
@@ -191,6 +203,15 @@ export const HEADLESS_BLOCK_EDITOR_RUNTIME: BlockEditorRuntime = {
   },
   onRequestImage: noop,
   onRequestDatabase: noop,
+  pageLinkLabels: {
+    command: 'page',
+    untitled: '',
+    notFound: '',
+    open: title => title
+  },
+  onRequestPage: noop,
+  onOpenPage: noop,
+  onPageBlocksRemoved: noop,
   onSelectionToolbarChange: noop,
   onLinkFieldChange: noop,
   onFindChange: noop,
