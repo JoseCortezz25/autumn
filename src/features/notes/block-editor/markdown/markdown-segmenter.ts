@@ -1,6 +1,7 @@
 import type { SyntaxNode } from '@lezer/common';
 import { parseDatabaseFence } from '@/features/databases';
 import { parseCalloutMarker } from '../../model/callout';
+import { parsePageMarkerLine } from '../../model/page-marker';
 import { tableMetadataKind } from '../../model/table-metadata';
 import type { TableMetadataKind } from '../../model/table-metadata';
 import { extractLinks } from '../../model/wikilink';
@@ -25,7 +26,9 @@ import { noteMarkdownParser } from './note-markdown-parser';
  * block; each of its columns holds the segmentation of its own lines. A
  * table's metadata comments (`<!-- table-widths: … -->` and
  * `<!-- table-style: … -->` on the lines right above it, in either order,
- * `model/table-metadata.ts`) are part of the table's block.
+ * `model/table-metadata.ts`) are part of the table's block. A page marker
+ * line (`<!-- page: <id> -->`, `model/page-marker.ts`) on its own is a
+ * `page` block.
  */
 
 export const BLOCK_KINDS = {
@@ -39,6 +42,8 @@ export const BLOCK_KINDS = {
   fencedCode: 'fenced-code',
   indentedCode: 'indented-code',
   database: 'database',
+  /** A page marker line: a child page shown as a block. */
+  page: 'page',
   table: 'table',
   horizontalRule: 'horizontal-rule',
   tableOfContents: 'table-of-contents',
@@ -159,6 +164,7 @@ const LITERAL_KINDS: ReadonlySet<BlockKind> = new Set([
   BLOCK_KINDS.fencedCode,
   BLOCK_KINDS.indentedCode,
   BLOCK_KINDS.database,
+  BLOCK_KINDS.page,
   BLOCK_KINDS.html
 ]);
 
@@ -442,6 +448,10 @@ function blockFeatures(
   source: string,
   labels: ReadonlySet<string>
 ): BlockFeature[] {
+  if (kind === BLOCK_KINDS.page) {
+    // The marker is the whole block: nothing inside it is Markdown.
+    return [];
+  }
   const found = new Set<BlockFeature>();
   if (range.node) {
     if (LIST_NODES.has(range.node.name)) {
@@ -523,7 +533,9 @@ function blockKind(
     return BLOCK_KINDS.setextHeading;
   }
   if (HTML_BLOCK_NODES.has(name)) {
-    return BLOCK_KINDS.html;
+    return !text.includes('\n') && parsePageMarkerLine(text) !== null
+      ? BLOCK_KINDS.page
+      : BLOCK_KINDS.html;
   }
   switch (name) {
     case 'Paragraph':

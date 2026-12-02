@@ -22,6 +22,7 @@ import { MarkdownPaste } from './markdown-paste';
 import { SelectionToolbarExtension } from './selection-toolbar';
 import { SlashMenu } from './slash-menu';
 import { DatabaseNode } from './database-node';
+import { PageLinkNode } from './page-link-node';
 import { ImageNode } from './image-node';
 import {
   TableCellNode,
@@ -142,6 +143,7 @@ export function createBlockEditorExtensions(
     TableHandles.configure({ runtime }),
     CalloutNode.configure({ runtime }),
     DatabaseNode.configure({ runtime }),
+    PageLinkNode.configure({ runtime }),
     // Reads the note's Markdown: listed before the sync, so its plugin runs
     // after it.
     TableOfContentsNode.configure({ runtime }),

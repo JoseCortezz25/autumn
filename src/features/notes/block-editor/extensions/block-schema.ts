@@ -40,6 +40,8 @@ export const BLOCK_NODES = {
   tableOfContents: 'tableOfContents',
   /** A `notacion-database` fence: the embedded database table. */
   databaseEmbed: 'databaseEmbed',
+  /** A `<!-- page: <id> -->` line: a child page (live title, opens it). */
+  pageLink: 'pageLink',
   /** A column layout (`:::: columns`): 2–5 columns side by side, top level only. */
   columns: 'columns',
   /** One column of a layout (`::: column`): any blocks but another layout. */

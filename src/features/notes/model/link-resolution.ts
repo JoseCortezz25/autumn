@@ -27,6 +27,13 @@ export interface LinkTitleIndex {
   resolve: (target: string) => LinkResolution;
   /** One entry per distinct linkable title (the note a link would open). */
   titles: ReadonlyArray<LinkTitleEntry>;
+  /** The title of the note `noteId` (page blocks), or `null` when unknown. */
+  titleOf: (noteId: string) => string | null;
+  /**
+   * Notes the index knows. `0` until the titles load (a loaded index always
+   * knows the open note).
+   */
+  noteCount: number;
 }
 
 function isOlder(candidate: LinkTitleEntry, current: LinkTitleEntry): boolean {
@@ -46,7 +53,9 @@ export function buildLinkTitleIndex(
 ): LinkTitleIndex {
   const winners = new Map<string, LinkTitleEntry>();
   const counts = new Map<string, number>();
+  const titlesById = new Map<string, string>();
   for (const entry of entries) {
+    titlesById.set(entry.id, entry.title);
     const key = normalizeLinkKey(entry.title);
     counts.set(key, (counts.get(key) ?? 0) + 1);
     const current = winners.get(key);
@@ -59,6 +68,8 @@ export function buildLinkTitleIndex(
     .sort((a, b) => a.title.localeCompare(b.title));
   return {
     titles,
+    titleOf: noteId => titlesById.get(noteId) ?? null,
+    noteCount: titlesById.size,
     resolve: target => {
       const key = normalizeLinkKey(target);
       const winner = winners.get(key);

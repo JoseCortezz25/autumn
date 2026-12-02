@@ -45,6 +45,12 @@ export interface NoteDocument {
    * switch, leaving the note).
    */
   flush: () => void;
+  /**
+   * Like `flush`, and resolves once nothing is left to send: `true` when
+   * every edit is saved, `false` when a save failed, hit a conflict or the
+   * note is gone.
+   */
+  save: () => Promise<boolean>;
   dismissNotice: () => void;
 }
 
@@ -238,6 +244,16 @@ export function useNoteDocument(
     editContent: content => edit({ content }),
     flush: () => {
       void flushNow();
+    },
+    save: async () => {
+      await flushNow();
+      const after = stateRef.current;
+      return (
+        after.kind === 'ready' &&
+        after.saveStatus !== SAVE_STATUSES.error &&
+        !isDirty(after) &&
+        !hasUnsavedChanges(after, UNTITLED)
+      );
     },
     dismissNotice: () => apply({ type: 'noticeDismissed' })
   };

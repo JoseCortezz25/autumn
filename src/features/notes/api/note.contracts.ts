@@ -37,7 +37,22 @@ export interface CreateNoteRequest {
   groupId?: string;
   /** Existing note to create the page under; omitted or `null` for top level. */
   parentId?: string | null;
+  /**
+   * Where the child's page marker goes in the parent (contract §13): omitted
+   * or `append` adds it at the end; `insertedByCaller` leaves the parent as
+   * it is (the editor inserted the block at the caret and saves it).
+   */
+  pageMarker?: PageMarkerPlacement;
 }
+
+/** Mirrors `PageMarkerPlacementDto` in `dto.rs`. */
+export const PAGE_MARKER_PLACEMENTS = {
+  append: 'append',
+  insertedByCaller: 'insertedByCaller'
+} as const;
+
+export type PageMarkerPlacement =
+  (typeof PAGE_MARKER_PLACEMENTS)[keyof typeof PAGE_MARKER_PLACEMENTS];
 
 export interface UpdateNoteRequest {
   noteId: string;

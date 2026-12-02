@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { NoteSummaryDto } from '../api/note.contracts';
-import { buildNoteTree, findNotePath, revealTargetId } from './note-tree';
+import {
+  buildNoteTree,
+  countDescendants,
+  findNotePath,
+  revealTargetId
+} from './note-tree';
 
 function page(
   id: string,
@@ -131,5 +136,34 @@ describe('revealTargetId', () => {
     ];
     expect(revealTargetId(notes, 'a')).toBeNull();
     expect(revealTargetId(notes, 'lost')).toBeNull();
+  });
+});
+
+describe('countDescendants', () => {
+  const notes = [
+    page('root', 1),
+    page('child', 2, { parentId: 'root' }),
+    page('grandchild', 3, { parentId: 'child' }),
+    page('row', 4, { parentId: 'child', databaseId: 'db' }),
+    page('other', 5)
+  ];
+
+  it('counts child pages and rows at any depth, not the page itself', () => {
+    expect(countDescendants(notes, ['root'])).toBe(3);
+    expect(countDescendants(notes, ['grandchild'])).toBe(0);
+    expect(countDescendants(notes, ['unknown'])).toBe(0);
+  });
+
+  it('never counts a root below another root, nor a note twice', () => {
+    expect(countDescendants(notes, ['root', 'child'])).toBe(2);
+    expect(countDescendants(notes, ['root', 'other'])).toBe(3);
+  });
+
+  it('stops at a parent loop', () => {
+    const looped = [
+      page('a', 1, { parentId: 'b' }),
+      page('b', 2, { parentId: 'a' })
+    ];
+    expect(countDescendants(looped, ['a'])).toBe(1);
   });
 });

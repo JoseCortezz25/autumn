@@ -57,7 +57,8 @@ const LABELS: MarkdownEditorLabels = {
   linkChipName: noteMessages.linkChip.name,
   formatting: noteMessages.formatting,
   callout: noteMessages.callout,
-  find: noteMessages.find
+  find: noteMessages.find,
+  pageLink: noteMessages.pageLink
 };
 
 const IMAGE = '![](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)';
@@ -308,6 +309,74 @@ describe('BlockEditor', () => {
     expect(props.onChange).toHaveBeenLastCalledWith(
       'Intro\n\n```notacion-database\ndb-1\n```\n'
     );
+  });
+
+  it('creates a child page for /page, inserts its block and reports it', async () => {
+    const pageId = '0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f';
+    const onCreatePage = vi.fn(() => Promise.resolve(pageId));
+    const onPageCreated = vi.fn();
+    const { props, editor } = render({
+      value: 'Intro\n',
+      onCreatePage,
+      onPageCreated
+    });
+    act(() => {
+      editor.commands.focus('end');
+      editor.commands.enter();
+      editor.commands.insertContent('/page');
+    });
+    const handled = editor.view.someProp('handleKeyDown', handler =>
+      handler(editor.view, new KeyboardEvent('keydown', { key: 'Enter' }))
+    );
+    expect(handled).toBe(true);
+    expect(onCreatePage).toHaveBeenCalledOnce();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      `Intro\n\n<!-- page: ${pageId} -->\n`
+    );
+    expect(onPageCreated).toHaveBeenCalledWith(pageId);
+  });
+
+  it('asks before a page block is removed; apply removes it, otherwise it stays', () => {
+    const pageId = '0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f';
+    const value = `Intro\n\n<!-- page: ${pageId} -->\n`;
+    const requests: Array<{ noteIds: string[]; apply: () => boolean }> = [];
+    const { props, editor } = render({
+      value,
+      linkIndex: buildLinkTitleIndex([
+        { id: pageId, title: 'Plan', createdAt: 1 }
+      ]),
+      onPageBlocksRemoved: request => requests.push(request)
+    });
+    const removeAll = () =>
+      act(() => {
+        editor.view.dispatch(
+          editor.state.tr.delete(0, editor.state.doc.content.size)
+        );
+      });
+
+    removeAll();
+    expect(requests.map(request => request.noteIds)).toEqual([[pageId]]);
+    expect(editor.view.dom.textContent).toContain('Plan');
+    expect(props.onChange).not.toHaveBeenCalled();
+
+    // A second edit since: the first request no longer applies.
+    act(() => {
+      editor.commands.focus('start');
+      editor.commands.insertContent('x');
+    });
+    expect(requests[0]?.apply()).toBe(false);
+    expect(editor.view.dom.textContent).toContain('Plan');
+
+    removeAll();
+    let isApplied = false;
+    act(() => {
+      isApplied = requests[1]?.apply() ?? false;
+    });
+    expect(isApplied).toBe(true);
+    expect(props.onChange).toHaveBeenLastCalledWith('');
   });
 
   it('sends files picked for /image through the image flow', () => {
@@ -777,7 +846,7 @@ describe('BlockEditor block handle and menu', () => {
       '.cm-tooltip-autocomplete'
     );
     expect(list?.hidden).toBe(false);
-    expect(list?.querySelectorAll('li')).toHaveLength(19);
+    expect(list?.querySelectorAll('li')).toHaveLength(20);
     expect(document.activeElement).toBe(editor.view.dom);
     expect(props.onChange).toHaveBeenLastCalledWith(
       'One\n\n\nTwo **bold**\n\n- item\n'

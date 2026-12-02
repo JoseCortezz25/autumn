@@ -190,8 +190,20 @@ export function openSlashMenuOnLine(
   return transaction.setMeta(slashMenuKey, meta);
 }
 
-/** A command of the block editor's `/` menu: Live's, and the column layouts. */
-export type BlockSlashCommandId = SlashCommandId | ColumnCommandId;
+/** The block editor's own block commands (Live has no page blocks). */
+export const PAGE_COMMAND_IDS = {
+  page: 'page'
+} as const;
+
+export type PageCommandId =
+  (typeof PAGE_COMMAND_IDS)[keyof typeof PAGE_COMMAND_IDS];
+
+/**
+ * A command of the block editor's `/` menu: Live's, `/page`, and the column
+ * layouts.
+ */
+export type BlockSlashCommandId =
+  SlashCommandId | PageCommandId | ColumnCommandId;
 
 /** The column commands, in menu order (after Live's commands). */
 const COLUMN_COMMANDS: ReadonlyArray<ColumnCommandId> =
@@ -213,6 +225,7 @@ export const SLASH_COMMAND_ICONS: Record<BlockSlashCommandId, IconName> = {
   image: 'image',
   wikilink: 'note',
   database: 'database',
+  page: 'note',
   callout: 'lightbulb',
   columns2: 'columns2',
   columns3: 'columns3',
@@ -222,6 +235,25 @@ export const SLASH_COMMAND_ICONS: Record<BlockSlashCommandId, IconName> = {
 
 function isColumnCommand(id: BlockSlashCommandId): id is ColumnCommandId {
   return (COLUMN_COMMANDS as ReadonlyArray<string>).includes(id);
+}
+
+function isPageCommand(id: BlockSlashCommandId): id is PageCommandId {
+  return id === PAGE_COMMAND_IDS.page;
+}
+
+/** Live's commands, with `/page` right after `/database` when offered. */
+function blockCommands(
+  hasPage: boolean
+): ReadonlyArray<SlashCommandId | PageCommandId> {
+  if (!hasPage) {
+    return SLASH_COMMANDS;
+  }
+  const at = SLASH_COMMANDS.indexOf(SLASH_COMMAND_IDS.database) + 1;
+  return [
+    ...SLASH_COMMANDS.slice(0, at),
+    PAGE_COMMAND_IDS.page,
+    ...SLASH_COMMANDS.slice(at)
+  ];
 }
 
 export interface SlashMenuOption {
@@ -240,20 +272,30 @@ export function slashMenuOptions(
   labels: Record<SlashCommandId, string>,
   query: string,
   isMac: boolean,
-  columnLabels?: Record<ColumnCommandId, string>
+  columnLabels?: Record<ColumnCommandId, string>,
+  /** The `/page` command's label; without it `/page` is not offered. */
+  pageLabel?: string
 ): SlashMenuOption[] {
+  const base = blockCommands(pageLabel !== undefined);
   const commands: ReadonlyArray<BlockSlashCommandId> = columnLabels
-    ? [...SLASH_COMMANDS, ...COLUMN_COMMANDS]
-    : SLASH_COMMANDS;
-  const labelOf = (id: BlockSlashCommandId) =>
-    isColumnCommand(id) ? (columnLabels?.[id] ?? id) : labels[id];
+    ? [...base, ...COLUMN_COMMANDS]
+    : base;
+  const labelOf = (id: BlockSlashCommandId): string => {
+    if (isColumnCommand(id)) {
+      return columnLabels?.[id] ?? id;
+    }
+    return isPageCommand(id) ? (pageLabel ?? id) : labels[id];
+  };
   return rankOptions(commands, query, id => ({
     label: labelOf(id),
     boost: -commands.indexOf(id)
   })).map(({ option, matched }) => ({
     id: option,
     label: labelOf(option),
-    detail: isColumnCommand(option) ? undefined : slashDetail(option, isMac),
+    detail:
+      isColumnCommand(option) || isPageCommand(option)
+        ? undefined
+        : slashDetail(option, isMac),
     matched
   }));
 }
@@ -393,8 +435,8 @@ function selectFirstText(transaction: Transaction, position: number): void {
 
 /**
  * Applies `/` command `id` for the query `slash`: one transaction (one undo
- * step) removes the `/query` and makes the block. `/image` and `/database`
- * then hand over to the app (file picker, database creation).
+ * step) removes the `/query` and makes the block. `/image`, `/database` and
+ * `/page` then hand over to the app (file picker, database or page creation).
  */
 export function applySlashCommand(
   editor: Editor,
@@ -509,6 +551,10 @@ export function applySlashCommand(
       chain.run();
       runtime.onRequestDatabase();
       return;
+    case PAGE_COMMAND_IDS.page:
+      chain.run();
+      runtime.onRequestPage();
+      return;
   }
 }
 
@@ -547,7 +593,8 @@ export const SlashMenu = Extension.create<{ runtime: BlockEditorRuntime }>({
         runtime.formattingLabels.slashCommands,
         active.query,
         isMac,
-        isNested ? undefined : runtime.columnLabels.commands
+        isNested ? undefined : runtime.columnLabels.commands,
+        runtime.pageLinkLabels.command
       );
     };
     const pick = (view: EditorView, index: number): boolean => {
