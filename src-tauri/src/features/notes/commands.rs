@@ -50,7 +50,7 @@ pub async fn create_note(
 ) -> Result<NoteDto, AppErrorDto> {
     let repository = state.note_repository();
     run_blocking(move || {
-        service::create_note(
+        service::create_note_with_marker(
             &repository,
             CreateNoteInput {
                 title: request.title.as_deref(),
@@ -58,6 +58,7 @@ pub async fn create_note(
                 group_id: request.group_id.as_deref(),
                 parent_id: request.parent_id.as_deref(),
             },
+            request.page_marker.map(Into::into).unwrap_or_default(),
         )
         .map(NoteDto::from)
     })
