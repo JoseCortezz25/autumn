@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/shared/ui/atoms/button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
@@ -156,6 +156,27 @@ export function DatabaseTable({
   const [draftWidths, setDraftWidths] = useState<Record<string, number>>({});
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const addPropertyButtonRef = useRef<HTMLButtonElement>(null);
+  const newRowRef = useRef<HTMLTableRowElement>(null);
+  const resizeLayerRef = useRef<HTMLDivElement>(null);
+
+  // The grips stop above the "New page" row, which has no column lines.
+  useLayoutEffect(() => {
+    const newRow = newRowRef.current;
+    const layer = resizeLayerRef.current;
+    if (!newRow || !layer) {
+      return;
+    }
+    const sync = () => {
+      layer.style.bottom = `${newRow.offsetHeight}px`;
+    };
+    sync();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(sync);
+    observer.observe(newRow);
+    return () => observer.disconnect();
+  }, []);
 
   const optionsColumn = database.columns.find(
     column => column.id === optionsColumnId
@@ -233,6 +254,35 @@ export function DatabaseTable({
         onResizeCancel={() => dropDraftWidth(key)}
         onReset={() => handleResetWidth(key)}
       />
+    );
+  }
+
+  /**
+   * One grip per column boundary, spanning the whole table height (header and
+   * rows), placed at the column's right edge from the same widths as the
+   * <colgroup>.
+   */
+  function renderResizeLayer() {
+    const resizable = [
+      { key: TITLE_COLUMN_WIDTH_KEY, name: databaseMessages.titleColumn },
+      ...columns.map(column => ({ key: column.id, name: column.name }))
+    ];
+    let edge = 0;
+    return (
+      <div ref={resizeLayerRef} className="database-table__resize-layer">
+        {resizable.map(({ key, name }) => {
+          edge += widthOf(key);
+          return (
+            <div
+              key={key}
+              className="database-table__resize-slot"
+              style={{ left: edge }}
+            >
+              {renderResizeHandle(key, name)}
+            </div>
+          );
+        })}
+      </div>
     );
   }
 
@@ -652,162 +702,160 @@ export function DatabaseTable({
         />
       ) : null}
       <div className="database-block__scroll">
-        <table className="database-table" style={{ width: tableWidth }}>
-          <colgroup>
-            <col style={{ width: titleWidth }} />
-            {columns.map(column => (
-              <col key={column.id} style={{ width: widthOf(column.id) }} />
-            ))}
-            <col />
-          </colgroup>
-          <thead>
-            <tr>
-              <th
-                scope="col"
-                className="database-table__title-head"
-                aria-sort={titleSort ?? undefined}
-              >
-                <span className="database-table__title-label">
-                  <ColumnTypeIcon type="title" />
-                  <span>{databaseMessages.titleColumn}</span>
-                  {titleSort ? (
-                    <Icon
-                      name={
-                        titleSort === SORT_DIRECTIONS.ascending
-                          ? 'arrowUp'
-                          : 'arrowDown'
-                      }
-                      size={12}
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                </span>
-                {renderResizeHandle(
-                  TITLE_COLUMN_WIDTH_KEY,
-                  databaseMessages.titleColumn
-                )}
-              </th>
-              {columns.map(column => {
-                const direction = sortDirectionOf(view, column.id);
-                return (
-                  <th
-                    scope="col"
-                    key={column.id}
-                    aria-sort={direction ?? undefined}
-                  >
-                    <DatabaseColumnHeader
-                      name={column.name}
-                      type={column.type}
-                      typeLabel={columnTypeLabel(column.type)}
-                      menuLabel={sortLabelFor(
-                        databaseMessages.propertyMenu(column.name),
-                        direction
-                      )}
-                      menuEntries={
-                        menuColumnId === column.id
-                          ? propertyEntries(column, database)
-                          : []
-                      }
-                      isMenuOpen={menuColumnId === column.id}
-                      onMenuOpenChange={isOpen =>
-                        setMenuColumnId(isOpen ? column.id : null)
-                      }
-                      sortDirection={direction}
-                    />
-                    {renderResizeHandle(column.id, column.name)}
-                  </th>
-                );
-              })}
-              <th scope="col" className="database-table__add-head">
-                <button
-                  ref={addPropertyButtonRef}
-                  type="button"
-                  className="database-add-property-button"
-                  aria-haspopup="dialog"
-                  aria-expanded={isAddPropertyOpen}
-                  onClick={() => setIsAddPropertyOpen(!isAddPropertyOpen)}
+        <div className="database-table__frame">
+          <table className="database-table" style={{ width: tableWidth }}>
+            <colgroup>
+              <col style={{ width: titleWidth }} />
+              {columns.map(column => (
+                <col key={column.id} style={{ width: widthOf(column.id) }} />
+              ))}
+              <col />
+            </colgroup>
+            <thead>
+              <tr>
+                <th
+                  scope="col"
+                  className="database-table__title-head"
+                  aria-sort={titleSort ?? undefined}
                 >
-                  <Icon name="plus" size={14} aria-hidden="true" />
-                  <span>{databaseMessages.addProperty}</span>
-                </button>
-                <MenuPopover
-                  triggerLabel={databaseMessages.newProperty.dialog}
-                  role="dialog"
-                  entries={addPropertyEntries}
-                  panelClassName="database-popover"
-                  showTrigger={false}
-                  anchorRef={addPropertyButtonRef}
-                  isOpen={isAddPropertyOpen}
-                  onOpenChange={setIsAddPropertyOpen}
-                />
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(row => (
-              <tr key={row.id}>
-                <td className="database-table__title-cell">
-                  {editingTitleRowId === row.id ? (
-                    <DatabaseTitleInput
-                      ariaLabel={databaseMessages.rowTitleLabel}
-                      placeholder={databaseMessages.untitledRow}
-                      maxLength={MAX_ROW_TITLE_CHARS}
-                      onCommit={text => handleRowTitleCommit(row, text)}
-                      onCancel={() => setEditingTitleRowId(null)}
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      className="database-row-title"
-                      onClick={() => onOpenNote(row.id)}
+                  <span className="database-table__title-label">
+                    <ColumnTypeIcon type="title" />
+                    <span>{databaseMessages.titleColumn}</span>
+                    {titleSort ? (
+                      <Icon
+                        name={
+                          titleSort === SORT_DIRECTIONS.ascending
+                            ? 'arrowUp'
+                            : 'arrowDown'
+                        }
+                        size={12}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </span>
+                </th>
+                {columns.map(column => {
+                  const direction = sortDirectionOf(view, column.id);
+                  return (
+                    <th
+                      scope="col"
+                      key={column.id}
+                      aria-sort={direction ?? undefined}
                     >
-                      {row.title || databaseMessages.untitledRow}
-                    </button>
-                  )}
-                </td>
-                {columns.map(column => (
-                  <td key={column.id}>
-                    <DatabaseCell
-                      column={column}
-                      value={row.properties[column.id]}
-                      isInvalid={row.invalidColumnIds.includes(column.id)}
-                      ariaLabel={databaseMessages.cellLabel(column.name)}
-                      readOnlyText={computedText(row, column)}
-                      onCommit={value =>
-                        void actions.setCell(row, column, value)
-                      }
-                      onInvalidInput={() =>
-                        actions.reportNotice(databaseMessages.invalidValue)
-                      }
-                      onOpenLink={actions.openLink}
-                      selectHandlers={selectHandlersFor(row, column)}
+                      <DatabaseColumnHeader
+                        name={column.name}
+                        type={column.type}
+                        typeLabel={columnTypeLabel(column.type)}
+                        menuLabel={sortLabelFor(
+                          databaseMessages.propertyMenu(column.name),
+                          direction
+                        )}
+                        menuEntries={
+                          menuColumnId === column.id
+                            ? propertyEntries(column, database)
+                            : []
+                        }
+                        isMenuOpen={menuColumnId === column.id}
+                        onMenuOpenChange={isOpen =>
+                          setMenuColumnId(isOpen ? column.id : null)
+                        }
+                        sortDirection={direction}
+                      />
+                    </th>
+                  );
+                })}
+                <th scope="col" className="database-table__add-head">
+                  <button
+                    ref={addPropertyButtonRef}
+                    type="button"
+                    className="database-add-property-button"
+                    aria-haspopup="dialog"
+                    aria-expanded={isAddPropertyOpen}
+                    onClick={() => setIsAddPropertyOpen(!isAddPropertyOpen)}
+                  >
+                    <Icon name="plus" size={14} aria-hidden="true" />
+                    <span>{databaseMessages.addProperty}</span>
+                  </button>
+                  <MenuPopover
+                    triggerLabel={databaseMessages.newProperty.dialog}
+                    role="dialog"
+                    entries={addPropertyEntries}
+                    panelClassName="database-popover"
+                    showTrigger={false}
+                    anchorRef={addPropertyButtonRef}
+                    isOpen={isAddPropertyOpen}
+                    onOpenChange={setIsAddPropertyOpen}
+                  />
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(row => (
+                <tr key={row.id}>
+                  <td className="database-table__title-cell">
+                    {editingTitleRowId === row.id ? (
+                      <DatabaseTitleInput
+                        ariaLabel={databaseMessages.rowTitleLabel}
+                        placeholder={databaseMessages.untitledRow}
+                        maxLength={MAX_ROW_TITLE_CHARS}
+                        onCommit={text => handleRowTitleCommit(row, text)}
+                        onCancel={() => setEditingTitleRowId(null)}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className="database-row-title"
+                        onClick={() => onOpenNote(row.id)}
+                      >
+                        {row.title || databaseMessages.untitledRow}
+                      </button>
+                    )}
+                  </td>
+                  {columns.map(column => (
+                    <td key={column.id}>
+                      <DatabaseCell
+                        column={column}
+                        value={row.properties[column.id]}
+                        isInvalid={row.invalidColumnIds.includes(column.id)}
+                        ariaLabel={databaseMessages.cellLabel(column.name)}
+                        readOnlyText={computedText(row, column)}
+                        onCommit={value =>
+                          void actions.setCell(row, column, value)
+                        }
+                        onInvalidInput={() =>
+                          actions.reportNotice(databaseMessages.invalidValue)
+                        }
+                        onOpenLink={actions.openLink}
+                        selectHandlers={selectHandlersFor(row, column)}
+                      />
+                    </td>
+                  ))}
+                  <td className="database-table__control">
+                    <MenuPopover
+                      triggerLabel={databaseMessages.rowMenu(
+                        row.title || databaseMessages.untitledRow
+                      )}
+                      entries={rowEntries(row)}
                     />
                   </td>
-                ))}
-                <td className="database-table__control">
-                  <MenuPopover
-                    triggerLabel={databaseMessages.rowMenu(
-                      row.title || databaseMessages.untitledRow
-                    )}
-                    entries={rowEntries(row)}
-                  />
+                </tr>
+              ))}
+              <tr ref={newRowRef} className="database-table__new-row">
+                <td colSpan={columnCount}>
+                  <button
+                    type="button"
+                    className="database-new-page"
+                    onClick={() => void handleNewRow()}
+                  >
+                    <Icon name="plus" size={14} aria-hidden="true" />
+                    <span>{databaseMessages.newPage}</span>
+                  </button>
                 </td>
               </tr>
-            ))}
-            <tr className="database-table__new-row">
-              <td colSpan={columnCount}>
-                <button
-                  type="button"
-                  className="database-new-page"
-                  onClick={() => void handleNewRow()}
-                >
-                  <Icon name="plus" size={14} aria-hidden="true" />
-                  <span>{databaseMessages.newPage}</span>
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+          {renderResizeLayer()}
+        </div>
       </div>
       {optionsColumn && optionsColumn.type === COLUMN_TYPES.select ? (
         <DatabaseOptionsForm
