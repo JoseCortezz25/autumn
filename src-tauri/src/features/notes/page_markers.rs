@@ -239,10 +239,13 @@ mod tests {
         }
     }
 
+    /// A marker edit: `content`, `id` → the new content, `None` when unchanged.
+    type MarkerEdit = fn(&str, &str) -> Option<String>;
+
     #[test]
     fn append_and_remove_match_shared_vectors() {
         let vectors = vectors();
-        let edits: [(&str, fn(&str, &str) -> Option<String>); 2] = [
+        let edits: [(&str, MarkerEdit); 2] = [
             ("append", append_page_marker),
             ("remove", remove_page_markers),
         ];
