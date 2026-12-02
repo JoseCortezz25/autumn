@@ -364,3 +364,37 @@ describe('NoteSidebar group note limit', () => {
     expect(titlesIn(groupSection(markup, 'Work'))).toEqual(noteTitles(7));
   });
 });
+
+describe('NoteSidebar search results', () => {
+  const host = note('host', 10, { title: 'Leads', groupId: 'work' });
+  const row = note('row', 20, {
+    title: 'Leads Meeting',
+    parentId: 'host',
+    databaseId: 'db'
+  });
+
+  it('lists database rows with a hint naming their host page', () => {
+    const markup = renderSidebar({
+      notes: [row],
+      locationNotes: [host, row],
+      query: 'leads meeting',
+      isSearching: true
+    });
+    expect(titlesIn(markup)).toEqual(['Leads Meeting']);
+    expect(markup).toContain(
+      `>Leads Meeting</span><span class="note-item__hint">Leads</span>`
+    );
+    expect(markup).not.toContain(noteMessages.sidebar.noResults);
+  });
+
+  it('hints a top-level result with its group', () => {
+    const markup = renderSidebar({
+      notes: [host],
+      query: 'leads',
+      isSearching: true
+    });
+    expect(markup).toContain(
+      `>Leads</span><span class="note-item__hint">Work</span>`
+    );
+  });
+});

@@ -1255,6 +1255,11 @@ export function AppShell({
       >
         <NoteSidebar
           notes={noteList.notes}
+          locationNotes={
+            noteList.isSearching && noteCatalog.notes.length > 0
+              ? noteCatalog.notes
+              : noteList.notes
+          }
           groups={groupList.groups}
           query={noteList.query}
           isSearching={noteList.isSearching}
