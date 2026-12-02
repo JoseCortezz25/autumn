@@ -1111,3 +1111,111 @@ describe('row menu', () => {
     expect(menuItemTexts()).toEqual([messages.rowActions.duplicate]);
   });
 });
+
+describe('row selection', () => {
+  function checkboxOf(title: string): HTMLInputElement {
+    return byLabel<HTMLInputElement>(messages.rowGutter.select(title));
+  }
+
+  function selectAll(): HTMLInputElement {
+    return byLabel<HTMLInputElement>(messages.rowGutter.selectAll);
+  }
+
+  function selectedIds(): string[] {
+    return Array.from(
+      document.querySelectorAll<HTMLElement>('tr[data-selected="true"]')
+    ).map(element => element.dataset.rowId ?? '');
+  }
+
+  function toolbar(): HTMLElement | null {
+    return document.querySelector('[role="toolbar"]');
+  }
+
+  it('selects rows with their checkboxes and tints them', () => {
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions());
+    expect(toolbar()).toBeNull();
+    click(checkboxOf('Beta'));
+    expect(selectedIds()).toEqual(['b']);
+    expect(checkboxOf('Beta').checked).toBe(true);
+    expect(toolbar()?.textContent).toContain(messages.selection.count(1));
+    click(checkboxOf('Beta'));
+    expect(selectedIds()).toEqual([]);
+    expect(toolbar()).toBeNull();
+  });
+
+  it('selects a range with Shift-click', () => {
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions());
+    click(checkboxOf('Gamma'));
+    clickWith(checkboxOf('Alpha'), { shiftKey: true });
+    expect(selectedIds()).toEqual(['a', 'b', 'c']);
+    expect(toolbar()?.textContent).toContain(messages.selection.count(3));
+  });
+
+  it('selects all from the header, indeterminate while only some are selected', () => {
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions());
+    expect(selectAll().closest('th')).toBeTruthy();
+    click(checkboxOf('Alpha'));
+    expect(selectAll().indeterminate).toBe(true);
+    expect(selectAll().checked).toBe(false);
+    click(selectAll());
+    expect(selectedIds()).toEqual(['a', 'b', 'c']);
+    expect(selectAll().indeterminate).toBe(false);
+    expect(selectAll().checked).toBe(true);
+    click(selectAll());
+    expect(selectedIds()).toEqual([]);
+  });
+
+  it('clears the selection on Escape', () => {
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions());
+    click(checkboxOf('Alpha'));
+    click(checkboxOf('Beta'));
+    press(checkboxOf('Beta'), 'Escape');
+    expect(selectedIds()).toEqual([]);
+  });
+
+  it('deletes the selected rows after the confirmation', () => {
+    const actions = fakeActions();
+    const rows = threeRows();
+    render({ database: database([STATUS]), rows }, actions);
+    click(checkboxOf('Alpha'));
+    click(checkboxOf('Gamma'));
+    click(byLabel(messages.selection.delete));
+    expect(actions.deleteRows).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      messages.deleteRowsConfirm.title(2)
+    );
+    click(buttonByText(messages.deleteRowsConfirm.confirm));
+    expect(actions.deleteRows).toHaveBeenCalledWith('db', [rows[0], rows[2]]);
+    expect(selectedIds()).toEqual([]);
+  });
+
+  it('duplicates, moves and unlinks the selection from the "⋯" menu', () => {
+    const actions = fakeActions();
+    const rows = threeRows();
+    render({ database: database([STATUS]), rows }, actions, {
+      moveTargets: [{ id: 'other', name: 'Archive' }]
+    });
+
+    click(checkboxOf('Alpha'));
+    click(checkboxOf('Beta'));
+    click(byLabel(messages.selection.more));
+    click(menuItem(messages.rowActions.duplicate));
+    expect(actions.duplicateRows).toHaveBeenCalledWith('db', [
+      rows[0],
+      rows[1]
+    ]);
+    expect(selectedIds()).toEqual([]);
+
+    click(checkboxOf('Gamma'));
+    click(byLabel(messages.selection.more));
+    click(menuItem(messages.rowActions.moveTo));
+    click(menuItem('Archive'));
+    expect(actions.moveRows).toHaveBeenCalledWith([rows[2]], 'other');
+
+    click(checkboxOf('Beta'));
+    click(byLabel(messages.selection.more));
+    click(menuItem(messages.rowActions.unlink));
+    expect(actions.unlinkRows).toHaveBeenCalledWith([rows[1]]);
+    expect(toolbar()).toBeNull();
+  });
+});

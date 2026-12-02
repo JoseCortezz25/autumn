@@ -516,3 +516,47 @@
   font-size: 12px;
   pointer-events: none;
 }
+
+/* Selection: checkboxes in the gutter, tinted rows, the "N selected" bar. */
+.database-table .database-table__title-head {
+  overflow: visible;
+}
+
+.database-select-checkbox {
+  width: 14px;
+  height: 14px;
+  margin: 0 3px;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.database-table:hover .database-table__gutter--head,
+.database-table--selecting .database-table__gutter {
+  opacity: 1;
+}
+
+.database-table__row[data-selected='true'] > td {
+  background: var(--color-accent-soft);
+}
+
+.database-selection-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--color-accent-soft-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-soft);
+}
+
+.database-selection-toolbar__count {
+  margin-right: 4px;
+  color: var(--color-accent-strong);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.database-block .database-selection-toolbar__button.ui-icon-button {
+  color: var(--color-text-muted);
+  opacity: 1;
+}

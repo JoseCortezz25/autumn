@@ -5,6 +5,7 @@ import type {
   RefCallback
 } from 'react';
 import { Icon } from '@/shared/ui/atoms/icon';
+import { DatabaseSelectCheckbox } from '../atoms/database-select-checkbox';
 
 export interface DatabaseRowGutterLabels {
   add: string;
@@ -13,10 +14,12 @@ export interface DatabaseRowGutterLabels {
   handle: string;
   /** Tooltip of the handle. */
   handleHint: string;
+  select: string;
 }
 
 export interface DatabaseRowGutterProps {
   labels: DatabaseRowGutterLabels;
+  isSelected: boolean;
   isMenuOpen: boolean;
   handleRef?: RefCallback<HTMLButtonElement>;
   /** `isAbove`: Alt/Option was held (add above instead of below). */
@@ -24,21 +27,24 @@ export interface DatabaseRowGutterProps {
   onHandleClick: () => void;
   onHandlePointerDown: (event: PointerEvent<HTMLButtonElement>) => void;
   onHandleKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onToggleSelected: (isRange: boolean) => void;
 }
 
 /**
  * The controls left of a row, like Notion's: "+" adds a page below (above
- * with Option) and the "⋮⋮" handle opens the row menu or drags the row. The
- * parent places it outside the column grid.
+ * with Option), the "⋮⋮" handle opens the row menu or drags the row, and the
+ * checkbox selects it. The parent places it outside the column grid.
  */
 export function DatabaseRowGutter({
   labels,
+  isSelected,
   isMenuOpen,
   handleRef,
   onAdd,
   onHandleClick,
   onHandlePointerDown,
-  onHandleKeyDown
+  onHandleKeyDown,
+  onToggleSelected
 }: DatabaseRowGutterProps) {
   return (
     <span className="database-row-gutter">
@@ -66,6 +72,11 @@ export function DatabaseRowGutter({
       >
         <Icon name="grip" size={14} />
       </button>
+      <DatabaseSelectCheckbox
+        isChecked={isSelected}
+        ariaLabel={labels.select}
+        onToggle={onToggleSelected}
+      />
     </span>
   );
 }

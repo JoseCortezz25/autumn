@@ -14,6 +14,7 @@ import { formatNoteCreatedAt } from '@/shared/i18n/format-timestamp';
 import { ColumnTypeIcon, columnTypeIconName } from '../atoms/column-type-icon';
 import { DatabaseColumnResizeHandle } from '../atoms/database-column-resize-handle';
 import { DatabaseOpenPill } from '../atoms/database-open-pill';
+import { DatabaseSelectCheckbox } from '../atoms/database-select-checkbox';
 import { DatabaseTextField } from '../atoms/database-text-field';
 import { DatabaseTitleInput } from '../atoms/database-title-input';
 import { DatabaseAddPropertyPanel } from '../molecules/database-add-property-panel';
@@ -24,6 +25,7 @@ import { DatabaseNotice } from '../molecules/database-notice';
 import { DatabaseOptionsForm } from '../molecules/database-options-form';
 import { DatabasePropertyNameField } from '../molecules/database-property-name-field';
 import { DatabaseRowGutter } from '../molecules/database-row-gutter';
+import { DatabaseSelectionToolbar } from '../molecules/database-selection-toolbar';
 import { DatabaseViewSettingsPanel } from '../molecules/database-view-settings-panel';
 import type {
   ColumnDto,
@@ -40,6 +42,7 @@ import { insertionIndex, placeColumnId } from '../../model/column-order';
 import {
   ROW_STEPS,
   dropAnchor,
+  idRange,
   stepAnchor,
   wikiLinkTo
 } from '../../model/row-order';
@@ -187,6 +190,19 @@ export function DatabaseTable({
     null
   );
   const { lastOutcome: copyOutcome, copy } = useCopyFeedback();
+  /**
+   * Selected rows: presentation state only, never persisted. Ids of rows
+   * that left the table are ignored (see `selectedRows`).
+   */
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  /** Last row toggled by hand: where a Shift-click range starts. */
+  const selectionAnchorRef = useRef<string | null>(null);
+  const blockRef = useRef<HTMLDivElement>(null);
+  const selectedRows = rows.filter(row => selectedIds.has(row.id));
+  const isSelecting = selectedRows.length > 0;
+  const isAllSelected = rows.length > 0 && selectedRows.length === rows.length;
   const drag = useRowDrag({
     isEnabled: !isSorted,
     onDrop: (rowId, target) => {
@@ -459,6 +475,93 @@ export function DatabaseTable({
       }
     }, 0);
   }
+
+  function clearSelection() {
+    selectionAnchorRef.current = null;
+    setSelectedIds(new Set());
+  }
+
+  /**
+   * A row checkbox: toggles the row, or with Shift selects every row from
+   * the last toggled one to this one (in the order shown).
+   */
+  function handleToggleRow(row: DatabaseRowDto, isRange: boolean) {
+    const anchorId = selectionAnchorRef.current;
+    setSelectedIds(current => {
+      const next = new Set(current);
+      if (isRange && anchorId !== null) {
+        for (const id of idRange(orderedRowIds, anchorId, row.id)) {
+          next.add(id);
+        }
+      } else if (next.has(row.id)) {
+        next.delete(row.id);
+      } else {
+        next.add(row.id);
+      }
+      return next;
+    });
+    selectionAnchorRef.current = row.id;
+  }
+
+  function handleToggleAll() {
+    if (isAllSelected) {
+      clearSelection();
+      return;
+    }
+    selectionAnchorRef.current = null;
+    setSelectedIds(new Set(orderedRowIds));
+  }
+
+  /** Escape inside the table (not in a menu or a dialog) drops the selection. */
+  function handleBlockKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (
+      event.key !== 'Escape' ||
+      !isSelecting ||
+      event.defaultPrevented ||
+      !(event.target instanceof Node) ||
+      !blockRef.current?.contains(event.target)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    clearSelection();
+  }
+
+  /** Runs a bulk action on the selected rows, then drops the selection. */
+  function runOnSelection(
+    action: (selected: DatabaseRowDto[]) => Promise<unknown>
+  ) {
+    const selected = selectedRows;
+    clearSelection();
+    void action(selected);
+  }
+
+  const selectionEntries: MenuEntry[] = [
+    {
+      kind: 'item',
+      id: 'duplicate',
+      label: databaseMessages.rowActions.duplicate,
+      icon: 'copy',
+      onSelect: () =>
+        runOnSelection(selected => actions.duplicateRows(database.id, selected))
+    },
+    {
+      kind: 'submenu',
+      id: 'move-to',
+      label: databaseMessages.rowActions.moveTo,
+      icon: 'folderMove',
+      entries: moveTargetEntries(targetId =>
+        runOnSelection(selected => actions.moveRows(selected, targetId))
+      )
+    },
+    {
+      kind: 'item',
+      id: 'unlink',
+      label: databaseMessages.rowActions.unlink,
+      icon: 'unsplit',
+      onSelect: () => runOnSelection(selected => actions.unlinkRows(selected))
+    }
+  ];
 
   function handleRowTitleCommit(row: DatabaseRowDto, text: string) {
     setEditingTitleRowId(null);
@@ -852,7 +955,11 @@ export function DatabaseTable({
     TRAILING_COLUMN_WIDTH;
 
   return (
-    <div className="database-block">
+    <div
+      ref={blockRef}
+      className="database-block"
+      onKeyDown={handleBlockKeyDown}
+    >
       <div className="database-block__header">
         <DatabaseTextField
           className="database-block__title"
@@ -871,6 +978,17 @@ export function DatabaseTable({
           triggerLabel={databaseMessages.databaseMenu}
           entries={databaseEntries}
         />
+        {isSelecting ? (
+          <DatabaseSelectionToolbar
+            labels={{
+              count: databaseMessages.selection.count(selectedRows.length),
+              delete: databaseMessages.selection.delete,
+              more: databaseMessages.selection.more
+            }}
+            entries={selectionEntries}
+            onDelete={() => setRowsToDelete(selectedRows)}
+          />
+        ) : null}
         <div className="database-block__actions">
           <IconButton
             ref={settingsButtonRef}
@@ -938,7 +1056,11 @@ export function DatabaseTable({
         <div className="database-table__frame">
           <table
             ref={tableRef}
-            className="database-table"
+            className={
+              isSelecting
+                ? 'database-table database-table--selecting'
+                : 'database-table'
+            }
             style={{ width: tableWidth }}
           >
             <colgroup>
@@ -955,6 +1077,16 @@ export function DatabaseTable({
                   className="database-table__title-head"
                   aria-sort={titleSort ?? undefined}
                 >
+                  {rows.length > 0 ? (
+                    <span className="database-table__gutter database-table__gutter--head">
+                      <DatabaseSelectCheckbox
+                        isChecked={isAllSelected}
+                        isIndeterminate={isSelecting && !isAllSelected}
+                        ariaLabel={databaseMessages.rowGutter.selectAll}
+                        onToggle={handleToggleAll}
+                      />
+                    </span>
+                  ) : null}
                   <span className="database-table__title-label">
                     <ColumnTypeIcon type="title" />
                     <span>{databaseMessages.titleColumn}</span>
@@ -1034,6 +1166,7 @@ export function DatabaseTable({
                     key={row.id}
                     data-row-id={row.id}
                     className="database-table__row"
+                    data-selected={selectedIds.has(row.id) ? 'true' : undefined}
                     data-dragging={
                       drag.draggingRowId === row.id ? 'true' : undefined
                     }
@@ -1053,9 +1186,14 @@ export function DatabaseTable({
                             handle: databaseMessages.rowGutter.handle(title),
                             handleHint: isSorted
                               ? databaseMessages.rowGutter.handleSortedHint
-                              : databaseMessages.rowGutter.handleHint
+                              : databaseMessages.rowGutter.handleHint,
+                            select: databaseMessages.rowGutter.select(title)
                           }}
                           isMenuOpen={menuRowId === row.id}
+                          isSelected={selectedIds.has(row.id)}
+                          onToggleSelected={isRange =>
+                            handleToggleRow(row, isRange)
+                          }
                           handleRef={element => {
                             if (element) {
                               handleRefs.current.set(row.id, element);
@@ -1188,6 +1326,13 @@ export function DatabaseTable({
         onConfirm={() => {
           const confirmed = rowsToDelete ?? [];
           setRowsToDelete(null);
+          setSelectedIds(current => {
+            const next = new Set(current);
+            for (const deleted of confirmed) {
+              next.delete(deleted.id);
+            }
+            return next;
+          });
           if (confirmed.length > 0) {
             void actions.deleteRows(database.id, confirmed);
           }
