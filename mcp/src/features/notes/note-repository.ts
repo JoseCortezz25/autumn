@@ -25,6 +25,7 @@ import {
   rewriteLinks,
   snippetAround
 } from './note-links';
+import { appendPageMarker, removePageMarkers } from './page-markers';
 
 /** Persistence rows; never leave this module. */
 export interface NoteRow {
@@ -185,6 +186,9 @@ function toSummary(row: NoteSummaryRow): NoteSummary {
  * never loses a race against the app's writer) that checks its invariants.
  * Writes that set content rebuild the note's link index and title changes
  * propagate to linking notes in that same transaction (contract §9.3–9.4).
+ * Tree changes keep the parents' page markers in sync (contract §13): create
+ * with a parent, moveToParent and delete rewrite the parent's content (bumping
+ * its `version` and `updated_at`) only when it actually changes.
  */
 export class NoteRepository {
   readonly #database: Database;
@@ -269,6 +273,11 @@ export class NoteRepository {
           this.#topPosition(note.groupId, id)
         );
       this.#writeLinkIndex(id, note.content);
+      if (note.parentId !== null) {
+        this.#rewriteParentContent(note.parentId, note.now, content =>
+          appendPageMarker(content, id)
+        );
+      }
       return { kind: 'created', note: this.#loadOrThrow(id) };
     });
     return run.immediate();
@@ -344,12 +353,24 @@ export class NoteRepository {
     return run.immediate();
   }
 
-  delete(id: NoteId): boolean {
-    const run = this.#database.transaction(
-      (): boolean =>
+  /** Deletes the note (its descendants by cascade) and its parent's marker. */
+  delete(id: NoteId, now: number): boolean {
+    const run = this.#database.transaction((): boolean => {
+      const page = this.#database
+        .query<{ parent_id: string | null }, [string]>(
+          'SELECT parent_id FROM notes WHERE id = ? AND database_id IS NULL'
+        )
+        .get(id);
+      if (page !== null && page.parent_id !== null) {
+        this.#rewriteParentContent(page.parent_id, now, content =>
+          removePageMarkers(content, id)
+        );
+      }
+      return (
         this.#database.query('DELETE FROM notes WHERE id = ?').run(id).changes >
         0
-    );
+      );
+    });
     return run.immediate();
   }
 
@@ -396,6 +417,18 @@ export class NoteRepository {
         .run(id, parentId, now, expectedVersion, position).changes;
       if (changed === 0) {
         return { kind: 'version_mismatch' };
+      }
+      if (current.parentId !== parentId) {
+        if (current.parentId !== null) {
+          this.#rewriteParentContent(current.parentId, now, content =>
+            removePageMarkers(content, id)
+          );
+        }
+        if (parentId !== null) {
+          this.#rewriteParentContent(parentId, now, content =>
+            appendPageMarker(content, id)
+          );
+        }
       }
       return { kind: 'moved', note: this.#loadOrThrow(id) };
     });
@@ -561,6 +594,34 @@ export class NoteRepository {
         link.alias
       );
     });
+  }
+
+  /**
+   * Rewrites a parent's content with `edit` (contract §13), inside the
+   * caller's transaction. A missing parent, an unchanged content (`null`) or a
+   * content over the limit leaves the parent as it is; otherwise it gets
+   * `version + 1`, `updated_at = now` and a rebuilt link index.
+   */
+  #rewriteParentContent(
+    parentId: string,
+    now: number,
+    edit: (content: string) => string | null
+  ): void {
+    const row = this.#database
+      .query<{ content: string }, [string]>(
+        'SELECT content FROM notes WHERE id = ?'
+      )
+      .get(parentId);
+    const next = row === null ? null : edit(row.content);
+    if (next === null || utf8ByteLength(next) > MAX_NOTE_CONTENT_BYTES) {
+      return;
+    }
+    this.#database
+      .query(
+        'UPDATE notes SET content = ?2, version = version + 1, updated_at = ?3 WHERE id = ?1'
+      )
+      .run(parentId, next, now);
+    this.#writeLinkIndex(parentId, next);
   }
 
   /** Resolution rule (contract §9.2): the oldest note with the key. */

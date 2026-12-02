@@ -163,8 +163,9 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       `trimmed, 1-${MAX_NOTE_TITLE_CHARS} characters, no line breaks). \`content\` is Markdown, ` +
       `at most ${MAX_NOTE_CONTENT_BYTES} UTF-8 bytes. \`groupId\` (from list_groups) files it in a ` +
       'group; omit it or pass null for Ungrouped. `parentId` (a note id) creates the note as a child ' +
-      'page of that note; omit it or pass null for a top-level note. The new note is never a database ' +
-      'row (use create_database_row for rows). ' +
+      'page of that note; omit it or pass null for a top-level note. A child page gets a line ' +
+      "`<!-- page: <id> -->` appended to its parent's content (the parent's `version` goes up by 1). " +
+      'The new note is never a database row (use create_database_row for rows). ' +
       LINK_NOTE +
       ' ' +
       IMAGE_REFERENCE_NOTE,
@@ -282,7 +283,8 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       'with their parent, and a note cannot move into itself or one of its descendants. Works for ' +
       'ordinary pages only: database rows move with move_row_to_database or unlink_row. ' +
       'Pass the `version` you last read as `expectedVersion`; the call bumps `version` by 1 and fails ' +
-      'with `conflict` on a mismatch.',
+      "with `conflict` on a mismatch. The page's `<!-- page: <id> -->` line leaves the old parent's " +
+      "content and is appended to the new parent's (each changed parent's `version` goes up by 1).",
     inputSchema: {
       id: noteIdField,
       expectedVersion: z
@@ -380,7 +382,9 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
     title: 'Delete note',
     description:
       'Permanently delete a note. This cannot be undone; confirm with the user before calling it ' +
-      'unless they explicitly asked for the deletion. Images it referenced are kept but detached.',
+      'unless they explicitly asked for the deletion. Its child pages (and their children) are ' +
+      "deleted with it, and its `<!-- page: <id> -->` line is removed from its parent's content. " +
+      'Images it referenced are kept but detached.',
     inputSchema: { id: noteIdField },
     annotations: DESTRUCTIVE_DELETE,
     run: (repository: NoteRepository, { id }) => {

@@ -137,8 +137,11 @@ pub fn append_page_marker(content: &str, note_id: &str) -> Option<String> {
 }
 
 /// `content` without its marker lines for `note_id`, or `None` when it has
-/// none. A blank line left between two blank lines (or at the end) by the
-/// removal goes too, so the blocks around keep a single blank line.
+/// none. When a removed line has a blank line (or the end of the note) after
+/// it, one blank line around it goes too (the one before it, or the one after
+/// it when it was the first line), so the blocks around keep a single blank
+/// line. A removed last line without a line break takes the line break
+/// before it.
 pub fn remove_page_markers(content: &str, note_id: &str) -> Option<String> {
     let (lines, _) = scan(content);
     if !lines.iter().any(|line| line.marker == Some(note_id)) {
@@ -146,15 +149,26 @@ pub fn remove_page_markers(content: &str, note_id: &str) -> Option<String> {
     }
     let mut kept: Vec<&ScannedLine<'_>> = Vec::with_capacity(lines.len());
     let mut removed_unterminated_last = false;
+    let mut skips_next_line = false;
     for (index, line) in lines.iter().enumerate() {
+        if skips_next_line {
+            // A blank line (never a marker) right after a removed first line.
+            skips_next_line = false;
+            continue;
+        }
         if line.marker != Some(note_id) {
             kept.push(line);
             continue;
         }
         let next = lines.get(index + 1);
-        let is_followed_by_blank = next.is_none_or(|next| next.is_blank());
-        if is_followed_by_blank && kept.last().is_some_and(|previous| previous.is_blank()) {
-            kept.pop();
+        if next.is_none_or(ScannedLine::is_blank) {
+            match kept.last() {
+                Some(previous) if previous.is_blank() => {
+                    kept.pop();
+                }
+                None if next.is_some() => skips_next_line = true,
+                _ => {}
+            }
         }
         if next.is_none() && !line.has_line_break() {
             removed_unterminated_last = true;
@@ -175,103 +189,82 @@ pub fn remove_page_markers(content: &str, note_id: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
-    const A: &str = "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f";
-    const B: &str = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+    const VECTORS_JSON: &str = include_str!("../../../../docs/contracts/page-marker-vectors.json");
 
-    fn marker(id: &str) -> String {
-        page_marker(id)
+    fn vectors() -> Value {
+        serde_json::from_str(VECTORS_JSON).expect("page-marker-vectors.json is valid JSON")
+    }
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a Vec<Value> {
+        vectors[key].as_array().expect("vector list")
+    }
+
+    fn text<'a>(value: &'a Value, key: &str) -> &'a str {
+        value[key]
+            .as_str()
+            .unwrap_or_else(|| panic!("{key} is a string"))
     }
 
     #[test]
-    fn parses_lenient_spacing_but_not_indentation_or_other_ids() {
-        assert_eq!(parse_page_marker_line(&marker(A)), Some(A));
-        assert_eq!(
-            parse_page_marker_line(&format!("<!--page:{A}-->  \r")),
-            Some(A)
-        );
-        assert_eq!(
-            parse_page_marker_line(&format!("<!--\tpage:  {A}\t-->")),
-            Some(A)
-        );
-        assert_eq!(parse_page_marker_line(&format!(" {}", marker(A))), None);
-        assert_eq!(
-            parse_page_marker_line(&format!("<!-- page: {} -->", A.to_uppercase())),
-            None
-        );
-        assert_eq!(parse_page_marker_line("<!-- page: not-a-uuid -->"), None);
-        assert_eq!(
-            parse_page_marker_line(&format!("<!-- page: {A} --> text")),
-            None
-        );
+    fn parse_matches_shared_vectors() {
+        let vectors = vectors();
+        for case in cases(&vectors, "parse") {
+            assert_eq!(
+                parse_page_marker_line(text(case, "line")),
+                case["id"].as_str(),
+                "{}",
+                text(case, "name")
+            );
+        }
     }
 
     #[test]
-    fn markers_in_fenced_code_do_not_count() {
-        let content = format!("```\n{}\n```\n{}", marker(A), marker(B));
-        assert_eq!(page_marker_ids(&content), vec![B]);
-        assert!(!has_page_marker(&content, A));
+    fn ids_match_shared_vectors() {
+        let vectors = vectors();
+        for case in cases(&vectors, "ids") {
+            let expected: Vec<&str> = case["ids"]
+                .as_array()
+                .expect("ids")
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            assert_eq!(
+                page_marker_ids(text(case, "content")),
+                expected,
+                "{}",
+                text(case, "name")
+            );
+        }
     }
 
     #[test]
-    fn append_separates_with_one_blank_line() {
-        let m = marker(A);
-        assert_eq!(append_page_marker("", A), Some(m.clone()));
-        assert_eq!(append_page_marker("Text", A), Some(format!("Text\n\n{m}")));
-        assert_eq!(
-            append_page_marker("Text\n", A),
-            Some(format!("Text\n\n{m}"))
-        );
-        assert_eq!(
-            append_page_marker("Text\n\n", A),
-            Some(format!("Text\n\n{m}"))
-        );
-        assert_eq!(
-            append_page_marker("Text\r\n", A),
-            Some(format!("Text\r\n\r\n{m}"))
-        );
-    }
-
-    #[test]
-    fn append_skips_an_existing_marker_and_an_open_fence() {
-        let content = format!("Intro\n{}\nOutro", marker(A));
-        assert_eq!(append_page_marker(&content, A), None);
-        assert_eq!(append_page_marker("```\ncode", A), None);
-    }
-
-    #[test]
-    fn remove_drops_every_marker_line_and_the_extra_blank_line() {
-        let m = marker(A);
-        assert_eq!(
-            remove_page_markers(&format!("Text\n\n{m}"), A),
-            Some("Text".into())
-        );
-        assert_eq!(
-            remove_page_markers(&format!("A\n\n{m}\n\nB"), A),
-            Some("A\n\nB".into())
-        );
-        assert_eq!(
-            remove_page_markers(&format!("A\n{m}\nB\n{m}\n"), A),
-            Some("A\nB\n".into())
-        );
-        assert_eq!(remove_page_markers(&m, A), Some(String::new()));
-        assert_eq!(remove_page_markers("Nothing here", A), None);
-    }
-
-    #[test]
-    fn remove_keeps_other_markers_and_code() {
-        let content = format!("{}\n```\n{}\n```\n{}", marker(A), marker(A), marker(B));
-        assert_eq!(
-            remove_page_markers(&content, A),
-            Some(format!("```\n{}\n```\n{}", marker(A), marker(B)))
-        );
+    fn append_and_remove_match_shared_vectors() {
+        let vectors = vectors();
+        let edits: [(&str, fn(&str, &str) -> Option<String>); 2] = [
+            ("append", append_page_marker),
+            ("remove", remove_page_markers),
+        ];
+        for (key, edit) in edits {
+            for case in cases(&vectors, key) {
+                assert_eq!(
+                    edit(text(case, "content"), text(case, "id")).as_deref(),
+                    case["expected"].as_str(),
+                    "{key}: {}",
+                    text(case, "name")
+                );
+            }
+        }
     }
 
     #[test]
     fn append_then_remove_restores_the_content() {
+        let id = "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f";
         for original in ["", "Text", "Text\n\n", "# Title\n\nBody"] {
-            let appended = append_page_marker(original, A).expect("appended");
-            let removed = remove_page_markers(&appended, A).expect("removed");
+            let appended = append_page_marker(original, id).expect("appended");
+            assert!(has_page_marker(&appended, id));
+            let removed = remove_page_markers(&appended, id).expect("removed");
             assert_eq!(removed.trim_end(), original.trim_end());
         }
     }

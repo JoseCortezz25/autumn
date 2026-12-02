@@ -1,0 +1,196 @@
+{
+  "description": "Shared page marker test vectors (docs/contracts/notes-contract.md section 13). Asserted by the Rust core (src-tauri/src/features/notes/page_markers.rs), the MCP server (mcp/test/page-markers.test.ts), and the editor (src/features/notes/model/page-marker.test.ts).",
+  "parse": [
+    {
+      "name": "canonical",
+      "line": "<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+    },
+    {
+      "name": "no spaces",
+      "line": "<!--page:0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f-->",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+    },
+    {
+      "name": "tabs and trailing spaces",
+      "line": "<!--\tpage:  0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f\t-->  ",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+    },
+    {
+      "name": "trailing carriage return",
+      "line": "<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\r",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+    },
+    {
+      "name": "leading indentation",
+      "line": " <!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "id": null
+    },
+    {
+      "name": "uppercase id",
+      "line": "<!-- page: 0F8F5D3E-1C2B-4A5D-9E8F-7A6B5C4D3E2F -->",
+      "id": null
+    },
+    {
+      "name": "not a uuid",
+      "line": "<!-- page: not-a-uuid -->",
+      "id": null
+    },
+    {
+      "name": "text after",
+      "line": "<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f --> text",
+      "id": null
+    },
+    {
+      "name": "other comment",
+      "line": "<!-- table-widths: 160 auto -->",
+      "id": null
+    },
+    {
+      "name": "missing keyword",
+      "line": "<!-- 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "id": null
+    }
+  ],
+  "ids": [
+    {
+      "name": "two markers",
+      "content": "Intro\n\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n\n<!-- page: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->",
+      "ids": [
+        "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+        "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+      ]
+    },
+    {
+      "name": "fenced code is not scanned",
+      "content": "```\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n```\n<!-- page: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->",
+      "ids": [
+        "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+      ]
+    },
+    {
+      "name": "tilde fence",
+      "content": "~~~md\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n~~~\n",
+      "ids": []
+    },
+    {
+      "name": "column body",
+      "content": ":::: columns\n::: column\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n:::\n::: column\nText\n:::\n::::",
+      "ids": [
+        "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+      ]
+    }
+  ],
+  "append": [
+    {
+      "name": "empty note",
+      "content": "",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->"
+    },
+    {
+      "name": "no final line break",
+      "content": "Text",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "Text\n\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->"
+    },
+    {
+      "name": "one final line break",
+      "content": "Text\n",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "Text\n\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->"
+    },
+    {
+      "name": "blank line at the end",
+      "content": "Text\n\n",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "Text\n\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->"
+    },
+    {
+      "name": "CRLF note",
+      "content": "Text\r\n",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "Text\r\n\r\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->"
+    },
+    {
+      "name": "after another marker",
+      "content": "<!-- page: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "<!-- page: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->\n\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->"
+    },
+    {
+      "name": "already present",
+      "content": "Intro\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\nOutro",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": null
+    },
+    {
+      "name": "ends inside a fence",
+      "content": "```\ncode",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": null
+    },
+    {
+      "name": "only inside code is not present",
+      "content": "```\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n```",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "```\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n```\n\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->"
+    }
+  ],
+  "remove": [
+    {
+      "name": "last line after a blank line",
+      "content": "Text\n\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "Text"
+    },
+    {
+      "name": "between paragraphs",
+      "content": "A\n\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n\nB",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "A\n\nB"
+    },
+    {
+      "name": "every occurrence",
+      "content": "A\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\nB\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "A\nB\n"
+    },
+    {
+      "name": "only line",
+      "content": "<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": ""
+    },
+    {
+      "name": "keeps other markers",
+      "content": "<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n\n<!-- page: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "<!-- page: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->"
+    },
+    {
+      "name": "keeps code",
+      "content": "<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n```\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n```\n<!-- page: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "```\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n```\n<!-- page: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->"
+    },
+    {
+      "name": "CRLF note",
+      "content": "Text\r\n\r\n<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "Text"
+    },
+    {
+      "name": "lenient spelling",
+      "content": "Text\n<!--page:0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f-->\nMore",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "Text\nMore"
+    },
+    {
+      "name": "absent",
+      "content": "Nothing here",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": null
+    }
+  ]
+}
