@@ -402,7 +402,7 @@
     {
       "name": "list_database_rows",
       "title": "List database rows",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema and every row in creation order (oldest first; the app may show them sorted by its view). Each row is a note with `properties` keyed by column id and `invalidColumnIds`: columns whose stored value does not match the current column type or options. Invalid values are kept in `properties` and show as empty cells; they become valid again when they fit. The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, read-only here) and `viewVersion`.",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema and every row in its manual order (the order the app shows when its view has no sort; new rows go last; see reorder_database_row). Each row is a note with `properties` keyed by column id and `invalidColumnIds`: columns whose stored value does not match the current column type or options. Invalid values are kept in `properties` and show as empty cells; they become valid again when they fit. The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, read-only here) and `viewVersion`.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -512,6 +512,46 @@
           "type": "integer",
           "required": true,
           "description": "The row `version` you last read."
+        }
+      ]
+    },
+    {
+      "name": "reorder_database_row",
+      "title": "Reorder database row",
+      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Moves a row before or after another row of the same database in its manual order (the order list_database_rows returns). Pass `expectedVersion` (the row `version` you last read): a mismatch, or a row that is no longer in the database, fails with `conflict`. Reordering is not an edit: `version` and `updatedAt` do not change.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "noteId",
+          "type": "string",
+          "required": true,
+          "description": "Row or page id (UUID) from list_database_rows or get_note."
+        },
+        {
+          "name": "expectedVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The row `version` you last read."
+        },
+        {
+          "name": "anchorNoteId",
+          "type": "string",
+          "required": true,
+          "description": "Another row of the same database to place the row next to."
+        },
+        {
+          "name": "placement",
+          "type": "string",
+          "required": true,
+          "description": "`before` or `after` the anchor row."
         }
       ]
     },

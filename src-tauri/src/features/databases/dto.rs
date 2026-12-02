@@ -4,7 +4,7 @@
 use super::domain::{Column, ColumnType, Database, DatabaseView};
 use super::ports::DatabaseSummary;
 use super::service::DatabaseRow;
-use crate::features::notes::dto::NoteDto;
+use crate::features::notes::dto::{NoteDto, NotePlacementDto};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -58,6 +58,41 @@ pub struct GetDatabaseRequest {
 pub struct CreateDatabaseRowRequest {
     pub database_id: String,
     pub title: Option<String>,
+    /// Places the new row next to a row of the same database; omitted appends it.
+    pub anchor: Option<RowAnchorRequest>,
+}
+
+/// A row of the same database and the side of it a row lands on.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RowAnchorRequest {
+    pub note_id: String,
+    pub placement: NotePlacementDto,
+}
+
+/// Moves a row before or after another row of its database (manual order).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReorderDatabaseRowRequest {
+    pub database_id: String,
+    pub note_id: String,
+    pub expected_version: i64,
+    pub anchor: RowAnchorRequest,
+}
+
+/// Names 1 to 500 distinct rows of one database for a bulk action.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DatabaseRowsRequest {
+    pub database_id: String,
+    pub note_ids: Vec<String>,
+}
+
+/// The rows a bulk delete actually removed (rows already gone are left out).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedRowsDto {
+    pub deleted_note_ids: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -376,6 +411,61 @@ mod tests {
     };
     use crate::features::notes::domain::NoteId;
     use serde_json::json;
+
+    #[test]
+    fn row_order_and_bulk_requests_read_camel_case_and_reject_unknown_fields() {
+        let create: CreateDatabaseRowRequest = serde_json::from_value(json!({
+            "databaseId": "d",
+            "anchor": { "noteId": "n", "placement": "before" }
+        }))
+        .expect("create with anchor");
+        let anchor = create.anchor.expect("anchor");
+        assert_eq!(
+            (anchor.note_id.as_str(), anchor.placement),
+            ("n", NotePlacementDto::Before)
+        );
+        let plain: CreateDatabaseRowRequest =
+            serde_json::from_value(json!({ "databaseId": "d" })).expect("create");
+        assert!(plain.anchor.is_none() && plain.title.is_none());
+
+        let reorder: ReorderDatabaseRowRequest = serde_json::from_value(json!({
+            "databaseId": "d",
+            "noteId": "r",
+            "expectedVersion": 3,
+            "anchor": { "noteId": "a", "placement": "after" }
+        }))
+        .expect("reorder");
+        assert_eq!(reorder.expected_version, 3);
+        assert_eq!(reorder.anchor.placement, NotePlacementDto::After);
+        assert!(
+            serde_json::from_value::<ReorderDatabaseRowRequest>(json!({
+                "databaseId": "d",
+                "noteId": "r",
+                "expectedVersion": 3,
+                "anchor": { "noteId": "a", "placement": "inside" }
+            }))
+            .is_err()
+        );
+
+        let bulk: DatabaseRowsRequest =
+            serde_json::from_value(json!({ "databaseId": "d", "noteIds": ["a", "b"] }))
+                .expect("bulk");
+        assert_eq!(bulk.note_ids, vec!["a".to_owned(), "b".to_owned()]);
+        assert!(
+            serde_json::from_value::<DatabaseRowsRequest>(
+                json!({ "databaseId": "d", "noteIds": [], "extra": 1 })
+            )
+            .is_err()
+        );
+
+        let deleted = DeletedRowsDto {
+            deleted_note_ids: vec!["a".into()],
+        };
+        assert_eq!(
+            serde_json::to_value(deleted).expect("json"),
+            json!({ "deletedNoteIds": ["a"] })
+        );
+    }
 
     #[test]
     fn database_dto_carries_the_view_in_camel_case() {

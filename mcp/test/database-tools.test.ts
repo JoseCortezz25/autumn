@@ -368,6 +368,95 @@ describe('rows and property values', () => {
   });
 });
 
+describe('manual row order', () => {
+  async function titles(databaseId: string): Promise<string[]> {
+    const result = await call('list_database_rows', { databaseId });
+    expect(result.isError).toBeFalsy();
+    return structured(result).rows.map(listed => listed.title);
+  }
+
+  test('new rows go last and list_database_rows follows the manual order', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id);
+    await row(db.id, 'A');
+    const b = await row(db.id, 'B');
+    await row(db.id, 'C');
+    // The app placed B first (a manual reorder stored in row_position).
+    database.query('UPDATE notes SET row_position = -1 WHERE id = ?').run(b.id);
+    await row(db.id, 'D');
+    expect(await titles(db.id)).toEqual(['B', 'A', 'C', 'D']);
+  });
+
+  test('reorder_database_row moves a row without editing it', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id);
+    const a = await row(db.id, 'A');
+    await row(db.id, 'B');
+    const c = await row(db.id, 'C');
+    const moved = structured(
+      await call('reorder_database_row', {
+        databaseId: db.id,
+        noteId: c.id,
+        expectedVersion: c.version,
+        anchorNoteId: a.id,
+        placement: 'before'
+      })
+    ).note;
+    expect(moved.version).toBe(c.version);
+    expect(await titles(db.id)).toEqual(['C', 'A', 'B']);
+    await call('reorder_database_row', {
+      databaseId: db.id,
+      noteId: a.id,
+      expectedVersion: a.version,
+      anchorNoteId: c.id,
+      placement: 'before'
+    });
+    expect(await titles(db.id)).toEqual(['A', 'C', 'B']);
+  });
+
+  test('reorder_database_row refuses stale versions, foreign anchors and itself', async () => {
+    const host = await note('Host');
+    const db = await createDatabaseFor(host.id);
+    const other = await createDatabaseFor((await note('Other')).id);
+    const a = await row(db.id, 'A');
+    const b = await row(db.id, 'B');
+    const stranger = await row(other.id, 'Stranger');
+    const reorder = (args: Record<string, unknown>) =>
+      call('reorder_database_row', {
+        databaseId: db.id,
+        noteId: a.id,
+        expectedVersion: a.version,
+        anchorNoteId: b.id,
+        placement: 'after',
+        ...args
+      });
+    expect(errorCode(await reorder({ expectedVersion: 9 }))).toBe('conflict');
+    expect(errorCode(await reorder({ anchorNoteId: stranger.id }))).toBe(
+      'not_found'
+    );
+    expect(errorCode(await reorder({ anchorNoteId: a.id }))).toBe(
+      'validation_failed'
+    );
+    expect(errorCode(await reorder({ noteId: stranger.id }))).toBe('conflict');
+    expect(await titles(db.id)).toEqual(['A', 'B']);
+  });
+
+  test('move_row_to_database puts the row last in the target', async () => {
+    const host = await note('Host');
+    const source = await createDatabaseFor(host.id);
+    const target = await createDatabaseFor((await note('Target')).id);
+    const task = await row(source.id, 'Moved');
+    await row(target.id, 'First');
+    await row(target.id, 'Second');
+    await call('move_row_to_database', {
+      noteId: task.id,
+      targetDatabaseId: target.id,
+      expectedVersion: task.version
+    });
+    expect(await titles(target.id)).toEqual(['First', 'Second', 'Moved']);
+  });
+});
+
 describe('moving and unlinking rows', () => {
   test('move_row_to_database keeps values and moves ordinary children back to the old parent', async () => {
     const oldHost = await note('Old host');

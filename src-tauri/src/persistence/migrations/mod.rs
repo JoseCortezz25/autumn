@@ -68,6 +68,10 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("v013_database_views.sql"),
         after_sql: None,
     },
+    Migration {
+        sql: include_str!("v014_database_row_positions.sql"),
+        after_sql: None,
+    },
 ];
 
 /// Schema version this build expects. The MCP process must refuse to run on mismatch.
@@ -216,8 +220,8 @@ mod tests {
     fn fresh_database_has_the_databases_schema() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(SCHEMA_VERSION, 13);
-        assert_eq!(current_version(&conn).expect("version"), 13);
+        assert_eq!(SCHEMA_VERSION, 14);
+        assert_eq!(current_version(&conn).expect("version"), 14);
         let columns = notes_columns(&conn);
         for expected in [
             "parent_id",
@@ -225,6 +229,7 @@ mod tests {
             "properties",
             "position",
             "pinned_at",
+            "row_position",
         ] {
             assert!(
                 columns.iter().any(|column| column == expected),
@@ -588,7 +593,7 @@ mod tests {
         .expect("database");
 
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(current_version(&conn).expect("version"), 13);
+        assert_eq!(current_version(&conn).expect("version"), SCHEMA_VERSION);
 
         let row: (String, i64, String, i64, i64) = conn
             .query_row(
@@ -611,6 +616,117 @@ mod tests {
             ("{}".to_owned(), 1, schema.to_owned(), 4, 9),
             "only the view columns are added"
         );
+    }
+
+    #[test]
+    fn v13_database_rows_get_positions_in_their_creation_order() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 13);
+        let host = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES (?1, 'Host', 'host', '', 1, 1, 1)",
+            [host],
+        )
+        .expect("host");
+        let first_db = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+        let second_db = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+        for database in [first_db, second_db] {
+            conn.execute(
+                "INSERT INTO databases (id, host_note_id, name, created_at, updated_at) \
+                 VALUES (?1, ?2, 'Db', 1, 1)",
+                [database, host],
+            )
+            .expect("database");
+        }
+        // (id, database, created_at, updated_at, version): ids and edit times
+        // are deliberately out of creation order.
+        let rows = [
+            (
+                "33333333-3333-4333-8333-333333333333",
+                Some(first_db),
+                30,
+                31,
+                2,
+            ),
+            (
+                "11111111-1111-4111-8111-111111111111",
+                Some(first_db),
+                10,
+                99,
+                5,
+            ),
+            (
+                "44444444-4444-4444-8444-444444444444",
+                Some(first_db),
+                30,
+                30,
+                1,
+            ),
+            (
+                "22222222-2222-4222-8222-222222222222",
+                Some(second_db),
+                50,
+                50,
+                1,
+            ),
+            ("55555555-5555-4555-8555-555555555555", None, 5, 5, 1),
+        ];
+        for (id, database, created_at, updated_at, version) in rows {
+            conn.execute(
+                "INSERT INTO notes (id, title, title_key, content, parent_id, database_id, \
+                 version, created_at, updated_at) VALUES (?1, 'Row', 'row', '', ?2, ?3, ?4, ?5, ?6)",
+                rusqlite::params![id, host, database, version, created_at, updated_at],
+            )
+            .expect("row");
+        }
+
+        apply_migrations(&mut conn).expect("migrate");
+        assert_eq!(current_version(&conn).expect("version"), 14);
+
+        let ordered = |database: &str| -> Vec<(String, i64)> {
+            conn.prepare(
+                "SELECT id, row_position FROM notes WHERE database_id = ?1 \
+                 ORDER BY row_position ASC",
+            )
+            .expect("prepare")
+            .query_map([database], |row| Ok((row.get(0)?, row.get(1)?)))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("rows")
+        };
+        assert_eq!(
+            ordered(first_db),
+            vec![
+                ("11111111-1111-4111-8111-111111111111".to_owned(), 0),
+                ("33333333-3333-4333-8333-333333333333".to_owned(), 1),
+                ("44444444-4444-4444-8444-444444444444".to_owned(), 2),
+            ],
+            "creation order, ties by id"
+        );
+        assert_eq!(
+            ordered(second_db),
+            vec![("22222222-2222-4222-8222-222222222222".to_owned(), 0)]
+        );
+        let kept: (i64, i64, i64) = conn
+            .query_row(
+                "SELECT row_position, version, updated_at FROM notes \
+                 WHERE id = '11111111-1111-4111-8111-111111111111'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("row");
+        assert_eq!(kept, (0, 5, 99), "version and updated_at are kept");
+        let page: i64 = conn
+            .query_row(
+                "SELECT row_position FROM notes \
+                 WHERE id = '55555555-5555-4555-8555-555555555555'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("page");
+        assert_eq!(page, 0);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! atomically. Row writes are guarded by `notes.version` like note updates.
 
 use super::domain::{BoundedName, Column, Database, DatabaseId, DatabaseView, SchemaChange};
-use crate::features::notes::domain::{Note, NoteId, NoteTitle};
+use crate::features::notes::domain::{Note, NoteId, NotePlacement, NoteTitle};
 use crate::ipc::error::AppError;
 use serde_json::{Map, Value};
 
@@ -30,10 +30,18 @@ pub enum CreateDatabaseOutcome {
     LimitReached,
 }
 
+/// A row of the same database a new or reordered row is placed next to.
+pub struct RowAnchor {
+    pub anchor_id: NoteId,
+    pub placement: NotePlacement,
+}
+
 pub struct NewRow {
     pub id: NoteId,
     pub database_id: DatabaseId,
     pub title: NoteTitle,
+    /// `None` appends the row (last in the manual order).
+    pub anchor: Option<RowAnchor>,
     pub now: i64,
 }
 
@@ -41,6 +49,40 @@ pub struct NewRow {
 pub enum CreateRowOutcome {
     Created(Box<Note>),
     DatabaseNotFound,
+    /// The anchor is not a row of the database.
+    AnchorNotFound,
+}
+
+pub enum ReorderRowOutcome {
+    Reordered(Box<Note>),
+    NotFound,
+    /// The stored version differs, or the row is no longer in the database.
+    VersionMismatch,
+    /// The anchor is not a row of the database.
+    AnchorNotFound,
+}
+
+/// One row to duplicate and the id its copy gets.
+pub struct RowCopy {
+    pub source_id: NoteId,
+    pub copy_id: NoteId,
+}
+
+pub enum DuplicateRowsOutcome {
+    /// The copies, in the order of the request.
+    Duplicated(Vec<Note>),
+    DatabaseNotFound,
+    RowNotFound,
+    /// A named row exists but is not a row of the database (moved elsewhere).
+    NotInDatabase,
+}
+
+pub enum DeleteRowsOutcome {
+    /// Ids actually deleted; rows already gone are skipped.
+    Deleted(Vec<NoteId>),
+    DatabaseNotFound,
+    /// A named note exists but is not a row of the database: nothing is deleted.
+    NotInDatabase,
 }
 
 /// A database as listed across the workspace, with its host title and column count.
@@ -116,7 +158,32 @@ pub trait DatabaseRepository {
     /// Every database in the workspace, ordered by name (case-insensitive) then id.
     fn list(&self) -> Result<Vec<DatabaseSummary>, AppError>;
     fn get_with_rows(&self, id: &DatabaseId) -> Result<Option<DatabaseWithRows>, AppError>;
+    /// Creates a row last in the manual order, or next to `row.anchor`.
     fn create_row(&self, row: NewRow) -> Result<CreateRowOutcome, AppError>;
+    /// Places a row before or after another row of the same database and renumbers
+    /// the database's manual order. Guarded by `expected_version` and membership;
+    /// changes neither `version` nor `updated_at` (ordering is not an edit).
+    fn reorder_row(
+        &self,
+        id: &NoteId,
+        database_id: &DatabaseId,
+        expected_version: i64,
+        anchor: &RowAnchor,
+    ) -> Result<ReorderRowOutcome, AppError>;
+    /// Copies rows (title, content, properties) in one transaction; each copy is
+    /// placed right after its source. Pins and child pages are not copied.
+    fn duplicate_rows(
+        &self,
+        database_id: &DatabaseId,
+        copies: &[RowCopy],
+        now: i64,
+    ) -> Result<DuplicateRowsOutcome, AppError>;
+    /// Deletes rows (and, like any note, their child pages) in one transaction.
+    fn delete_rows(
+        &self,
+        database_id: &DatabaseId,
+        ids: &[NoteId],
+    ) -> Result<DeleteRowsOutcome, AppError>;
     /// Replaces the row's property object. Writes only when the stored version is
     /// `expected_version` and the row still belongs to `database_id`.
     fn update_row_properties(

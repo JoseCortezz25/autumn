@@ -110,6 +110,15 @@ export type MoveRowOutcome =
   | { kind: 'database_not_found' }
   | { kind: 'into_own_descendant' };
 
+/** Side of the anchor row a reordered row lands on. */
+export type RowPlacement = 'before' | 'after';
+
+export type ReorderRowOutcome =
+  | { kind: 'reordered'; note: Note }
+  | { kind: 'note_not_found' }
+  | { kind: 'version_mismatch' }
+  | { kind: 'anchor_not_found' };
+
 export type UnlinkRowOutcome =
   | { kind: 'unlinked'; note: Note }
   | { kind: 'note_not_found' }
@@ -279,8 +288,9 @@ export class DatabaseRepository {
   }
 
   /**
-   * The database and its rows, read in one snapshot. Rows are in creation
-   * order, oldest first, like the Rust core (contract §10.5).
+   * The database and its rows, read in one snapshot. Rows are in their manual
+   * order (`row_position`, then creation order), like the Rust core
+   * (contract §10.5).
    */
   getWithRows(id: DatabaseId): DatabaseWithRows | null {
     const run = this.#database.transaction((): DatabaseWithRows | null => {
@@ -290,7 +300,8 @@ export class DatabaseRepository {
       }
       const rows = this.#database
         .query<NoteRow, [string]>(
-          `SELECT ${NOTE_COLUMNS} FROM notes WHERE database_id = ? ORDER BY created_at ASC, id ASC`
+          `SELECT ${NOTE_COLUMNS} FROM notes WHERE database_id = ? ` +
+            'ORDER BY row_position ASC, created_at ASC, id ASC'
         )
         .all(id)
         .map(toNote);
@@ -308,8 +319,8 @@ export class DatabaseRepository {
       this.#database
         .query(
           'INSERT INTO notes (id, title, title_key, content, parent_id, database_id, properties, ' +
-            'version, created_at, updated_at) ' +
-            "VALUES (?1, ?2, ?3, '', ?4, ?5, '{}', 1, ?6, ?6)"
+            'version, created_at, updated_at, row_position) ' +
+            "VALUES (?1, ?2, ?3, '', ?4, ?5, '{}', 1, ?6, ?6, ?7)"
         )
         .run(
           row.id,
@@ -317,7 +328,8 @@ export class DatabaseRepository {
           normalizeLinkKey(row.title),
           host,
           row.databaseId,
-          row.now
+          row.now,
+          this.#nextRowPosition(row.databaseId)
         );
       return { kind: 'created', note: this.#loadNoteOrThrow(row.id) };
     });
@@ -385,16 +397,68 @@ export class DatabaseRepository {
         return { kind: 'into_own_descendant' };
       }
       this.#reparentOrdinaryChildren(id, current.parentId);
+      // A moved-in row goes last in the target's manual order.
+      const rowPosition =
+        current.databaseId === target ? null : this.#nextRowPosition(target);
       const changed = this.#database
         .query(
           'UPDATE notes SET parent_id = ?2, database_id = ?3, version = version + 1, ' +
-            'updated_at = ?4 WHERE id = ?1 AND version = ?5'
+            'updated_at = ?4, row_position = COALESCE(?6, row_position) ' +
+            'WHERE id = ?1 AND version = ?5'
         )
-        .run(id, host, target, now, expectedVersion).changes;
+        .run(id, host, target, now, expectedVersion, rowPosition).changes;
       if (changed === 0) {
         return { kind: 'version_mismatch' };
       }
       return { kind: 'moved', note: this.#loadNoteOrThrow(id) };
+    });
+    return run.immediate();
+  }
+
+  /**
+   * Places a row before or after another row of the same database and
+   * renumbers the database `0..n`. Guarded by `expectedVersion` and membership;
+   * changes neither `version` nor `updated_at` (ordering is not an edit).
+   */
+  reorderRow(
+    id: NoteId,
+    databaseId: DatabaseId,
+    expectedVersion: number,
+    anchorId: NoteId,
+    placement: RowPlacement
+  ): ReorderRowOutcome {
+    const run = this.#database.transaction((): ReorderRowOutcome => {
+      const current = this.#loadNote(id);
+      if (current === null) {
+        return { kind: 'note_not_found' };
+      }
+      if (
+        current.version !== expectedVersion ||
+        current.databaseId !== databaseId
+      ) {
+        return { kind: 'version_mismatch' };
+      }
+      const ordered = this.#database
+        .query<{ id: string }, [string, string]>(
+          'SELECT id FROM notes WHERE database_id = ?1 AND id <> ?2 ' +
+            'ORDER BY row_position ASC, created_at ASC, id ASC'
+        )
+        .all(databaseId, id)
+        .map(row => row.id);
+      const anchorIndex = ordered.indexOf(anchorId);
+      if (anchorIndex < 0) {
+        return { kind: 'anchor_not_found' };
+      }
+      ordered.splice(
+        placement === 'before' ? anchorIndex : anchorIndex + 1,
+        0,
+        id
+      );
+      const update = this.#database.query(
+        'UPDATE notes SET row_position = ?2 WHERE id = ?1 AND row_position <> ?2'
+      );
+      ordered.forEach((rowId, position) => update.run(rowId, position));
+      return { kind: 'reordered', note: this.#loadNoteOrThrow(id) };
     });
     return run.immediate();
   }
@@ -430,7 +494,18 @@ export class DatabaseRepository {
     return run.immediate();
   }
 
+  /** Position that lists a row last in its database. */
+  #nextRowPosition(databaseId: DatabaseId): number {
+    const row = this.#database
+      .query<{ max: number | null }, [string]>(
+        'SELECT MAX(row_position) AS max FROM notes WHERE database_id = ?'
+      )
+      .get(databaseId);
+    return row?.max === null || row?.max === undefined ? 0 : row.max + 1;
+  }
+
   /** Rows survive: `ON DELETE SET NULL` turns them into ordinary pages. */
+
   delete(id: DatabaseId): boolean {
     const run = this.#database.transaction(
       (): boolean =>

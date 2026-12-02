@@ -84,7 +84,55 @@ export const databaseMessages = {
     red: 'Red'
   },
   rowMenu: (title: string) => `Actions for ${title}`,
+  rowMenuSearch: {
+    placeholder: 'Search actions…',
+    label: 'Search actions',
+    noResults: 'No matching action'
+  },
+  /** The controls left of a row (Notion's hover gutter). */
+  rowGutter: {
+    add: (title: string) => `Add a page below ${title}`,
+    addHint: 'Click to add below\nOption-click to add above',
+    handle: (title: string) =>
+      `Drag to move or click to open the menu for ${title}`,
+    handleHint: 'Drag to move\nClick to open the menu',
+    handleSortedHint: 'Remove the sort to drag rows\nClick to open the menu',
+    select: (title: string) => `Select ${title}`,
+    selectAll: 'Select all rows'
+  },
+  /** Manual reorder is off while the view sorts the rows (like Notion). */
+  reorderDisabledBySort: 'Remove the sort to reorder rows by hand.',
+  openPill: 'Open',
+  openPillLabel: (title: string) => `Open ${title}`,
+  copyStatus: {
+    copied: 'Link copied',
+    failed: 'The link could not be copied.'
+  },
+  selection: {
+    count: (count: number) => `${count} selected`,
+    delete: 'Delete selected rows',
+    more: 'Actions for the selected rows',
+    partialFailure: (failed: number, total: number) =>
+      `${failed} of ${total} rows could not be changed. The database has been reloaded.`
+  },
+  deleteRowsConfirm: {
+    title: (count: number) =>
+      count === 1 ? 'Delete this page?' : `Delete ${count} pages?`,
+    description:
+      'Notacion has no trash: the pages and their sub-pages are deleted for good.',
+    confirm: 'Delete'
+  },
   rowActions: {
+    pageHeading: 'Page',
+    addToFavorites: 'Add to Favorites',
+    removeFromFavorites: 'Remove from Favorites',
+    editProperty: 'Edit property',
+    noEditableProperty: 'No editable property',
+    open: 'Open',
+    copyLink: 'Copy link',
+    duplicate: 'Duplicate',
+    delete: 'Delete',
+    lastEdited: (date: string) => `Last edited ${date}`,
     openAsNote: 'Open as note',
     unlink: 'Unlink from database',
     moveTo: 'Move to another database',
@@ -127,13 +175,13 @@ export const databaseMessages = {
     noProperties: 'No properties',
     sortBy: 'Sort by',
     sortDirection: 'Direction',
-    sortNone: 'None (creation order)',
+    sortNone: 'None (manual order)',
     sortCreated: 'Created',
     sortAscending: 'Ascending',
     sortDescending: 'Descending',
     clearSort: 'Clear sort',
     sortSummary: (name: string) => `By ${name}`,
-    sortSummaryNone: 'Creation order'
+    sortSummaryNone: 'Manual order'
   },
   /** Keyed like `COLUMN_TYPES`; read through `columnTypeLabel`. */
   typeLabels: {

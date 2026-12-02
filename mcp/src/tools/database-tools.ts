@@ -22,6 +22,7 @@ import {
   renameDatabaseColumn,
   renameDatabaseSelectOption,
   reorderDatabaseColumns,
+  reorderDatabaseRow,
   unlinkRow,
   updateDatabaseColumnOptions,
   updateRowProperties
@@ -235,8 +236,9 @@ export const DATABASE_TOOLS: ReadonlyArray<
     name: 'list_database_rows',
     title: 'List database rows',
     description:
-      `${DATABASE_OVERVIEW} Returns the database schema and every row in creation order ` +
-      '(oldest first; the app may show them sorted by its view). ' +
+      `${DATABASE_OVERVIEW} Returns the database schema and every row in its manual order ` +
+      '(the order the app shows when its view has no sort; new rows go last; see ' +
+      'reorder_database_row). ' +
       'Each row is a note with `properties` keyed by column id and `invalidColumnIds`: columns ' +
       'whose stored value does not match the current column type or options. Invalid values are ' +
       'kept in `properties` and show as empty cells; they become valid again when they fit. ' +
@@ -363,7 +365,48 @@ export const DATABASE_TOOLS: ReadonlyArray<
   }),
 
   defineTool({
+    name: 'reorder_database_row',
+    title: 'Reorder database row',
+    description:
+      `${DATABASE_OVERVIEW} Moves a row before or after another row of the same database in its ` +
+      'manual order (the order list_database_rows returns). Pass `expectedVersion` (the row ' +
+      '`version` you last read): a mismatch, or a row that is no longer in the database, fails ' +
+      'with `conflict`. Reordering is not an edit: `version` and `updatedAt` do not change.',
+    inputSchema: {
+      databaseId: databaseIdField,
+      noteId: noteIdField,
+      expectedVersion: z
+        .number()
+        .int()
+        .describe('The row `version` you last read.'),
+      anchorNoteId: z
+        .string()
+        .describe('Another row of the same database to place the row next to.'),
+      placement: z
+        .enum(['before', 'after'])
+        .describe('`before` or `after` the anchor row.')
+    },
+    annotations: IDEMPOTENT_WRITE,
+    run: (
+      context: DatabaseToolContext,
+      { databaseId, noteId, expectedVersion, anchorNoteId, placement }
+    ) => ({
+      note: noteToDto(
+        reorderDatabaseRow(
+          context.databases,
+          databaseId,
+          noteId,
+          expectedVersion,
+          anchorNoteId,
+          placement
+        )
+      )
+    })
+  }),
+
+  defineTool({
     name: 'delete_database',
+
     title: 'Delete database',
     description:
       'Permanently delete a database and its schema. Its rows are NOT deleted: they become ordinary ' +

@@ -3,7 +3,7 @@
   "database": {
     "appIdentifier": "com.alfonsochavarro.notacion",
     "fileName": "notacion.db",
-    "schemaVersion": 13,
+    "schemaVersion": 14,
     "busyTimeoutMs": 5000,
     "transcription": {
       "states": ["queued", "preparing_model", "downloading_model", "loading_model", "transcribing", "done", "failed", "cancelled"],

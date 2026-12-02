@@ -89,6 +89,12 @@ function fakeActions(
     renameRow: vi.fn(async () => true),
     unlinkRow: vi.fn(async () => true),
     moveRow: vi.fn(async () => true),
+    reorderRow: vi.fn(async () => true),
+    duplicateRows: vi.fn(async () => []),
+    deleteRows: vi.fn(async () => true),
+    unlinkRows: vi.fn(async () => true),
+    moveRows: vi.fn(async () => true),
+    setFavorite: vi.fn(async () => true),
     addColumn: vi.fn(async () => null),
     renameColumn: vi.fn(async () => true),
     changeColumnType: vi.fn(async () => true),
@@ -118,13 +124,20 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function render(snapshot: DatabaseRowsDto, actions: DatabaseActions) {
+function render(
+  snapshot: DatabaseRowsDto,
+  actions: DatabaseActions,
+  options: {
+    moveTargets?: ReadonlyArray<{ id: string; name: string }>;
+    onOpenNote?: (noteId: string) => void;
+  } = {}
+) {
   const element = (
     <DatabaseTable
       snapshot={snapshot}
-      moveTargets={[]}
+      moveTargets={options.moveTargets ?? []}
       actions={actions}
-      onOpenNote={vi.fn()}
+      onOpenNote={options.onOpenNote ?? vi.fn()}
     />
   );
   if (!root) {
@@ -478,7 +491,7 @@ describe('view: sort, hide and show', () => {
     );
   });
 
-  it('keeps creation order without a sort', () => {
+  it('keeps the manual (backend) order without a sort', () => {
     render(
       {
         database: database([STATUS]),
@@ -775,5 +788,434 @@ describe('select cells', () => {
     expect(actions.deleteOption).toHaveBeenCalledWith(current, STATUS, 'Todo');
     click(buttonByText(messages.selectPicker.editProperty));
     expect(byLabel(messages.optionsLabel)).toBeTruthy();
+  });
+});
+
+const SORTED_VIEW: DatabaseViewDto = {
+  hiddenColumnIds: [],
+  sort: { key: 'title', direction: 'ascending' },
+  columnWidths: {}
+};
+
+function threeRows(): DatabaseRowDto[] {
+  return [row('a', 'Alpha'), row('b', 'Beta'), row('c', 'Gamma')];
+}
+
+function rowElement(id: string): HTMLElement {
+  const match = document.querySelector<HTMLElement>(`tr[data-row-id="${id}"]`);
+  if (!match) {
+    throw new Error(`No row "${id}".`);
+  }
+  return match;
+}
+
+function handleOf(title: string): HTMLButtonElement {
+  return byLabel<HTMLButtonElement>(messages.rowGutter.handle(title));
+}
+
+function clickWith(element: Element, init: MouseEventInit) {
+  act(() => {
+    element.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, ...init })
+    );
+  });
+}
+
+function pointerAt(
+  target: EventTarget,
+  type: string,
+  clientX: number,
+  clientY: number
+) {
+  act(() => {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        pointerId: 1,
+        button: 0
+      })
+    );
+  });
+}
+
+function menuItemTexts(): string[] {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>('[role^="menuitem"]')
+  ).map(item => item.textContent?.trim() ?? '');
+}
+
+async function settleTimers() {
+  await act(async () => {
+    await new Promise(resolve => window.setTimeout(resolve, 0));
+  });
+}
+
+function menuItem(text: string): HTMLElement {
+  const match = Array.from(
+    document.querySelectorAll<HTMLElement>('[role^="menuitem"]')
+  ).find(item => item.textContent?.trim() === text);
+  if (!match) {
+    throw new Error(`No menu item "${text}".`);
+  }
+  return match;
+}
+
+describe('row gutter', () => {
+  it('puts "+" and the handle left of each row without changing the column grid', () => {
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions());
+    const add = byLabel(messages.rowGutter.add('Alpha'));
+    expect(add.getAttribute('title')).toBe(messages.rowGutter.addHint);
+    expect(add.closest('.database-table__gutter')).toBeTruthy();
+    expect(handleOf('Alpha').getAttribute('aria-haspopup')).toBe('menu');
+    // Same columns as before: title, Status, the trailing column.
+    expect(columnWidths()).toEqual(['280px', '200px', '']);
+    expect(rowElement('a').querySelectorAll('td')).toHaveLength(3);
+    expect(document.querySelector('.database-table__control')).toBeNull();
+    expect(
+      rowElement('a').querySelector('.database-table__row-icon')
+    ).toBeTruthy();
+  });
+
+  it('"+" adds a page below, Option-click above, and focuses its title', async () => {
+    const created = row('new', '', {}, 9);
+    const actions = fakeActions({ addRow: vi.fn(async () => created) });
+    render({ database: database([STATUS]), rows: threeRows() }, actions);
+
+    click(byLabel(messages.rowGutter.add('Beta')));
+    await flush();
+    expect(actions.addRow).toHaveBeenLastCalledWith('db', {
+      noteId: 'b',
+      placement: 'after'
+    });
+    clickWith(byLabel(messages.rowGutter.add('Beta')), { altKey: true });
+    await flush();
+    expect(actions.addRow).toHaveBeenLastCalledWith('db', {
+      noteId: 'b',
+      placement: 'before'
+    });
+
+    render(
+      { database: database([STATUS]), rows: [...threeRows(), created] },
+      actions
+    );
+    expect(document.activeElement).toBe(byLabel(messages.rowTitleLabel));
+  });
+
+  it('moves a row one step with Alt+ArrowDown/Up on the handle', () => {
+    const actions = fakeActions();
+    const rows = threeRows();
+    render({ database: database([STATUS]), rows }, actions);
+    press(handleOf('Alpha'), 'ArrowDown', { altKey: true });
+    expect(actions.reorderRow).toHaveBeenCalledWith('db', rows[0], {
+      noteId: 'b',
+      placement: 'after'
+    });
+    press(handleOf('Gamma'), 'ArrowUp', { altKey: true });
+    expect(actions.reorderRow).toHaveBeenLastCalledWith('db', rows[2], {
+      noteId: 'b',
+      placement: 'before'
+    });
+    // Already first: nothing to do. A plain arrow is not a move.
+    press(handleOf('Alpha'), 'ArrowUp', { altKey: true });
+    press(handleOf('Beta'), 'ArrowDown');
+    expect(actions.reorderRow).toHaveBeenCalledTimes(2);
+  });
+
+  it('drags a row by its handle, shows the drop line and saves once on drop', async () => {
+    const actions = fakeActions();
+    const rows = threeRows();
+    render({ database: database([STATUS]), rows }, actions);
+
+    pointerAt(handleOf('Alpha'), 'pointerdown', 0, 0);
+    pointerAt(rowElement('c'), 'pointermove', 0, 10);
+    expect(rowElement('a').dataset.dragging).toBe('true');
+    expect(rowElement('c').dataset.drop).toBe('after');
+    pointerAt(rowElement('c'), 'pointermove', 0, 12);
+    expect(actions.reorderRow).not.toHaveBeenCalled();
+    pointerAt(rowElement('c'), 'pointerup', 0, 12);
+    await flush();
+
+    expect(actions.reorderRow).toHaveBeenCalledTimes(1);
+    expect(actions.reorderRow).toHaveBeenCalledWith('db', rows[0], {
+      noteId: 'c',
+      placement: 'after'
+    });
+    expect(rowElement('c').dataset.drop).toBeUndefined();
+    // The click that ends a drag does not open the menu.
+    click(handleOf('Alpha'));
+    expect(menuItemTexts()).toEqual([]);
+  });
+
+  it('saves nothing for a drop on the slot the row already holds', () => {
+    const actions = fakeActions();
+    render({ database: database([STATUS]), rows: threeRows() }, actions);
+    pointerAt(handleOf('Beta'), 'pointerdown', 0, 0);
+    pointerAt(rowElement('a'), 'pointermove', 0, 10);
+    pointerAt(rowElement('a'), 'pointerup', 0, 10);
+    expect(actions.reorderRow).not.toHaveBeenCalled();
+  });
+
+  it('under a sort, "+" appends and reordering is refused with a hint', async () => {
+    const actions = fakeActions();
+    render(
+      { database: database([STATUS], SORTED_VIEW), rows: threeRows() },
+      actions
+    );
+    expect(handleOf('Alpha').getAttribute('title')).toBe(
+      messages.rowGutter.handleSortedHint
+    );
+    click(byLabel(messages.rowGutter.add('Alpha')));
+    await flush();
+    expect(actions.addRow).toHaveBeenCalledWith('db', undefined);
+
+    press(handleOf('Alpha'), 'ArrowDown', { altKey: true });
+    pointerAt(handleOf('Beta'), 'pointerdown', 0, 0);
+    pointerAt(rowElement('c'), 'pointermove', 0, 20);
+    pointerAt(rowElement('c'), 'pointerup', 0, 20);
+    expect(actions.reorderRow).not.toHaveBeenCalled();
+    expect(actions.reportNotice).toHaveBeenCalledTimes(2);
+    expect(actions.reportNotice).toHaveBeenCalledWith(
+      messages.reorderDisabledBySort
+    );
+  });
+
+  it('opens the row from the OPEN pill at the end of the title', () => {
+    const onOpenNote = vi.fn();
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions(), {
+      onOpenNote
+    });
+    const pill = byLabel(messages.openPillLabel('Beta'));
+    expect(pill.textContent).toBe(messages.openPill);
+    expect(pill.closest('.database-table__title-cell')).toBeTruthy();
+    click(pill);
+    expect(onOpenNote).toHaveBeenCalledWith('b');
+  });
+});
+
+describe('row menu', () => {
+  function openMenu(title: string) {
+    click(handleOf(title));
+  }
+
+  it('lists the actions in Notion order, with search and a last-edited footer', () => {
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions());
+    openMenu('Alpha');
+    expect(handleOf('Alpha').getAttribute('aria-expanded')).toBe('true');
+    expect(menuItemTexts()).toEqual([
+      messages.rowActions.addToFavorites,
+      messages.rowActions.editProperty,
+      messages.rowActions.open,
+      messages.rowActions.copyLink,
+      messages.rowActions.duplicate,
+      messages.rowActions.moveTo,
+      messages.rowActions.unlink,
+      messages.rowActions.delete
+    ]);
+    expect(byLabel(messages.rowMenuSearch.label)).toBeTruthy();
+    expect(
+      document.querySelector('.database-row-menu__footer')?.textContent
+    ).toContain('Last edited');
+  });
+
+  it('runs Favorites, Open, Duplicate, Unlink and Move to on the row', () => {
+    const actions = fakeActions();
+    const onOpenNote = vi.fn();
+    const pinned = { ...row('a', 'Alpha'), pinnedAt: 5 };
+    render(
+      { database: database([STATUS]), rows: [pinned, row('b', 'Beta')] },
+      actions,
+      { moveTargets: [{ id: 'other', name: 'Archive' }], onOpenNote }
+    );
+
+    openMenu('Alpha');
+    click(buttonByText(messages.rowActions.removeFromFavorites));
+    expect(actions.setFavorite).toHaveBeenCalledWith(pinned, false);
+    openMenu('Beta');
+    click(buttonByText(messages.rowActions.addToFavorites));
+    expect(vi.mocked(actions.setFavorite).mock.calls[1]?.[1]).toBe(true);
+
+    openMenu('Alpha');
+    click(menuItem(messages.rowActions.open));
+    expect(onOpenNote).toHaveBeenCalledWith('a');
+    openMenu('Alpha');
+    click(buttonByText(messages.rowActions.duplicate));
+    expect(actions.duplicateRows).toHaveBeenCalledWith('db', [pinned]);
+    openMenu('Alpha');
+    click(buttonByText(messages.rowActions.unlink));
+    expect(actions.unlinkRow).toHaveBeenCalledWith(pinned);
+    openMenu('Alpha');
+    click(buttonByText(messages.rowActions.moveTo));
+    click(buttonByText('Archive'));
+    expect(actions.moveRow).toHaveBeenCalledWith(pinned, 'other');
+  });
+
+  it('copies the wiki link of the row', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    try {
+      render(
+        { database: database([STATUS]), rows: threeRows() },
+        fakeActions()
+      );
+      openMenu('Beta');
+      click(buttonByText(messages.rowActions.copyLink));
+      await flush();
+      expect(writeText).toHaveBeenCalledWith('[[Beta]]');
+      expect(document.querySelector('[role="status"]')?.textContent).toBe(
+        messages.copyStatus.copied
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('deletes the row only after the confirmation', () => {
+    const actions = fakeActions();
+    const rows = threeRows();
+    render({ database: database([STATUS]), rows }, actions);
+    openMenu('Gamma');
+    click(buttonByText(messages.rowActions.delete));
+    expect(actions.deleteRows).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      messages.deleteRowsConfirm.title(1)
+    );
+    click(buttonByText(messages.deleteRowsConfirm.confirm));
+    expect(actions.deleteRows).toHaveBeenCalledWith('db', [rows[2]]);
+  });
+
+  it('"Edit property" lists the writable cells and moves focus into one', async () => {
+    render(
+      { database: database([STATUS, LINK, CREATED]), rows: threeRows() },
+      fakeActions()
+    );
+    openMenu('Beta');
+    click(buttonByText(messages.rowActions.editProperty));
+    const texts = menuItemTexts();
+    expect(texts).toContain('Website');
+    expect(texts).toContain('Status');
+    expect(texts).not.toContain('Created');
+    click(menuItem('Website'));
+    await settleTimers();
+    const focused = document.activeElement;
+    expect(focused?.closest('td')?.dataset.cellKey).toBe('link');
+    expect(focused?.closest('tr')?.dataset.rowId).toBe('b');
+  });
+
+  it('filters the actions from the search field', () => {
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions());
+    openMenu('Alpha');
+    typeInto(byLabel<HTMLInputElement>(messages.rowMenuSearch.label), 'dup');
+    expect(menuItemTexts()).toEqual([messages.rowActions.duplicate]);
+  });
+});
+
+describe('row selection', () => {
+  function checkboxOf(title: string): HTMLInputElement {
+    return byLabel<HTMLInputElement>(messages.rowGutter.select(title));
+  }
+
+  function selectAll(): HTMLInputElement {
+    return byLabel<HTMLInputElement>(messages.rowGutter.selectAll);
+  }
+
+  function selectedIds(): string[] {
+    return Array.from(
+      document.querySelectorAll<HTMLElement>('tr[data-selected="true"]')
+    ).map(element => element.dataset.rowId ?? '');
+  }
+
+  function toolbar(): HTMLElement | null {
+    return document.querySelector('[role="toolbar"]');
+  }
+
+  it('selects rows with their checkboxes and tints them', () => {
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions());
+    expect(toolbar()).toBeNull();
+    click(checkboxOf('Beta'));
+    expect(selectedIds()).toEqual(['b']);
+    expect(checkboxOf('Beta').checked).toBe(true);
+    expect(toolbar()?.textContent).toContain(messages.selection.count(1));
+    click(checkboxOf('Beta'));
+    expect(selectedIds()).toEqual([]);
+    expect(toolbar()).toBeNull();
+  });
+
+  it('selects a range with Shift-click', () => {
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions());
+    click(checkboxOf('Gamma'));
+    clickWith(checkboxOf('Alpha'), { shiftKey: true });
+    expect(selectedIds()).toEqual(['a', 'b', 'c']);
+    expect(toolbar()?.textContent).toContain(messages.selection.count(3));
+  });
+
+  it('selects all from the header, indeterminate while only some are selected', () => {
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions());
+    expect(selectAll().closest('th')).toBeTruthy();
+    click(checkboxOf('Alpha'));
+    expect(selectAll().indeterminate).toBe(true);
+    expect(selectAll().checked).toBe(false);
+    click(selectAll());
+    expect(selectedIds()).toEqual(['a', 'b', 'c']);
+    expect(selectAll().indeterminate).toBe(false);
+    expect(selectAll().checked).toBe(true);
+    click(selectAll());
+    expect(selectedIds()).toEqual([]);
+  });
+
+  it('clears the selection on Escape', () => {
+    render({ database: database([STATUS]), rows: threeRows() }, fakeActions());
+    click(checkboxOf('Alpha'));
+    click(checkboxOf('Beta'));
+    press(checkboxOf('Beta'), 'Escape');
+    expect(selectedIds()).toEqual([]);
+  });
+
+  it('deletes the selected rows after the confirmation', () => {
+    const actions = fakeActions();
+    const rows = threeRows();
+    render({ database: database([STATUS]), rows }, actions);
+    click(checkboxOf('Alpha'));
+    click(checkboxOf('Gamma'));
+    click(byLabel(messages.selection.delete));
+    expect(actions.deleteRows).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      messages.deleteRowsConfirm.title(2)
+    );
+    click(buttonByText(messages.deleteRowsConfirm.confirm));
+    expect(actions.deleteRows).toHaveBeenCalledWith('db', [rows[0], rows[2]]);
+    expect(selectedIds()).toEqual([]);
+  });
+
+  it('duplicates, moves and unlinks the selection from the "⋯" menu', () => {
+    const actions = fakeActions();
+    const rows = threeRows();
+    render({ database: database([STATUS]), rows }, actions, {
+      moveTargets: [{ id: 'other', name: 'Archive' }]
+    });
+
+    click(checkboxOf('Alpha'));
+    click(checkboxOf('Beta'));
+    click(byLabel(messages.selection.more));
+    click(menuItem(messages.rowActions.duplicate));
+    expect(actions.duplicateRows).toHaveBeenCalledWith('db', [
+      rows[0],
+      rows[1]
+    ]);
+    expect(selectedIds()).toEqual([]);
+
+    click(checkboxOf('Gamma'));
+    click(byLabel(messages.selection.more));
+    click(menuItem(messages.rowActions.moveTo));
+    click(menuItem('Archive'));
+    expect(actions.moveRows).toHaveBeenCalledWith([rows[2]], 'other');
+
+    click(checkboxOf('Beta'));
+    click(byLabel(messages.selection.more));
+    click(menuItem(messages.rowActions.unlink));
+    expect(actions.unlinkRows).toHaveBeenCalledWith([rows[1]]);
+    expect(toolbar()).toBeNull();
   });
 });

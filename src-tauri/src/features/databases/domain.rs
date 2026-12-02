@@ -432,6 +432,32 @@ pub fn validate_column_count(count: usize) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Rows one bulk row action (duplicate, delete) may name.
+pub const MAX_ROWS_PER_ACTION: usize = 500;
+
+/// Parses the row ids of a bulk row action: 1 to `MAX_ROWS_PER_ACTION` distinct
+/// note ids, in the caller's order.
+pub fn parse_row_ids(raw: &[String]) -> Result<Vec<NoteId>, AppError> {
+    if raw.is_empty() {
+        return Err(AppError::validation("Name at least one row."));
+    }
+    if raw.len() > MAX_ROWS_PER_ACTION {
+        return Err(AppError::validation(format!(
+            "A row action cannot name more than {MAX_ROWS_PER_ACTION} rows."
+        )));
+    }
+    let mut seen = HashSet::with_capacity(raw.len());
+    let mut ids = Vec::with_capacity(raw.len());
+    for id in raw {
+        let id = NoteId::parse(id)?;
+        if !seen.insert(id.as_str().to_owned()) {
+            return Err(AppError::validation("A row is named more than once."));
+        }
+        ids.push(id);
+    }
+    Ok(ids)
+}
+
 /// Validates the row count of a database created from a Markdown table.
 pub fn validate_table_import_row_count(count: usize) -> Result<(), AppError> {
     if count > MAX_TABLE_IMPORT_ROWS {

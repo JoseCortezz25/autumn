@@ -154,7 +154,11 @@ pub(crate) fn load_note(conn: &Connection, id: &str) -> Result<Option<Note>, App
 }
 
 /// Replaces the link index rows of `note_id` with the links of `content`.
-fn write_link_index(conn: &Connection, note_id: &str, content: &str) -> Result<(), AppError> {
+pub(crate) fn write_link_index(
+    conn: &Connection,
+    note_id: &str,
+    content: &str,
+) -> Result<(), AppError> {
     conn.execute(
         "DELETE FROM note_links WHERE source_note_id = ?1",
         params![note_id],

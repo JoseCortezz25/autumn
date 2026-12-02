@@ -5,12 +5,15 @@ import {
   createDatabaseRow,
   deleteDatabase,
   deleteDatabaseColumn,
+  deleteDatabaseRows,
+  duplicateDatabaseRows,
   moveRowToDatabase,
   renameDatabase,
   renameDatabaseColumn,
   renameDatabaseRow,
   renameDatabaseSelectOption,
   reorderDatabaseColumns,
+  reorderDatabaseRow,
   unlinkRow,
   updateDatabaseColumnOptions,
   updateDatabaseView,
@@ -20,13 +23,16 @@ import type {
   ColumnDto,
   DatabaseDto,
   DatabaseRowDto,
-  DatabaseViewDto
+  DatabaseViewDto,
+  RowAnchorRequest
 } from '../api/database.contracts';
+import { MAX_ROWS_PER_ACTION } from '../api/database.contracts';
 import type { ColumnType } from '../model/column-value';
 import type { OptionColor } from '../model/select-options';
 import { newestDatabase } from '../model/database-view';
 import { databaseMessages } from '../messages';
 import type { NoteDto } from '@/features/notes/api/note.contracts';
+import { pinNote, unpinNote } from '@/features/notes/api/note-client';
 import { toAppError } from '@/shared/ipc/app-error';
 import { ERROR_CODES } from '@/shared/ipc/contracts';
 import { openExternalUrl } from '@/shared/ipc/external-link-client';
@@ -58,8 +64,39 @@ export interface DatabaseActions {
     column: ColumnDto,
     value: CellValue
   ) => Promise<boolean>;
-  /** Creates an untitled row; resolves to it, or `null` when it failed. */
-  addRow: (databaseId: string) => Promise<NoteDto | null>;
+  /**
+   * Creates an untitled row, last or next to `anchor` (a row of the same
+   * database); resolves to it, or `null` when it failed.
+   */
+  addRow: (
+    databaseId: string,
+    anchor?: RowAnchorRequest
+  ) => Promise<NoteDto | null>;
+  /** Moves a row next to another row of its database (manual order). */
+  reorderRow: (
+    databaseId: string,
+    row: DatabaseRowDto,
+    anchor: RowAnchorRequest
+  ) => Promise<boolean>;
+  /** Copies rows, each right below its source; resolves to the copies. */
+  duplicateRows: (
+    databaseId: string,
+    rows: ReadonlyArray<DatabaseRowDto>
+  ) => Promise<NoteDto[] | null>;
+  /** Permanently deletes rows (the caller confirms first). */
+  deleteRows: (
+    databaseId: string,
+    rows: ReadonlyArray<DatabaseRowDto>
+  ) => Promise<boolean>;
+  /** Unlinks rows one by one; a partial failure is noticed. */
+  unlinkRows: (rows: ReadonlyArray<DatabaseRowDto>) => Promise<boolean>;
+  /** Moves rows one by one; a partial failure is noticed. */
+  moveRows: (
+    rows: ReadonlyArray<DatabaseRowDto>,
+    targetDatabaseId: string
+  ) => Promise<boolean>;
+  /** Pins or unpins the row's note (Notion's Favorites). */
+  setFavorite: (row: DatabaseRowDto, isFavorite: boolean) => Promise<boolean>;
   /** Renames a row (title only; its content is never written). */
   renameRow: (row: DatabaseRowDto, title: string) => Promise<boolean>;
   unlinkRow: (row: DatabaseRowDto) => Promise<boolean>;
@@ -190,6 +227,46 @@ export function useDatabaseActions(refetch: () => void): DatabaseActions {
     return (await run(action)) !== null;
   }
 
+  /**
+   * Runs `action` on every row in order, as one queued task: a failure never
+   * stops the others, the database is refetched once, and a partial failure
+   * is noticed. Resolves to whether every row succeeded.
+   */
+  function runEach(
+    rows: ReadonlyArray<DatabaseRowDto>,
+    action: (row: DatabaseRowDto) => Promise<unknown>
+  ): Promise<boolean> {
+    return enqueue(async () => {
+      let failed = 0;
+      for (const row of rows) {
+        try {
+          await action(row);
+        } catch {
+          failed += 1;
+        }
+      }
+      refetch();
+      requestNotesReload();
+      setNotice(
+        failed === 0
+          ? null
+          : databaseMessages.selection.partialFailure(failed, rows.length)
+      );
+      return failed === 0;
+    });
+  }
+
+  /** `MAX_ROWS_PER_ACTION`-sized slices of the row ids, for the bulk commands. */
+  function idChunks(rows: ReadonlyArray<DatabaseRowDto>): string[][] {
+    const chunks: string[][] = [];
+    for (let start = 0; start < rows.length; start += MAX_ROWS_PER_ACTION) {
+      chunks.push(
+        rows.slice(start, start + MAX_ROWS_PER_ACTION).map(row => row.id)
+      );
+    }
+    return chunks;
+  }
+
   /** A schema change built from the newest known schema version. */
   function schemaAction(
     database: DatabaseDto,
@@ -249,8 +326,52 @@ export function useDatabaseActions(refetch: () => void): DatabaseActions {
           })
         )
       ),
-    addRow: databaseId =>
-      run(async () => rememberRow(await createDatabaseRow({ databaseId }))),
+    addRow: (databaseId, anchor) =>
+      run(async () =>
+        rememberRow(await createDatabaseRow({ databaseId, anchor }))
+      ),
+    reorderRow: (databaseId, row, anchor) =>
+      succeeded(async () =>
+        rememberRow(
+          await reorderDatabaseRow({
+            databaseId,
+            noteId: row.id,
+            expectedVersion: rowVersion(row),
+            anchor
+          })
+        )
+      ),
+    duplicateRows: (databaseId, rows) =>
+      run(async () => {
+        const copies: NoteDto[] = [];
+        for (const noteIds of idChunks(rows)) {
+          copies.push(
+            ...(await duplicateDatabaseRows({ databaseId, noteIds }))
+          );
+        }
+        return copies.map(rememberRow);
+      }),
+    deleteRows: (databaseId, rows) =>
+      succeeded(async () => {
+        for (const noteIds of idChunks(rows)) {
+          await deleteDatabaseRows({ databaseId, noteIds });
+        }
+      }),
+    unlinkRows: rows =>
+      runEach(rows, row =>
+        unlinkRow({ noteId: row.id, expectedVersion: rowVersion(row) })
+      ),
+    moveRows: (rows, targetDatabaseId) =>
+      runEach(rows, row =>
+        moveRowToDatabase({
+          noteId: row.id,
+          targetDatabaseId,
+          expectedVersion: rowVersion(row)
+        })
+      ),
+    setFavorite: (row, isFavorite) =>
+      succeeded(() => (isFavorite ? pinNote(row.id) : unpinNote(row.id))),
+
     renameRow: (row, title) =>
       succeeded(async () =>
         rememberRow(
