@@ -22,6 +22,7 @@ import { selectRecentNotes } from '../../model/recent-notes';
 import type { NoteOpenTimes } from '../../model/recent-notes';
 import { selectPinnedNotes } from '../../model/pinned-notes';
 import { limitGroupRoots } from '../../model/group-note-limit';
+import { withLocationHints } from '../../model/note-location-hint';
 import type { HintedNote } from '../../model/note-location-hint';
 import { SIDEBAR_SECTION_STORAGE_KEYS } from '../../model/sidebar-section-collapse';
 import { useSectionCollapse } from '../../hooks/use-section-collapse';
@@ -52,6 +53,11 @@ const messages = noteMessages.sidebar;
 
 export interface NoteSidebarProps {
   notes: ReadonlyArray<NoteSummaryDto>;
+  /**
+   * Every note (not only the search results), so a result's hint can name its
+   * parent page. Defaults to `notes`.
+   */
+  locationNotes?: ReadonlyArray<NoteSummaryDto>;
   groups: ReadonlyArray<SectionGroup>;
   query: string;
   isSearching: boolean;
@@ -145,6 +151,7 @@ function withoutIds(
 
 export function NoteSidebar({
   notes,
+  locationNotes,
   groups,
   query,
   isSearching,
@@ -212,8 +219,11 @@ export function NoteSidebar({
   const sectionListIdPrefix = useId();
   const now = Date.now();
   const orderedGroups = sortGroupsByPosition(groups);
-  // Database rows are not listed: they live in their database table.
-  const searchResults = notes.filter(note => note.databaseId === null);
+  // Search lists database rows too (the tree does not), each with a hint of
+  // where it lives so rows and same-named pages can be told apart.
+  const searchResults = isSearching
+    ? withLocationHints(notes, locationNotes ?? notes, groups)
+    : [];
   const tree = useMemo(() => buildNoteTree(notes), [notes]);
   const treeNodesById = useMemo(
     () => new Map(tree.map(node => [node.note.id, node])),
@@ -677,8 +687,13 @@ export function NoteSidebar({
         >
           <h2 className="sidebar__heading">{messages.searchResults}</h2>
           <ul className="sidebar__list sidebar__list--flat">
-            {searchResults.map(note => (
-              <li key={note.id}>{renderNoteItem(note, 0)}</li>
+            {searchResults.map(({ note, hint }) => (
+              <li key={note.id}>
+                {renderNoteItem(note, 0, undefined, undefined, {
+                  hint,
+                  isPinMarkHidden: false
+                })}
+              </li>
             ))}
           </ul>
         </section>
