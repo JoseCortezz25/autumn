@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
+import { useCopyFeedback } from '@/shared/hooks/use-copy-feedback';
 import { Button } from '@/shared/ui/atoms/button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
@@ -11,6 +13,7 @@ import type {
 import { formatNoteCreatedAt } from '@/shared/i18n/format-timestamp';
 import { ColumnTypeIcon, columnTypeIconName } from '../atoms/column-type-icon';
 import { DatabaseColumnResizeHandle } from '../atoms/database-column-resize-handle';
+import { DatabaseOpenPill } from '../atoms/database-open-pill';
 import { DatabaseTextField } from '../atoms/database-text-field';
 import { DatabaseTitleInput } from '../atoms/database-title-input';
 import { DatabaseAddPropertyPanel } from '../molecules/database-add-property-panel';
@@ -20,6 +23,7 @@ import { DatabaseColumnHeader } from '../molecules/database-column-header';
 import { DatabaseNotice } from '../molecules/database-notice';
 import { DatabaseOptionsForm } from '../molecules/database-options-form';
 import { DatabasePropertyNameField } from '../molecules/database-property-name-field';
+import { DatabaseRowGutter } from '../molecules/database-row-gutter';
 import { DatabaseViewSettingsPanel } from '../molecules/database-view-settings-panel';
 import type {
   ColumnDto,
@@ -31,7 +35,15 @@ import type {
   DatabaseActions,
   ViewChange
 } from '../../hooks/use-database-actions';
+import { ROW_ID_ATTRIBUTE, useRowDrag } from '../../hooks/use-row-drag';
 import { insertionIndex, placeColumnId } from '../../model/column-order';
+import {
+  ROW_STEPS,
+  dropAnchor,
+  stepAnchor,
+  wikiLinkTo
+} from '../../model/row-order';
+import { NOTE_PLACEMENTS } from '@/features/notes/api/note.contracts';
 import {
   duplicateColumnName,
   resolveNewColumnName
@@ -39,7 +51,8 @@ import {
 import {
   COLUMN_TYPES,
   COLUMN_TYPE_ORDER,
-  isColumnType
+  isColumnType,
+  isEditableColumnType
 } from '../../model/column-value';
 import type { ColumnType } from '../../model/column-value';
 import {
@@ -79,7 +92,7 @@ export interface DatabaseTableProps {
 const MAX_DATABASE_NAME_CHARS = 80;
 /** Longest row (note) title the backend accepts. */
 const MAX_ROW_TITLE_CHARS = 200;
-/** Room for the last column ("Add property" header, row menus). */
+/** Room for the last column ("Add property" header). */
 const TRAILING_COLUMN_WIDTH = 160;
 
 function optionsFor(column: ColumnDto): string[] {
@@ -120,8 +133,10 @@ function sortLabelFor(name: string, direction: SortDirection | null): string {
 
 /**
  * The database block: a title with its controls (view settings and "New"),
- * then the table. Rows show in the view's sort (or creation order), hidden
- * columns are left out, and every change goes through `actions`.
+ * then the table. Rows show in the view's sort (or their manual order),
+ * hidden columns are left out, and every change goes through `actions`.
+ * Each row has a hover gutter left of the grid: "+" adds a page next to it
+ * and the handle opens the row menu or drags the row (manual order only).
  */
 export function DatabaseTable({
   snapshot,
@@ -134,6 +149,9 @@ export function DatabaseTable({
   const columns = visibleColumns(database.columns, view);
   const rows = sortRows(snapshot.rows, database.columns, view.sort);
   const columnIds = database.columns.map(column => column.id);
+  const orderedRowIds = rows.map(row => row.id);
+  /** A sort decides the order: manual reorder is off and "+" appends. */
+  const isSorted = Boolean(view.sort);
 
   const [optionsColumnId, setOptionsColumnId] = useState<string | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
@@ -158,6 +176,29 @@ export function DatabaseTable({
   const addPropertyButtonRef = useRef<HTMLButtonElement>(null);
   const newRowRef = useRef<HTMLTableRowElement>(null);
   const resizeLayerRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  /** Row whose menu is open from its handle. */
+  const [menuRowId, setMenuRowId] = useState<string | null>(null);
+  /** The handle the row menu is placed under (and focus returns to). */
+  const rowMenuAnchorRef = useRef<HTMLButtonElement | null>(null);
+  const handleRefs = useRef(new Map<string, HTMLButtonElement>());
+  /** Rows waiting for the delete confirmation. */
+  const [rowsToDelete, setRowsToDelete] = useState<DatabaseRowDto[] | null>(
+    null
+  );
+  const { lastOutcome: copyOutcome, copy } = useCopyFeedback();
+  const drag = useRowDrag({
+    isEnabled: !isSorted,
+    onDrop: (rowId, target) => {
+      const row = rows.find(candidate => candidate.id === rowId);
+      const anchor = dropAnchor(orderedRowIds, rowId, target);
+      if (row && anchor) {
+        void actions.reorderRow(database.id, row, anchor);
+      }
+    },
+    onBlocked: () =>
+      actions.reportNotice(databaseMessages.reorderDisabledBySort)
+  });
 
   // The grips stop above the "New page" row, which has no column lines.
   useLayoutEffect(() => {
@@ -184,6 +225,7 @@ export function DatabaseTable({
   const settingsMenuColumn = database.columns.find(
     column => column.id === settingsMenuColumnId
   );
+  const menuRow = rows.find(row => row.id === menuRowId);
 
   function setView(change: ViewChange) {
     void actions.updateView(database, change);
@@ -332,6 +374,90 @@ export function DatabaseTable({
     if (created) {
       setEditingTitleRowId(created.id);
     }
+  }
+
+  /**
+   * "+" of a row: a page below it, or above with Option. Under a sort the
+   * position would not show, so the page is appended instead.
+   */
+  async function handleAddRowNextTo(row: DatabaseRowDto, isAbove: boolean) {
+    const created = await actions.addRow(
+      database.id,
+      isSorted
+        ? undefined
+        : {
+            noteId: row.id,
+            placement: isAbove ? NOTE_PLACEMENTS.before : NOTE_PLACEMENTS.after
+          }
+    );
+    if (created) {
+      setEditingTitleRowId(created.id);
+    }
+  }
+
+  function handleHandleClick(row: DatabaseRowDto) {
+    if (drag.consumeClick()) {
+      return;
+    }
+    if (menuRowId === row.id) {
+      setMenuRowId(null);
+      return;
+    }
+    rowMenuAnchorRef.current = handleRefs.current.get(row.id) ?? null;
+    setMenuRowId(row.id);
+  }
+
+  /** Alt+ArrowUp/Down on the handle: the keyboard way to reorder a row. */
+  function handleHandleKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>,
+    row: DatabaseRowDto
+  ) {
+    if (
+      !event.altKey ||
+      (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (isSorted) {
+      actions.reportNotice(databaseMessages.reorderDisabledBySort);
+      return;
+    }
+    const anchor = stepAnchor(
+      orderedRowIds,
+      row.id,
+      event.key === 'ArrowUp' ? ROW_STEPS.up : ROW_STEPS.down
+    );
+    if (anchor) {
+      void actions.reorderRow(database.id, row, anchor);
+    }
+  }
+
+  /**
+   * "Edit property": moves focus into the row's cell of that column, and
+   * opens its picker when the cell is a button (date, select).
+   */
+  function focusCell(rowId: string, columnId: string) {
+    window.setTimeout(() => {
+      const rowElement = Array.from(
+        tableRef.current?.querySelectorAll<HTMLElement>(
+          `tr[${ROW_ID_ATTRIBUTE}]`
+        ) ?? []
+      ).find(element => element.getAttribute(ROW_ID_ATTRIBUTE) === rowId);
+      const cell = Array.from(
+        rowElement?.querySelectorAll<HTMLElement>('td[data-cell-key]') ?? []
+      ).find(element => element.dataset.cellKey === columnId);
+      const target = cell?.querySelector<HTMLElement>(
+        'input, textarea, select, button'
+      );
+      if (!target) {
+        return;
+      }
+      target.focus();
+      if (target instanceof HTMLButtonElement) {
+        target.click();
+      }
+    }, 0);
   }
 
   function handleRowTitleCommit(row: DatabaseRowDto, text: string) {
@@ -493,45 +619,145 @@ export function DatabaseTable({
     return entries;
   }
 
-  function rowEntries(row: DatabaseRowDto): MenuEntry[] {
-    const targets: MenuEntry[] = moveTargets
+  /** The other databases as "Move to" items (or a disabled placeholder). */
+  function moveTargetEntries(
+    onMove: (targetId: string) => void
+  ): MenuLeafEntry[] {
+    const targets = moveTargets
       .filter(target => target.id !== database.id)
-      .map<MenuEntry>(target => ({
+      .map<MenuLeafEntry>(target => ({
         kind: 'item',
         id: `move-${target.id}`,
         label: target.name,
-        onSelect: () => void actions.moveRow(row, target.id)
+        icon: 'database',
+        onSelect: () => onMove(target.id)
       }));
+    return targets.length > 0
+      ? targets
+      : [
+          {
+            kind: 'item',
+            id: 'no-targets',
+            label: databaseMessages.rowActions.noTargets,
+            isDisabled: true,
+            onSelect: () => undefined
+          }
+        ];
+  }
+
+  /** "Edit property": the row's writable cells (computed ones are skipped). */
+  function editPropertyEntries(row: DatabaseRowDto): MenuLeafEntry[] {
+    const editable = columns.flatMap<MenuLeafEntry>(column =>
+      isEditableColumnType(column.type)
+        ? [
+            {
+              kind: 'item',
+              id: `edit-${column.id}`,
+              label: column.name,
+              icon: columnTypeIconName(column.type),
+              onSelect: () => focusCell(row.id, column.id)
+            }
+          ]
+        : []
+    );
+    return editable.length > 0
+      ? editable
+      : [
+          {
+            kind: 'item',
+            id: 'no-editable-property',
+            label: databaseMessages.rowActions.noEditableProperty,
+            isDisabled: true,
+            onSelect: () => undefined
+          }
+        ];
+  }
+
+  /** The row menu opened from the handle, in Notion's order. */
+  function rowEntries(row: DatabaseRowDto): MenuEntry[] {
+    const title = row.title || databaseMessages.untitledRow;
+    const isFavorite = row.pinnedAt !== null;
     return [
+      {
+        kind: 'heading',
+        id: 'page-heading',
+        label: databaseMessages.rowActions.pageHeading
+      },
+      {
+        kind: 'item',
+        id: 'favorite',
+        label: isFavorite
+          ? databaseMessages.rowActions.removeFromFavorites
+          : databaseMessages.rowActions.addToFavorites,
+        icon: 'star',
+        onSelect: () => void actions.setFavorite(row, !isFavorite)
+      },
+      {
+        kind: 'submenu',
+        id: 'edit-property',
+        label: databaseMessages.rowActions.editProperty,
+        icon: 'pencil',
+        entries: editPropertyEntries(row)
+      },
+      { kind: 'separator', id: 'open-separator' },
       {
         kind: 'item',
         id: 'open',
-        label: databaseMessages.rowActions.openAsNote,
+        label: databaseMessages.rowActions.open,
+        icon: 'externalLink',
+        keywords: [databaseMessages.rowActions.openAsNote],
         onSelect: () => onOpenNote(row.id)
+      },
+      {
+        kind: 'item',
+        id: 'copy-link',
+        label: databaseMessages.rowActions.copyLink,
+        icon: 'link',
+        onSelect: () => copy(row.id, wikiLinkTo(title))
+      },
+      {
+        kind: 'item',
+        id: 'duplicate',
+        label: databaseMessages.rowActions.duplicate,
+        icon: 'copy',
+        onSelect: () => void actions.duplicateRows(database.id, [row])
+      },
+      {
+        kind: 'submenu',
+        id: 'move-to',
+        label: databaseMessages.rowActions.moveTo,
+        icon: 'folderMove',
+        entries: moveTargetEntries(
+          targetId => void actions.moveRow(row, targetId)
+        )
       },
       {
         kind: 'item',
         id: 'unlink',
         label: databaseMessages.rowActions.unlink,
+        icon: 'unsplit',
         onSelect: () => void actions.unlinkRow(row)
       },
-      { kind: 'separator', id: 'move-separator' },
       {
-        kind: 'heading',
-        id: 'move-heading',
-        label: databaseMessages.rowActions.moveHeading
+        kind: 'item',
+        id: 'delete',
+        label: databaseMessages.rowActions.delete,
+        icon: 'trash',
+        isDanger: true,
+        onSelect: () => setRowsToDelete([row])
       },
-      ...(targets.length > 0
-        ? targets
-        : [
-            {
-              kind: 'item' as const,
-              id: 'no-targets',
-              label: databaseMessages.rowActions.noTargets,
-              isDisabled: true,
-              onSelect: () => undefined
-            }
-          ])
+      { kind: 'separator', id: 'footer-separator' },
+      {
+        kind: 'custom',
+        id: 'last-edited',
+        render: () => (
+          <p className="database-row-menu__footer">
+            {databaseMessages.rowActions.lastEdited(
+              formatNoteCreatedAt(row.updatedAt)
+            )}
+          </p>
+        )
+      }
     ];
   }
 
@@ -695,6 +921,13 @@ export function DatabaseTable({
           }}
         />
       </div>
+      <span className="database-block__status" role="status">
+        {copyOutcome
+          ? copyOutcome.outcome === 'copied'
+            ? databaseMessages.copyStatus.copied
+            : databaseMessages.copyStatus.failed
+          : null}
+      </span>
       {actions.notice ? (
         <DatabaseNotice
           message={actions.notice}
@@ -703,7 +936,11 @@ export function DatabaseTable({
       ) : null}
       <div className="database-block__scroll">
         <div className="database-table__frame">
-          <table className="database-table" style={{ width: tableWidth }}>
+          <table
+            ref={tableRef}
+            className="database-table"
+            style={{ width: tableWidth }}
+          >
             <colgroup>
               <col style={{ width: titleWidth }} />
               {columns.map(column => (
@@ -790,56 +1027,114 @@ export function DatabaseTable({
               </tr>
             </thead>
             <tbody>
-              {rows.map(row => (
-                <tr key={row.id}>
-                  <td className="database-table__title-cell">
-                    {editingTitleRowId === row.id ? (
-                      <DatabaseTitleInput
-                        ariaLabel={databaseMessages.rowTitleLabel}
-                        placeholder={databaseMessages.untitledRow}
-                        maxLength={MAX_ROW_TITLE_CHARS}
-                        onCommit={text => handleRowTitleCommit(row, text)}
-                        onCancel={() => setEditingTitleRowId(null)}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        className="database-row-title"
-                        onClick={() => onOpenNote(row.id)}
-                      >
-                        {row.title || databaseMessages.untitledRow}
-                      </button>
-                    )}
-                  </td>
-                  {columns.map(column => (
-                    <td key={column.id}>
-                      <DatabaseCell
-                        column={column}
-                        value={row.properties[column.id]}
-                        isInvalid={row.invalidColumnIds.includes(column.id)}
-                        ariaLabel={databaseMessages.cellLabel(column.name)}
-                        readOnlyText={computedText(row, column)}
-                        onCommit={value =>
-                          void actions.setCell(row, column, value)
-                        }
-                        onInvalidInput={() =>
-                          actions.reportNotice(databaseMessages.invalidValue)
-                        }
-                        onOpenLink={actions.openLink}
-                        selectHandlers={selectHandlersFor(row, column)}
-                      />
+              {rows.map(row => {
+                const title = row.title || databaseMessages.untitledRow;
+                return (
+                  <tr
+                    key={row.id}
+                    data-row-id={row.id}
+                    className="database-table__row"
+                    data-dragging={
+                      drag.draggingRowId === row.id ? 'true' : undefined
+                    }
+                    data-drop={
+                      drag.dropTarget?.noteId === row.id &&
+                      drag.draggingRowId !== row.id
+                        ? drag.dropTarget.placement
+                        : undefined
+                    }
+                  >
+                    <td className="database-table__title-cell">
+                      <span className="database-table__gutter">
+                        <DatabaseRowGutter
+                          labels={{
+                            add: databaseMessages.rowGutter.add(title),
+                            addHint: databaseMessages.rowGutter.addHint,
+                            handle: databaseMessages.rowGutter.handle(title),
+                            handleHint: isSorted
+                              ? databaseMessages.rowGutter.handleSortedHint
+                              : databaseMessages.rowGutter.handleHint
+                          }}
+                          isMenuOpen={menuRowId === row.id}
+                          handleRef={element => {
+                            if (element) {
+                              handleRefs.current.set(row.id, element);
+                            } else {
+                              handleRefs.current.delete(row.id);
+                            }
+                          }}
+                          onAdd={isAbove =>
+                            void handleAddRowNextTo(row, isAbove)
+                          }
+                          onHandleClick={() => handleHandleClick(row)}
+                          onHandlePointerDown={event =>
+                            drag.startDrag(event, row.id)
+                          }
+                          onHandleKeyDown={event =>
+                            handleHandleKeyDown(event, row)
+                          }
+                        />
+                      </span>
+                      <span className="database-table__title-content">
+                        <Icon
+                          name="note"
+                          size={14}
+                          className="database-table__row-icon"
+                          aria-hidden="true"
+                        />
+                        {editingTitleRowId === row.id ? (
+                          <DatabaseTitleInput
+                            ariaLabel={databaseMessages.rowTitleLabel}
+                            placeholder={databaseMessages.untitledRow}
+                            maxLength={MAX_ROW_TITLE_CHARS}
+                            onCommit={text => handleRowTitleCommit(row, text)}
+                            onCancel={() => setEditingTitleRowId(null)}
+                          />
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="database-row-title"
+                              onClick={() => onOpenNote(row.id)}
+                            >
+                              {title}
+                            </button>
+                            <span className="database-table__open-slot">
+                              <DatabaseOpenPill
+                                text={databaseMessages.openPill}
+                                ariaLabel={databaseMessages.openPillLabel(
+                                  title
+                                )}
+                                onOpen={() => onOpenNote(row.id)}
+                              />
+                            </span>
+                          </>
+                        )}
+                      </span>
                     </td>
-                  ))}
-                  <td className="database-table__control">
-                    <MenuPopover
-                      triggerLabel={databaseMessages.rowMenu(
-                        row.title || databaseMessages.untitledRow
-                      )}
-                      entries={rowEntries(row)}
-                    />
-                  </td>
-                </tr>
-              ))}
+                    {columns.map(column => (
+                      <td key={column.id} data-cell-key={column.id}>
+                        <DatabaseCell
+                          column={column}
+                          value={row.properties[column.id]}
+                          isInvalid={row.invalidColumnIds.includes(column.id)}
+                          ariaLabel={databaseMessages.cellLabel(column.name)}
+                          readOnlyText={computedText(row, column)}
+                          onCommit={value =>
+                            void actions.setCell(row, column, value)
+                          }
+                          onInvalidInput={() =>
+                            actions.reportNotice(databaseMessages.invalidValue)
+                          }
+                          onOpenLink={actions.openLink}
+                          selectHandlers={selectHandlersFor(row, column)}
+                        />
+                      </td>
+                    ))}
+                    <td className="database-table__trailing" />
+                  </tr>
+                );
+              })}
               <tr ref={newRowRef} className="database-table__new-row">
                 <td colSpan={columnCount}>
                   <button
@@ -867,6 +1162,38 @@ export function DatabaseTable({
           onCancel={() => setOptionsColumnId(null)}
         />
       ) : null}
+      <MenuPopover
+        triggerLabel={databaseMessages.rowMenu(
+          menuRow ? menuRow.title || databaseMessages.untitledRow : ''
+        )}
+        entries={menuRow ? rowEntries(menuRow) : []}
+        search={databaseMessages.rowMenuSearch}
+        showTrigger={false}
+        anchorRef={rowMenuAnchorRef}
+        isOpen={menuRow !== undefined}
+        onOpenChange={isOpen => {
+          if (!isOpen) {
+            setMenuRowId(null);
+          }
+        }}
+      />
+      <ConfirmDialog
+        isOpen={rowsToDelete !== null}
+        title={databaseMessages.deleteRowsConfirm.title(
+          rowsToDelete?.length ?? 0
+        )}
+        description={databaseMessages.deleteRowsConfirm.description}
+        confirmLabel={databaseMessages.deleteRowsConfirm.confirm}
+        isDanger
+        onConfirm={() => {
+          const confirmed = rowsToDelete ?? [];
+          setRowsToDelete(null);
+          if (confirmed.length > 0) {
+            void actions.deleteRows(database.id, confirmed);
+          }
+        }}
+        onCancel={() => setRowsToDelete(null)}
+      />
       <ConfirmDialog
         isOpen={isConfirmingDelete}
         title={databaseMessages.deleteConfirm.title}

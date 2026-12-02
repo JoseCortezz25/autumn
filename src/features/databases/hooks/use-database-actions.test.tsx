@@ -13,6 +13,8 @@ import {
 import { useDatabaseActions } from './use-database-actions';
 import type { DatabaseActions } from './use-database-actions';
 import * as client from '../api/database-client';
+import * as noteClient from '@/features/notes/api/note-client';
+import { databaseMessages } from '../messages';
 
 vi.mock('../api/database-client', () => ({
   addDatabaseColumn: vi.fn(),
@@ -20,16 +22,24 @@ vi.mock('../api/database-client', () => ({
   createDatabaseRow: vi.fn(),
   deleteDatabase: vi.fn(),
   deleteDatabaseColumn: vi.fn(),
+  deleteDatabaseRows: vi.fn(),
+  duplicateDatabaseRows: vi.fn(),
   moveRowToDatabase: vi.fn(),
   renameDatabase: vi.fn(),
   renameDatabaseColumn: vi.fn(),
   renameDatabaseRow: vi.fn(),
   renameDatabaseSelectOption: vi.fn(),
   reorderDatabaseColumns: vi.fn(),
+  reorderDatabaseRow: vi.fn(),
   unlinkRow: vi.fn(),
   updateDatabaseColumnOptions: vi.fn(),
   updateDatabaseView: vi.fn(),
   updateRowProperties: vi.fn()
+}));
+
+vi.mock('@/features/notes/api/note-client', () => ({
+  pinNote: vi.fn(),
+  unpinNote: vi.fn()
 }));
 
 vi.mock('@/features/notes/hooks/use-notes-changed', () => ({
@@ -323,5 +333,111 @@ describe('useDatabaseActions', () => {
     expect(result).toBeNull();
     expect(refetch).toHaveBeenCalledTimes(1);
     expect(current().notice).not.toBeNull();
+  });
+});
+
+describe('row order and bulk row actions', () => {
+  const OTHER: DatabaseRowDto = { ...ROW, id: 'other', version: 4 };
+
+  it('creates a row next to an anchor and reorders with the row version', async () => {
+    vi.mocked(client.createDatabaseRow).mockResolvedValue(ROW);
+    vi.mocked(client.reorderDatabaseRow).mockResolvedValue({ ...ROW });
+    await act(async () => {
+      await current().addRow('db', { noteId: 'other', placement: 'before' });
+    });
+    expect(client.createDatabaseRow).toHaveBeenCalledWith({
+      databaseId: 'db',
+      anchor: { noteId: 'other', placement: 'before' }
+    });
+    let isDone = false;
+    await act(async () => {
+      isDone = await current().reorderRow('db', OTHER, {
+        noteId: 'row',
+        placement: 'after'
+      });
+    });
+    expect(isDone).toBe(true);
+    expect(client.reorderDatabaseRow).toHaveBeenCalledWith({
+      databaseId: 'db',
+      noteId: 'other',
+      expectedVersion: 4,
+      anchor: { noteId: 'row', placement: 'after' }
+    });
+  });
+
+  it('duplicates and deletes rows through the bulk commands', async () => {
+    vi.mocked(client.duplicateDatabaseRows).mockResolvedValue([
+      { ...ROW, id: 'copy' }
+    ]);
+    vi.mocked(client.deleteDatabaseRows).mockResolvedValue({
+      deletedNoteIds: ['row', 'other']
+    });
+    let copies: unknown = null;
+    await act(async () => {
+      copies = await current().duplicateRows('db', [ROW]);
+    });
+    expect(client.duplicateDatabaseRows).toHaveBeenCalledWith({
+      databaseId: 'db',
+      noteIds: ['row']
+    });
+    expect(copies).toEqual([{ ...ROW, id: 'copy' }]);
+    await act(async () => {
+      await current().deleteRows('db', [ROW, OTHER]);
+    });
+    expect(client.deleteDatabaseRows).toHaveBeenCalledTimes(1);
+    expect(client.deleteDatabaseRows).toHaveBeenCalledWith({
+      databaseId: 'db',
+      noteIds: ['row', 'other']
+    });
+  });
+
+  it('unlinks rows one by one and notices a partial failure once', async () => {
+    vi.mocked(client.unlinkRow)
+      .mockResolvedValueOnce({ ...ROW })
+      .mockRejectedValueOnce({
+        code: 'conflict',
+        message: 'stale',
+        retryable: false,
+        requestId: 'r'
+      });
+    let isDone: boolean | null = null;
+    await act(async () => {
+      isDone = await current().unlinkRows([ROW, OTHER]);
+    });
+    expect(isDone).toBe(false);
+    expect(client.unlinkRow).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(client.unlinkRow).mock.calls[1]?.[0]).toEqual({
+      noteId: 'other',
+      expectedVersion: 4
+    });
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(current().notice).toBe(
+      databaseMessages.selection.partialFailure(1, 2)
+    );
+  });
+
+  it('moves rows one by one to the target database', async () => {
+    vi.mocked(client.moveRowToDatabase).mockResolvedValue({ ...ROW });
+    await act(async () => {
+      await current().moveRows([ROW, OTHER], 'archive');
+    });
+    expect(client.moveRowToDatabase).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(client.moveRowToDatabase).mock.calls[1]?.[0]).toEqual({
+      noteId: 'other',
+      targetDatabaseId: 'archive',
+      expectedVersion: 4
+    });
+    expect(current().notice).toBeNull();
+  });
+
+  it('pins and unpins a row for Favorites', async () => {
+    vi.mocked(noteClient.pinNote).mockResolvedValue({ ...ROW, pinnedAt: 9 });
+    vi.mocked(noteClient.unpinNote).mockResolvedValue({ ...ROW });
+    await act(async () => {
+      await current().setFavorite(ROW, true);
+      await current().setFavorite(ROW, false);
+    });
+    expect(noteClient.pinNote).toHaveBeenCalledWith('row');
+    expect(noteClient.unpinNote).toHaveBeenCalledWith('row');
   });
 });

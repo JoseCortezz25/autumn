@@ -62,8 +62,17 @@
   opacity: 1;
 }
 
+/*
+ * The row gutter ("+", handle, checkbox) hangs left of the grid, like
+ * Notion's. The scroll box would clip it, so it reaches into the page margin:
+ * padding makes room and the negative margin keeps the grid where it was.
+ */
 .database-block__scroll {
+  --database-gutter-width: 72px;
+
   overflow-x: auto;
+  margin-left: calc(-1 * var(--database-gutter-width));
+  padding-left: var(--database-gutter-width);
 }
 
 /* Quiet row and header menus: muted until hover or focus. */
@@ -118,7 +127,7 @@
 /*
  * Light grid: hairlines between rows and between columns. Column widths come
  * from the <colgroup> (the view's widths or the defaults) with a fixed
- * layout; the last column (add property, row menus) takes what is left.
+ * layout; the last column ("Add property") takes what is left.
  */
 .database-table {
   min-width: 100%;
@@ -160,7 +169,6 @@
   color: var(--color-text-subtle);
 }
 
-.database-table .database-table__control,
 .database-table .database-table__add-head {
   white-space: nowrap;
 }
@@ -362,4 +370,149 @@
 
 .database-notice span {
   flex: 1;
+}
+
+/*
+ * Row title cell: the icon, the title and the OPEN pill. It lets the gutter
+ * overflow to the left; the title keeps its own ellipsis.
+ */
+.database-table .database-table__title-cell {
+  position: relative;
+  overflow: visible;
+}
+
+.database-table__title-content {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.database-table__row-icon {
+  flex: 0 0 auto;
+  margin-left: 4px;
+  color: var(--color-text-subtle);
+}
+
+.database-table__title-content > .database-row-title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.database-table__open-slot {
+  display: flex;
+  flex: 0 0 auto;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.database-open-pill {
+  padding: 1px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.database-open-pill:hover,
+.database-open-pill:focus-visible {
+  background: var(--color-hover);
+  color: var(--color-text);
+  outline: none;
+}
+
+/* Row gutter: left of the grid, shown while the row is hovered or focused. */
+.database-table__gutter {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.database-table__row:hover .database-table__gutter,
+.database-table__row:focus-within .database-table__gutter,
+.database-table__row:hover .database-table__open-slot,
+.database-table__row:focus-within .database-table__open-slot,
+.database-table__gutter:has([aria-expanded='true']) {
+  opacity: 1;
+}
+
+.database-row-gutter {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.database-row-gutter__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-subtle);
+  cursor: pointer;
+}
+
+.database-row-gutter__button:hover,
+.database-row-gutter__button:focus-visible,
+.database-row-gutter__button[aria-expanded='true'] {
+  background: var(--color-hover);
+  color: var(--color-text);
+  outline: none;
+}
+
+.database-row-gutter__handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+/* Drag: the moving row fades; a line shows where it lands. */
+.database-table__row[data-dragging='true'] {
+  opacity: 0.45;
+}
+
+.database-table__row[data-drop='before'] > td {
+  box-shadow: inset 0 2px 0 var(--color-accent);
+}
+
+.database-table__row[data-drop='after'] > td {
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+
+/* Row menu footer: "Last edited …". */
+.database-row-menu__footer {
+  margin: 0;
+  padding: 4px 10px 6px;
+  color: var(--color-text-subtle);
+  font-size: 12px;
+}
+
+/* "Link copied": a quiet status line, out of the layout flow. */
+.database-block {
+  position: relative;
+}
+
+.database-block__status {
+  position: absolute;
+  top: 0;
+  right: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  pointer-events: none;
 }
