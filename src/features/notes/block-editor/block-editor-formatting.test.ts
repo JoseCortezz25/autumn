@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
+import { TextSelection } from '@tiptap/pm/state';
 import { afterEach, describe, expect, it } from 'vitest';
+import { sliceMarkdown } from './block-editor-commands';
 import {
   activeBlockFormats,
   removeHighlightFormat,
@@ -315,6 +317,34 @@ describe('paste (P-EDIT-08/09)', () => {
     selectText(editor, 'site');
     paste(editor, { 'text/plain': 'www.example.com' });
     expect(markdownOf(editor)).toBe('my [site](https://www.example.com)\n');
+  });
+
+  it('part of a styled nested list item copies and pastes with its styles', () => {
+    const source = openTestEditor(
+      '- one\n  - *++Comment++*: **==THINK IT THROUGH==**\n'
+    );
+    let from = 0;
+    let to = 0;
+    source.state.doc.descendants((node, position) => {
+      if (node.text === 'Comment') {
+        from = position + 3;
+      }
+      if (node.text === 'THINK IT THROUGH') {
+        to = position + 'THINK'.length;
+      }
+    });
+    source.view.dispatch(
+      source.state.tr.setSelection(
+        TextSelection.create(source.state.doc, from, to)
+      )
+    );
+    const copied = sliceMarkdown(source.state.selection.content());
+    expect(copied).toBe('*++ment++*: **==THINK==**');
+
+    const target = openTestEditor('a \n');
+    caretAtEnd(target);
+    paste(target, { 'text/plain': copied });
+    expect(markdownOf(target)).toBe('a *++ment++*: **==THINK==**\n');
   });
 
   it('rich text pastes its plain text, read as Markdown', () => {
