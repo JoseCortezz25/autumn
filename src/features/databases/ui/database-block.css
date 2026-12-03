@@ -75,6 +75,30 @@
   padding-left: var(--database-gutter-width);
 }
 
+/*
+ * A table wider than the block shows the thin scrollbar of the note's wide
+ * tables (block-editor.css), also with macOS overlay scrollbars. Its track
+ * starts after the gutter's room, so it runs from the table's left edge to
+ * its right edge, never under the gutter or the page margin.
+ */
+.database-block__scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.database-block__scroll::-webkit-scrollbar-track {
+  margin-left: var(--database-gutter-width);
+  background: transparent;
+}
+
+.database-block__scroll::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-text) 22%, transparent);
+}
+
+.database-block__scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-text) 38%, transparent);
+}
+
 /* Quiet row and header menus: muted until hover or focus. */
 .database-block .ui-icon-button {
   color: var(--color-text-subtle);
