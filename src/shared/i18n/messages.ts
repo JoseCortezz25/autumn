@@ -42,7 +42,14 @@ export const sharedMessages = {
       openSettings: 'Settings',
       reloadNotes: 'Reload notes',
       closeTab: 'Close tab',
-      switchTab: 'Switch to tab 1–9',
+      switchTab: 'Switch to tab 1–8 (9: last tab)',
+      nextTab: 'Next tab',
+      previousTab: 'Previous tab',
+      reopenClosedTab: 'Reopen closed tab',
+      focusLeftPane: 'Focus the left split pane',
+      focusRightPane: 'Focus the right split pane',
+      moveTabLeft: 'Open tab in a split on the left / move it left',
+      moveTabRight: 'Open tab in a split on the right / move it right',
       toggleLeaves: 'Falling leaves on / off'
     }
   },

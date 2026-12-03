@@ -79,11 +79,16 @@ import {
   PANE_SIDES,
   activeNoteId,
   canSplit,
+  focusedPaneSide,
   isSplitVisible,
   stripItems,
   visiblePanes
 } from '@/features/tabs/model/tab-layout';
-import type { Tab, ViewPane } from '@/features/tabs/model/tab-layout';
+import type {
+  Tab,
+  TabLayoutAction,
+  ViewPane
+} from '@/features/tabs/model/tab-layout';
 import {
   resolveTabTitle,
   withLiveTitle
@@ -117,8 +122,11 @@ import {
   modifierLabel as formatModifier,
   shortcutKeyCaps,
   shortcutLabel,
-  tabIndexOfKey
+  LAST_TAB_KEY,
+  NUMBERED_TAB_COUNT
 } from './app-shortcuts';
+import type { ShortcutId } from './app-shortcuts';
+import { tabLayoutActionOf } from './tab-shortcut-actions';
 import { useFlushPendingEdits } from './use-flush-pending-edits';
 import {
   PALETTE_COMMAND_IDS,
@@ -761,6 +769,44 @@ export function AppShell({
     }
   }
 
+  /** Cmd/Ctrl+W: over the graph it closes the graph rather than a hidden tab. */
+  function closeActiveTab() {
+    // With no active tab it does nothing (it never closes the window).
+    if (isGraphOpen) {
+      setMainView({ kind: 'editor' });
+    } else if (layout.activeTabId !== null) {
+      tabs.dispatch({ type: 'closeActiveTab' });
+    }
+  }
+
+  /**
+   * Runs a tab or split action from the keyboard or the palette. Moving focus
+   * to a pane also moves keyboard focus into that pane's editor.
+   */
+  function runTabAction(action: TabLayoutAction) {
+    setMainView({ kind: 'editor' });
+    tabs.dispatch(action);
+    if (action.type !== 'focusPaneSide' || !isSplitShown) {
+      return;
+    }
+    const target = panes[action.side === PANE_SIDES.start ? 0 : 1];
+    if (target) {
+      // After the palette (if any) closed and handed focus back.
+      requestAnimationFrame(() =>
+        workspaceHandlesRef.current.get(target.noteId)?.focusEditor()
+      );
+    }
+  }
+
+  function tabShortcutHandler(id: ShortcutId) {
+    return (key: string) => {
+      const action = tabLayoutActionOf(id, key);
+      if (action) {
+        runTabAction(action);
+      }
+    };
+  }
+
   useAppShortcuts({
     [SHORTCUT_IDS.newNote]: handleNewNote,
     [SHORTCUT_IDS.toggleEditorMode]: toggleSelectedEditorMode,
@@ -772,23 +818,22 @@ export function AppShell({
     [SHORTCUT_IDS.goHome]: goHome,
     [SHORTCUT_IDS.commandPalette]: togglePalette,
     [SHORTCUT_IDS.reloadNotes]: reloadNotes,
-    [SHORTCUT_IDS.closeTab]: () => {
-      // Over the graph, Cmd+W closes the graph rather than a hidden tab; with
-      // no active tab it does nothing (it never closes the window).
-      if (isGraphOpen) {
-        setMainView({ kind: 'editor' });
-      } else if (layout.activeTabId !== null) {
-        tabs.dispatch({ type: 'closeActiveTab' });
-      }
-    },
+    [SHORTCUT_IDS.closeTab]: closeActiveTab,
     [SHORTCUT_IDS.toggleLeaves]: () => setIsLeavesOn(isOn => !isOn),
-    [SHORTCUT_IDS.switchTab]: key => {
-      const index = tabIndexOfKey(key);
-      if (index !== null) {
-        setMainView({ kind: 'editor' });
-        tabs.dispatch({ type: 'activateIndex', index });
-      }
-    }
+    [SHORTCUT_IDS.switchTab]: tabShortcutHandler(SHORTCUT_IDS.switchTab),
+    [SHORTCUT_IDS.nextTab]: tabShortcutHandler(SHORTCUT_IDS.nextTab),
+    [SHORTCUT_IDS.previousTab]: tabShortcutHandler(SHORTCUT_IDS.previousTab),
+    [SHORTCUT_IDS.reopenClosedTab]: tabShortcutHandler(
+      SHORTCUT_IDS.reopenClosedTab
+    ),
+    [SHORTCUT_IDS.focusLeftPane]: tabShortcutHandler(
+      SHORTCUT_IDS.focusLeftPane
+    ),
+    [SHORTCUT_IDS.focusRightPane]: tabShortcutHandler(
+      SHORTCUT_IDS.focusRightPane
+    ),
+    [SHORTCUT_IDS.moveTabLeft]: tabShortcutHandler(SHORTCUT_IDS.moveTabLeft),
+    [SHORTCUT_IDS.moveTabRight]: tabShortcutHandler(SHORTCUT_IDS.moveTabRight)
   });
 
   function handleRunPaletteCommand(commandId: string) {
@@ -860,6 +905,26 @@ export function AppShell({
       case PALETTE_COMMAND_IDS.toggleLeaves:
         setIsLeavesOn(isOn => !isOn);
         break;
+      case PALETTE_COMMAND_IDS.closeTab:
+        closeActiveTab();
+        break;
+      case PALETTE_COMMAND_IDS.mergePanes:
+        runTabAction({ type: 'mergeSplits' });
+        break;
+      case PALETTE_COMMAND_IDS.nextTab:
+      case PALETTE_COMMAND_IDS.previousTab:
+      case PALETTE_COMMAND_IDS.reopenClosedTab:
+      case PALETTE_COMMAND_IDS.focusLeftPane:
+      case PALETTE_COMMAND_IDS.focusRightPane:
+      case PALETTE_COMMAND_IDS.moveTabLeft:
+      case PALETTE_COMMAND_IDS.moveTabRight: {
+        // These palette ids match their shortcut ids (none reads the key).
+        const action = tabLayoutActionOf(SHORTCUT_IDS[commandId], '');
+        if (action) {
+          runTabAction(action);
+        }
+        break;
+      }
     }
   }
 
@@ -888,7 +953,12 @@ export function AppShell({
         null,
       isSplitView: isSplitShown,
       canToggleSplit: isSplitPossible,
-      isLeavesOn
+      isLeavesOn,
+      tabCount: layout.tabs.length,
+      hasActiveTab: layout.activeTabId !== null,
+      canReopenClosedTab: layout.closedNoteIds.length > 0,
+      focusedPaneSide: focusedPaneSide(layout),
+      hasSplits: layout.split !== null || layout.otherSplits.length > 0
     }),
     notes: toPaletteNotes(
       noteList.isSearching ? noteCatalog.notes : noteList.notes,
@@ -933,7 +1003,13 @@ export function AppShell({
   }
   function tabShortcut(tab: Tab): string | null {
     const index = layout.tabs.findIndex(candidate => candidate.id === tab.id);
-    return index >= 0 && index < 9 ? `${modifierLabel}${index + 1}` : null;
+    if (index >= 0 && index < NUMBERED_TAB_COUNT) {
+      return `${modifierLabel}${index + 1}`;
+    }
+    // Past the numbered tabs, the last tab answers to Cmd/Ctrl+9.
+    return index >= 0 && index === layout.tabs.length - 1
+      ? `${modifierLabel}${LAST_TAB_KEY}`
+      : null;
   }
   const stripEntries: TabStripEntry[] = stripItems(layout).map(item => {
     return item.kind === 'tab'

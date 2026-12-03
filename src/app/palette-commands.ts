@@ -9,6 +9,8 @@ import { EDITOR_MODES } from '@/features/notes/model/editor-mode';
 import type { EditorMode } from '@/features/notes/model/editor-mode';
 import { THEME_MODES } from '@/features/theme/model/theme-mode';
 import type { ThemeMode } from '@/features/theme/model/theme-mode';
+import { PANE_SIDES } from '@/features/tabs/model/tab-layout';
+import type { PaneSide } from '@/features/tabs/model/tab-layout';
 import { SHORTCUT_IDS, shortcutLabel } from './app-shortcuts';
 
 /**
@@ -37,6 +39,15 @@ export const PALETTE_COMMAND_IDS = {
   unpinNote: 'unpinNote',
   reloadNotes: 'reloadNotes',
   toggleSplit: 'toggleSplit',
+  nextTab: 'nextTab',
+  previousTab: 'previousTab',
+  closeTab: 'closeTab',
+  reopenClosedTab: 'reopenClosedTab',
+  focusLeftPane: 'focusLeftPane',
+  focusRightPane: 'focusRightPane',
+  moveTabLeft: 'moveTabLeft',
+  moveTabRight: 'moveTabRight',
+  mergePanes: 'mergePanes',
   toggleLeaves: 'toggleLeaves'
 } as const;
 
@@ -81,6 +92,16 @@ export interface PaletteCommandState {
   canToggleSplit: boolean;
   /** The falling-leaves ambience is on. */
   isLeavesOn: boolean;
+  /** Open tabs (split halves count one each). */
+  tabCount: number;
+  /** A tab is active (Close tab applies). */
+  hasActiveTab: boolean;
+  /** A closed tab can be reopened. */
+  canReopenClosedTab: boolean;
+  /** Side of the visible split the focused pane is on (`null`: no split). */
+  focusedPaneSide: PaneSide | null;
+  /** Some split pair exists, shown or not (Merge all split panes applies). */
+  hasSplits: boolean;
 }
 
 export function buildPaletteCommands(
@@ -219,6 +240,111 @@ export function buildPaletteCommands(
       ]
     : [];
 
+  const tabCommands: PaletteCommand[] = [];
+  if (state.tabCount > 1) {
+    tabCommands.push(
+      {
+        id: PALETTE_COMMAND_IDS.nextTab,
+        label: labels.nextTab,
+        icon: 'chevronRight',
+        shortcut: shortcut(SHORTCUT_IDS.nextTab),
+        keywords: keywords.switchTab
+      },
+      {
+        id: PALETTE_COMMAND_IDS.previousTab,
+        label: labels.previousTab,
+        icon: 'chevronLeft',
+        shortcut: shortcut(SHORTCUT_IDS.previousTab),
+        keywords: keywords.switchTab
+      }
+    );
+  }
+  if (state.hasActiveTab) {
+    tabCommands.push({
+      id: PALETTE_COMMAND_IDS.closeTab,
+      label: labels.closeTab,
+      icon: 'close',
+      shortcut: shortcut(SHORTCUT_IDS.closeTab),
+      keywords: keywords.closeTab
+    });
+  }
+  if (state.canReopenClosedTab) {
+    tabCommands.push({
+      id: PALETTE_COMMAND_IDS.reopenClosedTab,
+      label: labels.reopenClosedTab,
+      icon: 'refresh',
+      shortcut: shortcut(SHORTCUT_IDS.reopenClosedTab),
+      keywords: keywords.reopenClosedTab
+    });
+  }
+
+  // With a split shown: focus the other pane, or move the tab into it (which
+  // merges the split). Without one: open the tab in a new split on a side.
+  const paneCommands: PaletteCommand[] =
+    state.focusedPaneSide === null
+      ? state.canToggleSplit
+        ? [
+            {
+              id: PALETTE_COMMAND_IDS.moveTabRight,
+              label: labels.splitRight,
+              icon: 'splitView',
+              shortcut: shortcut(SHORTCUT_IDS.moveTabRight),
+              keywords: keywords.splitView
+            },
+            {
+              id: PALETTE_COMMAND_IDS.moveTabLeft,
+              label: labels.splitLeft,
+              icon: 'splitView',
+              shortcut: shortcut(SHORTCUT_IDS.moveTabLeft),
+              keywords: keywords.splitView
+            }
+          ]
+        : []
+      : state.focusedPaneSide === PANE_SIDES.start
+        ? [
+            {
+              id: PALETTE_COMMAND_IDS.focusRightPane,
+              label: labels.focusRightPane,
+              icon: 'splitView',
+              shortcut: shortcut(SHORTCUT_IDS.focusRightPane),
+              keywords: keywords.pane
+            },
+            {
+              id: PALETTE_COMMAND_IDS.moveTabRight,
+              label: labels.moveTabRight,
+              icon: 'unsplit',
+              shortcut: shortcut(SHORTCUT_IDS.moveTabRight),
+              keywords: keywords.pane
+            }
+          ]
+        : [
+            {
+              id: PALETTE_COMMAND_IDS.focusLeftPane,
+              label: labels.focusLeftPane,
+              icon: 'splitView',
+              shortcut: shortcut(SHORTCUT_IDS.focusLeftPane),
+              keywords: keywords.pane
+            },
+            {
+              id: PALETTE_COMMAND_IDS.moveTabLeft,
+              label: labels.moveTabLeft,
+              icon: 'unsplit',
+              shortcut: shortcut(SHORTCUT_IDS.moveTabLeft),
+              keywords: keywords.pane
+            }
+          ];
+
+  const mergeCommand: PaletteCommand[] = state.hasSplits
+    ? [
+        {
+          id: PALETTE_COMMAND_IDS.mergePanes,
+          label: labels.mergePanes,
+          icon: 'unsplit',
+          keywords: keywords.mergePanes
+        }
+      ]
+    : [];
+
   const exportCommand: PaletteCommand[] = state.hasOpenNote
     ? [
         {
@@ -272,6 +398,9 @@ export function buildPaletteCommands(
       keywords: keywords.sidebar
     },
     ...splitCommand,
+    ...paneCommands,
+    ...mergeCommand,
+    ...tabCommands,
     {
       id: PALETTE_COMMAND_IDS.reloadNotes,
       label: labels.reloadNotes,

@@ -8,7 +8,7 @@ import {
   matchShortcut,
   shortcutKeyCaps,
   shortcutLabel,
-  tabIndexOfKey
+  tabTargetOfKey
 } from './app-shortcuts';
 import type { ShortcutKeyEvent } from './app-shortcuts';
 import { FORMATTING_SHORTCUTS } from '@/features/notes/editor/formatting-shortcuts';
@@ -123,8 +123,8 @@ describe('matchShortcut', () => {
       shortcut.bindings.map(
         binding =>
           `${binding.modifier ?? SHORTCUT_MODIFIERS.primary}-${
-            binding.shift ? 'shift-' : ''
-          }${binding.key}`
+            binding.alt ? 'alt-' : ''
+          }${binding.shift ? 'shift-' : ''}${binding.key}`
       )
     );
     expect(new Set(chords).size).toBe(chords.length);
@@ -182,8 +182,8 @@ describe('shortcut labels', () => {
       shortcut.bindings.map(
         binding =>
           `${binding.modifier === SHORTCUT_MODIFIERS.control ? 'ctrl' : 'mod'}-${
-            binding.shift ? 'shift-' : ''
-          }${binding.key}`
+            binding.alt ? 'alt-' : ''
+          }${binding.shift ? 'shift-' : ''}${binding.key}`
       )
     );
     for (const shortcut of FORMATTING_SHORTCUTS) {
@@ -214,10 +214,17 @@ describe('tab and reload shortcuts', () => {
       expect(
         matchShortcut(keyEvent(String(digit), { metaKey: true }), MAC)
       ).toBe(SHORTCUT_IDS.switchTab);
-      expect(tabIndexOfKey(String(digit))).toBe(digit - 1);
     }
+    for (let digit = 1; digit <= 8; digit += 1) {
+      expect(tabTargetOfKey(String(digit))).toEqual({
+        kind: 'index',
+        index: digit - 1
+      });
+    }
+    // ⌘9 goes to the last tab, as in browsers.
+    expect(tabTargetOfKey('9')).toEqual({ kind: 'last' });
     expect(matchShortcut(keyEvent('0', { metaKey: true }), MAC)).toBeNull();
-    expect(tabIndexOfKey('0')).toBeNull();
+    expect(tabTargetOfKey('0')).toBeNull();
     expect(
       matchShortcut(keyEvent('2', { metaKey: true, altKey: true }), MAC)
     ).toBeNull();
@@ -355,5 +362,103 @@ describe('find in note and notes search', () => {
       otherApp.entries.find(entry => entry.id === SHORTCUT_IDS.focusSearch)
         ?.keys
     ).toEqual(['Ctrl+Shift+F']);
+  });
+});
+
+describe('tab and split navigation shortcuts', () => {
+  it('cycles tabs with Cmd/Ctrl+Shift+] / [ and Ctrl+(Shift+)Tab', () => {
+    expect(
+      matchShortcut(keyEvent('}', { metaKey: true, shiftKey: true }), MAC)
+    ).toBe(SHORTCUT_IDS.nextTab);
+    expect(
+      matchShortcut(keyEvent(']', { metaKey: true, shiftKey: true }), MAC)
+    ).toBe(SHORTCUT_IDS.nextTab);
+    expect(
+      matchShortcut(keyEvent('{', { metaKey: true, shiftKey: true }), MAC)
+    ).toBe(SHORTCUT_IDS.previousTab);
+    expect(
+      matchShortcut(keyEvent('{', { ctrlKey: true, shiftKey: true }), OTHER)
+    ).toBe(SHORTCUT_IDS.previousTab);
+    // Physical Control + Tab on every OS, also on macOS.
+    for (const isMac of [MAC, OTHER]) {
+      expect(matchShortcut(keyEvent('Tab', { ctrlKey: true }), isMac)).toBe(
+        SHORTCUT_IDS.nextTab
+      );
+      expect(
+        matchShortcut(keyEvent('Tab', { ctrlKey: true, shiftKey: true }), isMac)
+      ).toBe(SHORTCUT_IDS.previousTab);
+    }
+  });
+
+  it('leaves Cmd+] / Cmd+[ (indent) and plain Tab to the editors', () => {
+    expect(matchShortcut(keyEvent(']', { metaKey: true }), MAC)).toBeNull();
+    expect(matchShortcut(keyEvent('[', { metaKey: true }), MAC)).toBeNull();
+    expect(matchShortcut(keyEvent('Tab'), MAC)).toBeNull();
+    expect(matchShortcut(keyEvent('Tab', { shiftKey: true }), MAC)).toBeNull();
+  });
+
+  it('reopens a closed tab with Cmd/Ctrl+Shift+T', () => {
+    expect(
+      matchShortcut(keyEvent('T', { metaKey: true, shiftKey: true }), MAC)
+    ).toBe(SHORTCUT_IDS.reopenClosedTab);
+    expect(
+      matchShortcut(keyEvent('t', { ctrlKey: true, shiftKey: true }), OTHER)
+    ).toBe(SHORTCUT_IDS.reopenClosedTab);
+  });
+
+  it('moves focus with Cmd+Option+arrows and the tab with Shift added', () => {
+    const arrow = (key: string, shiftKey = false) =>
+      matchShortcut(
+        keyEvent(key, { metaKey: true, altKey: true, shiftKey }),
+        MAC
+      );
+    expect(arrow('ArrowLeft')).toBe(SHORTCUT_IDS.focusLeftPane);
+    expect(arrow('ArrowRight')).toBe(SHORTCUT_IDS.focusRightPane);
+    expect(arrow('ArrowLeft', true)).toBe(SHORTCUT_IDS.moveTabLeft);
+    expect(arrow('ArrowRight', true)).toBe(SHORTCUT_IDS.moveTabRight);
+    // Option is required: Cmd+arrow moves the caret to the line edge.
+    expect(
+      matchShortcut(keyEvent('ArrowLeft', { metaKey: true }), MAC)
+    ).toBeNull();
+    // Ctrl+Shift+arrow stays with CodeMirror (syntax selection on macOS).
+    expect(
+      matchShortcut(
+        keyEvent('ArrowLeft', { ctrlKey: true, shiftKey: true }),
+        MAC
+      )
+    ).toBeNull();
+  });
+
+  it('ignores every tab and split chord during IME composition', () => {
+    for (const event of [
+      keyEvent('}', { metaKey: true, shiftKey: true, isComposing: true }),
+      keyEvent('Tab', { ctrlKey: true, isComposing: true }),
+      keyEvent('t', { metaKey: true, shiftKey: true, isComposing: true }),
+      keyEvent('ArrowLeft', { metaKey: true, altKey: true, isComposing: true })
+    ]) {
+      expect(matchShortcut(event, MAC)).toBeNull();
+    }
+  });
+
+  it('shows Option in labels, help rows and aria-keyshortcuts', () => {
+    expect(shortcutLabel(SHORTCUT_IDS.moveTabRight, MAC)).toBe('⌥⇧⌘→');
+    expect(shortcutLabel(SHORTCUT_IDS.moveTabRight, OTHER)).toBe(
+      'Ctrl+Alt+Shift+→'
+    );
+    expect(shortcutKeyCaps(SHORTCUT_IDS.focusLeftPane, MAC)).toEqual([
+      '⌥',
+      '⌘',
+      '←'
+    ]);
+    expect(ariaKeyShortcuts(SHORTCUT_IDS.focusLeftPane, MAC)).toBe(
+      'Meta+Alt+ArrowLeft'
+    );
+    const [app] = describeShortcuts(MAC);
+    expect(
+      app.entries.find(entry => entry.id === SHORTCUT_IDS.nextTab)?.keys
+    ).toEqual(['⇧⌘]', 'Ctrl+Tab']);
+    expect(ariaKeyShortcuts(SHORTCUT_IDS.previousTab, MAC)).toBe(
+      'Meta+Shift+BracketLeft Control+Shift+Tab'
+    );
   });
 });

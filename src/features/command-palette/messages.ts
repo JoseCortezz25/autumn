@@ -34,6 +34,17 @@ export const commandPaletteMessages = {
     reloadNotes: 'Reload notes',
     splitView: 'Split view',
     closeSplit: 'Close split view',
+    nextTab: 'Next tab',
+    previousTab: 'Previous tab',
+    closeTab: 'Close tab',
+    reopenClosedTab: 'Reopen closed tab',
+    focusLeftPane: 'Focus left pane',
+    focusRightPane: 'Focus right pane',
+    splitLeft: 'Open tab in a split on the left',
+    splitRight: 'Open tab in a split on the right',
+    moveTabLeft: 'Move tab to the left pane (merge split)',
+    moveTabRight: 'Move tab to the right pane (merge split)',
+    mergePanes: 'Merge all split panes',
     leavesOn: 'Falling leaves: turn on',
     leavesOff: 'Falling leaves: turn off'
   },
@@ -54,6 +65,11 @@ export const commandPaletteMessages = {
     pinNote: ['pinned', 'favorite', 'bookmark', 'star', 'sidebar'],
     reloadNotes: ['refresh', 'sync', 'update'],
     splitView: ['pane', 'side by side', 'columns', 'tab group'],
+    switchTab: ['tab', 'cycle', 'switch'],
+    closeTab: ['tab', 'close'],
+    reopenClosedTab: ['tab', 'undo', 'restore', 'closed'],
+    pane: ['split', 'pane', 'focus', 'side'],
+    mergePanes: ['split', 'pane', 'unsplit', 'join', 'combine', 'tab group'],
     leaves: ['autumn', 'ambient', 'animation', 'ascii', 'falling', 'fall']
   }
 } as const;
