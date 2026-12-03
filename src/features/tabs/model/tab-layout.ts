@@ -52,6 +52,11 @@ export interface TabLayout {
   nextTabNumber: number;
   /** Not persisted; cleared by every action other than a no-op `openNote`. */
   lastNavigation: LastNavigation | null;
+  /**
+   * Notes of the tabs the person closed, most recent first (Cmd/Ctrl+Shift+T
+   * reopens them). Not persisted; deleted notes are dropped from it.
+   */
+  closedNoteIds: ReadonlyArray<string>;
 }
 
 /** One entry of the strip: a tab, or the split pair shown as one chip. */
@@ -80,6 +85,22 @@ export type TabLayoutAction =
   | { type: 'activateTab'; tabId: string }
   /** Cmd/Ctrl+1…9: the individual tab at `index`, including split halves. */
   | { type: 'activateIndex'; index: number }
+  /** Cmd/Ctrl+9: the last individual tab. */
+  | { type: 'activateLastTab' }
+  /** Next (`1`) or previous (`-1`) individual tab, wrapping at both ends. */
+  | { type: 'activateAdjacentTab'; offset: 1 | -1 }
+  /** Reopens the most recently closed tab (no-op when there is none). */
+  | { type: 'reopenClosedTab' }
+  /** Focuses the pane on `side` of the visible split (no-op without one). */
+  | { type: 'focusPaneSide'; side: PaneSide }
+  /**
+   * Without a visible split: opens the active note in a new split on `side`,
+   * paired with the most recently used tab. With one: moving the tab out of
+   * its pane leaves that pane empty, so the split merges (the tab stays).
+   */
+  | { type: 'moveActiveTabToSide'; side: PaneSide }
+  /** Every split pair (visible or not) becomes plain tabs again. */
+  | { type: 'mergeSplits' }
   /** Home: no tab active, no loose note; the tabs stay in the strip. */
   | { type: 'showHome' }
   | { type: 'toggleSplit' }
@@ -122,9 +143,13 @@ export function createTabLayout(): TabLayout {
     otherSplits: [],
     recentTabIds: [],
     nextTabNumber: 1,
-    lastNavigation: null
+    lastNavigation: null,
+    closedNoteIds: []
   };
 }
+
+/** How many closed tabs Cmd/Ctrl+Shift+T can reopen. */
+export const MAX_CLOSED_TABS = 20;
 
 export function clampSplitRatio(ratio: number): number {
   if (!Number.isFinite(ratio)) {
@@ -360,6 +385,13 @@ function closeTab(
     ...layout,
     tabs,
     recentTabIds,
+    // A tab closed by the person can be reopened; a deleted note's cannot.
+    closedNoteIds: keepNoteInView
+      ? [
+          closing.noteId,
+          ...layout.closedNoteIds.filter(id => id !== closing.noteId)
+        ].slice(0, MAX_CLOSED_TABS)
+      : layout.closedNoteIds,
     split: wasInSplit ? null : split,
     otherSplits: layout.otherSplits.filter(
       pair => pair.primaryTabId !== tabId && pair.secondaryTabId !== tabId
@@ -388,9 +420,15 @@ function closeTabsOfNotes(
   layout: TabLayout,
   shouldClose: (noteId: string) => boolean
 ): TabLayout {
-  const closed = layout.tabs
+  const tabsClosed = layout.tabs
     .filter(tab => shouldClose(tab.noteId))
     .reduce((current, tab) => closeTab(current, tab.id, false), layout);
+  const closed = tabsClosed.closedNoteIds.some(shouldClose)
+    ? {
+        ...tabsClosed,
+        closedNoteIds: tabsClosed.closedNoteIds.filter(id => !shouldClose(id))
+      }
+    : tabsClosed;
   return closed.looseNoteId !== null && shouldClose(closed.looseNoteId)
     ? { ...closed, looseNoteId: null }
     : closed;
@@ -466,9 +504,12 @@ function openNoteInNewTab(layout: TabLayout, noteId: string): TabLayout {
   return activate(inserted.layout, inserted.tabId);
 }
 
-function split(layout: TabLayout): TabLayout {
+/**
+ * Pairs the shown note (on `side`) with the most recently used other tab. A
+ * loose note first becomes a tab, so the pair holds two tabs.
+ */
+function split(layout: TabLayout, side: PaneSide): TabLayout {
   let base: TabLayout = layout;
-  // A loose note first becomes a tab, so the pair holds two tabs.
   if (base.activeTabId === null) {
     const loose = base.looseNoteId;
     if (loose === null || !base.tabs.some(tab => tab.noteId !== loose)) {
@@ -481,17 +522,62 @@ function split(layout: TabLayout): TabLayout {
   if (activeId === null) {
     return layout;
   }
-  const secondaryTabId = recentPartnerOf(base, activeId);
-  if (!secondaryTabId) {
+  const partnerId = recentPartnerOf(base, activeId);
+  if (!partnerId) {
     return layout;
   }
-  return pairTabs(
-    base,
-    activeId,
-    secondaryTabId,
-    activeId,
-    DEFAULT_SPLIT_RATIO
-  );
+  return side === PANE_SIDES.start
+    ? pairTabs(base, activeId, partnerId, activeId, DEFAULT_SPLIT_RATIO)
+    : pairTabs(base, partnerId, activeId, activeId, DEFAULT_SPLIT_RATIO);
+}
+
+/** Side of the visible split the active tab is on (`null`: no split shown). */
+export function focusedPaneSide(layout: TabLayout): PaneSide | null {
+  const split = layout.split;
+  if (!split || !isSplitVisible(layout)) {
+    return null;
+  }
+  return layout.activeTabId === split.primaryTabId
+    ? PANE_SIDES.start
+    : PANE_SIDES.end;
+}
+
+function moveActiveTabToSide(layout: TabLayout, side: PaneSide): TabLayout {
+  const current = focusedPaneSide(layout);
+  if (current === null) {
+    return split(layout, side);
+  }
+  return current === side ? layout : { ...layout, split: null };
+}
+
+function focusPaneSide(layout: TabLayout, side: PaneSide): TabLayout {
+  const split = layout.split;
+  if (!split || !isSplitVisible(layout)) {
+    return layout;
+  }
+  const tabId =
+    side === PANE_SIDES.start ? split.primaryTabId : split.secondaryTabId;
+  return layout.activeTabId === tabId ? layout : activate(layout, tabId);
+}
+
+function activateAdjacentTab(layout: TabLayout, offset: 1 | -1): TabLayout {
+  const count = layout.tabs.length;
+  if (count === 0) {
+    return layout;
+  }
+  const index = layout.tabs.findIndex(tab => tab.id === layout.activeTabId);
+  const nextIndex =
+    index < 0 ? (offset > 0 ? 0 : count - 1) : (index + offset + count) % count;
+  const tabId = layout.tabs[nextIndex].id;
+  return layout.activeTabId === tabId ? layout : activate(layout, tabId);
+}
+
+function reopenClosedTab(layout: TabLayout): TabLayout {
+  const [noteId, ...rest] = layout.closedNoteIds;
+  if (noteId === undefined) {
+    return layout;
+  }
+  return openNoteInNewTab({ ...layout, closedNoteIds: rest }, noteId);
 }
 
 /** The note's tab, or a new tab for it (inserted after the active item). */
@@ -667,6 +753,27 @@ function reduce(layout: TabLayout, action: TabLayoutAction): TabLayout {
       }
       return layout.activeTabId === tab.id ? layout : activate(layout, tab.id);
     }
+    case 'activateLastTab': {
+      const last = layout.tabs[layout.tabs.length - 1];
+      if (!last) {
+        return layout;
+      }
+      return layout.activeTabId === last.id
+        ? layout
+        : activate(layout, last.id);
+    }
+    case 'activateAdjacentTab':
+      return activateAdjacentTab(layout, action.offset);
+    case 'reopenClosedTab':
+      return reopenClosedTab(layout);
+    case 'focusPaneSide':
+      return focusPaneSide(layout, action.side);
+    case 'moveActiveTabToSide':
+      return moveActiveTabToSide(layout, action.side);
+    case 'mergeSplits':
+      return layout.split === null && layout.otherSplits.length === 0
+        ? layout
+        : { ...layout, split: null, otherSplits: [] };
     case 'showHome':
       return layout.activeTabId === null && layout.looseNoteId === null
         ? layout
@@ -674,7 +781,7 @@ function reduce(layout: TabLayout, action: TabLayoutAction): TabLayout {
     case 'toggleSplit':
       return isSplitVisible(layout)
         ? { ...layout, split: null }
-        : split(layout);
+        : split(layout, PANE_SIDES.start);
     case 'unsplit':
       if (action.tabId && !isInSplit(layout, action.tabId)) {
         return {
@@ -927,7 +1034,8 @@ export function parseTabLayout(raw: string | null): TabLayout {
     otherSplits,
     recentTabIds,
     nextTabNumber: Math.max(0, ...tabs.map(tab => tabNumberOf(tab.id))) + 1,
-    lastNavigation: null
+    lastNavigation: null,
+    closedNoteIds: []
   };
 }
 
