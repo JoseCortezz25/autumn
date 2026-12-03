@@ -19,6 +19,8 @@ import {
   type
 } from './block-editor-test-harness';
 import { commitLinkEdit, linkFieldStateOf } from './extensions/link-field';
+import { DEFAULT_HIGHLIGHT_COLOR } from '../editor/highlight-syntax';
+import { setLastHighlightColor } from '../editor/last-highlight-color';
 
 /**
  * Formatting in the block editor with the Live editor's semantics
@@ -28,7 +30,10 @@ import { commitLinkEdit, linkFieldStateOf } from './extensions/link-field';
  * and paste.
  */
 
-afterEach(destroyTestEditors);
+afterEach(() => {
+  destroyTestEditors();
+  setLastHighlightColor(DEFAULT_HIGHLIGHT_COLOR);
+});
 
 describe('inline formats at a caret (P-FMT-01/02/06)', () => {
   it('⌘B with the caret inside a word wraps the word, caret kept', () => {
@@ -83,7 +88,7 @@ describe('inline formats at a caret (P-FMT-01/02/06)', () => {
 });
 
 describe('highlights (P-FMT-06, P-TB-17..19)', () => {
-  it('⌘⇧H highlights, removes, and rewrites another color to default', () => {
+  it('⌘⇧H highlights in yellow by default and removes a highlight', () => {
     const editor = openTestEditor('hi =={green}g==\n');
     selectText(editor, 'hi');
     press(editor, 'h', { isMod: true, isShift: true });
@@ -92,7 +97,28 @@ describe('highlights (P-FMT-06, P-TB-17..19)', () => {
     expect(markdownOf(editor)).toBe('hi =={green}g==\n');
     selectText(editor, 'g');
     press(editor, 'h', { isMod: true, isShift: true });
-    expect(markdownOf(editor)).toBe('hi ==g==\n');
+    expect(markdownOf(editor)).toBe('hi g\n');
+  });
+
+  it('⌘⇧H removes a colored highlight instead of turning it yellow', () => {
+    const editor = openTestEditor('a =={blue}word== b\n');
+    selectText(editor, 'word');
+    press(editor, 'h', { isMod: true, isShift: true });
+    expect(markdownOf(editor)).toBe('a word b\n');
+    const caret = openTestEditor('a =={blue}word== b\n');
+    caretIn(caret, 'word', 2);
+    press(caret, 'h', { isMod: true, isShift: true });
+    expect(markdownOf(caret)).toBe('a word b\n');
+  });
+
+  it('⌘⇧H applies the color last picked in the toolbar', () => {
+    const editor = openTestEditor('a b c\n');
+    selectText(editor, 'a');
+    toggleHighlightFormat(editor, 'green');
+    removeHighlightFormat(editor);
+    selectText(editor, 'b');
+    press(editor, 'h', { isMod: true, isShift: true });
+    expect(markdownOf(editor)).toBe('a =={green}b== c\n');
   });
 
   it('swatches set a color, the same color removes it, Remove clears', () => {
