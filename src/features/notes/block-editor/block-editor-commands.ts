@@ -381,11 +381,34 @@ export function markdownSlice(
 }
 
 /**
+ * The copied content without the wrappers (lists, list items, quotes,
+ * columns, tables) the copy is open into at both ends: text selected
+ * inside one block (part of a nested list item) is copied as that block,
+ * not as `- - text`, which pasting cannot read back.
+ */
+function innerSlice(slice: Slice): Slice {
+  let current = slice;
+  while (current.openStart > 0 && current.openEnd > 0) {
+    const only = current.content.firstChild;
+    if (current.content.childCount !== 1 || !only || only.isTextblock) {
+      break;
+    }
+    current = new Slice(
+      only.content,
+      current.openStart - 1,
+      current.openEnd - 1
+    );
+  }
+  return current;
+}
+
+/**
  * Copied content as Markdown, for the plain-text clipboard: inline content
  * (text copied inside a table cell) as a paragraph writes it, copied table
  * rows one per line, blocks separated by a blank line.
  */
-export function sliceMarkdown(slice: Slice): string {
+export function sliceMarkdown(copied: Slice): string {
+  const slice = innerSlice(copied);
   const first = slice.content.firstChild;
   const paragraph = first?.type.schema.nodes[BLOCK_NODES.paragraph];
   if (first?.isInline && paragraph) {
