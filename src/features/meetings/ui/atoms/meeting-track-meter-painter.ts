@@ -31,6 +31,8 @@ export interface MeterPainter extends VoiceMeterHandle {
  * The loop runs only while something moves and stops once everything is
  * silent. With reduced motion there is no loop: each reading steps in as a
  * bar. The ink is the canvas' CSS `color`, re-read when the theme changes.
+ * The backing store follows the device pixel ratio, re-measured when it
+ * changes (the window moves to another display, or the page zooms).
  */
 export function createMeterPainter(canvas: HTMLCanvasElement): MeterPainter {
   const context = canvas.getContext('2d');
@@ -169,6 +171,23 @@ export function createMeterPainter(canvas: HTMLCanvasElement): MeterPainter {
     draw();
   }
 
+  // A `(resolution: Ndppx)` query fires once when the ratio leaves N, so it is
+  // re-armed for the new ratio on every change.
+  let resolutionQuery: MediaQueryList | null = null;
+
+  function watchResolution() {
+    resolutionQuery?.removeEventListener('change', handleResolutionChange);
+    resolutionQuery = window.matchMedia(
+      `(resolution: ${window.devicePixelRatio || 1}dppx)`
+    );
+    resolutionQuery.addEventListener('change', handleResolutionChange);
+  }
+
+  function handleResolutionChange() {
+    resize();
+    watchResolution();
+  }
+
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(canvas);
   const themeObserver = new MutationObserver(repaintInk);
@@ -177,6 +196,7 @@ export function createMeterPainter(canvas: HTMLCanvasElement): MeterPainter {
     attributeFilter: ['data-theme']
   });
   darkScheme.addEventListener('change', repaintInk);
+  watchResolution();
   resize();
 
   return {
@@ -195,6 +215,8 @@ export function createMeterPainter(canvas: HTMLCanvasElement): MeterPainter {
       resizeObserver.disconnect();
       themeObserver.disconnect();
       darkScheme.removeEventListener('change', repaintInk);
+      resolutionQuery?.removeEventListener('change', handleResolutionChange);
+      resolutionQuery = null;
     }
   };
 }
