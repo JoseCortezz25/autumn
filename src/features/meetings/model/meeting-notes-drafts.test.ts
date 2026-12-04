@@ -3,9 +3,16 @@ import {
   MEETING_NOTES_ISSUES,
   createMeetingNotesDrafts
 } from './meeting-notes-drafts';
-import type { SaveMeetingNotes } from './meeting-notes-drafts';
+import type { SaveMeetingNotes as SaveNotes } from './meeting-notes-drafts';
 
 const ID = 'meeting-1';
+
+interface Saved {
+  notes: string;
+  notesVersion: number;
+}
+
+type SaveMeetingNotes = SaveNotes<Saved>;
 
 function drafts(save: SaveMeetingNotes) {
   return createMeetingNotesDrafts({
@@ -35,10 +42,7 @@ describe('meeting notes drafts', () => {
     store.edit(ID, 'ab', 4);
     await vi.runAllTimersAsync();
     expect(save).toHaveBeenCalledExactlyOnceWith(ID, 'ab', 4);
-    expect(store.entry(ID)).toEqual({
-      draft: null,
-      saved: { notes: 'ab', notesVersion: 5 }
-    });
+    expect(store.draft(ID)).toBeUndefined();
   });
 
   it('never sends text over the byte limit and keeps it until it is shorter', async () => {
@@ -50,7 +54,7 @@ describe('meeting notes drafts', () => {
     store.edit(ID, 'ñññññ', 1);
     await vi.runAllTimersAsync();
     expect(save).not.toHaveBeenCalled();
-    expect(store.entry(ID)?.draft).toEqual({
+    expect(store.draft(ID)).toEqual({
       text: 'ñññññ',
       baseVersion: 1,
       issue: MEETING_NOTES_ISSUES.tooLong
@@ -68,10 +72,10 @@ describe('meeting notes drafts', () => {
     const store = drafts(save);
     store.edit(ID, 'x', 1);
     await store.flush(ID);
-    expect(store.entry(ID)?.draft?.issue).toBe(MEETING_NOTES_ISSUES.saveFailed);
+    expect(store.draft(ID)?.issue).toBe(MEETING_NOTES_ISSUES.saveFailed);
     await store.flush(ID);
     expect(save).toHaveBeenCalledTimes(2);
-    expect(store.entry(ID)?.draft).toBeNull();
+    expect(store.draft(ID)).toBeUndefined();
   });
 
   it('stops saving after a conflict until reload, then starts over', async () => {
@@ -85,13 +89,13 @@ describe('meeting notes drafts', () => {
     store.edit(ID, 'mine 2', 1);
     await store.flush(ID);
     expect(save).toHaveBeenCalledTimes(1);
-    expect(store.entry(ID)?.draft).toEqual({
+    expect(store.draft(ID)).toEqual({
       text: 'mine 2',
       baseVersion: 1,
       issue: MEETING_NOTES_ISSUES.conflict
     });
     store.reload(ID);
-    expect(store.entry(ID)).toBeUndefined();
+    expect(store.draft(ID)).toBeUndefined();
     store.edit(ID, 'new', 2);
     await store.flush(ID);
     expect(save).toHaveBeenLastCalledWith(ID, 'new', 2);
@@ -106,5 +110,59 @@ describe('meeting notes drafts', () => {
     store.edit(ID, 'a', 1);
     expect(mine).toHaveBeenCalled();
     expect(other).not.toHaveBeenCalled();
+  });
+
+  it('keeps nothing of a meeting once its draft is saved or dropped', async () => {
+    const save = vi.fn<SaveMeetingNotes>(async (_id, notes) => ({
+      notes,
+      notesVersion: 2
+    }));
+    const store = drafts(save);
+    store.edit(ID, 'saved', 1);
+    store.edit('meeting-2', 'dropped', 1);
+    await store.flush(ID);
+    store.reload('meeting-2');
+    expect(store.size()).toBe(0);
+  });
+
+  it('hands what a save stored to the handlers of that meeting', async () => {
+    const save = vi.fn<SaveMeetingNotes>(async (_id, notes) => ({
+      notes,
+      notesVersion: 2
+    }));
+    const store = drafts(save);
+    const mine = vi.fn();
+    const other = vi.fn();
+    const stop = store.onSaved(ID, mine);
+    store.onSaved('meeting-2', other);
+    store.edit(ID, 'x', 1);
+    await store.flush(ID);
+    expect(mine).toHaveBeenCalledExactlyOnceWith({
+      notes: 'x',
+      notesVersion: 2
+    });
+    expect(other).not.toHaveBeenCalled();
+    stop();
+    store.edit(ID, 'y', 2);
+    await store.flush(ID);
+    expect(mine).toHaveBeenCalledTimes(1);
+  });
+
+  it('flushAll retries every failed draft but leaves a conflict alone', async () => {
+    const save = vi
+      .fn<SaveMeetingNotes>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce('conflict')
+      .mockImplementation(async (_id, notes) => ({ notes, notesVersion: 2 }));
+    const store = drafts(save);
+    store.edit(ID, 'failed', 1);
+    await store.flush(ID);
+    store.edit('meeting-2', 'theirs', 1);
+    await store.flush('meeting-2');
+    await store.flushAll();
+    expect(save).toHaveBeenCalledTimes(3);
+    expect(save).toHaveBeenLastCalledWith(ID, 'failed', 1);
+    expect(store.draft(ID)).toBeUndefined();
+    expect(store.draft('meeting-2')?.issue).toBe(MEETING_NOTES_ISSUES.conflict);
   });
 });

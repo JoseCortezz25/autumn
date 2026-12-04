@@ -148,4 +148,24 @@ describe('useMeetingDetail', () => {
     });
     expect(current.detail?.meeting.title).toBe('Renamed');
   });
+
+  it('keeps a meeting a command returned over a re-read sent before it', async () => {
+    getDetail.mockResolvedValueOnce(detailOf('a', 'First'));
+    render('a');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const late = deferred<MeetingDetailDto>();
+    getDetail.mockReturnValueOnce(late.promise);
+    await act(async () => {
+      announce({ meetingId: 'a' });
+      await Promise.resolve();
+    });
+    act(() => current.applyMeeting(detailOf('a', 'Saved').meeting));
+    await act(async () => {
+      late.resolve(detailOf('a', 'Older'));
+      await late.promise;
+    });
+    expect(current.detail?.meeting.title).toBe('Saved');
+  });
 });

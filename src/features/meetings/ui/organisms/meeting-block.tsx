@@ -147,7 +147,7 @@ function LoadedMeetingBlock({
   const stored = detail.meeting;
   const recording = useMeetingRecording(stored.id);
   const title = useMeetingTitle(stored, onMeetingChange);
-  const notes = useMeetingNotes(stored, onRefresh);
+  const notes = useMeetingNotes(stored, onMeetingChange, onRefresh);
   const view = useMeetingBlockView(stored.id);
   const deletion = useMeetingDeletion(stored.id);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);

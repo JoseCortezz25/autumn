@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { hasErrorCode } from '@/shared/ipc/app-error';
 import { ERROR_CODES } from '@/shared/ipc/contracts';
 import { pendingEdits } from '@/shared/editing/pending-edits';
@@ -6,10 +6,7 @@ import { updateMeetingNotes } from '../api/meeting-client';
 import type { MeetingDto } from '../api/meeting.contracts';
 import { MAX_MEETING_NOTES_BYTES } from '../api/meeting.contracts';
 import { createMeetingNotesDrafts } from '../model/meeting-notes-drafts';
-import type {
-  MeetingNotesEntry,
-  MeetingNotesIssue
-} from '../model/meeting-notes-drafts';
+import type { MeetingNotesIssue } from '../model/meeting-notes-drafts';
 
 export { MEETING_NOTES_ISSUES } from '../model/meeting-notes-drafts';
 export type { MeetingNotesIssue } from '../model/meeting-notes-drafts';
@@ -18,15 +15,19 @@ export type { MeetingNotesIssue } from '../model/meeting-notes-drafts';
 const SAVE_DELAY_MS = 600;
 
 /** The session's unsaved meeting notes (see `meeting-notes-drafts.ts`). */
-export const meetingNotesDrafts = createMeetingNotesDrafts({
+export const meetingNotesDrafts = createMeetingNotesDrafts<MeetingDto>({
   save: updateMeetingNotes,
   isConflict: error => hasErrorCode(error, ERROR_CODES.conflict),
   maxBytes: MAX_MEETING_NOTES_BYTES,
   delayMs: SAVE_DELAY_MS
 });
 
+// Closing or hiding the window saves every draft, mounted or not: a draft
+// whose save failed after its block went away is retried there.
+pendingEdits.register(() => meetingNotesDrafts.flushAll());
+
 export interface MeetingNotes {
-  /** What the field shows: the unsaved draft, or the newest stored notes. */
+  /** What the field shows: the unsaved draft, or the stored notes. */
   text: string;
   issue: MeetingNotesIssue | null;
   onChange: (text: string) => void;
@@ -36,49 +37,43 @@ export interface MeetingNotes {
   reload: () => void;
 }
 
-/** The newest notes known: the stored ones, or a newer save of this session. */
-function shownNotes(
-  meeting: MeetingDto,
-  entry: MeetingNotesEntry | undefined
-): { notes: string; notesVersion: number } {
-  const saved = entry?.saved;
-  return saved && saved.notesVersion > meeting.notesVersion
-    ? saved
-    : { notes: meeting.notes, notesVersion: meeting.notesVersion };
-}
-
 /**
  * The meeting's own notes with debounced autosave, guarded by
- * `notesVersion`. Closing or hiding the window saves them (see
- * `pendingEdits`), and leaving the block saves them too; a draft that cannot
- * be saved is kept for the session and shown again with its issue.
+ * `notesVersion`. A save hands the stored meeting to `onSaved`, so the block
+ * shows it (and an older re-read cannot replace it). Leaving the block saves
+ * the draft; a draft that cannot be saved is kept for the session and shown
+ * again with its issue.
  */
 export function useMeetingNotes(
   meeting: MeetingDto,
+  onSaved: (meeting: MeetingDto) => void,
   onReload: () => void
 ): MeetingNotes {
   const meetingId = meeting.id;
-  const entry = useSyncExternalStore(
+  const draft = useSyncExternalStore(
     listener => meetingNotesDrafts.subscribe(meetingId, listener),
-    () => meetingNotesDrafts.entry(meetingId)
+    () => meetingNotesDrafts.draft(meetingId)
   );
+  const onSavedRef = useRef(onSaved);
+  useEffect(() => {
+    onSavedRef.current = onSaved;
+  });
 
   useEffect(() => {
-    const unregister = pendingEdits.register(() =>
-      meetingNotesDrafts.flush(meetingId)
+    const stop = meetingNotesDrafts.onSaved(meetingId, saved =>
+      onSavedRef.current(saved)
     );
     return () => {
-      unregister();
-      pendingEdits.track(meetingNotesDrafts.flush(meetingId));
+      stop();
+      void meetingNotesDrafts.flush(meetingId);
     };
   }, [meetingId]);
 
-  const shown = shownNotes(meeting, entry);
   return {
-    text: entry?.draft?.text ?? shown.notes,
-    issue: entry?.draft?.issue ?? null,
+    text: draft?.text ?? meeting.notes,
+    issue: draft?.issue ?? null,
     onChange: text =>
-      meetingNotesDrafts.edit(meetingId, text, shown.notesVersion),
+      meetingNotesDrafts.edit(meetingId, text, meeting.notesVersion),
     flush: () => void meetingNotesDrafts.flush(meetingId),
     reload: () => {
       meetingNotesDrafts.reload(meetingId);

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +8,11 @@ import { ERROR_CODES } from '@/shared/ipc/contracts';
 import type { MeetingDto } from '../api/meeting.contracts';
 import * as client from '../api/meeting-client';
 import { pendingEdits } from '@/shared/editing/pending-edits';
-import { MEETING_NOTES_ISSUES, useMeetingNotes } from './use-meeting-notes';
+import {
+  MEETING_NOTES_ISSUES,
+  meetingNotesDrafts,
+  useMeetingNotes
+} from './use-meeting-notes';
 import type { MeetingNotes } from './use-meeting-notes';
 
 vi.mock('../api/meeting-client', () => ({
@@ -62,8 +66,15 @@ let host: HTMLDivElement;
 let root: Root | null = null;
 let current: MeetingNotes;
 
-function Probe({ meeting }: { meeting: MeetingDto }) {
-  current = useMeetingNotes(meeting, () => undefined);
+/** Like the block: shows a re-read meeting, and the meeting a save returns. */
+function Probe({ meeting: given }: { meeting: MeetingDto }) {
+  const [meeting, setMeeting] = useState(given);
+  const [lastGiven, setLastGiven] = useState(given);
+  if (given !== lastGiven) {
+    setLastGiven(given);
+    setMeeting(given);
+  }
+  current = useMeetingNotes(meeting, setMeeting, () => undefined);
   return null;
 }
 
@@ -121,14 +132,13 @@ describe('useMeetingNotes', () => {
     expect(current.issue).toBeNull();
   });
 
-  it('keeps showing a save when an older re-read arrives after it', async () => {
+  it('shows the saved meeting and types over its revision after a save', async () => {
     render(meetingWith('a', 1));
     update.mockResolvedValueOnce(meetingWith('b', 2));
     act(() => current.onChange('b'));
     await settle();
-    // A re-read sent before the save answers late, with revision 1.
-    render(meetingWith('a', 1));
     expect(current.text).toBe('b');
+    expect(meetingNotesDrafts.draft(meetingId)).toBeUndefined();
     update.mockResolvedValueOnce(meetingWith('bc', 3));
     act(() => current.onChange('bc'));
     await settle();
@@ -207,5 +217,22 @@ describe('useMeetingNotes', () => {
     });
     expect(update).toHaveBeenCalledWith(meetingId, 'quick', 1);
     expect(current.text).toBe('quick');
+  });
+
+  it('retries at window close a failed draft whose block went away', async () => {
+    render(meetingWith('', 1));
+    update.mockRejectedValueOnce(new Error('offline'));
+    act(() => current.onChange('kept'));
+    unmount();
+    await settle();
+    expect(meetingNotesDrafts.draft(meetingId)?.issue).toBe(
+      MEETING_NOTES_ISSUES.saveFailed
+    );
+    update.mockResolvedValueOnce(meetingWith('kept', 2));
+    await act(async () => {
+      await pendingEdits.flushAll();
+    });
+    expect(update).toHaveBeenLastCalledWith(meetingId, 'kept', 1);
+    expect(meetingNotesDrafts.draft(meetingId)).toBeUndefined();
   });
 });
