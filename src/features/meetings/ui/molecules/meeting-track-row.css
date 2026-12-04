@@ -1,49 +1,29 @@
+/*
+ * A track row of the floating controls: 40px tall (popup_window_size in
+ * src-tauri/src/features/meeting_popup/mod.rs counts on it). Same pieces as
+ * the block's live row: a plain source icon, the meter, the mute toggle.
+ */
 .meeting-track-row {
-  --meeting-track-ink: var(--color-text);
+  --meeting-track-meter-height: 20px;
 
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   box-sizing: border-box;
+  height: 40px;
   min-width: 0;
+  padding-left: 4px;
   color: var(--color-text);
   font-family: var(--font-sans);
 }
 
-.meeting-track-row--microphone {
-  --meeting-track-ink: var(--color-track-microphone);
-}
-
-.meeting-track-row--system {
-  --meeting-track-ink: var(--color-track-system);
-}
-
-.meeting-track-row--comfortable {
-  min-height: 52px;
-  padding: 8px 8px 8px 10px;
-  border-radius: var(--radius-md);
-  background: var(--color-bg);
-}
-
-.meeting-track-row--compact {
-  gap: 10px;
-  height: 40px;
-}
-
-/* Track identifier: the source icon on a soft disc of the track's color. */
 .meeting-track-row__badge {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--meeting-track-ink) 14%, transparent);
-  color: var(--meeting-track-ink);
-  transition:
-    background-color 160ms ease-out,
-    color 160ms ease-out;
+  width: 20px;
+  color: var(--color-text-subtle);
 }
 
 .meeting-track-row__identity {
@@ -51,20 +31,13 @@
   flex: none;
   flex-direction: column;
   gap: 2px;
+  width: 76px;
   min-width: 0;
-}
-
-.meeting-track-row--comfortable .meeting-track-row__identity {
-  width: 176px;
-}
-
-.meeting-track-row--compact .meeting-track-row__identity {
-  width: 84px;
 }
 
 .meeting-track-row__name {
   overflow: hidden;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -73,67 +46,36 @@
 
 .meeting-track-row__state {
   overflow: hidden;
-  color: var(--color-text-muted);
+  color: var(--color-text-subtle);
   font-size: 11.5px;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.meeting-track-row--live .meeting-track-row__state {
-  color: var(--meeting-track-ink);
-}
-
-/* Muted: gray badge, crossed icon, red "Muted". */
-.meeting-track-row--muted .meeting-track-row__badge {
-  background: var(--color-hover);
-  color: var(--color-text-subtle);
-}
-
 .meeting-track-row--muted .meeting-track-row__state {
   color: var(--color-danger-text);
-  font-weight: 600;
-}
-
-.meeting-track-row--paused .meeting-track-row__badge,
-.meeting-track-row--ready .meeting-track-row__badge {
-  opacity: 0.75;
 }
 
 /* System audio could not be captured, or only as digital silence: an explicit
    warning, never a silent gap. */
 .meeting-track-row--unavailable .meeting-track-row__badge,
-.meeting-track-row--silent .meeting-track-row__badge {
-  background: var(--color-notice-bg);
-  color: var(--color-highlight-orange-text);
-}
-
+.meeting-track-row--silent .meeting-track-row__badge,
 .meeting-track-row--unavailable .meeting-track-row__state,
 .meeting-track-row--silent .meeting-track-row__state {
   color: var(--color-highlight-orange-text);
-  font-weight: 600;
 }
 
 .meeting-track-row__notice {
+  display: -webkit-box;
   flex: 1 1 auto;
   min-width: 0;
-  color: var(--color-text-muted);
-  font-size: 12px;
-  line-height: 1.35;
-}
-
-.meeting-track-row--compact .meeting-track-row__notice {
-  display: -webkit-box;
   overflow: hidden;
+  color: var(--color-text-muted);
   font-size: 11px;
+  line-height: 1.35;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .meeting-track-row__badge {
-    transition: none;
-  }
 }
 
 /* Before the start there is nothing to meter yet. */

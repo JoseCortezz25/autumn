@@ -1,8 +1,9 @@
 import type { Ref } from 'react';
 import { Icon } from '@/shared/ui/atoms/icon';
 import {
-  MeetingIconButton,
-  ICON_BUTTON_TONES
+  ICON_BUTTON_SIZES,
+  ICON_BUTTON_TONES,
+  MeetingIconButton
 } from '../atoms/meeting-icon-button';
 import { MeetingTrackMeter } from '../atoms/meeting-track-meter';
 import type { AudioSource } from '../../api/meeting.contracts';
@@ -11,14 +12,6 @@ import { TRACK_STATES } from '../../model/meeting-tracks';
 import type { TrackState } from '../../model/meeting-tracks';
 import type { VoiceMeterHandle } from '../../model/voice-meter';
 import './meeting-track-row.css';
-
-export const TRACK_ROW_DENSITIES = {
-  comfortable: 'comfortable',
-  compact: 'compact'
-} as const;
-
-export type TrackRowDensity =
-  (typeof TRACK_ROW_DENSITIES)[keyof typeof TRACK_ROW_DENSITIES];
 
 export interface MeetingTrackRowProps {
   source: AudioSource;
@@ -42,16 +35,15 @@ export interface MeetingTrackRowProps {
   muteShortcut?: string;
   muteTitle?: string;
   isMuteDisabled?: boolean;
-  density?: TrackRowDensity;
   onToggleMute: () => void;
 }
 
 /**
- * One audio track: its identifier (icon, name, state), its own live meter and
- * its own mute toggle, so each side of the meeting reads at a glance. A muted
- * track shows a crossed icon, a dimmed meter and "Muted"; a call whose system
- * audio could not be captured, or is captured as digital silence, shows a
- * warning and why. Pure props.
+ * One audio track of the floating controls: its identifier (icon, name,
+ * state), its own live meter and its own mute toggle, so each side of the
+ * meeting reads at a glance. A muted track shows a crossed icon, a dimmed
+ * meter and "Muted"; a call whose system audio could not be captured, or is
+ * captured as digital silence, shows a warning and why. Pure props.
  */
 export function MeetingTrackRow({
   source,
@@ -69,7 +61,6 @@ export function MeetingTrackRow({
   muteShortcut,
   muteTitle,
   isMuteDisabled = false,
-  density = TRACK_ROW_DENSITIES.comfortable,
   onToggleMute
 }: MeetingTrackRowProps) {
   const isMicrophone = source === AUDIO_SOURCES.microphone;
@@ -96,17 +87,15 @@ export function MeetingTrackRow({
       : 'speaker';
   return (
     <div
-      className={`meeting-track-row meeting-track-row--${source} meeting-track-row--${state} meeting-track-row--${density}`}
+      className={`meeting-track-row meeting-track-row--${source} meeting-track-row--${state}`}
     >
       <span className="meeting-track-row__badge" aria-hidden="true">
-        <Icon name={icon} size={18} />
+        <Icon name={icon} size={16} />
       </span>
       <span className="meeting-track-row__identity">
         <span className="meeting-track-row__name">{name}</span>
-        <span className="meeting-track-row__state">
-          {density === TRACK_ROW_DENSITIES.comfortable
-            ? `${detail} · ${stateLabel}`
-            : stateLabel}
+        <span className="meeting-track-row__state" title={detail}>
+          {stateLabel}
         </span>
       </span>
       {state === TRACK_STATES.ready ? (
@@ -134,6 +123,7 @@ export function MeetingTrackRow({
           title={muteTitle}
           shortcut={muteShortcut}
           tone={ICON_BUTTON_TONES.toggle}
+          size={ICON_BUTTON_SIZES.small}
           pressed={isMuted}
           disabled={isMuteDisabled}
           onClick={onToggleMute}

@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactNode, Ref } from 'react';
 import {
+  ICON_BUTTON_SIZES,
   ICON_BUTTON_TONES,
   MeetingIconButton
 } from '../atoms/meeting-icon-button';
@@ -35,8 +36,9 @@ export interface MeetingPopupCompactProps {
 }
 
 /**
- * The small floating pill: recording dot, timer, one combined meter, Stop and
- * Expand. The whole pill drags the window. Pure props.
+ * The small floating pill, the block's live row in miniature: recording
+ * dot, timer, one combined meter, Stop and Expand. The whole pill drags the
+ * window. Pure props.
  */
 export function MeetingPopupCompact({
   isPaused,
@@ -88,6 +90,7 @@ export function MeetingPopupCompact({
         icon="stopSquare"
         label={labels.stop}
         tone={ICON_BUTTON_TONES.stop}
+        size={ICON_BUTTON_SIZES.small}
         disabled={isPending}
         onClick={onStop}
       />
@@ -95,6 +98,7 @@ export function MeetingPopupCompact({
         icon="expand"
         label={labels.expand}
         tone={ICON_BUTTON_TONES.ghost}
+        size={ICON_BUTTON_SIZES.small}
         onClick={onExpand}
         ref={toggleRef}
       />
