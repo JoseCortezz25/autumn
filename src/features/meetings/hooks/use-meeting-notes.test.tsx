@@ -132,6 +132,22 @@ describe('useMeetingNotes', () => {
     expect(current.issue).toBeNull();
   });
 
+  it('is saving from the first keystroke until the save lands, never with an issue', async () => {
+    render(meetingWith('a', 1));
+    expect(current.isSaving).toBe(false);
+    update.mockResolvedValueOnce(meetingWith('ab', 2));
+    act(() => current.onChange('ab'));
+    expect(current.isSaving).toBe(true);
+    await settle();
+    expect(current.isSaving).toBe(false);
+
+    update.mockRejectedValueOnce(conflict());
+    act(() => current.onChange('abc'));
+    await settle();
+    expect(current.issue).toBe(MEETING_NOTES_ISSUES.conflict);
+    expect(current.isSaving).toBe(false);
+  });
+
   it('shows the saved meeting and types over its revision after a save', async () => {
     render(meetingWith('a', 1));
     update.mockResolvedValueOnce(meetingWith('b', 2));

@@ -1,29 +1,40 @@
 import './transcription-progress-bar.css';
 
 export interface TranscriptionProgressBarProps {
-  /** 0..100. */
-  percent: number;
+  /** 0..100, or `null` for a step that cannot be measured (indeterminate). */
+  percent: number | null;
   label: string;
 }
 
-/** Determinate progress bar; announced as a progressbar with its value. */
+/**
+ * A thin progress line. Determinate: announced with its value, filled by a
+ * transform (no layout work per update). Indeterminate: a short segment
+ * glides along it (still under reduced motion).
+ */
 export function TranscriptionProgressBar({
   percent,
   label
 }: TranscriptionProgressBarProps) {
-  const value = Math.min(100, Math.max(0, Math.round(percent)));
+  const value =
+    percent === null ? null : Math.min(100, Math.max(0, Math.round(percent)));
   return (
     <div
-      className="transcription-progress-bar"
+      className={
+        value === null
+          ? 'transcription-progress-bar transcription-progress-bar--indeterminate'
+          : 'transcription-progress-bar'
+      }
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={value}
+      aria-valuenow={value ?? undefined}
     >
       <div
         className="transcription-progress-bar__fill"
-        style={{ width: `${value}%` }}
+        style={
+          value === null ? undefined : { transform: `scaleX(${value / 100})` }
+        }
       />
     </div>
   );

@@ -1,0 +1,81 @@
+/*
+ * The live part of the block's row. The meters take the free width (they
+ * are what the eye checks); the timer and the actions keep their size. In
+ * a narrow block the meters wrap under the timer and actions.
+ */
+.meeting-live-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.meeting-live-controls__timer {
+  order: 0;
+  flex: none;
+  min-width: 5ch;
+  color: var(--color-text);
+}
+
+.meeting-live-controls__timer .meeting-elapsed-label {
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.meeting-live-controls--paused .meeting-live-controls__timer {
+  color: var(--color-text-muted);
+}
+
+.meeting-live-controls__tracks {
+  order: 1;
+  display: flex;
+  flex: 1 1 160px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.meeting-live-controls__track {
+  --meeting-track-meter-height: 20px;
+
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 4px;
+  min-width: 72px;
+}
+
+.meeting-live-controls__track-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: var(--color-text-subtle);
+}
+
+.meeting-live-controls__track--unavailable .meeting-live-controls__track-icon,
+.meeting-live-controls__track--silent .meeting-live-controls__track-icon {
+  color: var(--color-highlight-orange-text);
+}
+
+.meeting-live-controls__track-state {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-highlight-orange-text);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meeting-live-controls__actions {
+  order: 2;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}

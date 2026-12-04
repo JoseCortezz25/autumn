@@ -1,16 +1,26 @@
 /*
- * A meeting block inside a note (both editors mount it). Minimal: a thin
- * rule above and below, no card or shadow.
+ * A meeting block inside a note (both editors mount it): one calm block, a
+ * hairline outline on the page background, no fill and no shadow. Its row
+ * follows the recording; the body below holds the notes (and, once
+ * transcribed, the transcript). The only accent is the recording state.
+ *
+ * Text below the row starts where the title text starts (`--meeting-indent`:
+ * the row's padding, the glyph slot and the title's own padding), so the
+ * block reads on one left edge.
  */
 .meeting-block {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  --meeting-pad: 10px;
+  --meeting-glyph: 28px;
+  --meeting-indent: calc(var(--meeting-pad) + var(--meeting-glyph) + 8px);
+
+  container: meeting-block / inline-size;
+  position: relative;
+  box-sizing: border-box;
   width: 100%;
   margin: 8px 0;
-  padding: 12px 0;
-  border-top: 1px solid var(--color-border);
-  border-bottom: 1px solid var(--color-border);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: transparent;
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: 14px;
@@ -19,42 +29,314 @@
   cursor: auto;
 }
 
-.meeting-block--status {
-  padding: 8px 0;
+/* Recording: the outline takes a little of the record color. */
+.meeting-block--recording {
+  border-color: color-mix(
+    in srgb,
+    var(--color-danger) 32%,
+    var(--color-border)
+  );
 }
 
-.meeting-block__header {
+.meeting-block--paused {
+  border-color: color-mix(
+    in srgb,
+    var(--color-highlight-orange-text) 24%,
+    var(--color-border)
+  );
+}
+
+/* ---- Row ---- */
+
+.meeting-block__row {
   display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 28px;
+  padding: 8px 8px 8px var(--meeting-pad);
+}
+
+.meeting-block__head {
+  display: flex;
+  flex: 1 1 12rem;
+  align-items: center;
+  gap: 4px;
+  min-width: 8rem;
+}
+
+.meeting-block__sr-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.meeting-block__glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--meeting-glyph);
+  height: 28px;
+  color: var(--color-text-subtle);
+}
+
+.meeting-block__controls {
+  display: flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  animation: meeting-block-fade-in 160ms ease-out both;
 }
 
-.meeting-block__notice {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: 13px;
-  line-height: 1.4;
+/* Live: the meters are the hero and take the free width. */
+.meeting-block__controls--live {
+  flex: 1 1 22rem;
 }
 
-.meeting-block__notice[role='alert'],
-.meeting-block__notes-issue .meeting-block__notice {
-  color: var(--color-danger-text);
+.meeting-block__controls--live > .meeting-live-controls {
+  flex: 1 1 auto;
 }
 
-.meeting-block__notes-issue {
+.meeting-block__meta {
   display: flex;
   flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.meeting-block__tail {
+  display: flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 2px;
+}
+
+.meeting-block__copy-status {
+  color: var(--color-text-subtle);
+  font-size: 12px;
+}
+
+.meeting-block__copy-status:empty {
+  display: none;
+}
+
+/* The chevron points down while open and right while collapsed. */
+.meeting-block__toggle svg {
+  transition: transform 160ms ease-out;
+}
+
+.meeting-block__toggle[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+
+/* Quiet at rest: the overflow menu shows while the block is pointed at or
+   holds focus (and while its menu is open); it stays in the tab order. */
+.meeting-block__menu-trigger {
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.meeting-block:hover .meeting-block__menu-trigger,
+.meeting-block:focus-within .meeting-block__menu-trigger,
+.meeting-block__menu-trigger[aria-expanded='true'] {
+  opacity: 1;
+}
+
+.meeting-block .ui-icon-button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+/* Under the row: why something failed, or what a track lacks. */
+.meeting-block__notice {
+  margin: 0;
+  padding: 0 14px 8px var(--meeting-indent);
+  color: var(--color-danger-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.meeting-block__notice--track {
+  color: var(--color-text-muted);
+}
+
+/* ---- Body ---- */
+
+.meeting-block__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 16px 14px var(--meeting-indent);
+  animation: meeting-block-fade-in 160ms ease-out both;
+}
+
+.meeting-block__body[hidden] {
+  display: none;
+}
+
+/* The transcription line and the transcript's notices sit in the body. */
+.meeting-block__body > .meeting-block__notice {
+  padding: 0;
 }
 
 .meeting-block__panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
+  min-width: 0;
+  animation: meeting-block-fade-in 140ms ease-out both;
 }
 
 .meeting-block__panel[hidden] {
   display: none;
+}
+
+.meeting-block__notes-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 18px;
+  color: var(--color-text-subtle);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.meeting-block__notes-status--issue {
+  color: var(--color-danger-text);
+}
+
+/* The one banner: a conflict the user has to resolve. */
+.meeting-block__notes-status--conflict {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-notice-border);
+  border-radius: var(--radius-md);
+  background: var(--color-notice-bg);
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+/* ---- Loading, missing, failed: one muted row ---- */
+
+.meeting-block--status {
+  border-style: dashed;
+  color: var(--color-text-muted);
+}
+
+.meeting-block--loading {
+  border-style: solid;
+}
+
+.meeting-block__status-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 28px;
+}
+
+.meeting-block__status-hint {
+  color: var(--color-text-subtle);
+}
+
+/* ---- Narrow blocks (a column of a multi-column layout, a split pane) ---- */
+
+/* The controls drop to their own line under the title; the toggle and the
+   menu stay on the title's line. */
+@container meeting-block (max-width: 560px) {
+  .meeting-block__row {
+    flex-wrap: wrap;
+  }
+
+  .meeting-block__head {
+    order: 0;
+    min-width: 0;
+  }
+
+  .meeting-block__tail {
+    order: 1;
+  }
+
+  .meeting-block__controls,
+  .meeting-block__controls--live {
+    order: 2;
+    flex: 1 1 100%;
+    padding-left: calc(var(--meeting-glyph) + 8px);
+  }
+}
+
+/* Very narrow: the meters get their own line, the kind keeps its icons
+   (the names stay as accessible names and tooltips), the body uses the
+   full width. */
+@container meeting-block (max-width: 380px) {
+  .meeting-block {
+    --meeting-indent: 14px;
+  }
+
+  .meeting-block__controls,
+  .meeting-block__controls--live {
+    flex-wrap: wrap;
+    padding-left: 0;
+  }
+
+  .meeting-block .meeting-live-controls__tracks {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .meeting-block .meeting-live-controls__actions {
+    margin-left: auto;
+  }
+
+  .meeting-block .meeting-kind-picker__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .meeting-block .meeting-kind-picker__option {
+    padding: 0 8px;
+  }
+}
+
+/* ---- Motion: opacity and transform only, short ---- */
+
+@keyframes meeting-block-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting-block__toggle svg,
+  .meeting-block__menu-trigger {
+    transition: none;
+  }
+
+  .meeting-block__controls,
+  .meeting-block__body,
+  .meeting-block__panel {
+    animation: none;
+  }
 }

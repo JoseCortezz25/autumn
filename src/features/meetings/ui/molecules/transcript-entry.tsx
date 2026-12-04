@@ -6,6 +6,7 @@ export interface TranscriptEntryProps {
   text: string;
 }
 
+/** One transcript line: who and when in small muted type, then the words. */
 export function TranscriptEntry({
   timestamp,
   speaker,
@@ -13,13 +14,13 @@ export function TranscriptEntry({
 }: TranscriptEntryProps) {
   return (
     <div className="transcript-entry">
-      <span className="transcript-entry__time">{timestamp}</span>
-      <div className="transcript-entry__body">
+      <p className="transcript-entry__meta">
         {speaker ? (
           <span className="transcript-entry__speaker">{speaker}</span>
         ) : null}
-        <p className="transcript-entry__text">{text}</p>
-      </div>
+        <span className="transcript-entry__time">{timestamp}</span>
+      </p>
+      <p className="transcript-entry__text">{text}</p>
     </div>
   );
 }

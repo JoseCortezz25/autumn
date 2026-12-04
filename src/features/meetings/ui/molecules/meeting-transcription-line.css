@@ -1,0 +1,49 @@
+.meeting-transcription-line {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.meeting-transcription-line--offer {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.meeting-transcription-line--offer .meeting-transcription-line__label {
+  color: var(--color-text-subtle);
+  font-size: 12.5px;
+}
+
+.meeting-transcription-line__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+
+.meeting-transcription-line__label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  min-width: 0;
+}
+
+.meeting-transcription-line__detail {
+  color: var(--color-text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.meeting-transcription-line--progress .meeting-transcription-line__label {
+  font-variant-numeric: tabular-nums;
+}
+
+.meeting-transcription-line--error {
+  color: var(--color-danger-text);
+}

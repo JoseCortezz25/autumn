@@ -1,10 +1,12 @@
-import type { MeetingKind } from '../api/meeting.contracts';
+import type { MeetingKind, MeetingStatus } from '../api/meeting.contracts';
+import { MEETING_STATUSES } from '../api/meeting.contracts';
 
 /**
- * What a meeting block shows that is not stored: its open tab and the kind
- * picked before the recording starts. Kept per meeting id for the session, so
- * a block the Live editor destroys off screen (or a second block of the same
- * meeting) comes back the way it was left.
+ * What a meeting block shows that is not stored: its open tab, whether it is
+ * collapsed to its row, and the kind picked before the recording starts.
+ * Kept per meeting id for the session, so a block the Live editor destroys
+ * off screen (or a second block of the same meeting) comes back the way it
+ * was left.
  */
 export const MEETING_BLOCK_TABS = {
   notes: 'notes',
@@ -15,13 +17,17 @@ export type MeetingBlockTab =
   (typeof MEETING_BLOCK_TABS)[keyof typeof MEETING_BLOCK_TABS];
 
 export interface MeetingBlockView {
-  tab: MeetingBlockTab;
+  /** `null`: not picked yet, the tab that has content opens. */
+  tab: MeetingBlockTab | null;
+  /** Only the row shows; the notes and the transcript are hidden. */
+  isCollapsed: boolean;
   /** `null`: follow the stored kind. */
   pickedKind: MeetingKind | null;
 }
 
 export const DEFAULT_MEETING_BLOCK_VIEW: MeetingBlockView = {
-  tab: MEETING_BLOCK_TABS.notes,
+  tab: null,
+  isCollapsed: false,
   pickedKind: null
 };
 
@@ -36,4 +42,63 @@ export function rememberMeetingBlockView(
   view: MeetingBlockView
 ): void {
   views.set(meetingId, view);
+}
+
+/**
+ * The three looks of the block's row: a draft (title, kind, Start), a live
+ * recording (dot, timer, meters, Pause, Stop; also while paused) and an
+ * ended meeting (title, date, duration).
+ */
+export const MEETING_BLOCK_PHASES = {
+  draft: 'draft',
+  live: 'live',
+  ended: 'ended'
+} as const;
+
+export type MeetingBlockPhase =
+  (typeof MEETING_BLOCK_PHASES)[keyof typeof MEETING_BLOCK_PHASES];
+
+export function meetingBlockPhaseOf(status: MeetingStatus): MeetingBlockPhase {
+  switch (status) {
+    case MEETING_STATUSES.draft:
+      return MEETING_BLOCK_PHASES.draft;
+    case MEETING_STATUSES.recording:
+    case MEETING_STATUSES.paused:
+      return MEETING_BLOCK_PHASES.live;
+    case MEETING_STATUSES.ended:
+      return MEETING_BLOCK_PHASES.ended;
+  }
+}
+
+/**
+ * The Notes | Transcript tabs show only once there is a transcript to read:
+ * before that the block shows its notes alone (the transcription's progress,
+ * or why there is no transcript, is a line above them).
+ */
+export function hasMeetingBlockTabs(
+  phase: MeetingBlockPhase,
+  hasTranscript: boolean
+): boolean {
+  return phase === MEETING_BLOCK_PHASES.ended && hasTranscript;
+}
+
+/**
+ * The tab the block shows: the one picked this session, or else the one
+ * that has content (notes the user wrote win; otherwise the transcript).
+ * Without tabs it is always the notes.
+ */
+export function resolveMeetingBlockTab(
+  picked: MeetingBlockTab | null,
+  hasTabs: boolean,
+  notes: string
+): MeetingBlockTab {
+  if (!hasTabs) {
+    return MEETING_BLOCK_TABS.notes;
+  }
+  if (picked !== null) {
+    return picked;
+  }
+  return notes.trim() === ''
+    ? MEETING_BLOCK_TABS.transcript
+    : MEETING_BLOCK_TABS.notes;
 }

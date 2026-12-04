@@ -6,8 +6,8 @@ import {
 } from '../atoms/meeting-icon-button';
 import { MeetingStatusDot } from '../atoms/meeting-status-dot';
 import { MeetingTrackRow } from './meeting-track-row';
-import type { RecordingPanelTrack } from './recording-panel';
 import type { AudioSource } from '../../api/meeting.contracts';
+import type { TrackRow } from '../../model/meeting-tracks';
 import type { VoiceMeterHandle } from '../../model/voice-meter';
 import './meeting-popup-panel.css';
 
@@ -29,7 +29,7 @@ export interface MeetingPopupPanelProps {
   isPaused: boolean;
   /** The running timer (its own component, so its ticks re-render only it). */
   timer: ReactNode;
-  tracks: readonly RecordingPanelTrack[];
+  tracks: readonly TrackRow[];
   /** Feeds each track's meter (see `useMeetingLevel`). */
   meterRefs?: Readonly<Record<AudioSource, Ref<VoiceMeterHandle>>>;
   labels: MeetingPopupPanelLabels;

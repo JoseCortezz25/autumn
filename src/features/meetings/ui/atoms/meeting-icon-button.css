@@ -3,8 +3,6 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 50%;
@@ -16,6 +14,16 @@
     color 140ms ease-out,
     border-color 140ms ease-out,
     transform 120ms ease-out;
+}
+
+.meeting-icon-button--regular {
+  width: 32px;
+  height: 32px;
+}
+
+.meeting-icon-button--small {
+  width: 28px;
+  height: 28px;
 }
 
 .meeting-icon-button:hover:not(:disabled) {
@@ -37,7 +45,7 @@
   cursor: default;
 }
 
-/* A muted track: red crossed glyph on a soft red disc, impossible to miss. */
+/* A muted track: crossed glyph on a soft red disc, impossible to miss. */
 .meeting-icon-button--toggle[aria-pressed='true'] {
   border-color: var(--color-danger-border);
   background: var(--color-danger-bg);

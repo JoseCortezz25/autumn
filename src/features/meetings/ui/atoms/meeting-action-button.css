@@ -3,7 +3,6 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  gap: 8px;
   box-sizing: border-box;
   border: 1px solid transparent;
   border-radius: 999px;
@@ -19,16 +18,18 @@
     transform 120ms ease-out;
 }
 
-.meeting-action-button--regular {
-  height: 36px;
-  padding: 0 16px 0 12px;
+.meeting-action-button--compact {
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px 0 9px;
   font-size: 13px;
 }
 
-.meeting-action-button--large {
-  height: 44px;
-  padding: 0 22px 0 16px;
-  font-size: 14px;
+.meeting-action-button--regular {
+  gap: 8px;
+  height: 36px;
+  padding: 0 16px 0 12px;
+  font-size: 13px;
 }
 
 .meeting-action-button--block {
@@ -55,14 +56,20 @@
   cursor: default;
 }
 
-.meeting-action-button--record {
-  background: var(--color-danger);
-  color: var(--color-on-accent);
-  box-shadow: 0 1px 2px rgb(20 18 15 / 12%);
+/* Quiet at rest: hairline outline, page text; the record dot is the accent. */
+.meeting-action-button--start {
+  border-color: var(--color-border-strong);
+  background: transparent;
+  color: var(--color-text);
 }
 
-.meeting-action-button--record:hover:not(:disabled) {
-  background: var(--color-danger-strong);
+.meeting-action-button--start svg {
+  color: var(--color-danger);
+}
+
+.meeting-action-button--start:hover:not(:disabled) {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
 }
 
 .meeting-action-button--neutral {

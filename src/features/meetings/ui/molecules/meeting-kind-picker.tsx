@@ -6,6 +6,7 @@ import './meeting-kind-picker.css';
 export interface MeetingKindPickerOption<TValue extends string> {
   value: TValue;
   label: string;
+  /** What the kind records; the option's tooltip and description. */
   hint: string;
   icon: IconName;
 }
@@ -19,9 +20,10 @@ export interface MeetingKindPickerProps<TValue extends string> {
 }
 
 /**
- * Two large radio cards (in person / virtual call) chosen before recording.
- * Native radios in a labelled radio group: arrow keys move the choice, Space
- * selects, the group is one tab stop. Pure props.
+ * The meeting kind (in person / virtual) as a quiet inline choice: icon and
+ * short label per option, the chosen one in page text on a soft wash.
+ * Native radios in a labelled radio group: arrow keys move the choice, the
+ * group is one tab stop, each hint is the option's description. Pure props.
  */
 export function MeetingKindPicker<TValue extends string>({
   legend,
@@ -31,7 +33,6 @@ export function MeetingKindPicker<TValue extends string>({
   onChange
 }: MeetingKindPickerProps<TValue>) {
   const name = useId();
-  const legendId = `${name}-legend`;
   return (
     <div
       className={
@@ -40,46 +41,39 @@ export function MeetingKindPicker<TValue extends string>({
           : 'meeting-kind-picker'
       }
       role="radiogroup"
-      aria-labelledby={legendId}
+      aria-label={legend}
     >
-      <span id={legendId} className="meeting-kind-picker__legend">
-        {legend}
-      </span>
-      <div className="meeting-kind-picker__options">
-        {options.map(option => {
-          const isSelected = option.value === value;
-          return (
-            <label
-              key={option.value}
-              className={
-                isSelected
-                  ? 'meeting-kind-picker__option meeting-kind-picker__option--selected'
-                  : 'meeting-kind-picker__option'
-              }
-            >
-              <input
-                type="radio"
-                className="meeting-kind-picker__input"
-                name={name}
-                value={option.value}
-                checked={isSelected}
-                disabled={disabled}
-                onChange={() => onChange(option.value)}
-              />
-              <span className="meeting-kind-picker__icon">
-                <Icon name={option.icon} size={20} />
-              </span>
-              <span className="meeting-kind-picker__text">
-                <span className="meeting-kind-picker__label">
-                  {option.label}
-                </span>
-                <span className="meeting-kind-picker__hint">{option.hint}</span>
-              </span>
-              <span className="meeting-kind-picker__check" aria-hidden="true" />
-            </label>
-          );
-        })}
-      </div>
+      {options.map(option => {
+        const isSelected = option.value === value;
+        const hintId = `${name}-${option.value}-hint`;
+        return (
+          <label
+            key={option.value}
+            title={option.hint}
+            className={
+              isSelected
+                ? 'meeting-kind-picker__option meeting-kind-picker__option--selected'
+                : 'meeting-kind-picker__option'
+            }
+          >
+            <input
+              type="radio"
+              className="meeting-kind-picker__input"
+              name={name}
+              value={option.value}
+              checked={isSelected}
+              disabled={disabled}
+              aria-describedby={hintId}
+              onChange={() => onChange(option.value)}
+            />
+            <Icon name={option.icon} size={15} />
+            <span className="meeting-kind-picker__label">{option.label}</span>
+            <span id={hintId} className="meeting-kind-picker__hint">
+              {option.hint}
+            </span>
+          </label>
+        );
+      })}
     </div>
   );
 }
