@@ -60,7 +60,7 @@ import {
   createDefaultDatabase
 } from '@/features/databases';
 import type { TableDatabaseSource } from '@/features/databases';
-import { createMeeting } from '@/features/meetings';
+import { createMeeting, deleteMeeting } from '@/features/meetings';
 import { openExternalUrl } from '@/shared/ipc/external-link-client';
 import { getSharedErrorMessage, sharedMessages } from '@/shared/i18n/messages';
 import './note-workspace.css';
@@ -340,6 +340,11 @@ export function NoteWorkspace({
       setUploadError(getSharedErrorMessage(toAppError(error).code));
       throw error;
     }
+  }
+
+  /** A meeting `/meeting` created whose block was never inserted: no orphans. */
+  function handleMeetingNotInserted(meetingId: string) {
+    void deleteMeeting(meetingId).catch(() => undefined);
   }
 
   /** "Turn into database" on a table: the database is created from its cells. */
@@ -712,6 +717,7 @@ export function NoteWorkspace({
                 onCreateDatabase={handleCreateDatabase}
                 onCreateDatabaseFromTable={handleCreateDatabaseFromTable}
                 onCreateMeeting={handleCreateMeeting}
+                onMeetingNotInserted={handleMeetingNotInserted}
                 onCreatePage={handleCreatePage}
                 onPageCreated={pageId => void handlePageCreated(pageId)}
                 onPageBlocksRemoved={setPageRemoval}

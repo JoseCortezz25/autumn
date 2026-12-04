@@ -155,6 +155,12 @@ export interface MarkdownEditorProps {
    * resolves with its id, rejects when it cannot.
    */
   onCreateMeeting: () => Promise<string>;
+  /**
+   * The meeting `/meeting` created could not be shown: the editor went away
+   * (note switched or closed) before it was created. The caller deletes it,
+   * so no meeting is left without a block.
+   */
+  onMeetingNotInserted: (meetingId: string) => void;
   /** Creates a database from a table (block editor: "Turn into database"). */
   onCreateDatabaseFromTable?: (source: TableDatabaseSource) => Promise<string>;
   /**
@@ -322,6 +328,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
           .then(meetingId => {
             const view = viewRef.current;
             if (!view) {
+              propsRef.current.onMeetingNotInserted(meetingId);
               return;
             }
             // The `/query` line was just emptied: the block takes its place.

@@ -460,6 +460,16 @@ export function insertBlocksAtCaret(
     transaction.insert(position, Fragment.fromArray(nodes));
   }
   const end = position + nodes.reduce((sum, node) => sum + node.nodeSize, 0);
+  const last = nodes[nodes.length - 1] as ProseMirrorNode | undefined;
+  const after = transaction.doc.resolve(end).nodeAfter;
+  if (last && !last.isTextblock && !after?.isTextblock) {
+    // Nothing to type into after a block (a database, a meeting, a page): an
+    // empty line takes the caret, so typing never replaces the block.
+    transaction.insert(end, state.schema.nodes[BLOCK_NODES.paragraph].create());
+    return transaction
+      .setSelection(TextSelection.create(transaction.doc, end + 1))
+      .scrollIntoView();
+  }
   return transaction
     .setSelection(Selection.near(transaction.doc.resolve(end), 1))
     .scrollIntoView();

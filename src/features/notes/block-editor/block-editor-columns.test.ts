@@ -867,9 +867,11 @@ describe('Markdown positions inside columns (image paste, /image, /database)', (
         '~~~notacion-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~'
       )
     );
+    // The caret waits on an empty line after the block, in the same column.
     expect(markdownOf(editor)).toBe(
-      ':::: columns\n::: column\nLeft\n:::\n::: column\n~~~notacion-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~\n:::\n::::\n'
+      ':::: columns\n::: column\nLeft\n:::\n::: column\n~~~notacion-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~\n\n:::\n::::\n'
     );
+    expect(editor.state.selection.$from.parent.type.name).toBe('paragraph');
   });
 
   it('pastes a layout into a column as its blocks', () => {
