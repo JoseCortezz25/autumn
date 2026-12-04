@@ -13,10 +13,12 @@ import type {
 import * as client from '../api/meeting-client';
 import { MEETING_DETAIL_STATES, useMeetingDetail } from './use-meeting-detail';
 import type { MeetingDetail } from './use-meeting-detail';
+import { meetingNotesDrafts } from './use-meeting-notes';
 
 vi.mock('../api/meeting-client', () => ({
   getMeetingDetail: vi.fn(),
-  onMeetingChanged: vi.fn()
+  onMeetingChanged: vi.fn(),
+  updateMeetingNotes: vi.fn()
 }));
 
 declare global {
@@ -26,6 +28,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const getDetail = vi.mocked(client.getMeetingDetail);
 const onChanged = vi.mocked(client.onMeetingChanged);
+const updateNotes = vi.mocked(client.updateMeetingNotes);
 
 function detailOf(id: string, title: string): MeetingDetailDto {
   const meeting: MeetingDto = {
@@ -167,5 +170,34 @@ describe('useMeetingDetail', () => {
       await late.promise;
     });
     expect(current.detail?.meeting.title).toBe('Saved');
+  });
+
+  it('reads the notes a save in flight stores when it mounts meanwhile', async () => {
+    // The stored meeting, as each read finds it.
+    let stored = detailOf('mounting', 'Sync');
+    getDetail.mockImplementation(() => Promise.resolve(stored));
+    const save = deferred<MeetingDto>();
+    updateNotes.mockReturnValueOnce(save.promise);
+    // Another block of the same meeting saves its notes...
+    meetingNotesDrafts.edit('mounting', 'Typed elsewhere', 1);
+    const flushed = meetingNotesDrafts.flush('mounting');
+    // ...while this block mounts (before the change event could reach it).
+    render('mounting');
+    await act(async () => {
+      const saved: MeetingDto = {
+        ...stored.meeting,
+        notes: 'Typed elsewhere',
+        notesVersion: 2
+      };
+      stored = { ...stored, meeting: saved };
+      save.resolve(saved);
+      await flushed;
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(current.state).toBe(MEETING_DETAIL_STATES.ready);
+    expect(current.detail?.meeting.notesVersion).toBe(2);
+    expect(current.detail?.meeting.notes).toBe('Typed elsewhere');
   });
 });

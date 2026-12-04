@@ -16,6 +16,9 @@
  *   edit or flush (`flushAll` runs when the window closes or hides).
  * - A draft outlives its block: when the block mounts again (note switch,
  *   scroll, the other pane) it shows the draft and its issue.
+ * - A block that mounts while a save of its meeting is in flight waits for
+ *   it (`saving`) before reading the meeting, so it never shows the notes
+ *   that save replaced.
  */
 
 export const MEETING_NOTES_ISSUES = {
@@ -65,6 +68,8 @@ export interface MeetingNotesDrafts<TSaved extends SavedMeetingNotes> {
   edit: (meetingId: string, text: string, storedVersion: number) => void;
   /** Saves now; resolves once nothing more can be saved (or a save failed). */
   flush: (meetingId: string) => Promise<void>;
+  /** The save of this meeting in flight, if any (it never rejects). */
+  saving: (meetingId: string) => Promise<void> | undefined;
   /** Flushes every meeting with a draft (window close or hide). */
   flushAll: () => Promise<void>;
   /** Drops the draft (after a conflict): the stored notes show again. */
@@ -230,6 +235,7 @@ export function createMeetingNotesDrafts<TSaved extends SavedMeetingNotes>(
       }
     },
     flush,
+    saving: meetingId => inFlight.get(meetingId),
     async flushAll() {
       const ids = new Set([...drafts.keys(), ...inFlight.keys()]);
       await Promise.all([...ids].map(flush));

@@ -4,6 +4,7 @@ import { hasErrorCode } from '@/shared/ipc/app-error';
 import { ERROR_CODES } from '@/shared/ipc/contracts';
 import { getMeetingDetail, onMeetingChanged } from '../api/meeting-client';
 import type { MeetingDetailDto, MeetingDto } from '../api/meeting.contracts';
+import { meetingNotesDrafts } from './use-meeting-notes';
 
 /** What a meeting block knows about its meeting. */
 export const MEETING_DETAIL_STATES = {
@@ -39,6 +40,12 @@ export function useMeetingDetail(meetingId: string): MeetingDetail {
   async function refresh(): Promise<void> {
     const token = ++requestTokenRef.current;
     try {
+      // A notes save of this meeting in flight (another block, the other
+      // pane) would answer after this read: read what it stores instead.
+      const saving = meetingNotesDrafts.saving(meetingId);
+      if (saving) {
+        await saving;
+      }
       const result = await getMeetingDetail(meetingId);
       if (token === requestTokenRef.current) {
         setDetail(result);

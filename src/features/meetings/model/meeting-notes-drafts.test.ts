@@ -165,4 +165,22 @@ describe('meeting notes drafts', () => {
     expect(store.draft(ID)).toBeUndefined();
     expect(store.draft('meeting-2')?.issue).toBe(MEETING_NOTES_ISSUES.conflict);
   });
+
+  it('exposes the save in flight of a meeting until it settles', async () => {
+    let finish: (saved: Saved) => void = () => undefined;
+    const save = vi.fn<SaveMeetingNotes>(
+      () => new Promise<Saved>(done => (finish = done))
+    );
+    const store = drafts(save);
+    expect(store.saving(ID)).toBeUndefined();
+    store.edit(ID, 'x', 1);
+    const flushed = store.flush(ID);
+    const saving = store.saving(ID);
+    expect(saving).toBeInstanceOf(Promise);
+    expect(store.saving('meeting-2')).toBeUndefined();
+    finish({ notes: 'x', notesVersion: 2 });
+    await saving;
+    await flushed;
+    expect(store.saving(ID)).toBeUndefined();
+  });
 });
