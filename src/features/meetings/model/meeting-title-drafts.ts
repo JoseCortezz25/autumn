@@ -8,7 +8,8 @@
  * - A newer title always wins: committing one drops a kept failed title, and
  *   a failed rename is kept only when no newer one was queued after it.
  * - A title whose rename failed is kept until a newer title is committed or
- *   it is dropped; a block that mounts again shows it with its failure.
+ *   it is dropped; a block that mounts again shows it with its failure. A
+ *   title whose meeting no longer exists (`not_found`) is never kept.
  * - `flushAll` (window close or hide) waits for renames in flight and retries
  *   the kept titles, so a rename started by a blur, or one that failed after
  *   its block went away, is not lost.
@@ -37,8 +38,13 @@ interface QueuedRename<TSaved> {
   run: Promise<TSaved | null>;
 }
 
+/**
+ * `isGone`: whether a rename error means the meeting no longer exists
+ * (`not_found`).
+ */
 export function createMeetingTitleDrafts<TSaved>(
-  rename: RenameMeeting<TSaved>
+  rename: RenameMeeting<TSaved>,
+  isGone: (error: unknown) => boolean
 ): MeetingTitleDrafts<TSaved> {
   const failed = new Map<string, string>();
   const queued = new Map<string, QueuedRename<TSaved>>();
@@ -55,8 +61,8 @@ export function createMeetingTitleDrafts<TSaved>(
       .then(() => rename(meetingId, title))
       .then(
         saved => saved,
-        () => {
-          if (isNewest()) {
+        (error: unknown) => {
+          if (isNewest() && !isGone(error)) {
             failed.set(meetingId, title);
           }
           return null;

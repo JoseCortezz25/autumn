@@ -18,6 +18,7 @@ const SAVE_DELAY_MS = 600;
 export const meetingNotesDrafts = createMeetingNotesDrafts<MeetingDto>({
   save: updateMeetingNotes,
   isConflict: error => hasErrorCode(error, ERROR_CODES.conflict),
+  isGone: error => hasErrorCode(error, ERROR_CODES.notFound),
   maxBytes: MAX_MEETING_NOTES_BYTES,
   delayMs: SAVE_DELAY_MS
 });

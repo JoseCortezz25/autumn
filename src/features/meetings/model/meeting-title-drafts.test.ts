@@ -4,6 +4,9 @@ import type { RenameMeeting } from './meeting-title-drafts';
 
 const ID = 'meeting-1';
 
+/** A rename of a meeting that no longer exists fails with `'gone'` here. */
+const isGone = (error: unknown) => error === 'gone';
+
 function deferred<T>() {
   let resolve: (value: T) => void = () => undefined;
   let reject: (error: unknown) => void = () => undefined;
@@ -20,7 +23,7 @@ describe('meeting title drafts', () => {
       .fn<RenameMeeting<string>>()
       .mockRejectedValueOnce(new Error('storage'))
       .mockResolvedValueOnce('saved');
-    const store = createMeetingTitleDrafts(rename);
+    const store = createMeetingTitleDrafts(rename, isGone);
     expect(await store.commit(ID, 'Planning')).toBeNull();
     expect(store.failed(ID)).toBe('Planning');
     expect(await store.commit(ID, 'Planning 2')).toBe('saved');
@@ -34,7 +37,7 @@ describe('meeting title drafts', () => {
       .fn<RenameMeeting<string>>()
       .mockReturnValueOnce(first.promise)
       .mockResolvedValueOnce('second');
-    const store = createMeetingTitleDrafts(rename);
+    const store = createMeetingTitleDrafts(rename, isGone);
     const a = store.commit(ID, 'A');
     const b = store.commit(ID, 'B');
     expect(store.commit(ID, 'B')).toBe(b);
@@ -56,7 +59,7 @@ describe('meeting title drafts', () => {
       .mockRejectedValueOnce(new Error('storage'))
       .mockReturnValueOnce(running.promise)
       .mockResolvedValue('retried');
-    const store = createMeetingTitleDrafts(rename);
+    const store = createMeetingTitleDrafts(rename, isGone);
     await store.commit('meeting-2', 'Kept');
     void store.commit(ID, 'Running');
     let isDone = false;
@@ -73,7 +76,8 @@ describe('meeting title drafts', () => {
 
   it('drop forgets a kept title', async () => {
     const store = createMeetingTitleDrafts(
-      vi.fn<RenameMeeting<string>>().mockRejectedValue(new Error('storage'))
+      vi.fn<RenameMeeting<string>>().mockRejectedValue(new Error('storage')),
+      isGone
     );
     await store.commit(ID, 'Planning');
     store.drop(ID);
@@ -85,7 +89,7 @@ describe('meeting title drafts', () => {
       .fn<RenameMeeting<string>>()
       .mockRejectedValueOnce(new Error('storage'))
       .mockResolvedValue('saved');
-    const store = createMeetingTitleDrafts(rename);
+    const store = createMeetingTitleDrafts(rename, isGone);
     await store.commit(ID, 'X');
     // The close flush starts first; a block then commits the newer title.
     const flushed = store.flushAll();
@@ -104,11 +108,21 @@ describe('meeting title drafts', () => {
       .fn<RenameMeeting<string>>()
       .mockReturnValueOnce(first.promise)
       .mockRejectedValueOnce(new Error('storage'));
-    const store = createMeetingTitleDrafts(rename);
+    const store = createMeetingTitleDrafts(rename, isGone);
     const older = store.commit(ID, 'X');
     const newer = store.commit(ID, 'Y');
     first.reject(new Error('storage'));
     await Promise.all([older, newer]);
     expect(store.failed(ID)).toBe('Y');
+  });
+
+  it('keeps nothing when the meeting no longer exists', async () => {
+    const rename = vi.fn<RenameMeeting<string>>().mockRejectedValue('gone');
+    const store = createMeetingTitleDrafts(rename, isGone);
+    expect(await store.commit(ID, 'Planning')).toBeNull();
+    expect(store.failed(ID)).toBeUndefined();
+    expect(store.size()).toBe(0);
+    await store.flushAll();
+    expect(rename).toHaveBeenCalledTimes(1);
   });
 });

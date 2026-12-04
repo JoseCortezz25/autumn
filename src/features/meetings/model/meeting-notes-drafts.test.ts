@@ -18,6 +18,7 @@ function drafts(save: SaveMeetingNotes) {
   return createMeetingNotesDrafts({
     save,
     isConflict: error => error === 'conflict',
+    isGone: error => error === 'gone',
     maxBytes: 8,
     delayMs: 600
   });
@@ -182,5 +183,19 @@ describe('meeting notes drafts', () => {
     await saving;
     await flushed;
     expect(store.saving(ID)).toBeUndefined();
+  });
+
+  it('drops a draft whose meeting no longer exists', async () => {
+    const save = vi.fn<SaveMeetingNotes>().mockRejectedValue('gone');
+    const store = drafts(save);
+    const listener = vi.fn();
+    store.subscribe(ID, listener);
+    store.edit(ID, 'x', 1);
+    await store.flush(ID);
+    expect(store.draft(ID)).toBeUndefined();
+    expect(store.size()).toBe(0);
+    expect(listener).toHaveBeenCalledTimes(2);
+    await store.flushAll();
+    expect(save).toHaveBeenCalledTimes(1);
   });
 });

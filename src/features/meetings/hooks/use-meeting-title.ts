@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
+import { hasErrorCode } from '@/shared/ipc/app-error';
+import { ERROR_CODES } from '@/shared/ipc/contracts';
 import { pendingEdits } from '@/shared/editing/pending-edits';
 import { renameMeeting } from '../api/meeting-client';
 import type { MeetingDto } from '../api/meeting.contracts';
 import { createMeetingTitleDrafts } from '../model/meeting-title-drafts';
 
 /** The session's renames (see `meeting-title-drafts.ts`). */
-export const meetingTitleDrafts = createMeetingTitleDrafts(renameMeeting);
+export const meetingTitleDrafts = createMeetingTitleDrafts(
+  renameMeeting,
+  error => hasErrorCode(error, ERROR_CODES.notFound)
+);
 
 // Closing or hiding the window waits for renames in flight and retries the
 // titles whose rename failed, mounted or not.
@@ -78,6 +83,9 @@ export function useMeetingTitle(
     if (saved) {
       setHasFailed(false);
       latestRef.current.onSaved(saved);
+    } else if (meetingTitleDrafts.failed(stored.id) === undefined) {
+      // Not kept: the meeting is gone, or a newer title replaced this one.
+      setHasFailed(false);
     } else {
       setHasFailed(true);
       // Nothing typed since: show the title that was not saved.

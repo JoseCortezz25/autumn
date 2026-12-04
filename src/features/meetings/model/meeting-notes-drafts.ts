@@ -13,7 +13,8 @@
  *   mounted block applies it to the meeting it shows).
  * - A `conflict` keeps the draft (no more saves) until `reload` drops it; a
  *   draft too long to save, or a failed save, is kept and retried on the next
- *   edit or flush (`flushAll` runs when the window closes or hides).
+ *   edit or flush (`flushAll` runs when the window closes or hides). A draft
+ *   whose meeting no longer exists (`not_found`) is dropped.
  * - A draft outlives its block: when the block mounts again (note switch,
  *   scroll, the other pane) it shows the draft and its issue.
  * - A block that mounts while a save of its meeting is in flight waits for
@@ -54,6 +55,8 @@ export interface MeetingNotesDraftsOptions<TSaved extends SavedMeetingNotes> {
   save: SaveMeetingNotes<TSaved>;
   /** Whether a save error is a `conflict`. */
   isConflict: (error: unknown) => boolean;
+  /** Whether a save error means the meeting no longer exists (`not_found`). */
+  isGone: (error: unknown) => boolean;
   maxBytes: number;
   delayMs: number;
 }
@@ -178,6 +181,12 @@ export function createMeetingNotesDrafts<TSaved extends SavedMeetingNotes>(
           }
         },
         (error: unknown) => {
+          if (options.isGone(error)) {
+            // Nothing left to save it to: never retried.
+            clearTimer(meetingId);
+            setDraft(meetingId, null);
+            return;
+          }
           const current = drafts.get(meetingId);
           if (current) {
             setDraft(meetingId, {
