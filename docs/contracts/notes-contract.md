@@ -774,6 +774,11 @@ recording controls, its own notes and its transcript.
   listed by `list_meetings_for_note`. Only `delete_meeting` deletes a meeting
   (refused while it is recording, paused or starting; it removes its segments,
   transcription job and WAV files).
+- **Transcription on delete.** Deleting a meeting (directly or with its host
+  note) cancels its transcription instead of being refused: the job row goes
+  in the same transaction as the meeting, so the worker can write nothing more
+  for it, and after the commit the app tells the worker to stop a running job
+  at its next checkpoint. A refused delete leaves the job alone.
 - **Missing meeting.** A marker whose id names no stored meeting shows a
   "Meeting not found" block. Nothing rewrites the line.
 - **Repeated markers.** Two markers of the same meeting show the same meeting
@@ -789,7 +794,14 @@ recording controls, its own notes and its transcript.
   `delete_note` and `delete_database_rows` (§10.5) are refused
   (`validation_failed`) while a meeting hosted by the note, or by any note the
   call would delete with it, is recording or paused. The app removes the WAV
-  files of the deleted meetings after the commit (best effort).
+  files of the deleted meetings after the commit (best effort; a failure is
+  logged with the meeting id and the error kind only, never a path).
+- **Recordings sweep.** At startup the app removes the WAV files whose meeting
+  no longer exists. It only looks at regular files directly in its recordings
+  folder whose name is one it writes (`<meeting-id>.wav`,
+  `<meeting-id>-system.wav`, lowercase id); other names, folders and symlinks
+  are never touched, and it does nothing while a recording is starting or
+  live.
 - **MCP.** The server keeps markers as opaque lines (`get_note`, `update_note`)
   and exposes `get_meeting` (read-only: title, status, kind, times, notes and
   transcript; never file names). It applies the same delete guard.
@@ -802,4 +814,4 @@ recording controls, its own notes and its transcript.
 - **Export.** `.md` export writes the line as stored (other Markdown renderers
   hide it); PDF export prints a short placeholder instead of the line.
 - **Known gap.** A note deleted through MCP leaves its meetings' WAV files in
-  the recordings folder.
+  the recordings folder until the app's next start (recordings sweep, §14.2).

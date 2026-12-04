@@ -142,6 +142,15 @@ pub fn initialize(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let recorder = MeetingRecorder::new(data_dir.join(RECORDINGS_DIR_NAME));
+    // Files of meetings deleted elsewhere (MCP) or whose removal failed.
+    match meeting_service::sweep_orphan_recordings(
+        &SqliteMeetingRepository::new(database.clone()),
+        &recorder,
+    ) {
+        Ok(0) => {}
+        Ok(count) => eprintln!("[notacion] removed {count} recording files of deleted meetings"),
+        Err(error) => eprintln!("[notacion] could not sweep the recordings folder: {error}"),
+    }
     let recordings_dir = data_dir.join(RECORDINGS_DIR_NAME);
     let transcription_repository = Arc::new(SqliteTranscriptionRepository::new(database.clone()));
     let worker = TranscriptionWorker::spawn(TranscriptionDeps {

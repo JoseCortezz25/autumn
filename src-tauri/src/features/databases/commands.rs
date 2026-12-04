@@ -192,11 +192,13 @@ pub async fn delete_database_rows(
     let repository = state.database_repository();
     let meetings = state.meeting_repository();
     let recorder = state.meeting_recorder();
+    let worker = state.transcription_worker();
     run_blocking(move || {
         meeting_service::delete_notes_with_their_recordings(
             &meetings,
             recorder.recordings_dir(),
             &request.note_ids,
+            &|id| worker.request_cancel(id.as_str()),
             || service::delete_database_rows(&repository, &request.database_id, &request.note_ids),
         )
         .map(|ids| DeletedRowsDto {

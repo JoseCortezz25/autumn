@@ -154,12 +154,22 @@ fn live_meeting_error() -> AppError {
     AppError::validation("Stop the recording before deleting this meeting.")
 }
 
+/// Stops the transcription work of a meeting that was just deleted (the
+/// transcription worker's cancel flag). Its job row went with the meeting in
+/// the same transaction, so the worker can write nothing more for it; this
+/// only makes a running job stop at its next checkpoint instead of finishing
+/// a transcript nobody can see. Called after the commit, never before: a
+/// refused delete must leave a running job alone.
+pub type StopTranscription<'a> = &'a dyn Fn(&MeetingId);
+
 /// Deletes a meeting with its transcript, its transcription job and its
-/// recording files. Refused while it is recording, paused or starting.
+/// recording files. Refused while it is recording, paused or starting. A
+/// queued or running transcription is cancelled with it (contract §14.2).
 pub fn delete_meeting(
     repository: &dyn MeetingRepository,
     recorder: &MeetingRecorder,
     meeting_id: &str,
+    stop_transcription: StopTranscription<'_>,
 ) -> Result<(), AppError> {
     let id = MeetingId::parse(meeting_id)?;
     if recorder.holds(&id) {
@@ -167,6 +177,7 @@ pub fn delete_meeting(
     }
     match repository.delete(&id)? {
         DeleteMeetingOutcome::Deleted { recording_files } => {
+            stop_transcription(&id);
             remove_recording_files(recorder.recordings_dir(), &id, &recording_files);
             Ok(())
         }
@@ -177,18 +188,104 @@ pub fn delete_meeting(
 
 /// Removes the WAV files a meeting can have: the two names derived from its
 /// id and the stored names (a legacy recording may use another name). Best
-/// effort: a file that is missing or cannot be removed is left alone. Names
-/// that are not plain recording file names are never joined to the folder.
+/// effort: a missing file is fine, a file that cannot be removed is logged
+/// (meeting id and error kind only, never a path) and left for the startup
+/// sweep. Names that are not plain recording file names are never joined to
+/// the folder.
 fn remove_recording_files(recordings_dir: &Path, id: &MeetingId, stored: &[String]) {
     let derived = [
         recording_file_name(id, AudioSource::Microphone),
         recording_file_name(id, AudioSource::System),
     ];
     for name in derived.iter().chain(stored) {
-        if let Ok(path) = safe_recording_path(recordings_dir, name) {
-            let _ = std::fs::remove_file(path);
+        match safe_recording_path(recordings_dir, name) {
+            Ok(path) => {
+                remove_recording_file(&path, id);
+            }
+            Err(_) => eprintln!(
+                "[notacion] skipped a stored recording name of meeting {} that is not a plain file name",
+                id.as_str()
+            ),
         }
     }
+}
+
+/// Removes one recording file; true when it was removed. A missing file is
+/// not an error; any other failure is logged with the meeting id and the
+/// error kind only.
+fn remove_recording_file(path: &Path, id: &MeetingId) -> bool {
+    match std::fs::remove_file(path) {
+        Ok(()) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => {
+            eprintln!(
+                "[notacion] could not remove a recording file of meeting {}: {:?}",
+                id.as_str(),
+                error.kind()
+            );
+            false
+        }
+    }
+}
+
+/// The meeting a file in the recordings folder belongs to, when its name is
+/// exactly one the app writes (`<meeting-id>.wav` or `<meeting-id>-system.wav`,
+/// lowercase id). Any other name belongs to nobody.
+fn recording_owner(file_name: &str) -> Option<MeetingId> {
+    let stem = file_name.strip_suffix(".wav")?;
+    let (raw_id, source) = match stem.strip_suffix("-system") {
+        Some(raw_id) => (raw_id, AudioSource::System),
+        None => (stem, AudioSource::Microphone),
+    };
+    let id = MeetingId::parse(raw_id).ok()?;
+    (recording_file_name(&id, source) == file_name).then_some(id)
+}
+
+/// Startup sweep: removes the recording files whose meeting no longer exists
+/// (a note deleted through MCP, a file that could not be removed on delete).
+/// Only regular files directly in the recordings folder whose name is one the
+/// app writes are considered; other names, folders and symlinks are never
+/// touched, and nothing is touched while a recording is starting or live.
+/// Returns how many files were removed.
+pub fn sweep_orphan_recordings(
+    repository: &dyn MeetingRepository,
+    recorder: &MeetingRecorder,
+) -> Result<usize, AppError> {
+    if recorder.is_busy() {
+        return Ok(0);
+    }
+    let entries = match std::fs::read_dir(recorder.recordings_dir()) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(_) => {
+            return Err(AppError::storage(
+                "The recordings folder could not be read.",
+            ));
+        }
+    };
+    let mut files: Vec<(MeetingId, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        // `DirEntry::file_type` does not follow symlinks.
+        let is_file = entry.file_type().is_ok_and(|kind| kind.is_file());
+        let owner = entry.file_name().to_str().and_then(recording_owner);
+        if let (true, Some(id)) = (is_file, owner) {
+            files.push((id, entry.path()));
+        }
+    }
+    let mut ids: Vec<MeetingId> = files.iter().map(|(id, _)| id.clone()).collect();
+    ids.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+    ids.dedup();
+    let existing = repository.existing_ids(&ids)?;
+    let mut removed = 0;
+    for (id, path) in &files {
+        if existing.contains(id) || recorder.holds(id) {
+            continue;
+        }
+        if remove_recording_file(path, id) {
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }
 
 /// The meetings a delete of `note_id` (and its descendants) would remove.
@@ -201,44 +298,57 @@ pub fn meetings_in_note_tree(
     repository.ids_in_note_tree(&note_id)
 }
 
-/// After a note delete: removes the recording files of the meetings among
-/// `candidates` that no longer exist. A meeting that still exists (the delete
-/// failed or did not reach it) keeps its files.
+/// After a note delete: stops the transcription of the meetings among
+/// `candidates` that no longer exist and removes their recording files. A
+/// meeting that still exists (the delete failed or did not reach it) keeps
+/// its job and its files.
 pub fn remove_recordings_of_deleted_meetings(
     repository: &dyn MeetingRepository,
     recordings_dir: &Path,
     candidates: &[MeetingId],
+    stop_transcription: StopTranscription<'_>,
 ) -> Result<(), AppError> {
     if candidates.is_empty() {
         return Ok(());
     }
     let remaining = repository.existing_ids(candidates)?;
     for id in candidates.iter().filter(|id| !remaining.contains(id)) {
+        stop_transcription(id);
         remove_recording_files(recordings_dir, id, &[]);
     }
     Ok(())
 }
 
 /// Runs `delete` (a delete of the notes `note_ids` and everything below
-/// them) and then removes the recording files of the meetings it deleted. The
-/// files are best effort: reading the meetings or removing a file never fails
-/// the delete. Used by the app's note and row deletes; the MCP server deletes
-/// notes without this step, so their files stay on disk.
+/// them), then stops the transcription and removes the recording files of
+/// the meetings it deleted. That cleanup is best effort: reading the meetings
+/// or removing a file never fails the delete, failures are logged (error
+/// codes and ids only) and the startup sweep removes files left behind. Used
+/// by the app's note and row deletes; the MCP server deletes notes without
+/// this step, so their files wait for the next sweep.
 pub fn delete_notes_with_their_recordings<T>(
     repository: &dyn MeetingRepository,
     recordings_dir: &Path,
     note_ids: &[String],
+    stop_transcription: StopTranscription<'_>,
     delete: impl FnOnce() -> Result<T, AppError>,
 ) -> Result<T, AppError> {
-    let candidates: Vec<MeetingId> = note_ids
-        .iter()
-        .filter_map(|note_id| meetings_in_note_tree(repository, note_id).ok())
-        .flatten()
-        .collect();
+    let mut candidates: Vec<MeetingId> = Vec::new();
+    for note_id in note_ids {
+        match meetings_in_note_tree(repository, note_id) {
+            Ok(ids) => candidates.extend(ids),
+            Err(error) => eprintln!(
+                "[notacion] could not list the meetings of a note before its delete: {error}"
+            ),
+        }
+    }
     let deleted = delete()?;
-    if let Err(error) =
-        remove_recordings_of_deleted_meetings(repository, recordings_dir, &candidates)
-    {
+    if let Err(error) = remove_recordings_of_deleted_meetings(
+        repository,
+        recordings_dir,
+        &candidates,
+        stop_transcription,
+    ) {
         eprintln!("[notacion] could not remove deleted meetings' recordings: {error}");
     }
     Ok(deleted)
@@ -960,13 +1070,15 @@ mod tests {
         .expect("start");
         assert_eq!(
             code(
-                delete_meeting(&meetings, &fixture.recorder, meeting.id.as_str())
+                delete_meeting(&meetings, &fixture.recorder, meeting.id.as_str(), &|_| {})
                     .expect_err("recording")
             ),
             ErrorCode::ValidationFailed
         );
         pause_recording(&meetings, &fixture.recorder, meeting.id.as_str()).expect("pause");
-        assert!(delete_meeting(&meetings, &fixture.recorder, meeting.id.as_str()).is_err());
+        assert!(
+            delete_meeting(&meetings, &fixture.recorder, meeting.id.as_str(), &|_| {}).is_err()
+        );
         stop_recording(&meetings, &fixture.recorder, meeting.id.as_str()).expect("stop");
 
         add_segment(&fixture.fixture, &meeting.id);
@@ -980,7 +1092,7 @@ mod tests {
             std::fs::write(path, b"RIFF").expect("file");
         }
 
-        delete_meeting(&meetings, &fixture.recorder, meeting.id.as_str()).expect("delete");
+        delete_meeting(&meetings, &fixture.recorder, meeting.id.as_str(), &|_| {}).expect("delete");
 
         assert!(meetings.get(&meeting.id).expect("get").is_none());
         assert_eq!(count(&fixture.fixture, "meeting_segments"), 0);
@@ -998,7 +1110,7 @@ mod tests {
         );
         assert_eq!(
             code(
-                delete_meeting(&meetings, &fixture.recorder, meeting.id.as_str())
+                delete_meeting(&meetings, &fixture.recorder, meeting.id.as_str(), &|_| {})
                     .expect_err("gone")
             ),
             ErrorCode::NotFound
@@ -1021,17 +1133,234 @@ mod tests {
         let candidates = meetings_in_note_tree(&meetings, &note_id).expect("ids");
         assert_eq!(candidates, vec![gone.id.clone()]);
         note_service::delete_note(&fixture.fixture.notes(), &note_id).expect("delete");
+        let stopped = std::cell::RefCell::new(Vec::new());
         remove_recordings_of_deleted_meetings(
             &meetings,
             &fixture.dir,
             &[gone.id.clone(), kept.id.clone()],
+            &|id| stopped.borrow_mut().push(id.clone()),
         )
         .expect("cleanup");
 
+        assert_eq!(
+            stopped.into_inner(),
+            vec![gone.id.clone()],
+            "only the deleted meeting's transcription is stopped"
+        );
         assert!(!gone_file.exists());
         assert!(
             kept_file.exists(),
             "a meeting that still exists keeps its files"
+        );
+    }
+
+    #[test]
+    fn delete_meeting_is_refused_while_its_recording_is_starting() {
+        let fixture = RecordingFixture::new();
+        let meetings = fixture.meetings();
+        let meeting = create_titled(&meetings, "Starting").expect("create");
+        // `start_recording` reserves the recorder before the database knows.
+        fixture.recorder.reserve(&meeting.id).expect("reserve");
+        let stopped = std::cell::Cell::new(false);
+        assert_eq!(
+            code(
+                delete_meeting(&meetings, &fixture.recorder, meeting.id.as_str(), &|_| {
+                    stopped.set(true);
+                })
+                .expect_err("starting")
+            ),
+            ErrorCode::ValidationFailed
+        );
+        assert!(meetings.get(&meeting.id).expect("get").is_some());
+        assert!(!stopped.get(), "a refused delete stops nothing");
+
+        fixture.recorder.release(&meeting.id);
+        delete_meeting(&meetings, &fixture.recorder, meeting.id.as_str(), &|_| {})
+            .expect("delete once the start gave up");
+    }
+
+    #[test]
+    fn delete_meeting_cancels_its_queued_or_running_transcription() {
+        for state in ["queued", "transcribing"] {
+            let fixture = RecordingFixture::new();
+            let meetings = fixture.meetings();
+            let meeting = create_titled(&meetings, "Transcribed").expect("create");
+            fixture
+                .fixture
+                .database
+                .with_connection(|conn| {
+                    conn.execute(
+                        "INSERT INTO transcription_jobs (meeting_id, state, requested_at, updated_at) \
+                         VALUES (?1, ?2, 1, 1)",
+                        params![meeting.id.as_str(), state],
+                    )?;
+                    Ok(())
+                })
+                .expect("job");
+            let stopped = std::cell::RefCell::new(Vec::new());
+            delete_meeting(&meetings, &fixture.recorder, meeting.id.as_str(), &|id| {
+                stopped.borrow_mut().push(id.clone());
+            })
+            .expect("delete");
+            assert_eq!(count(&fixture.fixture, "transcription_jobs"), 0, "{state}");
+            assert_eq!(stopped.into_inner(), vec![meeting.id.clone()], "{state}");
+        }
+    }
+
+    #[test]
+    fn delete_meeting_that_does_not_exist_stops_nothing() {
+        let fixture = RecordingFixture::new();
+        let stopped = std::cell::Cell::new(false);
+        let unknown = MeetingId::generate();
+        assert_eq!(
+            code(
+                delete_meeting(
+                    &fixture.meetings(),
+                    &fixture.recorder,
+                    unknown.as_str(),
+                    &|_| {
+                        stopped.set(true);
+                    }
+                )
+                .expect_err("unknown")
+            ),
+            ErrorCode::NotFound
+        );
+        assert!(!stopped.get());
+    }
+
+    #[test]
+    fn deleting_notes_stops_the_transcriptions_of_their_meetings() {
+        let fixture = RecordingFixture::new();
+        let meetings = fixture.meetings();
+        let note_id = host_note(&fixture.fixture, "Host");
+        let hosted = create_meeting(&meetings, &note_id, None, None).expect("hosted");
+        let other = create_titled(&meetings, "Other").expect("other");
+        let stopped = std::cell::RefCell::new(Vec::new());
+        delete_notes_with_their_recordings(
+            &meetings,
+            &fixture.dir,
+            std::slice::from_ref(&note_id),
+            &|id| stopped.borrow_mut().push(id.clone()),
+            || note_service::delete_note(&fixture.fixture.notes(), &note_id),
+        )
+        .expect("delete");
+        assert_eq!(stopped.into_inner(), vec![hosted.id.clone()]);
+        assert!(meetings.get(&other.id).expect("get").is_some());
+    }
+
+    #[test]
+    fn the_sweep_removes_only_app_recording_files_of_meetings_that_are_gone() {
+        let fixture = RecordingFixture::new();
+        let meetings = fixture.meetings();
+        let kept = create_titled(&meetings, "Kept").expect("kept");
+        let gone = MeetingId::generate();
+        std::fs::create_dir_all(&fixture.dir).expect("dir");
+        let file = |name: String| {
+            let path = fixture.dir.join(name);
+            std::fs::write(&path, b"RIFF").expect("file");
+            path
+        };
+        let gone_microphone = file(format!("{}.wav", gone.as_str()));
+        let gone_system = file(format!("{}-system.wav", gone.as_str()));
+        let kept_microphone = file(format!("{}.wav", kept.id.as_str()));
+        let kept_system = file(format!("{}-system.wav", kept.id.as_str()));
+        let untouched = [
+            file("keep.wav".to_owned()),
+            // Its own id: on a case-insensitive disk it would name the
+            // lowercase file above.
+            file(format!(
+                "{}.wav",
+                MeetingId::generate().as_str().to_uppercase()
+            )),
+            file(format!("{}-other.wav", gone.as_str())),
+            file(format!("{}.wav.bak", gone.as_str())),
+            file(format!("{}.txt", gone.as_str())),
+        ];
+        // A folder with a recording name is not a recording file.
+        let folder = fixture
+            .dir
+            .join(format!("{}.wav", MeetingId::generate().as_str()));
+        std::fs::create_dir(&folder).expect("folder");
+
+        let removed = sweep_orphan_recordings(&meetings, &fixture.recorder).expect("sweep");
+
+        assert_eq!(removed, 2);
+        assert!(!gone_microphone.exists() && !gone_system.exists());
+        assert!(kept_microphone.exists() && kept_system.exists());
+        for path in untouched.iter().chain([&folder]) {
+            assert!(path.exists(), "{}", path.display());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_sweep_never_follows_a_symlink() {
+        let fixture = RecordingFixture::new();
+        let outside = temp_recordings_dir();
+        std::fs::create_dir_all(&fixture.dir).expect("dir");
+        std::fs::create_dir_all(&outside).expect("outside");
+        let target = outside.join("precious.wav");
+        std::fs::write(&target, b"RIFF").expect("target");
+        let link = fixture
+            .dir
+            .join(format!("{}.wav", MeetingId::generate().as_str()));
+        std::os::unix::fs::symlink(&target, &link).expect("symlink");
+
+        let removed =
+            sweep_orphan_recordings(&fixture.meetings(), &fixture.recorder).expect("sweep");
+
+        assert_eq!(removed, 0);
+        assert!(target.exists());
+        assert!(link.symlink_metadata().is_ok(), "the link itself stays too");
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn the_sweep_waits_while_a_recording_is_starting_or_live() {
+        let fixture = RecordingFixture::new();
+        let meetings = fixture.meetings();
+        let live = create_titled(&meetings, "Live").expect("live");
+        std::fs::create_dir_all(&fixture.dir).expect("dir");
+        let orphan = fixture
+            .dir
+            .join(format!("{}.wav", MeetingId::generate().as_str()));
+        std::fs::write(&orphan, b"RIFF").expect("file");
+
+        fixture.recorder.reserve(&live.id).expect("reserve");
+        assert_eq!(
+            sweep_orphan_recordings(&meetings, &fixture.recorder).expect("starting"),
+            0
+        );
+        fixture.recorder.release(&live.id);
+        start_recording(
+            &meetings,
+            &fixture.recorder,
+            live.id.as_str(),
+            MeetingKind::Virtual,
+            fake_capture,
+        )
+        .expect("start");
+        assert_eq!(
+            sweep_orphan_recordings(&meetings, &fixture.recorder).expect("live"),
+            0
+        );
+        assert!(orphan.exists());
+
+        stop_recording(&meetings, &fixture.recorder, live.id.as_str()).expect("stop");
+        assert_eq!(
+            sweep_orphan_recordings(&meetings, &fixture.recorder).expect("idle"),
+            1
+        );
+        assert!(!orphan.exists());
+    }
+
+    #[test]
+    fn the_sweep_without_a_recordings_folder_does_nothing() {
+        let fixture = RecordingFixture::new();
+        assert_eq!(
+            sweep_orphan_recordings(&fixture.meetings(), &fixture.recorder).expect("sweep"),
+            0
         );
     }
 

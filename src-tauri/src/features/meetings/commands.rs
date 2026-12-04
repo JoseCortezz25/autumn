@@ -129,10 +129,14 @@ pub async fn delete_meeting(
 ) -> Result<(), AppErrorDto> {
     let repository = state.meeting_repository();
     let recorder = state.meeting_recorder();
+    let worker = state.transcription_worker();
     let meeting_id = request.meeting_id.clone();
-    let result =
-        run_blocking(move || service::delete_meeting(&repository, &recorder, &request.meeting_id))
-            .await;
+    let result = run_blocking(move || {
+        service::delete_meeting(&repository, &recorder, &request.meeting_id, &|id| {
+            worker.request_cancel(id.as_str());
+        })
+    })
+    .await;
     if result.is_ok() {
         announce_change(&app, &meeting_id);
     }

@@ -95,13 +95,16 @@ pub async fn delete_note(
     let repository = state.note_repository();
     let meetings = state.meeting_repository();
     let recorder = state.meeting_recorder();
+    let worker = state.transcription_worker();
     run_blocking(move || {
         // The meetings hosted by the deleted notes go with them (contract
-        // §14); their recording files are removed after the commit.
+        // §14); their transcriptions stop and their recording files are
+        // removed after the commit.
         meeting_service::delete_notes_with_their_recordings(
             &meetings,
             recorder.recordings_dir(),
             std::slice::from_ref(&request.note_id),
+            &|id| worker.request_cancel(id.as_str()),
             || service::delete_note(&repository, &request.note_id),
         )
     })
