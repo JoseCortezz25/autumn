@@ -8,7 +8,6 @@ function note(
   options: Partial<NoteSummaryDto> = {}
 ): NoteSummaryDto {
   return {
-    kind: 'page',
     id,
     title: id,
     groupId: null,
@@ -57,13 +56,13 @@ describe('selectPinnedNotes', () => {
     expect(selectPinnedNotes(notes, GROUPS)).toHaveLength(25);
   });
 
-  it('lists sub-notes, meetings and database rows with their hints', () => {
+  it('lists sub-notes, grouped notes and database rows with their hints', () => {
     const host = note('host', null, { title: 'Projects', groupId: 'work' });
     const pinned = selectPinnedNotes(
       [
         host,
         note('child', 1, { parentId: 'host' }),
-        note('meeting', 2, { kind: 'meeting', groupId: 'work' }),
+        note('meeting', 2, { groupId: 'work' }),
         note('row', 3, { parentId: 'host', databaseId: 'db' })
       ],
       GROUPS

@@ -64,6 +64,7 @@ const NATIVE_KINDS: ReadonlySet<BlockKind> = new Set([
   BLOCK_KINDS.indentedCode,
   BLOCK_KINDS.database,
   BLOCK_KINDS.page,
+  BLOCK_KINDS.meeting,
   BLOCK_KINDS.table,
   BLOCK_KINDS.horizontalRule,
   BLOCK_KINDS.tableOfContents,
@@ -881,6 +882,14 @@ function parsePage(source: string): JSONContent {
   return { type: BLOCK_NODES.pageLink, attrs: { markdown: source } };
 }
 
+/** A meeting marker line (the segmenter checked it), kept as written. */
+function parseMeeting(source: string): JSONContent {
+  if (source.includes('\n')) {
+    unsupported();
+  }
+  return { type: BLOCK_NODES.meetingEmbed, attrs: { markdown: source } };
+}
+
 interface NestedBlocks {
   content: JSONContent[];
   /** Some blocks are separated by a blank line. */
@@ -1193,6 +1202,8 @@ function parseBlockOrThrow(block: MarkdownBlock): JSONContent {
       return parseDatabase(block.source);
     case BLOCK_KINDS.page:
       return parsePage(block.source);
+    case BLOCK_KINDS.meeting:
+      return parseMeeting(block.source);
     case BLOCK_KINDS.table:
       return parseTable(block.source);
     case BLOCK_KINDS.tableOfContents:

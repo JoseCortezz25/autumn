@@ -225,6 +225,7 @@ export const SLASH_COMMAND_ICONS: Record<BlockSlashCommandId, IconName> = {
   image: 'image',
   wikilink: 'note',
   database: 'database',
+  meeting: 'mic',
   page: 'note',
   callout: 'lightbulb',
   columns2: 'columns2',
@@ -550,6 +551,10 @@ export function applySlashCommand(
     case SLASH_COMMAND_IDS.database:
       chain.run();
       runtime.onRequestDatabase();
+      return;
+    case SLASH_COMMAND_IDS.meeting:
+      chain.run();
+      runtime.onRequestMeeting();
       return;
     case PAGE_COMMAND_IDS.page:
       chain.run();

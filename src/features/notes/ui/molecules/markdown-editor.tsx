@@ -26,6 +26,7 @@ import type { DerivedLinkName } from '../../model/link-chip';
 import type { LinkPreviewSource } from '../../model/link-preview-cache';
 import type { CodeBlockLabels } from '../../editor/live-preview-widgets';
 import { buildDatabaseBlock, mountDatabaseBlock } from '@/features/databases';
+import { meetingMarker, mountMeetingBlock } from '@/features/meetings';
 import { mountCalloutHeader } from '../mount-callout-header';
 import type { CalloutHeaderLabels } from './callout-header';
 import { readStyleNonce } from '../../editor/style-nonce';
@@ -149,6 +150,11 @@ export interface MarkdownEditorProps {
   onOpenNote: (noteId: string) => void;
   /** Creates the database a `/database` command inserts; rejects when it cannot. */
   onCreateDatabase: () => Promise<string>;
+  /**
+   * Creates the meeting a `/meeting` command inserts (hosted by this note);
+   * resolves with its id, rejects when it cannot.
+   */
+  onCreateMeeting: () => Promise<string>;
   /** Creates a database from a table (block editor: "Turn into database"). */
   onCreateDatabaseFromTable?: (source: TableDatabaseSource) => Promise<string>;
   /**
@@ -285,6 +291,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
         mountDatabaseBlock(host, databaseId, {
           onOpenNote: noteId => propsRef.current.onOpenNote(noteId)
         }),
+      mountMeetingBlock: (host, meetingId) =>
+        mountMeetingBlock(host, meetingId),
       onRequestDatabase: () => {
         propsRef.current
           .onCreateDatabase()
@@ -298,6 +306,29 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
               view.state.selection.main.head
             );
             const block = `${buildDatabaseBlock(databaseId)}\n`;
+            view.dispatch({
+              changes: { from, insert: block },
+              selection: EditorSelection.cursor(from + block.length),
+              scrollIntoView: true,
+              userEvent: 'input'
+            });
+          })
+          // The workspace reports the failure; nothing is inserted.
+          .catch(() => undefined);
+      },
+      onRequestMeeting: () => {
+        propsRef.current
+          .onCreateMeeting()
+          .then(meetingId => {
+            const view = viewRef.current;
+            if (!view) {
+              return;
+            }
+            // The `/query` line was just emptied: the block takes its place.
+            const { from } = view.state.doc.lineAt(
+              view.state.selection.main.head
+            );
+            const block = `${meetingMarker(meetingId)}\n`;
             view.dispatch({
               changes: { from, insert: block },
               selection: EditorSelection.cursor(from + block.length),

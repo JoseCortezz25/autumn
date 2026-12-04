@@ -48,6 +48,12 @@ export interface MeetingPopupVisibilityPayload {
   isVisible: boolean;
 }
 
+/** Mirrors `MAX_MEETING_NOTES_BYTES` in the Rust core (contract §14). */
+export const MAX_MEETING_NOTES_BYTES = 262_144;
+
+/** Mirrors `MAX_MEETING_TITLE_CHARS` (the note title limit). */
+export const MAX_MEETING_TITLE_CHARS = 200;
+
 export interface MeetingDto {
   id: string;
   title: string;
@@ -56,8 +62,12 @@ export interface MeetingDto {
   kind: MeetingKind;
   startedAt: number | null;
   endedAt: number | null;
-  /** The meeting's note id, or `null` for a row whose note is gone. */
-  noteId: string | null;
+  /** The note that hosts the meeting (its block is a marker line there). */
+  noteId: string;
+  /** The meeting's own notes (Markdown), at most `MAX_MEETING_NOTES_BYTES`. */
+  notes: string;
+  /** Revision of `notes`; `update_meeting_notes` sends it back. */
+  notesVersion: number;
   /** Microphone recording file name only (no directory), or `null` before the first recording. */
   recordingFile: string | null;
   /** System-audio file name only, or `null` when system audio is not (or was not) recorded. */

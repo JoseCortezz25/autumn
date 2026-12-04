@@ -12,7 +12,6 @@ import { existingNoteIds } from './existing-note-ids';
 
 function note(id: string): NoteSummaryDto {
   return {
-    kind: 'page',
     id,
     title: id,
     groupId: null,

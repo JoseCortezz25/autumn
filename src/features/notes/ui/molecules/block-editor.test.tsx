@@ -88,6 +88,7 @@ function render(overrides: Partial<BlockEditorProps> = {}) {
     onOpenWikilink: vi.fn(),
     onOpenNote: vi.fn(),
     onCreateDatabase: vi.fn(() => Promise.resolve('db-1')),
+    onCreateMeeting: vi.fn(() => Promise.resolve('meeting-1')),
     onUnsupported: vi.fn(),
     ...overrides
   };
@@ -846,7 +847,7 @@ describe('BlockEditor block handle and menu', () => {
       '.cm-tooltip-autocomplete'
     );
     expect(list?.hidden).toBe(false);
-    expect(list?.querySelectorAll('li')).toHaveLength(20);
+    expect(list?.querySelectorAll('li')).toHaveLength(21);
     expect(document.activeElement).toBe(editor.view.dom);
     expect(props.onChange).toHaveBeenLastCalledWith(
       'One\n\n\nTwo **bold**\n\n- item\n'

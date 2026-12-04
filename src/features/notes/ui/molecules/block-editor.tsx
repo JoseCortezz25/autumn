@@ -13,6 +13,7 @@ import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { buildDatabaseBlock, mountDatabaseBlock } from '@/features/databases';
+import { meetingMarker, mountMeetingBlock } from '@/features/meetings';
 import { pageMarker } from '../../model/page-marker';
 import { confirmPageRemoval } from '../../block-editor/extensions/page-link-node';
 import type {
@@ -211,6 +212,11 @@ export interface BlockEditorProps {
   /** Creates the database a `/database` command inserts; rejects when it cannot. */
   onCreateDatabase: () => Promise<string>;
   /**
+   * Creates the meeting a `/meeting` command inserts (hosted by this note);
+   * resolves with its id, rejects when it cannot.
+   */
+  onCreateMeeting: () => Promise<string>;
+  /**
    * Creates a database from a table ("Turn into database" in a table's
    * block menu); resolves with its id, rejects when it cannot. Without it
    * the item is not offered.
@@ -276,6 +282,7 @@ function handedSelection(view: EditorView): HandedSelection {
 interface BlockEditorUi {
   onRequestImage: () => void;
   onRequestDatabase: () => void;
+  onRequestMeeting: () => void;
   onRequestPage: () => void;
   onPageBlocksRemoved: (removal: PageRemoval) => void;
   onSelectionToolbarChange: (change: BlockToolbarChange) => void;
@@ -395,6 +402,9 @@ class PropsRuntime implements BlockEditorRuntime {
       onOpenNote: noteId => this.propsRef.current.onOpenNote(noteId)
     });
 
+  mountMeetingBlock = (host: HTMLElement, meetingId: string) =>
+    mountMeetingBlock(host, meetingId);
+
   get codeBlock(): CodeBlockLabels {
     return this.labels.codeBlock;
   }
@@ -416,6 +426,8 @@ class PropsRuntime implements BlockEditorRuntime {
   onRequestImage = () => this.uiRef.current.onRequestImage();
 
   onRequestDatabase = () => this.uiRef.current.onRequestDatabase();
+
+  onRequestMeeting = () => this.uiRef.current.onRequestMeeting();
 
   get pageLinkLabels(): PageLinkLabels {
     return this.labels.pageLink;
@@ -573,6 +585,20 @@ export function BlockEditor(props: BlockEditorProps) {
           if (current && !current.isDestroyed) {
             current.view.dispatch(
               insertBlocksAtCaret(current.state, buildDatabaseBlock(databaseId))
+            );
+          }
+        })
+        // The workspace reports the failure; nothing is inserted.
+        .catch(() => undefined);
+    },
+    onRequestMeeting: () => {
+      propsRef.current
+        .onCreateMeeting()
+        .then(meetingId => {
+          const current = editorRef.current;
+          if (current && !current.isDestroyed) {
+            current.view.dispatch(
+              insertBlocksAtCaret(current.state, meetingMarker(meetingId))
             );
           }
         })

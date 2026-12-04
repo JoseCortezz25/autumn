@@ -1,0 +1,60 @@
+/*
+ * A meeting block inside a note (both editors mount it). Minimal: a thin
+ * rule above and below, no card or shadow.
+ */
+.meeting-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  margin: 8px 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: normal;
+  cursor: auto;
+}
+
+.meeting-block--status {
+  padding: 8px 0;
+}
+
+.meeting-block__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.meeting-block__notice {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.meeting-block__notice[role='alert'],
+.meeting-block__notes-issue .meeting-block__notice {
+  color: var(--color-danger-text);
+}
+
+.meeting-block__notes-issue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.meeting-block__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meeting-block__panel[hidden] {
+  display: none;
+}

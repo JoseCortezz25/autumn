@@ -40,6 +40,8 @@ export const BLOCK_NODES = {
   tableOfContents: 'tableOfContents',
   /** A `notacion-database` fence: the embedded database table. */
   databaseEmbed: 'databaseEmbed',
+  /** A `<!-- meeting: <id> -->` line: the meeting's block (contract §14). */
+  meetingEmbed: 'meetingEmbed',
   /** A `<!-- page: <id> -->` line: a child page (live title, opens it). */
   pageLink: 'pageLink',
   /** A column layout (`:::: columns`): 2–5 columns side by side, top level only. */

@@ -11,11 +11,9 @@ function note(
     groupId?: string | null;
     parentId?: string | null;
     databaseId?: string | null;
-    kind?: NoteSummaryDto['kind'];
   } = {}
 ): NoteSummaryDto {
   return {
-    kind: options.kind ?? 'page',
     id,
     title: options.title ?? id,
     groupId: options.groupId ?? null,

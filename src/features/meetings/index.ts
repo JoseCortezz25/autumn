@@ -1,4 +1,5 @@
-/** Public surface of the meetings feature for the app shell. */
-export { MeetingNoteView } from './ui/organisms/meeting-note-view';
+/** Public surface of the meetings feature for the app shell and the notes editor. */
 export { createMeeting } from './api/meeting-client';
+export { mountMeetingBlock } from './ui/mount-meeting-block';
+export { meetingMarker, parseMeetingMarkerLine } from './model/meeting-marker';
 export { meetingMessages } from './messages';

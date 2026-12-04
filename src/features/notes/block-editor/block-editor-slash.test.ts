@@ -68,8 +68,8 @@ describe('where the menu opens', () => {
     caretAtEnd(editor);
     type(editor, '/');
     expect(activeSlash(editor.state)?.query).toBe('');
-    // Live's 15 commands, then the 4 column layouts.
-    expect(menuLabels(editor)).toHaveLength(20);
+    // Live's 16 commands, then the 4 column layouts.
+    expect(menuLabels(editor)).toHaveLength(21);
     type(editor, 'ta');
     expect(activeSlash(editor.state)?.query).toBe('ta');
   });
@@ -101,7 +101,7 @@ describe('where the menu opens', () => {
 });
 
 describe('list, ranking and keys', () => {
-  it('lists the 15 commands in Live order with their shortcuts and /page, then the column layouts', () => {
+  it('lists the 16 commands in Live order with their shortcuts and /page, then the column layouts', () => {
     const editor = openTestEditor('');
     type(editor, '/');
     expect(menuLabels(editor)).toEqual([
@@ -138,7 +138,8 @@ describe('list, ranking and keys', () => {
         slashCommands: LABELS
       },
       onRequestImage: () => undefined,
-      onRequestDatabase: () => undefined
+      onRequestDatabase: () => undefined,
+      onRequestMeeting: () => undefined
     };
     for (const query of [
       '',
@@ -293,6 +294,16 @@ describe('the Markdown each command writes', () => {
     });
     runCommand(editor, 'data', 'Database');
     expect(onRequestDatabase).toHaveBeenCalledOnce();
+    expect(markdownOf(editor)).toBe('');
+  });
+
+  it('/meeting empties the line and asks the app for a meeting', () => {
+    const onRequestMeeting = vi.fn();
+    const editor = openTestEditor('', {
+      runtime: testRuntime({ onRequestMeeting })
+    });
+    runCommand(editor, 'meet', 'Meeting');
+    expect(onRequestMeeting).toHaveBeenCalledOnce();
     expect(markdownOf(editor)).toBe('');
   });
 

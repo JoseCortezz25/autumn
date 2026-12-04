@@ -29,7 +29,6 @@ import { useSectionCollapse } from '../../hooks/use-section-collapse';
 import type { SectionCollapse } from '../../hooks/use-section-collapse';
 import { noteMessages } from '../../messages';
 import { NoteListItem } from '../molecules/note-list-item';
-import { NOTE_KINDS } from '../../api/note.contracts';
 import type {
   NoteListItemChildToggle,
   NoteListItemDropTarget
@@ -83,7 +82,6 @@ export interface NoteSidebarProps {
   onGoHome: () => void;
   /** Tooltip of the "New note" row (with its shortcut). */
   newNoteLabel: string;
-  newMeetingLabel: string;
   /** Formatted "New note" shortcut shown on hover (`⌘N`). */
   newNoteShortcut: string;
   newNoteKeyShortcuts: string;
@@ -102,7 +100,6 @@ export interface NoteSidebarProps {
   onCreateSubpage: (parentId: string) => void;
   /** Header "New note": the shell picks the group (the open note's). */
   onNewNote: () => void;
-  onNewMeeting: () => void;
   /** New note in a specific group (`null`: ungrouped). */
   onCreateNote: (groupId: string | null) => void;
   onCreateGroup: () => void;
@@ -167,7 +164,6 @@ export function NoteSidebar({
   homeKeyShortcuts,
   onGoHome,
   newNoteLabel,
-  newMeetingLabel,
   newNoteShortcut,
   newNoteKeyShortcuts,
   revealNoteId,
@@ -178,7 +174,6 @@ export function NoteSidebar({
   onOpenNoteInNewTab,
   onCreateSubpage,
   onNewNote,
-  onNewMeeting,
   onCreateNote,
   onCreateGroup,
   onRenameGroup,
@@ -471,7 +466,6 @@ export function NoteSidebar({
         onSelectInNewTab={onOpenNoteInNewTab}
         depth={depth}
         childToggle={childToggle}
-        icon={note.kind === NOTE_KINDS.meeting ? 'mic' : undefined}
         hint={shortcut?.hint}
         isPinned={note.pinnedAt !== null && shortcut?.isPinMarkHidden !== true}
         dropTarget={siblingIds ? rowDropTarget(note, siblingIds) : undefined}
@@ -825,11 +819,6 @@ export function NoteSidebar({
           shortcutHint={newNoteShortcut}
           keyShortcuts={newNoteKeyShortcuts}
           onClick={onNewNote}
-        />
-        <SidebarAction
-          icon="mic"
-          label={newMeetingLabel}
-          onClick={onNewMeeting}
         />
         <SidebarAction
           icon="folderPlus"

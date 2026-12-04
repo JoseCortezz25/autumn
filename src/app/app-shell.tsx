@@ -14,20 +14,10 @@ import { GRAPH_SCOPES } from '@/features/graph/model/graph-scope';
 import type { GraphScope } from '@/features/graph/model/graph-scope';
 import { NoteSidebar } from '@/features/notes/ui/organisms/note-sidebar';
 import { NoteWorkspace } from '@/features/notes/ui/organisms/note-workspace';
-import type {
-  NoteWorkspaceHandle,
-  NoteWorkspaceSlots
-} from '@/features/notes/ui/organisms/note-workspace';
-import type { NoteKind } from '@/features/notes/api/note.contracts';
+import type { NoteWorkspaceHandle } from '@/features/notes/ui/organisms/note-workspace';
 import { buildNoteBreadcrumb } from '@/features/notes/model/note-breadcrumb';
 import { useWorkspaceDatabases } from '@/features/databases';
 import { HomeView } from '@/features/home/ui/organisms/home-view';
-import {
-  MeetingNoteView,
-  createMeeting,
-  meetingMessages
-} from '@/features/meetings';
-import { NOTE_KINDS } from '@/features/notes/api/note.contracts';
 import { HomeHero } from '@/features/home/ui/molecules/home-hero';
 import { homeMessages } from '@/features/home/messages';
 import { formatToday } from '@/features/home/model/format-today';
@@ -474,43 +464,20 @@ export function AppShell({
     );
   }
 
-  /** Creates a meeting note (draft) and opens it, ready to record. */
-  async function handleCreateMeeting() {
-    try {
-      const meeting = await createMeeting(meetingMessages.defaultTitle);
-      if (meeting.noteId === null) {
-        return;
-      }
-      resetNoteModeUnlessOpen(meeting.noteId);
-      setCreatedNoteId(null);
-      tabs.dispatch({ type: 'openNote', noteId: meeting.noteId });
-      setMainView({ kind: 'editor' });
-      bumpNotesRevision();
-      void noteList.refresh();
-      if (noteList.isSearching) {
-        noteList.setQuery('');
-      }
-    } catch (error: unknown) {
-      setErrorMessage(userFacingError(error));
-    }
-  }
-
   /**
-   * "Record" on the call prompt created a meeting note (and started recording
-   * it when it could): open it like a new meeting, without taking focus from
+   * "Record" on the call prompt created a note holding one meeting block (and
+   * started recording it when it could): open it, without taking focus from
    * the call.
    */
   function handleCallMeetingCreated(callMeeting: CallMeetingDto) {
-    if (callMeeting.noteId !== null) {
-      resetNoteModeUnlessOpen(callMeeting.noteId);
-      setCreatedNoteId(null);
-      tabs.dispatch({ type: 'openNote', noteId: callMeeting.noteId });
-      setMainView({ kind: 'editor' });
-      bumpNotesRevision();
-      void noteList.refresh();
-      if (noteList.isSearching) {
-        noteList.setQuery('');
-      }
+    resetNoteModeUnlessOpen(callMeeting.noteId);
+    setCreatedNoteId(null);
+    tabs.dispatch({ type: 'openNote', noteId: callMeeting.noteId });
+    setMainView({ kind: 'editor' });
+    bumpNotesRevision();
+    void noteList.refresh();
+    if (noteList.isSearching) {
+      noteList.setQuery('');
     }
     if (callMeeting.errorMessage !== null) {
       setErrorMessage(callMeeting.errorMessage);
@@ -858,9 +825,6 @@ export function AppShell({
       case PALETTE_COMMAND_IDS.newNoteInGroup:
         handleNewNote();
         break;
-      case PALETTE_COMMAND_IDS.newMeeting:
-        void handleCreateMeeting();
-        break;
       case PALETTE_COMMAND_IDS.newGroup:
         openCreateGroupDialog();
         break;
@@ -1089,30 +1053,7 @@ export function AppShell({
       : null;
   }
 
-  /** A meeting note adds its recording block and tabs to the shared note page. */
-  function renderNote(noteId: string): ReactNode {
-    const summary = (
-      noteList.isSearching ? noteCatalog.notes : noteList.notes
-    ).find(note => note.id === noteId);
-    if (summary?.kind !== NOTE_KINDS.meeting) {
-      return renderNoteWorkspace(noteId, NOTE_KINDS.page);
-    }
-    return (
-      <MeetingNoteView
-        key={noteId}
-        noteId={noteId}
-        renderWorkspace={slots =>
-          renderNoteWorkspace(noteId, NOTE_KINDS.meeting, slots)
-        }
-      />
-    );
-  }
-
-  function renderNoteWorkspace(
-    noteId: string,
-    kind: NoteKind,
-    slots?: NoteWorkspaceSlots
-  ): ReactNode {
+  function renderNoteWorkspace(noteId: string): ReactNode {
     return (
       <NoteWorkspace
         key={noteId}
@@ -1129,8 +1070,6 @@ export function AppShell({
             }
           };
         }}
-        kind={kind}
-        {...slots}
         breadcrumb={buildNoteBreadcrumb(
           noteId,
           noteList.isSearching ? noteCatalog.notes : noteList.notes,
@@ -1206,7 +1145,7 @@ export function AppShell({
           }
           onFocusCapture={tabId === null ? undefined : () => focusPane(tabId)}
         >
-          {renderNote(noteId)}
+          {renderNoteWorkspace(noteId)}
           {renderPaneDropHint(index)}
         </section>
       );
@@ -1371,8 +1310,6 @@ export function AppShell({
           onOpenNoteInNewTab={openNoteInNewTab}
           onCreateSubpage={handleCreateSubpage}
           onNewNote={handleNewNote}
-          onNewMeeting={() => void handleCreateMeeting()}
-          newMeetingLabel={meetingMessages.sidebar.newMeeting}
           onCreateNote={groupId => void handleCreateNote(groupId)}
           onCreateGroup={openCreateGroupDialog}
           onRenameGroup={groupId => {

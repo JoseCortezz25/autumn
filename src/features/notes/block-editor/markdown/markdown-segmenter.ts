@@ -1,6 +1,7 @@
 import type { SyntaxNode } from '@lezer/common';
 import { parseDatabaseFence } from '@/features/databases';
 import { parseCalloutMarker } from '../../model/callout';
+import { parseMeetingMarkerLine } from '@/features/meetings';
 import { parsePageMarkerLine } from '../../model/page-marker';
 import { tableMetadataKind } from '../../model/table-metadata';
 import type { TableMetadataKind } from '../../model/table-metadata';
@@ -28,7 +29,8 @@ import { noteMarkdownParser } from './note-markdown-parser';
  * `<!-- table-style: … -->` on the lines right above it, in either order,
  * `model/table-metadata.ts`) are part of the table's block. A page marker
  * line (`<!-- page: <id> -->`, `model/page-marker.ts`) on its own is a
- * `page` block.
+ * `page` block, and a meeting marker line (`<!-- meeting: <id> -->`) a
+ * `meeting` block.
  */
 
 export const BLOCK_KINDS = {
@@ -44,6 +46,8 @@ export const BLOCK_KINDS = {
   database: 'database',
   /** A page marker line: a child page shown as a block. */
   page: 'page',
+  /** A meeting marker line: a meeting shown as a block. */
+  meeting: 'meeting',
   table: 'table',
   horizontalRule: 'horizontal-rule',
   tableOfContents: 'table-of-contents',
@@ -165,6 +169,7 @@ const LITERAL_KINDS: ReadonlySet<BlockKind> = new Set([
   BLOCK_KINDS.indentedCode,
   BLOCK_KINDS.database,
   BLOCK_KINDS.page,
+  BLOCK_KINDS.meeting,
   BLOCK_KINDS.html
 ]);
 
@@ -533,8 +538,14 @@ function blockKind(
     return BLOCK_KINDS.setextHeading;
   }
   if (HTML_BLOCK_NODES.has(name)) {
-    return !text.includes('\n') && parsePageMarkerLine(text) !== null
-      ? BLOCK_KINDS.page
+    if (text.includes('\n')) {
+      return BLOCK_KINDS.html;
+    }
+    if (parsePageMarkerLine(text) !== null) {
+      return BLOCK_KINDS.page;
+    }
+    return parseMeetingMarkerLine(text) !== null
+      ? BLOCK_KINDS.meeting
       : BLOCK_KINDS.html;
   }
   switch (name) {

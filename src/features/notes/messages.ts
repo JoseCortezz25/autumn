@@ -234,6 +234,7 @@ export const noteMessages = {
       image: 'Image',
       wikilink: 'Link to note',
       database: 'Database',
+      meeting: 'Meeting',
       callout: 'Callout'
     },
     /** Column layouts (block editor): the `/` commands and accessible names. */

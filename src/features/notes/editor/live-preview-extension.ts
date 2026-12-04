@@ -19,6 +19,7 @@ import {
   CalloutHeaderWidget,
   CodeCopyWidget,
   DatabaseWidget,
+  MeetingWidget,
   IMAGE_LAYOUTS,
   ImageRowWidget,
   ImageWidget,
@@ -190,6 +191,11 @@ function toDecoration(
           item.siblingDatabaseIds,
           runtime
         ),
+        block: true
+      }).range(item.from, item.to);
+    case 'meeting':
+      return Decoration.replace({
+        widget: new MeetingWidget(item.meetingId, runtime),
         block: true
       }).range(item.from, item.to);
     case 'callout-header':

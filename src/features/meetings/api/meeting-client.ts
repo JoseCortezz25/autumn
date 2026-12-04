@@ -20,14 +20,59 @@ export function onMeetingChanged(
   return ipcListen<MeetingChangedPayload>(MEETING_CHANGED_EVENT, handler);
 }
 
-export function createMeeting(title: string): Promise<MeetingDto> {
-  return ipcInvoke<MeetingDto>('create_meeting', { request: { title } });
+/**
+ * Creates a draft meeting hosted by `noteId` (default title and kind when
+ * omitted). The note is not touched: the caller inserts the marker.
+ */
+export function createMeeting(
+  noteId: string,
+  options: { title?: string; kind?: MeetingKind } = {}
+): Promise<MeetingDto> {
+  return ipcInvoke<MeetingDto>('create_meeting', {
+    request: { noteId, ...options }
+  });
 }
 
-export function getMeetingForNote(noteId: string): Promise<MeetingDetailDto> {
-  return ipcInvoke<MeetingDetailDto>('get_meeting_for_note', {
+/** The meetings hosted by a note, oldest first. */
+export function listMeetingsForNote(noteId: string): Promise<MeetingDto[]> {
+  return ipcInvoke<MeetingDto[]>('list_meetings_for_note', {
     request: { noteId }
   });
+}
+
+/** A meeting with its transcript segments. */
+export function getMeetingDetail(meetingId: string): Promise<MeetingDetailDto> {
+  return ipcInvoke<MeetingDetailDto>('get_meeting_detail', {
+    request: { meetingId }
+  });
+}
+
+export function renameMeeting(
+  meetingId: string,
+  title: string
+): Promise<MeetingDto> {
+  return ipcInvoke<MeetingDto>('rename_meeting', {
+    request: { meetingId, title }
+  });
+}
+
+/** Fails with `conflict` when the notes changed since `expectedNotesVersion`. */
+export function updateMeetingNotes(
+  meetingId: string,
+  notes: string,
+  expectedNotesVersion: number
+): Promise<MeetingDto> {
+  return ipcInvoke<MeetingDto>('update_meeting_notes', {
+    request: { meetingId, notes, expectedNotesVersion }
+  });
+}
+
+/**
+ * Deletes a meeting (refused while it records or is paused) with its
+ * transcript and recordings. Its marker lines stay and show it as missing.
+ */
+export function deleteMeeting(meetingId: string): Promise<void> {
+  return ipcInvoke<void>('delete_meeting', { request: { meetingId } });
 }
 
 export function getMeeting(meetingId: string): Promise<MeetingDto> {

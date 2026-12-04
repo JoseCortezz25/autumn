@@ -36,6 +36,7 @@ export const SLASH_COMMAND_IDS = {
   image: 'image',
   wikilink: 'wikilink',
   database: 'database',
+  meeting: 'meeting',
   callout: 'callout'
 } as const;
 
@@ -119,7 +120,8 @@ function transformFor(
       // The image itself arrives later through the file picker.
       return null;
     case SLASH_COMMAND_IDS.database:
-      // The database is created asynchronously; the editor inserts its block.
+    case SLASH_COMMAND_IDS.meeting:
+      // Created asynchronously; the editor inserts its block.
       return null;
     case SLASH_COMMAND_IDS.callout:
       return insertCallout(state, options.calloutPlaceholder);

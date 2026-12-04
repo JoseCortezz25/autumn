@@ -922,6 +922,39 @@ describe('database blocks', () => {
   });
 });
 
+describe('meeting blocks', () => {
+  const MEETING_ID = '0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f';
+  const marker = `<!-- meeting: ${MEETING_ID} -->`;
+
+  it('replaces a meeting marker line with a meeting item', () => {
+    const doc = `Intro\n\n${marker}\n\nAfter`;
+    const meetings = plan(doc).items.filter(item => item.kind === 'meeting');
+    expect(meetings).toEqual([
+      { kind: 'meeting', from: 7, to: 7 + marker.length, meetingId: MEETING_ID }
+    ]);
+  });
+
+  it('keeps the block when the caret is on its line, so clicks reach it', () => {
+    const items = plan(marker, [{ from: 3, to: 3 }]).items;
+    expect(items.some(item => item.kind === 'meeting')).toBe(true);
+  });
+
+  it('keeps other comments, indented markers and fenced markers as source', () => {
+    for (const doc of [
+      '<!-- table-widths: 100 auto -->',
+      `  ${marker}`,
+      `<!-- meeting: NOT-A-UUID -->`,
+      `\`\`\`\n${marker}\n\`\`\``,
+      `${marker} trailing`
+    ]) {
+      expect(
+        plan(doc).items.some(item => item.kind === 'meeting'),
+        doc
+      ).toBe(false);
+    }
+  });
+});
+
 describe('planLivePreview: code copy button', () => {
   function copyItems(doc: string) {
     return planLivePreview(

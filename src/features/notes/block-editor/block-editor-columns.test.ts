@@ -692,7 +692,7 @@ describe('the block menu, "+" and the line keys in columns', () => {
         '.cm-tooltip-autocomplete .cm-completionLabel'
       ) ?? [])
     ].map(label => label.textContent);
-    expect(labels).toHaveLength(16);
+    expect(labels).toHaveLength(17);
     expect(labels).not.toContain('2 columns');
     type(editor, 'h1');
     press(editor, 'Enter');
@@ -765,7 +765,7 @@ describe('the block menu, "+" and the line keys in columns', () => {
 });
 
 describe('the / column commands', () => {
-  it('are offered after the 15 commands, by number', () => {
+  it('are offered after the 16 commands, by number', () => {
     const labels = noteMessages.formatting.slashCommands;
     const columns = noteMessages.formatting.columns.commands;
     expect(

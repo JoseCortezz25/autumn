@@ -6,7 +6,8 @@ export interface CallDetectionSettingDto {
 /** The meeting created by "Record" on the call prompt. */
 export interface CallMeetingDto {
   meetingId: string;
-  noteId: string | null;
+  /** The new note that hosts the meeting's block. */
+  noteId: string;
   isRecording: boolean;
   /** Why the recording did not start, when it did not. */
   errorMessage: string | null;

@@ -17,7 +17,6 @@ function page(
   } = {}
 ): NoteSummaryDto {
   return {
-    kind: 'page',
     id,
     title: id,
     groupId: null,

@@ -15,7 +15,6 @@ function note(
   position = 0
 ): NoteSummaryDto {
   return {
-    kind: 'page',
     id,
     title: id,
     groupId,

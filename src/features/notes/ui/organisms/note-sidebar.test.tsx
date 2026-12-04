@@ -12,7 +12,6 @@ function note(
   options: Partial<NoteSummaryDto> = {}
 ): NoteSummaryDto {
   return {
-    kind: 'page',
     id,
     title: id,
     groupId: null,
@@ -51,7 +50,6 @@ function renderSidebar(
       homeKeyShortcuts="Meta+D"
       onGoHome={noop}
       newNoteLabel="New note"
-      newMeetingLabel="New meeting"
       newNoteShortcut="⌘N"
       newNoteKeyShortcuts="Meta+N"
       revealNoteId={null}
@@ -62,7 +60,6 @@ function renderSidebar(
       onOpenNoteInNewTab={noop}
       onCreateSubpage={noop}
       onNewNote={noop}
-      onNewMeeting={noop}
       onCreateNote={noop}
       onCreateGroup={noop}
       onRenameGroup={noop}

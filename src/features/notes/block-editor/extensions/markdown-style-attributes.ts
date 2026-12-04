@@ -162,6 +162,7 @@ export const MarkdownStyleAttributes = Extension.create({
           BLOCK_NODES.table,
           BLOCK_NODES.tableOfContents,
           BLOCK_NODES.databaseEmbed,
+          BLOCK_NODES.meetingEmbed,
           BLOCK_NODES.pageLink
         ],
         attributes: {
