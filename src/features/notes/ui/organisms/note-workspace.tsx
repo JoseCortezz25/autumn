@@ -342,7 +342,13 @@ export function NoteWorkspace({
     }
   }
 
-  /** A meeting `/meeting` created whose block was never inserted: no orphans. */
+  /**
+   * A meeting `/meeting` created whose block was never inserted: deleted, so
+   * no meeting is left without a block. If that fails, Rust logs it (meeting
+   * id and error code) and the empty draft stays hosted by this note: it is
+   * listed by `list_meetings_for_note` and deleted with the note (contract
+   * §14.2). Nothing retries it.
+   */
   function handleMeetingNotInserted(meetingId: string) {
     void deleteMeeting(meetingId).catch(() => undefined);
   }

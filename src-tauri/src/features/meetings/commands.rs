@@ -137,8 +137,9 @@ pub async fn delete_meeting(
         })
     })
     .await;
-    if result.is_ok() {
-        announce_change(&app, &meeting_id);
+    match &result {
+        Ok(()) => announce_change(&app, &meeting_id),
+        Err(error) => eprintln!("{}", service::delete_failure_log(&meeting_id, &error.code)),
     }
     result
 }

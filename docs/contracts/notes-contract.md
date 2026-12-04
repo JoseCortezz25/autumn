@@ -778,7 +778,11 @@ recording controls, its own notes and its transcript.
   text (a database, a meeting, a page), it goes on a new empty paragraph.
   `create_meeting` never touches the note. When the editor is gone by the time `create_meeting` answers (the user
   switched notes), the app deletes the meeting it just created, so no meeting
-  is left without a block.
+  is left without a block. If that delete fails, the app logs the meeting id
+  and the error code (every failed `delete_meeting` is logged that way) and
+  nothing retries it: the meeting is an empty draft (no recording, no notes)
+  that stays hosted by the note, listed by `list_meetings_for_note` and
+  deleted with the note.
 - **Removing a marker never deletes a meeting.** The meeting stays stored and
   listed by `list_meetings_for_note`. Only `delete_meeting` deletes a meeting
   (refused while it is recording, paused or starting; it removes its segments,

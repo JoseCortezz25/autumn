@@ -186,6 +186,17 @@ pub fn delete_meeting(
     }
 }
 
+/// The log line for a failed `delete_meeting`: the meeting id (only when it is
+/// a valid id, never other request text) and the error code, nothing else.
+/// A failed delete of a meeting whose block was never inserted leaves an
+/// empty draft hosted by its note (contract §14.2), so it must be traceable.
+pub fn delete_failure_log(meeting_id: &str, error_code: &str) -> String {
+    let id = MeetingId::parse(meeting_id)
+        .map(|id| id.as_str().to_owned())
+        .unwrap_or_else(|_| "(invalid id)".to_owned());
+    format!("[notacion] could not delete meeting {id}: {error_code}")
+}
+
 /// Removes the WAV files a meeting can have: the two names derived from its
 /// id and the stored names (a legacy recording may use another name). Best
 /// effort: a missing file is fine, a file that cannot be removed is logged
@@ -1205,6 +1216,25 @@ mod tests {
             assert_eq!(count(&fixture.fixture, "transcription_jobs"), 0, "{state}");
             assert_eq!(stopped.into_inner(), vec![meeting.id.clone()], "{state}");
         }
+    }
+
+    #[test]
+    fn a_failed_delete_logs_the_id_and_the_code_only() {
+        let id = MeetingId::generate();
+        let code = AppError::storage("The local database operation failed.")
+            .code
+            .as_str();
+        assert_eq!(
+            delete_failure_log(id.as_str(), code),
+            format!(
+                "[notacion] could not delete meeting {}: storage_error",
+                id.as_str()
+            )
+        );
+        assert_eq!(
+            delete_failure_log("../secret notes", code),
+            "[notacion] could not delete meeting (invalid id): storage_error"
+        );
     }
 
     #[test]
