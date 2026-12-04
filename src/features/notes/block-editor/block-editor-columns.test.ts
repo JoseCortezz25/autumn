@@ -903,6 +903,37 @@ describe('Markdown positions inside columns (image paste, /image, /database)', (
     expect(markdownOf(editor)).toContain(other);
   });
 
+  const ATOM_COLUMNS = `:::: columns\n::: column\n<!-- meeting: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->\n:::\n::: column\n<!-- meeting: 2b3c4d5e-6f70-4b8c-9d0e-1f2a3b4c5d6e -->\n:::\n::::`;
+
+  it.each([
+    ['at the end of the note', `Intro\n\n${ATOM_COLUMNS}\n`],
+    ['with text after it', `Intro\n\n${ATOM_COLUMNS}\n\nAfter\n`]
+  ])(
+    'adds an empty line before a layout that starts with a block, %s',
+    (_, source) => {
+      const editor = openTestEditor(source);
+      caretIn(editor, 'Intro', 5);
+      editor.view.dispatch(insertBlocksAtCaret(editor.state, MEETING));
+      const { selection } = editor.state;
+      expect(selection).toBeInstanceOf(TextSelection);
+      expect(selection.$from.parent.type.name).toBe(BLOCK_NODES.paragraph);
+      expect(selection.$from.parent.content.size).toBe(0);
+      // The empty line sits between the new block and the layout.
+      expect(selection.$from.depth).toBe(1);
+      expect(
+        editor.state.doc.resolve(selection.$from.after()).nodeAfter?.type.name
+      ).toBe(BLOCK_NODES.columns);
+    }
+  );
+
+  it('puts the caret into a layout that starts with text', () => {
+    const editor = openTestEditor(`Intro\n\n${TWO}\n`);
+    caretIn(editor, 'Intro', 5);
+    editor.view.dispatch(insertBlocksAtCaret(editor.state, MEETING));
+    expect(markdownOf(editor)).toBe(`Intro\n\n${MEETING}\n\n${TWO}\n`);
+    expect(editor.state.selection.$from.parent.textContent).toBe('Left');
+  });
+
   it('pastes a layout into a column as its blocks', () => {
     const slice = markdownSlice(`${TWO}\n`, schema, true);
     const names: string[] = [];
