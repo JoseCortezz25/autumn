@@ -4,7 +4,6 @@ import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
 import { setNoteDragData } from '@/shared/dnd/note-drag';
 import { Icon } from '@/shared/ui/atoms/icon';
-import type { IconName } from '@/shared/ui/atoms/icon';
 import { NoteChildToggle } from '../atoms/note-child-toggle';
 import './note-list-item.css';
 
@@ -41,8 +40,6 @@ export interface NoteListItemProps {
   depth?: number;
   /** Shows the chevron of a note that has child pages; without it a spacer keeps titles aligned. */
   childToggle?: NoteListItemChildToggle;
-  /** Leading icon that tells the note's kind (a meeting shows a microphone). */
-  icon?: IconName;
   /** Quiet secondary text after the title (e.g. where a recent note lives). */
   hint?: string;
   /** Shows a small pin mark after the title (decorative; the menu says it). */
@@ -62,7 +59,6 @@ export function NoteListItem({
   onSelectInNewTab,
   depth = 0,
   childToggle,
-  icon,
   hint,
   isPinned = false,
   dropTarget
@@ -114,9 +110,6 @@ export function NoteListItem({
         }}
         onDoubleClick={() => onSelectInNewTab?.(noteId)}
       >
-        {icon ? (
-          <Icon name={icon} size={14} className="note-item__icon" />
-        ) : null}
         <span className="note-item__title">{title}</span>
         {isPinned ? (
           <Icon name="pin" size={12} className="note-item__pin" />

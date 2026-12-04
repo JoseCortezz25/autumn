@@ -33,13 +33,6 @@ export function createMeeting(
   });
 }
 
-/** The meetings hosted by a note, oldest first. */
-export function listMeetingsForNote(noteId: string): Promise<MeetingDto[]> {
-  return ipcInvoke<MeetingDto[]>('list_meetings_for_note', {
-    request: { noteId }
-  });
-}
-
 /** A meeting with its transcript segments. */
 export function getMeetingDetail(meetingId: string): Promise<MeetingDetailDto> {
   return ipcInvoke<MeetingDetailDto>('get_meeting_detail', {

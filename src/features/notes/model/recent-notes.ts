@@ -18,7 +18,7 @@ export const MAX_RECENT_NOTES = 10;
 /** Open times remembered per device; the oldest are forgotten first. */
 export const MAX_STORED_OPEN_TIMES = 50;
 
-/** Notes the tree lists (pages and meetings, nested or not); not database rows. */
+/** Notes the tree lists (pages, nested or not); not database rows. */
 function isListedInTree(note: NoteSummaryDto): boolean {
   return note.databaseId === null;
 }
