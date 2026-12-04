@@ -4,7 +4,9 @@ use crate::features::meetings::domain::{
     AudioSource, Meeting, MeetingEvent, MeetingId, MeetingKind, MeetingNotes, MeetingSegment,
     MeetingStatus,
 };
-use crate::features::meetings::markers::{meeting_marker, prepend_meeting_marker};
+use crate::features::meetings::markers::{
+    leading_meeting_marker_ids, meeting_marker, prepend_meeting_marker,
+};
 use crate::features::meetings::ports::{
     CreateMeetingOutcome, DeleteMeetingOutcome, MeetingDetail, MeetingRepository, NewMeeting,
     RecordingFiles, StatusChange, UpdateMeetingNotesOutcome,
@@ -223,8 +225,10 @@ fn read_back(conn: &Connection, id: &MeetingId) -> Result<Meeting, AppError> {
 /// at the top of its host note, oldest meeting first, followed by a blank line
 /// and the previous content unchanged. Each rewritten note gets
 /// `version + 1`; `updated_at` is kept, so the migration does not reorder the
-/// recency lists. A note whose content would exceed the content limit keeps
-/// its content: its meetings stay hosted and listed, without a marker.
+/// recency lists. A meeting whose marker is already among the note's leading
+/// lines gets no second one, and a note left unchanged keeps its version. A
+/// note whose content would exceed the content limit keeps its content: its
+/// meetings stay hosted and listed, without a marker.
 pub(crate) fn embed_meeting_blocks(tx: &Transaction<'_>) -> Result<(), AppError> {
     let hosted: Vec<(String, String)> = {
         let mut statement = tx.prepare(
@@ -244,12 +248,15 @@ pub(crate) fn embed_meeting_blocks(tx: &Transaction<'_>) -> Result<(), AppError>
             |row| row.get(0),
         )?;
         // Newest first, each prepended: the oldest meeting ends up on top.
-        let mut rewritten = content;
+        let mut rewritten = content.clone();
         while index < hosted.len() && hosted[index].0 == note_id {
-            rewritten = prepend_meeting_marker(&rewritten, &hosted[index].1);
+            let meeting_id = hosted[index].1.as_str();
+            if !leading_meeting_marker_ids(&rewritten).contains(&meeting_id) {
+                rewritten = prepend_meeting_marker(&rewritten, meeting_id);
+            }
             index += 1;
         }
-        if rewritten.len() > MAX_NOTE_CONTENT_BYTES {
+        if rewritten == content || rewritten.len() > MAX_NOTE_CONTENT_BYTES {
             continue;
         }
         tx.execute(

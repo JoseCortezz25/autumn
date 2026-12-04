@@ -116,8 +116,11 @@ meeting's own Markdown notes, at most 262 144 bytes) and `meetings.notes_version
 when the note is deleted (segments and transcription jobs follow by cascade).
 The Rust step puts a marker line `<!-- meeting: <id> -->` at the top of each
 former meeting note, followed by a blank line and the old content (an empty
-note becomes the marker alone; a note written with `\r\n` gets `\r\n`). The
-note's `version` is bumped and its link index rewritten; its `updated_at` is
+note becomes the marker alone; a note written with `\r\n` gets `\r\n`). A
+meeting whose marker is already among the note's leading lines (marker or
+blank lines at the very top) gets no second one; a note left unchanged keeps
+its `version`. Otherwise the note's `version` is bumped and its link index
+rewritten; its `updated_at` is
 kept so the recency order does not move. A note whose content would exceed the
 limit (§3) is left as it was; its meeting stays hosted and listed. Meetings
 with no note (their note was deleted before v7) are kept with their transcript
@@ -756,8 +759,9 @@ recording controls, its own notes and its transcript.
   (`mcp/src/features/notes/meeting-markers.ts`) and the editors
   (`src/features/meetings/model/meeting-marker.ts`). `ids` (which lines of a
   note show a meeting) is asserted by the three consumers that read markers:
-  the block editor, the CodeMirror Live editor and the PDF export. The Rust
-  core and the MCP server never read markers, so they have no note scanner.
+  the block editor, the CodeMirror Live editor and the PDF export. The MCP
+  server never reads markers; the Rust core reads only a note's leading marker
+  lines (the v15 migration, §1), which are top-level blocks for every reader.
 
 ### 14.2 Rules
 

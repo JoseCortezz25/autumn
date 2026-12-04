@@ -9,9 +9,9 @@
 //! optional spaces/tabs, `-->`, optional trailing spaces/tabs. No leading
 //! indentation. Which lines of a note are markers (not in fenced code, an
 //! HTML block, a quote or a list item) is decided by the editors' CommonMark
-//! parser; the Rust core never reads markers, so it has no note scanner.
+//! parser. The Rust core only reads the marker lines at the very top of a
+//! note (the v15 migration), where every marker line is a block of its own.
 
-#[cfg(test)]
 use crate::features::notes::page_markers::is_lowercase_uuid;
 
 /// The marker line writers produce for `meeting_id`.
@@ -20,9 +20,6 @@ pub fn meeting_marker(meeting_id: &str) -> String {
 }
 
 /// The meeting id a line names when it is a meeting marker (`line` has no `\n`).
-/// The Rust core never reads markers (the meeting row is the source of
-/// truth); the parser exists so the shared vectors pin the grammar here too.
-#[cfg(test)]
 pub fn parse_meeting_marker_line(line: &str) -> Option<&str> {
     let line = line.strip_suffix('\r').unwrap_or(line);
     let rest = line
@@ -33,6 +30,24 @@ pub fn parse_meeting_marker_line(line: &str) -> Option<&str> {
         .strip_suffix("-->")?
         .trim_matches([' ', '\t']);
     is_lowercase_uuid(rest).then_some(rest)
+}
+
+/// Ids of the marker lines at the top of `content`: the lines before the first
+/// one that is neither a marker nor blank. A note's first lines are top-level
+/// blocks, so these are markers for every reader (contract §14.1).
+pub fn leading_meeting_marker_ids(content: &str) -> Vec<&str> {
+    let mut ids = Vec::new();
+    for text in content.split('\n') {
+        let line = text.strip_suffix('\r').unwrap_or(text);
+        if line.trim_matches([' ', '\t']).is_empty() {
+            continue;
+        }
+        match parse_meeting_marker_line(line) {
+            Some(id) => ids.push(id),
+            None => break,
+        }
+    }
+    ids
 }
 
 /// `content` with a marker for `meeting_id` as its first line, followed by a
@@ -97,6 +112,19 @@ mod tests {
                 text(case, "name")
             );
         }
+    }
+
+    #[test]
+    fn leading_markers_stop_at_the_first_other_line() {
+        let a = "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f";
+        let b = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+        let content = format!(
+            "\r\n<!-- meeting: {a} -->\r\n\r\n<!--meeting:{b}-->\nText\n<!-- meeting: {a} -->"
+        );
+        assert_eq!(leading_meeting_marker_ids(&content), vec![a, b]);
+        assert!(leading_meeting_marker_ids(&format!("  <!-- meeting: {a} -->")).is_empty());
+        assert!(leading_meeting_marker_ids(&format!("```\n<!-- meeting: {a} -->")).is_empty());
+        assert!(leading_meeting_marker_ids("").is_empty());
     }
 
     #[test]

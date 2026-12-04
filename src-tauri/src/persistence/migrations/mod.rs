@@ -1048,6 +1048,95 @@ mod tests {
     }
 
     #[test]
+    fn v14_note_that_already_starts_with_its_marker_is_not_given_a_second_one() {
+        let mut conn = v14_database_with_meetings();
+        let own = format!("<!-- meeting: {MEETING} -->\n\n# Agenda");
+        let other = format!("<!-- meeting: {CRLF_MEETING} -->");
+        for (id, content) in [(MEETING_NOTE, &own), (EMPTY_MEETING_NOTE, &other)] {
+            conn.execute(
+                "UPDATE notes SET content = ?2 WHERE id = ?1",
+                rusqlite::params![id, content],
+            )
+            .expect("content");
+        }
+        apply_migrations(&mut conn).expect("migrate");
+
+        // Its own marker on top already: content and version stay as they were.
+        assert_eq!(note_state(&conn, MEETING_NOTE), (own, 4, 20));
+        // Another meeting's marker is not its own: the marker goes above it.
+        assert_eq!(
+            note_state(&conn, EMPTY_MEETING_NOTE),
+            (
+                format!("<!-- meeting: {EMPTY_MEETING} -->\n\n{other}"),
+                2,
+                20
+            )
+        );
+    }
+
+    #[test]
+    fn v15_deleting_a_database_row_deletes_the_meetings_hosted_below_it() {
+        let mut conn = v14_database_with_meetings();
+        const DATABASE: &str = "30000000-0000-4000-8000-000000000001";
+        const ROW: &str = "10000000-0000-4000-8000-000000000008";
+        conn.execute(
+            "INSERT INTO databases (id, host_note_id, name, created_at, updated_at) \
+             VALUES (?1, ?2, 'Tasks', 1, 1)",
+            [DATABASE, PAGE],
+        )
+        .expect("database");
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, kind, version, created_at, \
+             updated_at, parent_id, database_id) VALUES (?1, 'Row', 'row', '', 'page', 1, 1, 1, \
+             ?2, ?3)",
+            [ROW, PAGE, DATABASE],
+        )
+        .expect("row");
+        // One meeting note is a row of its own, another is a page below the row.
+        conn.execute(
+            "UPDATE notes SET parent_id = ?2, database_id = ?3 WHERE id = ?1",
+            [CRLF_MEETING_NOTE, PAGE, DATABASE],
+        )
+        .expect("meeting row");
+        conn.execute(
+            "UPDATE notes SET parent_id = ?2 WHERE id = ?1",
+            [MEETING_NOTE, ROW],
+        )
+        .expect("page below the row");
+        apply_migrations(&mut conn).expect("migrate");
+
+        for row in [ROW, CRLF_MEETING_NOTE] {
+            conn.execute("DELETE FROM notes WHERE id = ?1", [row])
+                .expect("delete row");
+        }
+        for meeting in [MEETING, CRLF_MEETING] {
+            for (table, column) in [
+                ("meetings", "id"),
+                ("meeting_segments", "meeting_id"),
+                ("transcription_jobs", "meeting_id"),
+            ] {
+                assert_eq!(
+                    count(
+                        &conn,
+                        &format!("SELECT COUNT(*) FROM {table} WHERE {column} = '{meeting}'")
+                    ),
+                    0,
+                    "{table} of {meeting}"
+                );
+            }
+        }
+        assert_eq!(
+            count(
+                &conn,
+                &format!("SELECT COUNT(*) FROM notes WHERE id = '{MEETING_NOTE}'")
+            ),
+            0,
+            "the page below the row went with it"
+        );
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM meetings"), 4);
+    }
+
+    #[test]
     fn newer_schema_is_rejected() {
         let mut conn = Connection::open_in_memory().expect("open");
         conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
