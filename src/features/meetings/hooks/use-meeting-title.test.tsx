@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingEdits } from '@/shared/editing/pending-edits';
 import type { MeetingDto } from '../api/meeting.contracts';
 import * as client from '../api/meeting-client';
-import { useMeetingTitle } from './use-meeting-title';
+import { meetingTitleDrafts, useMeetingTitle } from './use-meeting-title';
 import type { MeetingTitle } from './use-meeting-title';
 
 vi.mock('../api/meeting-client', () => ({
@@ -20,9 +20,13 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const rename = vi.mocked(client.renameMeeting);
 
+/** Each test uses its own meeting: failed titles are kept for the session. */
+let meetingId = 'meeting-0';
+let nextMeeting = 0;
+
 function meetingTitled(title: string): MeetingDto {
   return {
-    id: 'meeting-1',
+    id: meetingId,
     title,
     status: 'draft',
     kind: 'virtual',
@@ -61,6 +65,8 @@ function render(meeting: MeetingDto) {
 }
 
 beforeEach(() => {
+  nextMeeting += 1;
+  meetingId = `meeting-${nextMeeting}`;
   rename.mockReset();
   onSaved.mockReset();
   host = document.createElement('div');
@@ -81,7 +87,7 @@ describe('useMeetingTitle', () => {
     act(() => current.onChange('  Planning '));
     expect(current.value).toBe('  Planning ');
     await act(async () => current.commit());
-    expect(rename).toHaveBeenCalledExactlyOnceWith('meeting-1', 'Planning');
+    expect(rename).toHaveBeenCalledExactlyOnceWith(meetingId, 'Planning');
     expect(onSaved).toHaveBeenCalledWith(saved);
   });
 
@@ -111,7 +117,7 @@ describe('useMeetingTitle', () => {
     await act(async () => {
       await pendingEdits.flushAll();
     });
-    expect(rename).toHaveBeenCalledExactlyOnceWith('meeting-1', 'Planning');
+    expect(rename).toHaveBeenCalledExactlyOnceWith(meetingId, 'Planning');
   });
 
   it('commits a typed title when the block unmounts', async () => {
@@ -123,6 +129,66 @@ describe('useMeetingTitle', () => {
     await act(async () => {
       await pendingEdits.flushAll();
     });
-    expect(rename).toHaveBeenCalledExactlyOnceWith('meeting-1', 'Planning');
+    expect(rename).toHaveBeenCalledExactlyOnceWith(meetingId, 'Planning');
+  });
+
+  it('waits at window close for a rename a blur started', async () => {
+    let answer: (meeting: MeetingDto) => void = () => undefined;
+    rename.mockImplementationOnce(
+      () => new Promise<MeetingDto>(resolve => (answer = resolve))
+    );
+    render(meetingTitled('Meeting'));
+    act(() => current.onChange('Planning'));
+    act(() => current.commit());
+    let isFlushed = false;
+    const flushed = pendingEdits.flushAll().then(() => {
+      isFlushed = true;
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(isFlushed).toBe(false);
+    await act(async () => {
+      answer(meetingTitled('Planning'));
+      await flushed;
+    });
+    expect(isFlushed).toBe(true);
+    expect(rename).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a title whose rename failed after unmount and shows it again', async () => {
+    rename.mockRejectedValueOnce(new Error('storage'));
+    render(meetingTitled('Meeting'));
+    act(() => current.onChange('Planning'));
+    act(() => root?.unmount());
+    root = null;
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(meetingTitleDrafts.failed(meetingId)).toBe('Planning');
+    render(meetingTitled('Meeting'));
+    expect(current.value).toBe('Planning');
+    expect(current.hasFailed).toBe(true);
+    act(() => current.cancel());
+    expect(current.value).toBe('Meeting');
+    expect(meetingTitleDrafts.failed(meetingId)).toBeUndefined();
+  });
+
+  it('retries at window close a title whose rename failed after unmount', async () => {
+    rename.mockRejectedValueOnce(new Error('storage'));
+    render(meetingTitled('Meeting'));
+    act(() => current.onChange('Planning'));
+    act(() => root?.unmount());
+    root = null;
+    await act(async () => {
+      await Promise.resolve();
+    });
+    rename.mockResolvedValueOnce(meetingTitled('Planning'));
+    await act(async () => {
+      await pendingEdits.flushAll();
+    });
+    expect(rename).toHaveBeenCalledTimes(2);
+    expect(rename).toHaveBeenLastCalledWith(meetingId, 'Planning');
+    expect(meetingTitleDrafts.failed(meetingId)).toBeUndefined();
   });
 });

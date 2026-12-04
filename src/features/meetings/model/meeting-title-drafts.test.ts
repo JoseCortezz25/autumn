@@ -1,0 +1,82 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createMeetingTitleDrafts } from './meeting-title-drafts';
+import type { RenameMeeting } from './meeting-title-drafts';
+
+const ID = 'meeting-1';
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (error: unknown) => void = () => undefined;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+describe('meeting title drafts', () => {
+  it('keeps a title whose rename failed until a later rename succeeds', async () => {
+    const rename = vi
+      .fn<RenameMeeting<string>>()
+      .mockRejectedValueOnce(new Error('storage'))
+      .mockResolvedValueOnce('saved');
+    const store = createMeetingTitleDrafts(rename);
+    expect(await store.commit(ID, 'Planning')).toBeNull();
+    expect(store.failed(ID)).toBe('Planning');
+    expect(await store.commit(ID, 'Planning 2')).toBe('saved');
+    expect(store.failed(ID)).toBeUndefined();
+    expect(store.size()).toBe(0);
+  });
+
+  it('runs renames of a meeting in order and reuses the one queued', async () => {
+    const first = deferred<string>();
+    const rename = vi
+      .fn<RenameMeeting<string>>()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce('second');
+    const store = createMeetingTitleDrafts(rename);
+    const a = store.commit(ID, 'A');
+    const b = store.commit(ID, 'B');
+    expect(store.commit(ID, 'B')).toBe(b);
+    await Promise.resolve();
+    expect(rename).toHaveBeenCalledTimes(1);
+    first.resolve('first');
+    expect(await a).toBe('first');
+    expect(await b).toBe('second');
+    expect(rename.mock.calls).toEqual([
+      [ID, 'A'],
+      [ID, 'B']
+    ]);
+  });
+
+  it('flushAll waits for renames in flight and retries kept titles', async () => {
+    const running = deferred<string>();
+    const rename = vi
+      .fn<RenameMeeting<string>>()
+      .mockRejectedValueOnce(new Error('storage'))
+      .mockReturnValueOnce(running.promise)
+      .mockResolvedValue('retried');
+    const store = createMeetingTitleDrafts(rename);
+    await store.commit('meeting-2', 'Kept');
+    void store.commit(ID, 'Running');
+    let isDone = false;
+    const flushed = store.flushAll().then(() => {
+      isDone = true;
+    });
+    await Promise.resolve();
+    expect(isDone).toBe(false);
+    running.resolve('saved');
+    await flushed;
+    expect(rename).toHaveBeenLastCalledWith('meeting-2', 'Kept');
+    expect(store.size()).toBe(0);
+  });
+
+  it('drop forgets a kept title', async () => {
+    const store = createMeetingTitleDrafts(
+      vi.fn<RenameMeeting<string>>().mockRejectedValue(new Error('storage'))
+    );
+    await store.commit(ID, 'Planning');
+    store.drop(ID);
+    expect(store.failed(ID)).toBeUndefined();
+  });
+});

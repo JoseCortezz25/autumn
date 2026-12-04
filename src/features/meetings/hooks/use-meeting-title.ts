@@ -2,6 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { pendingEdits } from '@/shared/editing/pending-edits';
 import { renameMeeting } from '../api/meeting-client';
 import type { MeetingDto } from '../api/meeting.contracts';
+import { createMeetingTitleDrafts } from '../model/meeting-title-drafts';
+
+/** The session's renames (see `meeting-title-drafts.ts`). */
+export const meetingTitleDrafts = createMeetingTitleDrafts(renameMeeting);
+
+// Closing or hiding the window waits for renames in flight and retries the
+// titles whose rename failed, mounted or not.
+pendingEdits.register(() => meetingTitleDrafts.flushAll());
 
 export interface MeetingTitle {
   /** What the field shows: the title being typed, or the stored one. */
@@ -17,20 +25,33 @@ export interface MeetingTitle {
 /**
  * The meeting's own title, saved on commit like a note title. Closing or
  * hiding the window, and leaving the block, commit a typed title (see
- * `pendingEdits`). A rename that fails keeps the typed title in the field.
+ * `pendingEdits`). A rename that fails keeps the typed title, in the field
+ * and for the session: the block shows it again when it mounts.
  */
 export function useMeetingTitle(
   meeting: MeetingDto,
   onSaved: (meeting: MeetingDto) => void
 ): MeetingTitle {
-  const [typed, setTypedState] = useState<string | null>(null);
-  const [hasFailed, setHasFailed] = useState(false);
-  const typedRef = useRef<string | null>(null);
+  const [typed, setTypedState] = useState<string | null>(
+    () => meetingTitleDrafts.failed(meeting.id) ?? null
+  );
+  const [hasFailed, setHasFailed] = useState(
+    () => meetingTitleDrafts.failed(meeting.id) !== undefined
+  );
+  const typedRef = useRef(typed);
+  const isMountedRef = useRef(false);
   const latestRef = useRef({ meeting, onSaved });
 
   useEffect(() => {
     latestRef.current = { meeting, onSaved };
   });
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   function setTyped(value: string | null): void {
     typedRef.current = value;
@@ -46,13 +67,18 @@ export function useMeetingTitle(
     const { meeting: stored } = latestRef.current;
     const title = value.trim();
     if (title === '' || title === stored.title) {
+      meetingTitleDrafts.drop(stored.id);
+      setHasFailed(false);
       return;
     }
-    try {
-      const saved = await renameMeeting(stored.id, title);
+    const saved = await meetingTitleDrafts.commit(stored.id, title);
+    if (!isMountedRef.current) {
+      return;
+    }
+    if (saved) {
       setHasFailed(false);
       latestRef.current.onSaved(saved);
-    } catch {
+    } else {
       setHasFailed(true);
       // Nothing typed since: show the title that was not saved.
       if (typedRef.current === null) {
@@ -70,7 +96,8 @@ export function useMeetingTitle(
     const unregister = pendingEdits.register(() => commitRef.current());
     return () => {
       unregister();
-      pendingEdits.track(commitRef.current());
+      // The rename is queued in `meetingTitleDrafts`, which the close flush awaits.
+      void commitRef.current();
     };
   }, [meeting.id]);
 
@@ -79,6 +106,10 @@ export function useMeetingTitle(
     hasFailed,
     onChange: setTyped,
     commit: () => void commitNow(),
-    cancel: () => setTyped(null)
+    cancel: () => {
+      meetingTitleDrafts.drop(meeting.id);
+      setHasFailed(false);
+      setTyped(null);
+    }
   };
 }
