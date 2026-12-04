@@ -20,7 +20,12 @@ const base: PaletteCommandState = {
   newNoteGroupName: null,
   isSplitView: false,
   canToggleSplit: false,
-  isLeavesOn: false
+  isLeavesOn: false,
+  tabCount: 0,
+  hasActiveTab: false,
+  canReopenClosedTab: false,
+  focusedPaneSide: null,
+  hasSplits: false
 };
 
 const idsOf = (commands: ReadonlyArray<{ id: string }>) =>
@@ -279,5 +284,63 @@ describe('toPaletteNotes', () => {
         updatedLabel: 'at 7'
       }
     ]);
+  });
+});
+
+describe('tab and pane keyboard commands', () => {
+  it('offers tab cycling, close and reopen with their shortcuts', () => {
+    const { actions } = buildPaletteCommands({
+      ...base,
+      isHome: false,
+      hasOpenNote: true,
+      tabCount: 3,
+      hasActiveTab: true,
+      canReopenClosedTab: true
+    });
+    const byId = (id: string) => actions.find(command => command.id === id);
+    expect(byId(PALETTE_COMMAND_IDS.nextTab)?.shortcut).toBe('⇧⌘]');
+    expect(byId(PALETTE_COMMAND_IDS.previousTab)?.shortcut).toBe('⇧⌘[');
+    expect(byId(PALETTE_COMMAND_IDS.closeTab)?.shortcut).toBe('⌘W');
+    expect(byId(PALETTE_COMMAND_IDS.reopenClosedTab)?.shortcut).toBe('⇧⌘T');
+    const single = idsOf(
+      buildPaletteCommands({ ...base, tabCount: 1, hasActiveTab: true }).actions
+    );
+    expect(single).not.toContain(PALETTE_COMMAND_IDS.nextTab);
+    expect(single).not.toContain(PALETTE_COMMAND_IDS.reopenClosedTab);
+    expect(single).toContain(PALETTE_COMMAND_IDS.closeTab);
+  });
+
+  it('opens the tab in a split on either side when two notes are open', () => {
+    const { actions } = buildPaletteCommands({
+      ...base,
+      tabCount: 2,
+      hasActiveTab: true,
+      canToggleSplit: true
+    });
+    const split = actions.find(
+      command => command.id === PALETTE_COMMAND_IDS.moveTabRight
+    );
+    expect(split?.shortcut).toBe('⌥⇧⌘→');
+    expect(idsOf(actions)).toContain(PALETTE_COMMAND_IDS.moveTabLeft);
+    expect(idsOf(actions)).not.toContain(PALETTE_COMMAND_IDS.focusLeftPane);
+  });
+
+  it('focuses or moves into the other pane of a visible split, and merges', () => {
+    const ids = idsOf(
+      buildPaletteCommands({
+        ...base,
+        tabCount: 2,
+        hasActiveTab: true,
+        isSplitView: true,
+        canToggleSplit: true,
+        focusedPaneSide: 'start',
+        hasSplits: true
+      }).actions
+    );
+    expect(ids).toContain(PALETTE_COMMAND_IDS.focusRightPane);
+    expect(ids).toContain(PALETTE_COMMAND_IDS.moveTabRight);
+    expect(ids).not.toContain(PALETTE_COMMAND_IDS.focusLeftPane);
+    expect(ids).not.toContain(PALETTE_COMMAND_IDS.moveTabLeft);
+    expect(ids).toContain(PALETTE_COMMAND_IDS.mergePanes);
   });
 });

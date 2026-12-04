@@ -30,6 +30,13 @@ export const SHORTCUT_IDS = {
   reloadNotes: 'reloadNotes',
   closeTab: 'closeTab',
   switchTab: 'switchTab',
+  nextTab: 'nextTab',
+  previousTab: 'previousTab',
+  reopenClosedTab: 'reopenClosedTab',
+  focusLeftPane: 'focusLeftPane',
+  focusRightPane: 'focusRightPane',
+  moveTabLeft: 'moveTabLeft',
+  moveTabRight: 'moveTabRight',
   toggleLeaves: 'toggleLeaves'
 } as const;
 
@@ -63,6 +70,12 @@ export interface ShortcutBinding {
   modifier?: ShortcutModifier;
   /** The chord also holds Shift (`⇧⌘F`); without it, Shift must be up. */
   shift?: boolean;
+  /**
+   * The chord also holds Option/Alt (`⌥⌘←`). Only for keys whose
+   * `KeyboardEvent.key` Option does not change (arrows): on macOS Option+letter
+   * types another character.
+   */
+  alt?: boolean;
 }
 
 export interface ShortcutDefinition {
@@ -76,7 +89,10 @@ export interface ShortcutDefinition {
   helpDisplayKey?: string;
 }
 
-/** `⌘1`…`⌘9` select the first nine tabs (`KeyboardEvent.key` is the digit). */
+/**
+ * `⌘1`…`⌘8` select the first eight tabs and `⌘9` the last one, as in
+ * browsers (`KeyboardEvent.key` is the digit).
+ */
 const TAB_DIGIT_BINDINGS: ReadonlyArray<ShortcutBinding> = Array.from(
   { length: 9 },
   (_, index) => {
@@ -85,10 +101,53 @@ const TAB_DIGIT_BINDINGS: ReadonlyArray<ShortcutBinding> = Array.from(
   }
 );
 
-/** Tab index (0-based) a `switchTab` keydown selects, or `null`. */
-export function tabIndexOfKey(key: string): number | null {
+/** The `switchTab` digit that selects the last tab. */
+export const LAST_TAB_KEY = '9';
+
+/** How many leading tabs have their own digit (`⌘1`…`⌘8`). */
+export const NUMBERED_TAB_COUNT = 8;
+
+/** What a `switchTab` keydown selects: a tab index (0-based), the last tab, or nothing. */
+export type TabKeyTarget =
+  { kind: 'index'; index: number } | { kind: 'last' } | null;
+
+export function tabTargetOfKey(key: string): TabKeyTarget {
+  if (key === LAST_TAB_KEY) {
+    return { kind: 'last' };
+  }
   const index = TAB_DIGIT_BINDINGS.findIndex(binding => binding.key === key);
-  return index >= 0 ? index : null;
+  return index >= 0 && index < NUMBERED_TAB_COUNT
+    ? { kind: 'index', index }
+    : null;
+}
+
+/**
+ * Shift+[ and Shift+] report `{` and `}` on most layouts; some report the
+ * unshifted bracket, so both are accepted.
+ */
+function bracketBindings(
+  bracket: '[' | ']',
+  shifted: '{' | '}',
+  ariaKey: string
+): ShortcutBinding[] {
+  return [
+    { key: shifted, displayKey: bracket, ariaKey, shift: true },
+    { key: bracket, displayKey: bracket, ariaKey, shift: true }
+  ];
+}
+
+function arrowBinding(
+  direction: 'left' | 'right',
+  shift: boolean
+): ShortcutBinding {
+  const isLeft = direction === 'left';
+  return {
+    key: isLeft ? 'arrowleft' : 'arrowright',
+    displayKey: isLeft ? '←' : '→',
+    ariaKey: isLeft ? 'ArrowLeft' : 'ArrowRight',
+    alt: true,
+    shift
+  };
 }
 
 export const APP_SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
@@ -162,6 +221,57 @@ export const APP_SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
     helpDisplayKey: '1–9'
   },
   {
+    id: SHORTCUT_IDS.nextTab,
+    // ⇧⌘] / ⇧⌘[ (browsers, Finder). The editors bind ⌘] and ⌘[ (indent)
+    // without Shift, so they keep those. Ctrl+Tab is the cross-app classic.
+    bindings: [
+      ...bracketBindings(']', '}', 'BracketRight'),
+      {
+        key: 'tab',
+        displayKey: 'Tab',
+        ariaKey: 'Tab',
+        modifier: SHORTCUT_MODIFIERS.control
+      }
+    ]
+  },
+  {
+    id: SHORTCUT_IDS.previousTab,
+    bindings: [
+      ...bracketBindings('[', '{', 'BracketLeft'),
+      {
+        key: 'tab',
+        displayKey: 'Tab',
+        ariaKey: 'Tab',
+        modifier: SHORTCUT_MODIFIERS.control,
+        shift: true
+      }
+    ]
+  },
+  {
+    id: SHORTCUT_IDS.reopenClosedTab,
+    bindings: [{ key: 't', displayKey: 'T', ariaKey: 'T', shift: true }]
+  },
+  {
+    id: SHORTCUT_IDS.focusLeftPane,
+    // ⌥⌘←/→: no editor binds them. Ctrl+Shift+←/→ would collide with
+    // CodeMirror's syntax selection on macOS.
+    bindings: [arrowBinding('left', false)]
+  },
+  {
+    id: SHORTCUT_IDS.focusRightPane,
+    bindings: [arrowBinding('right', false)]
+  },
+  {
+    id: SHORTCUT_IDS.moveTabLeft,
+    // Without a split it opens the tab in a new split on that side; with one,
+    // moving the tab out of its pane merges the split.
+    bindings: [arrowBinding('left', true)]
+  },
+  {
+    id: SHORTCUT_IDS.moveTabRight,
+    bindings: [arrowBinding('right', true)]
+  },
+  {
     id: SHORTCUT_IDS.toggleLeaves,
     // Physical Control on every OS. On macOS CodeMirror binds Ctrl-L to
     // `selectLine`; the capture listener stops the event before it.
@@ -206,12 +316,19 @@ function usesCommandSymbol(binding: ShortcutBinding, isMac: boolean): boolean {
 /** The binding's modifiers as key caps (`['⇧', '⌘']`, `['Ctrl', 'Shift']`). */
 function modifierCaps(binding: ShortcutBinding, isMac: boolean): string[] {
   const isCommand = usesCommandSymbol(binding, isMac);
-  const modifier = isCommand ? '⌘' : 'Ctrl';
-  if (!binding.shift) {
-    return [modifier];
-  }
   // macOS lists modifiers ⌃⌥⇧⌘; elsewhere Ctrl comes first.
-  return isCommand ? ['⇧', modifier] : [modifier, 'Shift'];
+  if (isCommand) {
+    return [
+      ...(binding.alt ? ['⌥'] : []),
+      ...(binding.shift ? ['⇧'] : []),
+      '⌘'
+    ];
+  }
+  return [
+    'Ctrl',
+    ...(binding.alt ? ['Alt'] : []),
+    ...(binding.shift ? ['Shift'] : [])
+  ];
 }
 
 /** The binding's modifiers as shown to people (`⌘`, `⇧⌘`, `Ctrl+Shift+`). */
@@ -246,7 +363,7 @@ function matchesBinding(
   ) {
     return false;
   }
-  if (event.altKey && !binding.allowsAlt) {
+  if (binding.alt ? !event.altKey : event.altKey && !binding.allowsAlt) {
     return false;
   }
   return event.key.toLowerCase() === binding.key;
@@ -294,16 +411,21 @@ export function shortcutLabel(id: ShortcutId, isMac: boolean): string {
   return primary ? formatBinding(primary, isMac) : '';
 }
 
+/** Drops repeats (two bindings of one key, such as `}` and `]`, look alike). */
+function unique(values: ReadonlyArray<string>): string[] {
+  return [...new Set(values)];
+}
+
 /** Every binding as an `aria-keyshortcuts` value (`Meta+B Meta+Shift+F`). */
 export function ariaKeyShortcuts(id: ShortcutId, isMac: boolean): string {
-  return definitionOf(id)
-    .bindings.map(
+  return unique(
+    definitionOf(id).bindings.map(
       binding =>
         `${usesControl(binding, isMac) ? 'Control' : 'Meta'}+${
-          binding.shift ? 'Shift+' : ''
-        }${binding.ariaKey}`
+          binding.alt ? 'Alt+' : ''
+        }${binding.shift ? 'Shift+' : ''}${binding.ariaKey}`
     )
-    .join(' ');
+  ).join(' ');
 }
 
 export interface ShortcutHelpEntry {
@@ -331,7 +453,9 @@ export function describeShortcuts(isMac: boolean): ShortcutHelpGroup[] {
         label: sharedMessages.shortcuts.actions[shortcut.id],
         keys: shortcut.helpDisplayKey
           ? [`${modifierLabel(isMac)}${shortcut.helpDisplayKey}`]
-          : shortcut.bindings.map(binding => formatBinding(binding, isMac))
+          : unique(
+              shortcut.bindings.map(binding => formatBinding(binding, isMac))
+            )
       }))
     },
     {

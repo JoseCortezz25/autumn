@@ -173,6 +173,11 @@ export interface NoteWorkspaceHandle {
    * search (still loading, missing, or the body is hidden by a meeting tab).
    */
   openFind: () => boolean;
+  /**
+   * Moves keyboard focus into the note's editor. `false` when there is no
+   * editor to focus (same cases as `openFind`).
+   */
+  focusEditor: () => boolean;
 }
 
 export interface NoteWorkspaceProps extends NoteWorkspaceSlots {
@@ -424,7 +429,15 @@ export function NoteWorkspace({
 
   useImperativeHandle(handleRef, () => ({
     openFind: () =>
-      isReady && !isBodyHidden && (editorRef.current?.openFind() ?? false)
+      isReady && !isBodyHidden && (editorRef.current?.openFind() ?? false),
+    focusEditor: () => {
+      const editor = editorRef.current;
+      if (!isReady || isBodyHidden || !editor) {
+        return false;
+      }
+      editor.focus();
+      return true;
+    }
   }));
 
   /**
