@@ -15,7 +15,7 @@ import type {
   NoteDocumentAction,
   NoteDocumentState
 } from '../model/note-document';
-import { pendingEdits } from '../model/pending-edits';
+import { pendingEdits } from '@/shared/editing/pending-edits';
 import { noteMessages } from '../messages';
 import { useNotesChanged } from './use-notes-changed';
 import { ERROR_CODES } from '@/shared/ipc/contracts';

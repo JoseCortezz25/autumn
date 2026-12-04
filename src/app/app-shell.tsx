@@ -8,7 +8,7 @@ import {
 } from '@/features/notes/hooks/use-notes-changed';
 import { useWikilinkNavigation } from '@/features/notes/hooks/use-wikilink-navigation';
 import { useNoteOpenTimes } from '@/features/notes/hooks/use-note-open-times';
-import { pendingEdits } from '@/features/notes/model/pending-edits';
+import { pendingEdits } from '@/shared/editing/pending-edits';
 import { GraphViewLoader } from '@/features/graph/ui/organisms/graph-view-loader';
 import { GRAPH_SCOPES } from '@/features/graph/model/graph-scope';
 import type { GraphScope } from '@/features/graph/model/graph-scope';
