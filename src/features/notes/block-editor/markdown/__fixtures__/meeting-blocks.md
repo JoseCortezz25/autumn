@@ -24,3 +24,25 @@ in the middle.
 ~~~
 
 <!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->
+
+> <!-- meeting: 708192a3-b4c5-4d6e-8f70-8192a3b4c5d6 -->
+
+> [!note]
+> <!-- meeting: 8192a3b4-c5d6-4e7f-9081-92a3b4c5d6e7 -->
+
+- item
+
+  <!-- meeting: 92a3b4c5-d6e7-4f80-a192-a3b4c5d6e7f8 -->
+
+<div>
+<!-- meeting: a3b4c5d6-e7f8-4091-b2a3-b4c5d6e7f809 -->
+</div>
+
+:::: columns
+::: column
+<!-- meeting: b4c5d6e7-f809-41a2-83b4-c5d6e7f8091a -->
+:::
+::: column
+Text
+:::
+::::

@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import {
   meetingMarker,
-  meetingMarkerIds,
   parseMeetingMarkerLine,
   prependMeetingMarker
 } from '../src/features/notes/meeting-markers';
@@ -12,13 +11,6 @@ import {
 const vectorsSchema = z.object({
   parse: z.array(
     z.object({ name: z.string(), line: z.string(), id: z.string().nullable() })
-  ),
-  ids: z.array(
-    z.object({
-      name: z.string(),
-      content: z.string(),
-      ids: z.array(z.string())
-    })
   ),
   prepend: z.array(
     z.object({
@@ -46,11 +38,6 @@ describe('meeting markers (shared vectors)', () => {
   for (const vector of vectors.parse) {
     test(`parse: ${vector.name}`, () => {
       expect(parseMeetingMarkerLine(vector.line)).toBe(vector.id);
-    });
-  }
-  for (const vector of vectors.ids) {
-    test(`ids: ${vector.name}`, () => {
-      expect(meetingMarkerIds(vector.content)).toEqual(vector.ids);
     });
   }
   for (const vector of vectors.prepend) {

@@ -1,6 +1,6 @@
 /**
  * Meeting markers (contract §14): a line `<!-- meeting: <meeting-id> -->` in a
- * note shows one meeting as a block. Same grammar as the Rust core
+ * note shows one meeting as a block. Same line grammar as the Rust core
  * (`src-tauri/src/features/meetings/markers.rs`) and the MCP server
  * (`mcp/src/features/notes/meeting-markers.ts`); all three are asserted
  * against `docs/contracts/meeting-marker-vectors.json`.
@@ -8,8 +8,10 @@
  * A marker line is, after an optional trailing `\r`: `<!--`, optional
  * spaces/tabs, `meeting:`, optional spaces/tabs, a lowercase hyphenated UUID,
  * optional spaces/tabs, `-->`, optional trailing spaces/tabs. No leading
- * indentation. The editors see fenced code as code, so a marker line inside a
- * fence is never a meeting block there either.
+ * indentation. A marker is also a block of its own at the top level of the
+ * note or of a column body: the editors and the PDF export read it with the
+ * CommonMark parser, so a line in fenced code, an HTML block, a quote or a
+ * list item is never a meeting block.
  *
  * The meeting row is the source of truth: removing a marker never deletes
  * its meeting, and a marker whose meeting is gone shows a "missing" block.

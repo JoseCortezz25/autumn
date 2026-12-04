@@ -7,10 +7,10 @@
 //! A marker line is, after an optional trailing `\r`: `<!--`, optional
 //! spaces/tabs, `meeting:`, optional spaces/tabs, a lowercase hyphenated UUID,
 //! optional spaces/tabs, `-->`, optional trailing spaces/tabs. No leading
-//! indentation. Lines inside fenced code blocks are never markers.
+//! indentation. Which lines of a note are markers (not in fenced code, an
+//! HTML block, a quote or a list item) is decided by the editors' CommonMark
+//! parser; the Rust core never reads markers, so it has no note scanner.
 
-#[cfg(test)]
-use crate::features::notes::links::{Fence, closes_fence, fence_open};
 #[cfg(test)]
 use crate::features::notes::page_markers::is_lowercase_uuid;
 
@@ -33,33 +33,6 @@ pub fn parse_meeting_marker_line(line: &str) -> Option<&str> {
         .strip_suffix("-->")?
         .trim_matches([' ', '\t']);
     is_lowercase_uuid(rest).then_some(rest)
-}
-
-/// Ids named by the meeting markers of `content` (outside fenced code), in
-/// document order, repeats included.
-#[cfg(test)]
-pub fn meeting_marker_ids(content: &str) -> Vec<&str> {
-    let mut ids = Vec::new();
-    let mut fence: Option<Fence> = None;
-    for text in content.split('\n') {
-        let line = text.strip_suffix('\r').unwrap_or(text);
-        match fence {
-            Some(open) => {
-                if closes_fence(line, open) {
-                    fence = None;
-                }
-            }
-            None => {
-                fence = fence_open(line);
-                if fence.is_none()
-                    && let Some(id) = parse_meeting_marker_line(line)
-                {
-                    ids.push(id);
-                }
-            }
-        }
-    }
-    ids
 }
 
 /// `content` with a marker for `meeting_id` as its first line, followed by a
@@ -107,25 +80,6 @@ mod tests {
             assert_eq!(
                 parse_meeting_marker_line(text(case, "line")),
                 case["id"].as_str(),
-                "{}",
-                text(case, "name")
-            );
-        }
-    }
-
-    #[test]
-    fn ids_match_shared_vectors() {
-        let vectors = vectors();
-        for case in cases(&vectors, "ids") {
-            let expected: Vec<&str> = case["ids"]
-                .as_array()
-                .expect("ids")
-                .iter()
-                .filter_map(Value::as_str)
-                .collect();
-            assert_eq!(
-                meeting_marker_ids(text(case, "content")),
-                expected,
                 "{}",
                 text(case, "name")
             );

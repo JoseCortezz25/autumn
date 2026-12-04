@@ -739,14 +739,25 @@ recording controls, its own notes and its transcript.
   `meeting:`, optional spaces/tabs, a lowercase hyphenated UUID, optional
   spaces/tabs, `-->`, optional trailing spaces/tabs. Alone on its line, with no
   leading indentation. Writers write exactly `<!-- meeting: <id> -->`.
-- **Not markers.** A line inside fenced code (§9.1), an indented line, an
-  uppercase id or keyword, an id that is not a UUID, or text after `-->`.
+- **Block.** The line is also a CommonMark block of its own (an HTML comment
+  block that is that one line) at the top level of the note or of a column
+  body. A marker line right after a paragraph line, a quote or a list item
+  starts its own block (an HTML comment interrupts a paragraph), so it is a
+  marker.
+- **Not markers.** A line inside fenced code (§9.1) or inside a multi-line
+  HTML block (`<div>` … `</div>`, or a comment opened on an earlier line), a
+  line in a quote, callout or list item (including an indented continuation
+  line), an indented line, an uppercase id or keyword, an id that is not a
+  UUID, or text after `-->`.
 - **Columns.** A marker line in a column body (§11) is a marker.
 - **Vectors.** `docs/contracts/meeting-marker-vectors.json` holds the shared
-  cases (parse, ids in a note, prepend). The Rust core
+  cases. `parse` (one line) and `prepend` are asserted by the Rust core
   (`src-tauri/src/features/meetings/markers.rs`), the MCP server
   (`mcp/src/features/notes/meeting-markers.ts`) and the editors
-  (`src/features/meetings/model/meeting-marker.ts`) are tested against it.
+  (`src/features/meetings/model/meeting-marker.ts`). `ids` (which lines of a
+  note show a meeting) is asserted by the three consumers that read markers:
+  the block editor, the CodeMirror Live editor and the PDF export. The Rust
+  core and the MCP server never read markers, so they have no note scanner.
 
 ### 14.2 Rules
 

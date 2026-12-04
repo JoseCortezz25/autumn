@@ -15,6 +15,7 @@ import type { LivePreviewItem, SelectionSpan } from './live-preview-plan';
 import { buildLinkTitleIndex } from '../model/link-resolution';
 import { resolveCodeLanguage } from './code-languages';
 import { highlightSyntax } from './highlight-syntax';
+import vectorsJson from '../../../../docs/contracts/meeting-marker-vectors.json';
 import { underlineSyntax } from './underline-syntax';
 
 function stateOf(doc: string): EditorState {
@@ -920,6 +921,21 @@ describe('database blocks', () => {
     const broken = plan('```notacion-database\nnope\n```').items;
     expect(broken.some(item => item.kind === 'database')).toBe(false);
   });
+});
+
+describe('meeting blocks (shared vectors)', () => {
+  const vectors: { ids: { name: string; content: string; ids: string[] }[] } =
+    vectorsJson;
+
+  it.each(vectors.ids.map(item => [item.name, item] as const))(
+    'meeting blocks: %s',
+    (_, item) => {
+      const ids = plan(item.content).items.flatMap(entry =>
+        entry.kind === 'meeting' ? [entry.meetingId] : []
+      );
+      expect(ids).toEqual(item.ids);
+    }
+  );
 });
 
 describe('meeting blocks', () => {

@@ -901,8 +901,12 @@ function parseNestedBlocks(text: string): NestedBlocks {
   if (text.trim() === '') {
     return { content: [], isLoose: false };
   }
-  // Layouts are top-level only: inside a quote or an item they are text.
-  const segmented = segmentMarkdown(text, { allowColumns: false });
+  // Layouts and meeting markers are top-level only: inside a quote or an
+  // item they are text.
+  const segmented = segmentMarkdown(text, {
+    allowColumns: false,
+    allowMeetings: false
+  });
   if (segmented.leading !== '' || segmented.trailing !== '') {
     unsupported();
   }

@@ -7,10 +7,10 @@
  * A marker line is, after an optional trailing `\r`: `<!--`, optional
  * spaces/tabs, `meeting:`, optional spaces/tabs, a lowercase hyphenated UUID,
  * optional spaces/tabs, `-->`, optional trailing spaces/tabs. No leading
- * indentation. Lines inside fenced code blocks are never markers.
+ * indentation. Which lines of a note are markers (not in fenced code, an HTML
+ * block, a quote or a list item) is decided by the editors' CommonMark
+ * parser; this server never reads markers, so it has no note scanner.
  */
-import { closesFence, fenceOpen } from './note-links';
-import type { Fence } from './note-links';
 
 const MARKER_LINE =
   /^<!--[ \t]*meeting:[ \t]*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})[ \t]*-->[ \t]*$/;
@@ -24,29 +24,6 @@ export function meetingMarker(meetingId: string): string {
 export function parseMeetingMarkerLine(line: string): string | null {
   const body = line.endsWith('\r') ? line.slice(0, -1) : line;
   return MARKER_LINE.exec(body)?.[1] ?? null;
-}
-
-/** Ids named by the meeting markers of `content`, in order, repeats included. */
-export function meetingMarkerIds(content: string): string[] {
-  const ids: string[] = [];
-  let fence: Fence | null = null;
-  for (const text of content.split('\n')) {
-    const line = text.endsWith('\r') ? text.slice(0, -1) : text;
-    if (fence !== null) {
-      if (closesFence(line, fence)) {
-        fence = null;
-      }
-      continue;
-    }
-    fence = fenceOpen(line);
-    if (fence === null) {
-      const id = parseMeetingMarkerLine(line);
-      if (id !== null) {
-        ids.push(id);
-      }
-    }
-  }
-  return ids;
 }
 
 /**
