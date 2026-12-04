@@ -1,15 +1,18 @@
-//! Persistence port for meetings. Each mutating method runs in one transaction;
-//! the meeting's note is created in that same transaction.
+//! Persistence port for meetings. Each mutating method runs in one transaction.
 
-use super::domain::{Meeting, MeetingEvent, MeetingId, MeetingKind, MeetingSegment, MeetingStatus};
+use super::domain::{
+    Meeting, MeetingEvent, MeetingId, MeetingKind, MeetingNotes, MeetingSegment, MeetingStatus,
+};
 use crate::features::notes::domain::{NoteId, NoteTitle};
 use crate::ipc::error::AppError;
 
 pub struct NewMeeting {
     pub id: MeetingId,
     pub title: NoteTitle,
-    /// Id of the meeting's note, created together with the meeting.
+    /// The host note: an existing note for `create`, a new one for
+    /// `create_with_host_note`.
     pub note_id: NoteId,
+    pub kind: MeetingKind,
     pub now: i64,
 }
 
@@ -39,10 +42,63 @@ pub enum StatusChange {
     InvalidState(MeetingStatus),
 }
 
+#[allow(clippy::large_enum_variant)]
+pub enum CreateMeetingOutcome {
+    Created(Meeting),
+    NoteNotFound,
+}
+
+#[allow(clippy::large_enum_variant)]
+pub enum UpdateMeetingNotesOutcome {
+    Updated(Meeting),
+    NotFound,
+    /// The stored `notes_version` is not the expected one.
+    Conflict,
+}
+
+pub enum DeleteMeetingOutcome {
+    /// The row is gone; these are the recording file names it stored (file
+    /// names only), for the caller to remove from the recordings folder.
+    Deleted {
+        recording_files: Vec<String>,
+    },
+    NotFound,
+    /// The meeting is recording or paused: nothing was deleted.
+    Live,
+}
+
 pub trait MeetingRepository {
     fn get(&self, id: &MeetingId) -> Result<Option<MeetingDetail>, AppError>;
-    fn get_for_note(&self, note_id: &NoteId) -> Result<Option<MeetingDetail>, AppError>;
-    fn create(&self, meeting: NewMeeting) -> Result<Meeting, AppError>;
+    /// The meetings hosted by `note_id`, oldest first; `None` when the note
+    /// does not exist.
+    fn list_for_note(&self, note_id: &NoteId) -> Result<Option<Vec<Meeting>>, AppError>;
+    /// Creates a draft meeting hosted by an existing note. The host's content
+    /// is not touched: the caller inserts the marker.
+    fn create(&self, meeting: NewMeeting) -> Result<CreateMeetingOutcome, AppError>;
+    /// Creates a new top-level note titled like the meeting whose content is
+    /// the meeting's marker, and the draft meeting it hosts, in one transaction.
+    fn create_with_host_note(&self, meeting: NewMeeting) -> Result<Meeting, AppError>;
+    fn rename(
+        &self,
+        id: &MeetingId,
+        title: &NoteTitle,
+        now: i64,
+    ) -> Result<Option<Meeting>, AppError>;
+    fn update_notes(
+        &self,
+        id: &MeetingId,
+        notes: &MeetingNotes,
+        expected_notes_version: i64,
+        now: i64,
+    ) -> Result<UpdateMeetingNotesOutcome, AppError>;
+    /// Deletes a meeting that is not recording or paused, with its segments
+    /// and transcription job.
+    fn delete(&self, id: &MeetingId) -> Result<DeleteMeetingOutcome, AppError>;
+    /// Ids among `ids` that are still stored.
+    fn existing_ids(&self, ids: &[MeetingId]) -> Result<Vec<MeetingId>, AppError>;
+    /// Ids of the meetings hosted by `note_id` or by any of its descendant
+    /// notes (the notes a delete of `note_id` removes).
+    fn ids_in_note_tree(&self, note_id: &NoteId) -> Result<Vec<MeetingId>, AppError>;
     /// Applies one lifecycle event under a conditional update. `files` is only
     /// used (and required) by `Start`. Bumps the version and `updated_at` on success.
     fn transition(

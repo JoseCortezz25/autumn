@@ -11,6 +11,7 @@ use super::dto::{
 };
 use super::service::{self, ColumnDefinition, SortRequest, TableRowDefinition};
 use crate::app_state::AppState;
+use crate::features::meetings::service as meeting_service;
 use crate::features::notes::domain::NotePlacement;
 use crate::features::notes::dto::{NoteDto, NotePlacementDto};
 use crate::ipc::error::AppErrorDto;
@@ -189,12 +190,18 @@ pub async fn delete_database_rows(
     request: DatabaseRowsRequest,
 ) -> Result<DeletedRowsDto, AppErrorDto> {
     let repository = state.database_repository();
+    let meetings = state.meeting_repository();
+    let recorder = state.meeting_recorder();
     run_blocking(move || {
-        service::delete_database_rows(&repository, &request.database_id, &request.note_ids).map(
-            |ids| DeletedRowsDto {
-                deleted_note_ids: ids.into_iter().map(|id| id.as_str().to_owned()).collect(),
-            },
+        meeting_service::delete_notes_with_their_recordings(
+            &meetings,
+            recorder.recordings_dir(),
+            &request.note_ids,
+            || service::delete_database_rows(&repository, &request.database_id, &request.note_ids),
         )
+        .map(|ids| DeletedRowsDto {
+            deleted_note_ids: ids.into_iter().map(|id| id.as_str().to_owned()).collect(),
+        })
     })
     .await
 }

@@ -2,10 +2,13 @@
 
 use crate::features::databases::domain::DatabaseId;
 use crate::features::groups::domain::GroupId;
+use crate::features::meetings::adapters::sqlite::{
+    has_live_meeting_in_note_tree, live_meeting_in_note_error,
+};
 use crate::features::notes::domain::{
     Backlink, DailyNoteCount, MAX_NOTE_CONTENT_BYTES, MarkdownContent, Note, NoteGraph,
-    NoteGraphLink, NoteId, NoteKind, NotePlacement, NoteStats, NoteSummary, NoteTitle,
-    NoteTitleEntry, SearchQuery, TimezoneOffset,
+    NoteGraphLink, NoteId, NotePlacement, NoteStats, NoteSummary, NoteTitle, NoteTitleEntry,
+    SearchQuery, TimezoneOffset,
 };
 use crate::features::notes::links::{
     extract_links, indexed_links, is_linkable_title, normalize_link_key, rewrite_links,
@@ -36,7 +39,6 @@ struct NoteRow {
     id: String,
     title: String,
     content: String,
-    kind: String,
     group_id: Option<String>,
     version: i64,
     created_at: i64,
@@ -60,8 +62,7 @@ impl NoteRow {
             parent_id: row.get(7)?,
             database_id: row.get(8)?,
             properties: row.get(9)?,
-            kind: row.get(10)?,
-            pinned_at: row.get(11)?,
+            pinned_at: row.get(10)?,
         })
     }
 
@@ -70,7 +71,6 @@ impl NoteRow {
             id: NoteId::from_stored(self.id),
             title: self.title,
             content: self.content,
-            kind: NoteKind::from_stored(&self.kind)?,
             group_id: self.group_id.map(GroupId::from_stored),
             version: self.version,
             created_at: self.created_at,
@@ -94,7 +94,6 @@ fn parse_properties(raw: &str) -> Result<Map<String, Value>, AppError> {
 struct NoteSummaryRow {
     id: String,
     title: String,
-    kind: String,
     group_id: Option<String>,
     version: i64,
     created_at: i64,
@@ -107,7 +106,7 @@ struct NoteSummaryRow {
 
 /// Columns read by `NoteSummaryRow::from_row`, in that order.
 const SUMMARY_COLUMNS: &str = "id, title, group_id, version, created_at, updated_at, parent_id, \
-     database_id, kind, position, pinned_at";
+     database_id, position, pinned_at";
 
 impl NoteSummaryRow {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -120,9 +119,8 @@ impl NoteSummaryRow {
             updated_at: row.get(5)?,
             parent_id: row.get(6)?,
             database_id: row.get(7)?,
-            kind: row.get(8)?,
-            position: row.get(9)?,
-            pinned_at: row.get(10)?,
+            position: row.get(8)?,
+            pinned_at: row.get(9)?,
         })
     }
 
@@ -130,7 +128,6 @@ impl NoteSummaryRow {
         Ok(NoteSummary {
             id: NoteId::from_stored(self.id),
             title: self.title,
-            kind: NoteKind::from_stored(&self.kind)?,
             group_id: self.group_id.map(GroupId::from_stored),
             version: self.version,
             created_at: self.created_at,
@@ -145,7 +142,7 @@ impl NoteSummaryRow {
 
 /// Full note projection, shared with the databases adapter.
 pub(crate) const SELECT_NOTE: &str = "SELECT id, title, content, group_id, version, created_at, \
-     updated_at, parent_id, database_id, properties, kind, pinned_at FROM notes WHERE id = ?1";
+     updated_at, parent_id, database_id, properties, pinned_at FROM notes WHERE id = ?1";
 
 pub(crate) fn load_note(conn: &Connection, id: &str) -> Result<Option<Note>, AppError> {
     conn.query_row(SELECT_NOTE, params![id], NoteRow::from_row)
@@ -182,12 +179,11 @@ pub(crate) fn write_link_index(
 }
 
 /// Everything a new note row needs. Shared by the notes use cases and by the
-/// meetings feature, which creates a meeting note in its own transaction.
+/// meetings feature, which creates a call's host note in its own transaction.
 pub(crate) struct NoteInsert<'a> {
     pub id: &'a NoteId,
     pub title: &'a NoteTitle,
     pub content: &'a MarkdownContent,
-    pub kind: NoteKind,
     pub group_id: Option<&'a GroupId>,
     pub parent_id: Option<&'a NoteId>,
     pub now: i64,
@@ -217,15 +213,14 @@ pub(crate) fn insert_note(conn: &Connection, note: &NoteInsert<'_>) -> Result<()
     let group_id = note.group_id.map(GroupId::as_str);
     let position = top_position(conn, group_id, note.id.as_str())?;
     conn.execute(
-        "INSERT INTO notes (id, title, title_key, content, kind, group_id, parent_id, version, \
+        "INSERT INTO notes (id, title, title_key, content, group_id, parent_id, version, \
          created_at, updated_at, position) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8, ?9)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7, ?8)",
         params![
             note.id.as_str(),
             note.title.as_str(),
             normalize_link_key(note.title.as_str()),
             note.content.as_str(),
-            note.kind.as_str(),
             group_id,
             note.parent_id.map(NoteId::as_str),
             note.now,
@@ -517,7 +512,6 @@ impl NoteRepository for SqliteNoteRepository {
                     id: &id,
                     title: &note.title,
                     content: &note.content,
-                    kind: NoteKind::Page,
                     group_id: note.group_id.as_ref(),
                     parent_id: note.parent_id.as_ref(),
                     now: note.now,
@@ -556,16 +550,10 @@ impl NoteRepository for SqliteNoteRepository {
     fn delete(&self, id: &NoteId, now: i64) -> Result<bool, AppError> {
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
-            // A recording meeting cannot lose its note while the microphone is open.
-            let recording: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM meetings WHERE note_id = ?1 AND status = 'recording')",
-                params![id.as_str()],
-                |row| row.get(0),
-            )?;
-            if recording {
-                return Err(AppError::validation(
-                    "Stop the recording before deleting this meeting.",
-                ));
+            // A meeting hosted by the note (or a note below it) cannot be
+            // deleted while it is recording or paused.
+            if has_live_meeting_in_note_tree(&tx, id.as_str())? {
+                return Err(live_meeting_in_note_error());
             }
             // A page leaves its parent's content with it (contract §13); its
             // descendants go through `ON DELETE CASCADE`.
@@ -579,7 +567,7 @@ impl NoteRepository for SqliteNoteRepository {
             if let Some(Some(parent_id)) = parent {
                 remove_page_marker(&tx, &parent_id, id.as_str(), now)?;
             }
-            // A meeting note's meeting row goes with it (see the v7 trigger).
+            // The meetings it hosts go with it (see the v15 trigger).
             let affected = tx.execute("DELETE FROM notes WHERE id = ?1", params![id.as_str()])?;
             tx.commit()?;
             Ok(affected > 0)
@@ -624,15 +612,15 @@ impl NoteRepository for SqliteNoteRepository {
             }
             let mut statement = conn.prepare(
                 "SELECT n.id, n.title, n.group_id, n.version, n.created_at, n.updated_at, \
-                 n.parent_id, n.database_id, n.kind, n.position, n.pinned_at, n.content, COUNT(*) \
+                 n.parent_id, n.database_id, n.position, n.pinned_at, n.content, COUNT(*) \
                  FROM note_links l JOIN notes n ON n.id = l.source_note_id \
                  WHERE l.target_key = ?1 AND l.source_note_id <> ?2 \
                  GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC",
             )?;
             let rows = statement.query_map(params![key, id.as_str()], |row| {
                 let summary = NoteSummaryRow::from_row(row)?;
-                let content: String = row.get(11)?;
-                let count: i64 = row.get(12)?;
+                let content: String = row.get(10)?;
+                let count: i64 = row.get(11)?;
                 Ok((summary, content, count))
             })?;
             let mut backlinks = Vec::new();

@@ -11,6 +11,7 @@ use crate::features::databases::domain::{
 };
 use crate::features::groups::domain::{MAX_GROUP_NAME_CHARS, MAX_GROUPS};
 use crate::features::images::domain::{ImageMime, MAX_IMAGE_BYTES};
+use crate::features::meetings::domain::{DEFAULT_MEETING_TITLE, MAX_MEETING_NOTES_BYTES};
 use crate::features::notes::domain::{
     DEFAULT_NOTE_TITLE, MAX_NOTE_CONTENT_BYTES, MAX_NOTE_TITLE_CHARS, MAX_SEARCH_QUERY_CHARS,
     MAX_SEARCH_RESULTS,
@@ -73,6 +74,27 @@ fn database_settings_match_contract() {
     assert_eq!(
         u128::from(as_u64(&contract, "/database/busyTimeoutMs")),
         BUSY_TIMEOUT.as_millis()
+    );
+}
+
+#[test]
+fn meeting_limits_match_contract() {
+    let contract = contract();
+    assert_eq!(
+        as_u64(&contract, "/meeting/maxNotesBytes"),
+        u64::try_from(MAX_MEETING_NOTES_BYTES).expect("fits")
+    );
+    assert_eq!(
+        as_u64(&contract, "/meeting/maxTitleChars"),
+        u64::try_from(MAX_NOTE_TITLE_CHARS).expect("fits")
+    );
+    assert_eq!(
+        as_str(&contract, "/meeting/defaultTitle"),
+        DEFAULT_MEETING_TITLE
+    );
+    assert_eq!(
+        as_str(&contract, "/meeting/markerVectorsFile"),
+        "meeting-marker-vectors.json"
     );
 }
 

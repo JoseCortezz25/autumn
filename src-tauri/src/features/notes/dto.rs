@@ -120,8 +120,6 @@ pub struct NoteDto {
     pub id: String,
     pub title: String,
     pub content: String,
-    /// Additive: `page` or `meeting`.
-    pub kind: &'static str,
     pub group_id: Option<String>,
     pub version: i64,
     pub created_at: i64,
@@ -142,7 +140,6 @@ impl From<Note> for NoteDto {
             id: note.id.as_str().to_owned(),
             title: note.title,
             content: note.content,
-            kind: note.kind.as_str(),
             group_id: note
                 .group_id
                 .as_ref()
@@ -166,8 +163,6 @@ impl From<Note> for NoteDto {
 pub struct NoteSummaryDto {
     pub id: String,
     pub title: String,
-    /// Additive: `page` or `meeting`.
-    pub kind: &'static str,
     pub group_id: Option<String>,
     pub version: i64,
     pub created_at: i64,
@@ -185,7 +180,6 @@ impl From<NoteSummary> for NoteSummaryDto {
         Self {
             id: note.id.as_str().to_owned(),
             title: note.title,
-            kind: note.kind.as_str(),
             group_id: note
                 .group_id
                 .as_ref()
@@ -366,7 +360,7 @@ pub enum NotesChangeSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::notes::domain::{NoteId, NoteKind};
+    use crate::features::notes::domain::NoteId;
     use serde_json::json;
 
     #[test]
@@ -374,7 +368,6 @@ mod tests {
         let dto = NoteDto::from(Note {
             id: NoteId::generate(),
             title: "T".into(),
-            kind: NoteKind::Page,
             content: "C".into(),
             group_id: None,
             version: 4,
@@ -403,7 +396,6 @@ mod tests {
         let note = serde_json::to_value(NoteDto::from(Note {
             id: id.clone(),
             title: "T".into(),
-            kind: NoteKind::Page,
             content: String::new(),
             group_id: None,
             version: 1,
@@ -420,7 +412,6 @@ mod tests {
         let summary = serde_json::to_value(NoteSummaryDto::from(NoteSummary {
             id: id.clone(),
             title: "T".into(),
-            kind: NoteKind::Meeting,
             group_id: None,
             version: 2,
             created_at: 10,
@@ -436,7 +427,6 @@ mod tests {
             json!({
                 "id": id.as_str(),
                 "title": "T",
-                "kind": "meeting",
                 "groupId": null,
                 "version": 2,
                 "createdAt": 10,

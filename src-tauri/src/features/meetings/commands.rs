@@ -4,7 +4,8 @@ use super::MEETING_CHANGED_EVENT;
 use super::adapters::audio_capture;
 use super::dto::{
     CreateMeetingRequest, MeetingChangedDto, MeetingDetailDto, MeetingDto, MeetingIdRequest,
-    MeetingLevelDto, NoteIdRequest, StartRecordingRequest, ToggleMuteRequest,
+    MeetingLevelDto, NoteIdRequest, RenameMeetingRequest, StartRecordingRequest, ToggleMuteRequest,
+    UpdateMeetingNotesRequest,
 };
 use super::service;
 use crate::app_state::{AppState, MAIN_WINDOW_LABEL};
@@ -13,24 +14,36 @@ use crate::ipc::error::AppErrorDto;
 use crate::ipc::run_blocking;
 use tauri::{AppHandle, Emitter, State};
 
+/// Creates a draft meeting hosted by an existing note. The note's content is
+/// not touched: the editor inserts the marker after this returns.
 #[tauri::command]
 pub async fn create_meeting(
     state: State<'_, AppState>,
     request: CreateMeetingRequest,
 ) -> Result<MeetingDto, AppErrorDto> {
     let repository = state.meeting_repository();
-    run_blocking(move || service::create_meeting(&repository, &request.title).map(MeetingDto::from))
-        .await
+    run_blocking(move || {
+        service::create_meeting(
+            &repository,
+            &request.note_id,
+            request.title.as_deref(),
+            request.kind.map(Into::into),
+        )
+        .map(MeetingDto::from)
+    })
+    .await
 }
 
+/// The meetings hosted by a note, oldest first (with or without a marker).
 #[tauri::command]
-pub async fn get_meeting_for_note(
+pub async fn list_meetings_for_note(
     state: State<'_, AppState>,
     request: NoteIdRequest,
-) -> Result<MeetingDetailDto, AppErrorDto> {
+) -> Result<Vec<MeetingDto>, AppErrorDto> {
     let repository = state.meeting_repository();
     run_blocking(move || {
-        service::get_meeting_for_note(&repository, &request.note_id).map(MeetingDetailDto::from)
+        service::list_meetings_for_note(&repository, &request.note_id)
+            .map(|meetings| meetings.into_iter().map(MeetingDto::from).collect())
     })
     .await
 }
@@ -45,6 +58,78 @@ pub async fn get_meeting(
         service::get_meeting(&repository, &request.meeting_id).map(MeetingDto::from)
     })
     .await
+}
+
+/// One meeting with its transcript segments (the meeting block).
+#[tauri::command]
+pub async fn get_meeting_detail(
+    state: State<'_, AppState>,
+    request: MeetingIdRequest,
+) -> Result<MeetingDetailDto, AppErrorDto> {
+    let repository = state.meeting_repository();
+    run_blocking(move || {
+        service::get_meeting_detail(&repository, &request.meeting_id).map(MeetingDetailDto::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn rename_meeting(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: RenameMeetingRequest,
+) -> Result<MeetingDto, AppErrorDto> {
+    let repository = state.meeting_repository();
+    let meeting_id = request.meeting_id.clone();
+    let result = run_blocking(move || {
+        service::rename_meeting(&repository, &request.meeting_id, &request.title)
+            .map(MeetingDto::from)
+    })
+    .await;
+    // The popup shows the title.
+    if result.is_ok() {
+        announce_change(&app, &meeting_id);
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn update_meeting_notes(
+    state: State<'_, AppState>,
+    request: UpdateMeetingNotesRequest,
+) -> Result<MeetingDto, AppErrorDto> {
+    let repository = state.meeting_repository();
+    run_blocking(move || {
+        service::update_meeting_notes(
+            &repository,
+            &request.meeting_id,
+            request.notes,
+            request.expected_notes_version,
+        )
+        .map(MeetingDto::from)
+    })
+    .await
+}
+
+/// Deletes a meeting (transcript, transcription job and recording files).
+/// Refused while it is recording, paused or starting. The host note keeps
+/// its marker, which then shows a missing meeting.
+#[tauri::command]
+pub async fn delete_meeting(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: MeetingIdRequest,
+) -> Result<(), AppErrorDto> {
+    let repository = state.meeting_repository();
+    let recorder = state.meeting_recorder();
+    let meeting_id = request.meeting_id.clone();
+    let result =
+        run_blocking(move || service::delete_meeting(&repository, &recorder, &request.meeting_id))
+            .await;
+    if result.is_ok() {
+        announce_change(&app, &meeting_id);
+    }
+    result
 }
 
 /// Every lifecycle command below announces the change to the main window and
