@@ -266,6 +266,26 @@ describe('drag and drop keeps every block as written', () => {
     ]);
   });
 
+  it('drags a task item adjacent to a bullet list as its own task list', () => {
+    const source = '- [ ] first\n- [ ] second\n\n- plain\n';
+    const editor = openTestEditor(source);
+    const first = unitOf(editor, 'first');
+    const targets = dropTargetsFor(editor.state.doc, first);
+    expect(targets).toContainEqual({ container: TOP, index: 2 });
+    expect(drop(editor, first, { container: TOP, index: 2 })).toBe(true);
+    const saved = markdownOf(editor) ?? '';
+    expect(saved).toBe('- [ ] second\n\n- plain\n\n- [ ] first\n');
+    const reloaded = openTestEditor(saved);
+    const types: string[] = [];
+    reloaded.state.doc.forEach(node => {
+      types.push(node.type.name);
+    });
+    expect(types).toEqual(['taskList', 'bulletList', 'taskList']);
+    expect(markdownOf(reloaded)).toBe(saved);
+    undo(editor);
+    expect(markdownOf(editor)).toBe(source);
+  });
+
   it('refuses a drop that would merge the block into its neighbour', () => {
     // Indented code right after a list would become part of the item.
     const editor = openTestEditor('    code\n\n- item\n');
@@ -363,19 +383,25 @@ describe('dragging list items over the corpus', () => {
           if (!transaction) {
             continue;
           }
-          // The block holding the item changes; every other block stays.
-          const holder = currentSerialization(editor.state)?.written.find(
-            written =>
-              written.position === editor.state.doc.resolve(item).index(0)
-          );
-          const holderSource = holder
-            ? source.slice(holder.from, holder.to)
-            : '';
+          // The blocks holding the item and its target container change;
+          // every other block stays.
+          const writtenBlocks = currentSerialization(editor.state)?.written;
+          const sourceOfTop = (position: number) => {
+            const topIndex = editor.state.doc.resolve(position).index(0);
+            const entry = writtenBlocks?.find(
+              written => written.position === topIndex
+            );
+            return entry ? source.slice(entry.from, entry.to) : '';
+          };
+          const changed = new Set([
+            sourceOfTop(item),
+            ...(target.container >= 0 ? [sourceOfTop(target.container)] : [])
+          ]);
           editor.view.dispatch(transaction);
           moves += 1;
           const markdown = markdownOf(editor) ?? '';
           for (const block of others) {
-            if (block.source !== holderSource) {
+            if (!changed.has(block.source)) {
               expect(markdown).toContain(block.source);
             }
           }

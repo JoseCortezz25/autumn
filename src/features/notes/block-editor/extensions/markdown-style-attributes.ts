@@ -146,6 +146,29 @@ export const MarkdownStyleAttributes = Extension.create({
         }
       },
       {
+        // Blank lines before a nested child block inside a container (quote,
+        // callout, list item) when they differ from the container's default
+        // (`null`: the container's `tight` spacing).
+        types: [
+          BLOCK_NODES.paragraph,
+          BLOCK_NODES.heading,
+          BLOCK_NODES.bulletList,
+          BLOCK_NODES.orderedList,
+          BLOCK_NODES.taskList,
+          BLOCK_NODES.blockquote,
+          BLOCK_NODES.callout,
+          BLOCK_NODES.codeBlock,
+          BLOCK_NODES.horizontalRule,
+          BLOCK_NODES.table,
+          BLOCK_NODES.tableOfContents,
+          BLOCK_NODES.databaseEmbed,
+          BLOCK_NODES.pageLink
+        ],
+        attributes: {
+          blankLinesBefore: hiddenAttribute<number | null>(null, false)
+        }
+      },
+      {
         types: [BLOCK_NODES.horizontalRule],
         attributes: {
           marker: hiddenAttribute(MARKDOWN_STYLE_DEFAULTS.ruleMarker)

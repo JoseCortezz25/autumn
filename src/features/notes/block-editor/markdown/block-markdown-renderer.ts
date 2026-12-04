@@ -329,11 +329,16 @@ function prefixLines(
 }
 
 function renderChildren(node: ProseMirrorNode, isTight: boolean): string {
-  const parts: string[] = [];
-  node.forEach(child => {
-    parts.push(renderNode(child));
+  const defaultGap = isTight ? 0 : 1;
+  let out = '';
+  node.forEach((child, _offset, index) => {
+    if (index > 0) {
+      const gap = child.attrs.blankLinesBefore;
+      out += '\n'.repeat(1 + (typeof gap === 'number' ? gap : defaultGap));
+    }
+    out += renderNode(child);
   });
-  return parts.join(isTight ? '\n' : '\n\n');
+  return out;
 }
 
 function renderListItem(

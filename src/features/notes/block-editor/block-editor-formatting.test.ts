@@ -195,15 +195,15 @@ describe('source text: code and Markdown kept as source', () => {
   });
 
   it('formats Markdown kept as source with Live’s transforms', () => {
-    const source = '- [ ] a\n- b\n';
+    const source = '1. [ ] a\n2. b\n';
     const editor = openTestEditor(source);
     expect(editor.state.doc.firstChild?.type.name).toBe('markdownSource');
     caretIn(editor, 'a', 1);
     press(editor, 'Enter', { isMod: true });
-    expect(markdownOf(editor)).toBe('- [x] a\n- b\n');
+    expect(markdownOf(editor)).toBe('1. [x] a\n2. b\n');
     selectText(editor, 'b');
     press(editor, 'b', { isMod: true });
-    expect(markdownOf(editor)).toBe('- [x] a\n- **b**\n');
+    expect(markdownOf(editor)).toBe('1. [x] a\n2. **b**\n');
   });
 });
 
@@ -250,10 +250,10 @@ describe('⌘K links (P-FMT-07, P-TB-14)', () => {
   });
 
   it('in Markdown kept as source, ⌘K writes [text](url) like Live', () => {
-    const editor = openTestEditor('- [ ] a\n- site\n');
+    const editor = openTestEditor('1. [ ] a\n2. site\n');
     selectText(editor, 'site');
     press(editor, 'k', { isMod: true });
-    expect(markdownOf(editor)).toBe('- [ ] a\n- [site](url)\n');
+    expect(markdownOf(editor)).toBe('1. [ ] a\n2. [site](url)\n');
   });
 });
 
@@ -318,6 +318,48 @@ describe('lists, tasks and keys (P-LST-02/05/08, P-EDIT-07)', () => {
     expect(markdownOf(editor)).toBe('- a\n  - b\n');
     press(editor, '[', { isMod: true });
     expect(markdownOf(editor)).toBe('- a\n- b\n');
+  });
+
+  it('toggles a task in a tight mixed list while keeping the tight separator', () => {
+    const editor = openTestEditor('- [ ] a\n- b\n');
+    const types: string[] = [];
+    editor.state.doc.forEach(node => {
+      types.push(node.type.name);
+    });
+    expect(types).toEqual(['taskList', 'bulletList']);
+    caretIn(editor, 'a', 1);
+    press(editor, 'Enter', { isMod: true });
+    expect(markdownOf(editor)).toBe('- [x] a\n- b\n');
+  });
+
+  it('loads spaced task and bullet lists natively with zero fallbacks', () => {
+    const source = [
+      '- [ ] Clarify review item **=={red}IN REVIEW==**',
+      '- [ ] Track follow-up **==IN PROGRESS==**',
+      '  - [ ] Nested case',
+      '',
+      '',
+      '',
+      '- Summary item',
+      '',
+      '',
+      ''
+    ].join('\n');
+    const editor = openTestEditor(source);
+    const types: string[] = [];
+    editor.state.doc.forEach(node => {
+      types.push(node.type.name);
+    });
+    expect(types).toEqual([
+      'taskList',
+      'paragraph',
+      'paragraph',
+      'bulletList',
+      'paragraph',
+      'paragraph'
+    ]);
+    expect(types).not.toContain('markdownSource');
+    expect(markdownOf(editor)).toBe(source);
   });
 });
 
