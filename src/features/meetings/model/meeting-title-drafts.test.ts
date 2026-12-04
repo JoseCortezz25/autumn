@@ -79,4 +79,36 @@ describe('meeting title drafts', () => {
     store.drop(ID);
     expect(store.failed(ID)).toBeUndefined();
   });
+
+  it('never retries a failed title over a newer one queued meanwhile', async () => {
+    const rename = vi
+      .fn<RenameMeeting<string>>()
+      .mockRejectedValueOnce(new Error('storage'))
+      .mockResolvedValue('saved');
+    const store = createMeetingTitleDrafts(rename);
+    await store.commit(ID, 'X');
+    // The close flush starts first; a block then commits the newer title.
+    const flushed = store.flushAll();
+    const newer = store.commit(ID, 'Y');
+    await Promise.all([flushed, newer]);
+    expect(rename.mock.calls).toEqual([
+      [ID, 'X'],
+      [ID, 'Y']
+    ]);
+    expect(store.failed(ID)).toBeUndefined();
+  });
+
+  it('keeps only the newest title when an older rename fails after it was queued', async () => {
+    const first = deferred<string>();
+    const rename = vi
+      .fn<RenameMeeting<string>>()
+      .mockReturnValueOnce(first.promise)
+      .mockRejectedValueOnce(new Error('storage'));
+    const store = createMeetingTitleDrafts(rename);
+    const older = store.commit(ID, 'X');
+    const newer = store.commit(ID, 'Y');
+    first.reject(new Error('storage'));
+    await Promise.all([older, newer]);
+    expect(store.failed(ID)).toBe('Y');
+  });
 });

@@ -5,8 +5,10 @@
  * - Renames of one meeting run one at a time, in order. Committing the title
  *   already queued reuses that rename (the window close flush and a block
  *   may both commit it).
- * - A title whose rename failed is kept until a later rename succeeds or it
- *   is dropped; a block that mounts again shows it with its failure.
+ * - A newer title always wins: committing one drops a kept failed title, and
+ *   a failed rename is kept only when no newer one was queued after it.
+ * - A title whose rename failed is kept until a newer title is committed or
+ *   it is dropped; a block that mounts again shows it with its failure.
  * - `flushAll` (window close or hide) waits for renames in flight and retries
  *   the kept titles, so a rename started by a blur, or one that failed after
  *   its block went away, is not lost.
@@ -47,20 +49,21 @@ export function createMeetingTitleDrafts<TSaved>(
       return last.run;
     }
     const previous = last?.run ?? Promise.resolve(null);
-    const run = previous
+    failed.delete(meetingId);
+    const isNewest = () => queued.get(meetingId)?.run === run;
+    const run: Promise<TSaved | null> = previous
       .then(() => rename(meetingId, title))
       .then(
-        saved => {
-          failed.delete(meetingId);
-          return saved;
-        },
+        saved => saved,
         () => {
-          failed.set(meetingId, title);
+          if (isNewest()) {
+            failed.set(meetingId, title);
+          }
           return null;
         }
       )
       .finally(() => {
-        if (queued.get(meetingId)?.run === run) {
+        if (isNewest()) {
           queued.delete(meetingId);
         }
       });
