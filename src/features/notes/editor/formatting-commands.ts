@@ -9,12 +9,13 @@ import type {
   CompletionResult
 } from '@codemirror/autocomplete';
 import { Prec } from '@codemirror/state';
-import type { Extension } from '@codemirror/state';
+import type { EditorState, Extension } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import type { Command, EditorView } from '@codemirror/view';
 import {
   INLINE_FORMATS,
   LIST_KINDS,
+  activeHighlightColor,
   exitEmptyListItem,
   indentListItems,
   insertHorizontalRule,
@@ -36,6 +37,10 @@ import {
 } from './formatting-shortcuts';
 import type { FormattingShortcutId } from './formatting-shortcuts';
 import type { HighlightColor } from './highlight-syntax';
+import {
+  getLastHighlightColor,
+  setLastHighlightColor
+} from './last-highlight-color';
 import { taskToggleChange } from './live-preview-plan';
 import type { TextChange } from './live-preview-plan';
 import {
@@ -165,7 +170,10 @@ export function formattingCommand(
           toggleInlineFormat(state, INLINE_FORMATS.code)
         );
       case FORMATTING_ACTIONS.highlight:
-        return dispatchEdit(view, toggleHighlight(state));
+        return dispatchEdit(
+          view,
+          toggleHighlight(state, shortcutHighlightColor(state))
+        );
       case FORMATTING_ACTIONS.link:
         return dispatchEdit(
           view,
@@ -211,9 +219,24 @@ export function formattingCommand(
   };
 }
 
-/** Highlights the selection in `color` (toggles it off when it matches). */
+/**
+ * The color `⌘⇧H` applies: the selection's own highlight color when it has
+ * one (so the shortcut toggles it off instead of recoloring it), otherwise
+ * the color last picked in the toolbar.
+ */
+export function shortcutHighlightColor(state: EditorState): HighlightColor {
+  return activeHighlightColor(state) ?? getLastHighlightColor();
+}
+
+/**
+ * The toolbar's swatch: highlights the selection in `color` (toggles it
+ * off when it matches) and remembers `color` for `⌘⇧H`.
+ */
 export function highlightCommand(color: HighlightColor): Command {
-  return view => dispatchEdit(view, toggleHighlight(view.state, color));
+  return view => {
+    setLastHighlightColor(color);
+    return dispatchEdit(view, toggleHighlight(view.state, color));
+  };
 }
 
 /** Removes the highlight around the selection. */

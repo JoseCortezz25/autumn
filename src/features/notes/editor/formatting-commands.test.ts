@@ -1,0 +1,60 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from 'vitest';
+import { EditorSelection, EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import {
+  highlightCommand,
+  shortcutHighlightColor
+} from './formatting-commands';
+import { toggleHighlight } from './formatting-transforms';
+import { DEFAULT_HIGHLIGHT_COLOR, highlightSyntax } from './highlight-syntax';
+import { setLastHighlightColor } from './last-highlight-color';
+
+/**
+ * The highlight color of `⌘⇧H` in the CodeMirror editor: the selection's
+ * own highlight color, otherwise the color last picked in the toolbar.
+ */
+
+const views: EditorView[] = [];
+
+afterEach(() => {
+  views.splice(0).forEach(view => view.destroy());
+  setLastHighlightColor(DEFAULT_HIGHLIGHT_COLOR);
+});
+
+function stateOf(doc: string, from: number, to = from): EditorState {
+  return EditorState.create({
+    doc,
+    selection: EditorSelection.single(from, to),
+    extensions: [
+      markdown({ base: markdownLanguage, extensions: [highlightSyntax] })
+    ]
+  });
+}
+
+/** Runs the `⌘⇧H` transform on `state` and returns the new document. */
+function pressShortcut(state: EditorState): string {
+  const edit = toggleHighlight(state, shortcutHighlightColor(state));
+  return state.update(edit).state.doc.toString();
+}
+
+describe('highlight shortcut color', () => {
+  it('highlights in yellow by default', () => {
+    expect(pressShortcut(stateOf('a word b', 2, 6))).toBe('a ==word== b');
+  });
+
+  it('removes a colored highlight instead of turning it yellow', () => {
+    const doc = 'a =={blue}word== b';
+    expect(pressShortcut(stateOf(doc, 10, 14))).toBe('a word b');
+    expect(pressShortcut(stateOf(doc, 12))).toBe('a word b');
+  });
+
+  it('applies the color last picked in the toolbar', () => {
+    const view = new EditorView({ state: stateOf('a b', 0, 1) });
+    views.push(view);
+    highlightCommand('green')(view);
+    expect(view.state.doc.toString()).toBe('=={green}a== b');
+    expect(pressShortcut(stateOf('a b', 2, 3))).toBe('a =={green}b==');
+  });
+});

@@ -7,6 +7,7 @@ import { findWrapping, liftTarget } from '@tiptap/pm/transform';
 import {
   LIST_KINDS,
   activeFormats as sourceActiveFormats,
+  activeHighlightColor as sourceActiveHighlightColor,
   removeHighlight as sourceRemoveHighlight,
   toggleBlockquote as sourceToggleBlockquote,
   toggleHeading as sourceToggleHeading,
@@ -25,6 +26,10 @@ import {
   isHighlightColor
 } from '../editor/highlight-syntax';
 import type { HighlightColor } from '../editor/highlight-syntax';
+import {
+  getLastHighlightColor,
+  setLastHighlightColor
+} from '../editor/last-highlight-color';
 import { taskToggleChange } from '../editor/live-preview-plan';
 import { BLOCK_MARKS, BLOCK_NODES } from './extensions/block-schema';
 import type { BlockMarkName } from './extensions/block-schema';
@@ -373,16 +378,55 @@ function recolor(
 }
 
 /**
- * Highlights the selection in `color` (`⌘⇧H`: the default color; the
- * toolbar swatches: any). Text already in `color` is unhighlighted; in
- * another color, only the color changes.
+ * The color `⌘⇧H` applies: the highlight's own color when the selection
+ * (or the caret's run or stored mark) is highlighted in one color, so the
+ * shortcut toggles it off instead of recoloring it; otherwise the color
+ * last picked in the toolbar.
+ */
+export function shortcutHighlightColor(state: EditorState): HighlightColor {
+  const source = sourceContextOf(state);
+  if (source) {
+    return sourceActiveHighlightColor(source.state) ?? getLastHighlightColor();
+  }
+  const type = state.schema.marks[BLOCK_MARKS.highlight];
+  if (!type) {
+    return getLastHighlightColor();
+  }
+  const { from, empty } = state.selection;
+  if (empty) {
+    const run = state.storedMarks
+      ? null
+      : markRunAtCaret(state.doc, from, type);
+    const mark = state.storedMarks
+      ? type.isInSet(state.storedMarks)
+      : run && markOfRun(state.doc, run, type);
+    return mark ? highlightColorOfMark(mark) : getLastHighlightColor();
+  }
+  const colors = (
+    marksCovering(state.doc, segmentsOfSelection(state), type) ?? []
+  ).map(highlightColorOfMark);
+  const [first] = colors;
+  return first && colors.every(color => color === first)
+    ? first
+    : getLastHighlightColor();
+}
+
+/**
+ * Highlights the selection in `color`. Text already in `color` is
+ * unhighlighted; in another color, only the color changes. The toolbar
+ * swatches pass `color`, which is remembered for `⌘⇧H`; `⌘⇧H` passes none
+ * and uses `shortcutHighlightColor`.
  */
 export function toggleHighlightFormat(
   editor: Editor,
-  color: HighlightColor = DEFAULT_HIGHLIGHT_COLOR
+  pickedColor?: HighlightColor
 ): boolean {
   const { state } = editor;
   const dispatch = dispatchOf(editor);
+  if (pickedColor) {
+    setLastHighlightColor(pickedColor);
+  }
+  const color = pickedColor ?? shortcutHighlightColor(state);
   if (sourceContextOf(state)) {
     return runSourceTransform(state, dispatch, source =>
       fromSourceEdit(sourceToggleHighlight(source, color))
