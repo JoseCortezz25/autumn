@@ -129,6 +129,7 @@ import {
 } from './palette-commands';
 import { useSidebarCollapse } from './use-sidebar-collapse';
 import { usePreventFileNavigation } from './use-prevent-file-navigation';
+import { existingNoteIds } from './existing-note-ids';
 import './app-shell.css';
 
 type MainView = { kind: 'editor' } | { kind: 'graph'; scope: GraphScope };
@@ -298,13 +299,14 @@ export function AppShell({
   // process deleted notes) close once the full note list shows they are gone.
   const { dispatch: dispatchTabs } = tabs;
   useEffect(() => {
-    if (noteList.status === 'ready' && !noteList.isSearching) {
-      dispatchTabs({
-        type: 'keepNotes',
-        noteIds: noteList.notes.map(note => note.id)
-      });
+    const noteIds = existingNoteIds({
+      notes: noteList.notes,
+      isFullList: noteList.isFullList
+    });
+    if (noteIds !== null) {
+      dispatchTabs({ type: 'keepNotes', noteIds });
     }
-  }, [noteList.notes, noteList.status, noteList.isSearching, dispatchTabs]);
+  }, [noteList.notes, noteList.isFullList, dispatchTabs]);
 
   function bumpNotesRevision() {
     setNotesRevision(revision => revision + 1);
