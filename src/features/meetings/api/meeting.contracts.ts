@@ -30,11 +30,22 @@ export const AUDIO_SOURCES = {
 
 export type AudioSource = (typeof AUDIO_SOURCES)[keyof typeof AUDIO_SOURCES];
 
-/** Sent to the main window after any recording command, from the page or the popup. */
+/**
+ * Sent to the main window and the popup after any recording command, from
+ * either window (and after a detected call starts recording).
+ */
 export const MEETING_CHANGED_EVENT = 'meeting-changed';
 
 export interface MeetingChangedPayload {
   meetingId: string;
+}
+
+/** Sent to the popup when Rust shows or hides it. */
+export const MEETING_POPUP_VISIBILITY_EVENT =
+  'meeting-popup-visibility-changed';
+
+export interface MeetingPopupVisibilityPayload {
+  isVisible: boolean;
 }
 
 export interface MeetingDto {

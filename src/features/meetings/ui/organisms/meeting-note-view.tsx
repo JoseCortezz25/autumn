@@ -12,7 +12,6 @@ import { useMeetingRecording } from '../../hooks/use-meeting-recording';
 import { useMeetingLevel } from '../../hooks/use-meeting-level';
 import { useTranscription } from '../../hooks/use-transcription';
 import { canStartTranscription } from '../../model/transcription-view';
-import { showMeetingPopup } from '../../api/meeting-client';
 import type { MeetingDto, MeetingKind } from '../../api/meeting.contracts';
 import { MEETING_KINDS, MEETING_STATUSES } from '../../api/meeting.contracts';
 import { toTranscriptLines } from '../../model/transcript-view';
@@ -193,14 +192,8 @@ export function MeetingNoteView({
               labels={PANEL_LABELS}
               isPending={recording.isPending}
               onKindChange={setPickedKind}
-              onStart={() =>
-                void runCommand(async () => {
-                  const started = await recording.start(kind);
-                  // The floating controls appear with the recording; a failure to show them is not fatal.
-                  void showMeetingPopup(started.id).catch(() => undefined);
-                  return started;
-                })
-              }
+              // Rust shows the floating controls once the main window loses focus.
+              onStart={() => void runCommand(() => recording.start(kind))}
               onTogglePause={() =>
                 void runCommand(
                   stored.status === MEETING_STATUSES.paused

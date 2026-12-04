@@ -9,10 +9,8 @@ use super::monitor::CallDetectionMonitor;
 use super::prompt_window::{self, CALL_PROMPT_WINDOW_LABEL};
 use super::{CALL_MEETING_CREATED_EVENT, service};
 use crate::app_state::{AppState, MAIN_WINDOW_LABEL};
-use crate::features::meeting_popup;
-use crate::features::meetings::MEETING_CHANGED_EVENT;
 use crate::features::meetings::adapters::audio_capture;
-use crate::features::meetings::dto::MeetingChangedDto;
+use crate::features::meetings::commands as meeting_commands;
 use crate::ipc::error::{AppError, AppErrorDto};
 use crate::ipc::run_blocking;
 use std::sync::Arc;
@@ -76,8 +74,9 @@ pub async fn dismiss_call_prompt(
         .map_err(|_| AppErrorDto::from(AppError::internal("The call prompt could not be hidden.")))
 }
 
-/// "Record": creates a meeting note titled `title`, records it as a call,
-/// shows the floating controls and asks the main window to open the note.
+/// "Record": creates a meeting note titled `title`, records it as a call and
+/// asks the main window to open the note. The floating controls follow the
+/// usual rule (shown while the main window is not focused).
 /// Only valid while the prompt is open (the app it offered comes from Rust,
 /// never from the page).
 #[tauri::command]
@@ -110,16 +109,12 @@ pub async fn accept_call_prompt(
 
     let error_message = recorded.recording_error.map(|error| error.message);
     let call_meeting = CallMeetingDto::new(&recorded.meeting, error_message);
-    if call_meeting.is_recording
-        && let Err(error) = meeting_popup::show_meeting_popup(&app, &call_meeting.meeting_id)
-    {
-        eprintln!("[notacion] could not show the meeting popup: {error}");
-    }
     announce(&app, &call_meeting);
     Ok(call_meeting)
 }
 
-/// Tells the main window to open the new meeting note and re-read meetings.
+/// Tells the main window to open the new meeting note, tells both windows to
+/// re-read meetings and re-applies the popup visibility rule.
 fn announce(app: &AppHandle, call_meeting: &CallMeetingDto) {
     if let Err(error) = app.emit_to(
         MAIN_WINDOW_LABEL,
@@ -128,10 +123,5 @@ fn announce(app: &AppHandle, call_meeting: &CallMeetingDto) {
     ) {
         eprintln!("[notacion] failed to emit {CALL_MEETING_CREATED_EVENT}: {error}");
     }
-    let changed = MeetingChangedDto {
-        meeting_id: call_meeting.meeting_id.clone(),
-    };
-    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, MEETING_CHANGED_EVENT, changed) {
-        eprintln!("[notacion] failed to emit {MEETING_CHANGED_EVENT}: {error}");
-    }
+    meeting_commands::announce_change(app, &call_meeting.meeting_id);
 }
