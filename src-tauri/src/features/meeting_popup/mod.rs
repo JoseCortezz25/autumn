@@ -14,12 +14,12 @@ use crate::ipc::error::AppError;
 use dto::PopupVisibilityDto;
 use placement::{Area, Point, Size};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Runtime, Url, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
 };
-use visibility::{PopupSignals, is_popup_visible};
+use visibility::PopupState;
 
 /// Window label; capabilities grant the popup commands to this label only.
 pub const MEETING_POPUP_WINDOW_LABEL: &str = "meeting-popup";
@@ -95,60 +95,33 @@ const FOCUS_SETTLE: Duration = Duration::from_millis(150);
 /// A new popup page that has not sized its window by then is shown anyway.
 const LAYOUT_READY_FALLBACK: Duration = Duration::from_millis(1500);
 
-/// Mutable inputs of the visibility rule plus what was last applied.
-#[derive(Debug, Default)]
-struct Flags {
-    is_main_focused: bool,
-    is_popup_focused: bool,
-    is_dismissed: bool,
-    is_layout_ready: bool,
-    /// Bumped each time the popup page (re)loads, so a stale fallback timer
-    /// cannot mark a newer page ready.
-    layout_epoch: u64,
-    /// Whether the window was last shown (true) or hidden (false).
-    is_shown: bool,
-}
-
 /// Visibility state of the popup, managed by Tauri. Its lock is short and is
 /// never held across a window call.
 pub struct PopupVisibility {
-    flags: Mutex<Flags>,
+    state: Mutex<PopupState>,
 }
 
 impl PopupVisibility {
     fn new(is_main_focused: bool) -> Self {
         Self {
-            flags: Mutex::new(Flags {
-                is_main_focused,
-                ..Flags::default()
-            }),
+            state: Mutex::new(PopupState::new(is_main_focused)),
         }
     }
 
-    /// The flags are plain data, so a panicked holder cannot leave them inconsistent.
-    fn lock(&self) -> MutexGuard<'_, Flags> {
-        self.flags.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The state is plain data, so a panicked holder cannot leave it inconsistent.
+    fn lock(&self) -> MutexGuard<'_, PopupState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
 
-    fn signals(&self, is_recording_live: bool) -> PopupSignals {
-        let flags = self.lock();
-        PopupSignals {
-            is_recording_live,
-            is_main_focused: flags.is_main_focused,
-            is_popup_focused: flags.is_popup_focused,
-            is_dismissed: flags.is_dismissed,
-            is_layout_ready: flags.is_layout_ready,
-        }
-    }
-
-    /// A new page is loading: not ready until it sizes the window. Returns the
-    /// epoch its fallback timer must match.
-    fn layout_reloaded(&self) -> u64 {
-        let mut flags = self.lock();
-        flags.is_layout_ready = false;
-        flags.layout_epoch = flags.layout_epoch.wrapping_add(1);
-        flags.layout_epoch
-    }
+/// Runs `update` on the popup state, if it is registered.
+fn with_state<R: Runtime, T>(
+    app: &AppHandle<R>,
+    update: impl FnOnce(&mut PopupState) -> T,
+) -> Option<T> {
+    let visibility = app.try_state::<PopupVisibility>()?;
+    let mut state = visibility.lock();
+    Some(update(&mut state))
 }
 
 /// Registers the visibility state. Call once at startup, after the main
@@ -167,32 +140,38 @@ pub fn register<R: Runtime>(app: &AppHandle<R>) {
 /// its page is loaded and sized before it is ever shown, then shows or hides
 /// it on the main thread.
 pub fn sync_meeting_popup<R: Runtime>(app: &AppHandle<R>) {
+    sync(app, false);
+}
+
+/// `sync_meeting_popup`, optionally re-sending the current visibility to the
+/// page even when it does not change (see `PopupState::plan`).
+fn sync<R: Runtime>(app: &AppHandle<R>, force_announce: bool) {
     if let Some(meeting_id) = live_meeting_id(app)
         && let Err(error) = prepare_window(app, &meeting_id)
     {
         eprintln!("[notacion] could not prepare the meeting popup: {error}");
     }
     let handle = app.clone();
-    if let Err(error) = app.run_on_main_thread(move || apply_visibility(&handle)) {
+    if let Err(error) = app.run_on_main_thread(move || apply_visibility(&handle, force_announce)) {
         eprintln!("[notacion] could not update the meeting popup: {error}");
     }
 }
 
-/// Hides the popup until the main window is focused again or the recording
-/// ends (Escape, the hide command, or a close request). The recording continues.
+/// Hides the popup until the user comes back to the main window or the
+/// recording ends (Escape, the hide command, or a close request). The
+/// recording continues.
 pub fn dismiss_meeting_popup<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(state) = app.try_state::<PopupVisibility>() {
-        state.lock().is_dismissed = true;
-    }
+    with_state(app, PopupState::dismiss);
     sync_meeting_popup(app);
 }
 
-/// The popup page sized the window for its layout: it may be shown now.
+/// The popup page sized the window for its layout: it may be shown now. The
+/// page calls this once it listens for visibility changes, so the current
+/// visibility is re-sent: a page that loaded after the window was shown (the
+/// fallback timer) would otherwise never learn it is on screen.
 pub fn mark_layout_ready<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(state) = app.try_state::<PopupVisibility>() {
-        state.lock().is_layout_ready = true;
-    }
-    sync_meeting_popup(app);
+    with_state(app, PopupState::mark_layout_ready);
+    sync(app, true);
 }
 
 fn live_meeting_id<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
@@ -212,8 +191,7 @@ fn prepare_window<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> tauri::Re
             true
         }
     };
-    if is_new_page && let Some(state) = app.try_state::<PopupVisibility>() {
-        let epoch = state.layout_reloaded();
+    if is_new_page && let Some(epoch) = with_state(app, PopupState::layout_reloaded) {
         schedule_layout_fallback(app, epoch);
     }
     Ok(())
@@ -222,14 +200,10 @@ fn prepare_window<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> tauri::Re
 fn schedule_layout_fallback<R: Runtime>(app: &AppHandle<R>, epoch: u64) {
     let handle = app.clone();
     run_later(LAYOUT_READY_FALLBACK, move || {
-        if let Some(state) = handle.try_state::<PopupVisibility>() {
-            let mut flags = state.lock();
-            if flags.layout_epoch != epoch || flags.is_layout_ready {
-                return;
-            }
-            flags.is_layout_ready = true;
+        let has_elapsed = with_state(&handle, |state| state.layout_fallback_elapsed(epoch));
+        if has_elapsed == Some(true) {
+            sync_meeting_popup(&handle);
         }
-        sync_meeting_popup(&handle);
     });
 }
 
@@ -250,42 +224,41 @@ fn run_later(delay: Duration, task: impl FnOnce() + Send + 'static) {
 /// Main thread only: shows or hides the window to match the rule, and tells
 /// the page. Every call reads the latest signals, so calls that arrive late
 /// or twice still converge on the current state.
-fn apply_visibility<R: Runtime>(app: &AppHandle<R>) {
-    let Some(state) = app.try_state::<PopupVisibility>() else {
-        return;
-    };
+fn apply_visibility<R: Runtime>(app: &AppHandle<R>, force_announce: bool) {
     let Some(window) = app.get_webview_window(MEETING_POPUP_WINDOW_LABEL) else {
         return;
     };
     let is_recording_live = live_meeting_id(app).is_some();
-    if !is_recording_live {
-        // The next recording starts with a fresh popup.
-        state.lock().is_dismissed = false;
-    }
-    let should_show = is_popup_visible(state.signals(is_recording_live));
-    if state.lock().is_shown == should_show {
+    let Some(plan) = with_state(app, |state| state.plan(is_recording_live, force_announce)) else {
         return;
-    }
-    let result = if should_show {
-        place_window(app, &window).and_then(|()| show_without_focus(&window))
-    } else {
-        window.hide()
     };
-    match result {
-        Ok(()) => {
-            state.lock().is_shown = should_show;
-            let payload = PopupVisibilityDto {
-                is_visible: should_show,
-            };
-            if let Err(error) = app.emit_to(
-                MEETING_POPUP_WINDOW_LABEL,
-                MEETING_POPUP_VISIBILITY_EVENT,
-                payload,
-            ) {
-                eprintln!("[notacion] failed to emit {MEETING_POPUP_VISIBILITY_EVENT}: {error}");
+    if let Some(should_show) = plan.change {
+        let result = if should_show {
+            place_window(app, &window).and_then(|()| show_without_focus(&window))
+        } else {
+            hide_window(&window)
+        };
+        match result {
+            Ok(()) => {
+                with_state(app, |state| state.applied(should_show, Instant::now()));
+            }
+            Err(error) => {
+                eprintln!("[notacion] could not show or hide the meeting popup: {error}");
             }
         }
-        Err(error) => eprintln!("[notacion] could not show or hide the meeting popup: {error}"),
+    }
+    if !plan.should_announce {
+        return;
+    }
+    let Some(is_visible) = with_state(app, |state| state.is_shown()) else {
+        return;
+    };
+    if let Err(error) = app.emit_to(
+        MEETING_POPUP_WINDOW_LABEL,
+        MEETING_POPUP_VISIBILITY_EVENT,
+        PopupVisibilityDto { is_visible },
+    ) {
+        eprintln!("[notacion] failed to emit {MEETING_POPUP_VISIBILITY_EVENT}: {error}");
     }
 }
 
@@ -307,43 +280,68 @@ fn show_without_focus<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()
     Ok(())
 }
 
+/// Windows: tao shows with `SW_SHOW`, which activates the window (it honors
+/// `focused(false)` only for the first show). `SW_SHOWNOACTIVATE` puts it on
+/// screen without taking focus; a click still activates it.
+#[cfg(windows)]
+fn show_without_focus<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWNOACTIVATE, ShowWindow};
+
+    let hwnd = window.hwnd()?;
+    // SAFETY: `hwnd` is the live handle of this window, kept alive by
+    // `window`, and this runs on the main thread (`apply_visibility`). The
+    // return value is the previous visibility, not an error.
+    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+    Ok(())
+}
+
 /// Elsewhere the window is created unfocused (`focused(false)`) and shown.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn show_without_focus<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     window.show()
 }
 
+/// Windows: the raw show above bypasses tao's own visibility flag, so tao's
+/// `hide()` would see no change and do nothing. Hide the same raw way.
+#[cfg(windows)]
+fn hide_window<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+
+    let hwnd = window.hwnd()?;
+    // SAFETY: as in `show_without_focus`.
+    let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn hide_window<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    window.hide()
+}
+
 /// Feeds focus changes into the visibility rule, persists the popup position
-/// on every move and turns the popup's close request into a dismissal, so the
-/// window keeps its label and saved position.
+/// when the user moves the visible window and turns the popup's close request
+/// into a dismissal, so the window keeps its label and saved position.
 pub fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let label = window.label();
     let app = window.app_handle();
     match event {
         WindowEvent::Focused(is_focused) if label == MAIN_WINDOW_LABEL => {
-            if let Some(state) = app.try_state::<PopupVisibility>() {
-                let mut flags = state.lock();
-                flags.is_main_focused = *is_focused;
-                if *is_focused {
-                    flags.is_dismissed = false;
-                }
-            }
+            let now = Instant::now();
+            with_state(app, |state| state.main_focus_changed(*is_focused, now));
             sync_after_focus_settles(app);
         }
         WindowEvent::Focused(is_focused) if label == MEETING_POPUP_WINDOW_LABEL => {
-            if let Some(state) = app.try_state::<PopupVisibility>() {
-                state.lock().is_popup_focused = *is_focused;
-            }
+            with_state(app, |state| state.popup_focus_changed(*is_focused));
             sync_after_focus_settles(app);
         }
         WindowEvent::Moved(position) if label == MEETING_POPUP_WINDOW_LABEL => {
-            save_position(
-                app,
-                Point {
-                    x: position.x,
-                    y: position.y,
-                },
-            );
+            let point = Point {
+                x: position.x,
+                y: position.y,
+            };
+            if with_state(app, |state| state.should_save_move(point)) == Some(true) {
+                save_position(app, point);
+            }
         }
         WindowEvent::CloseRequested { api, .. } if label == MEETING_POPUP_WINDOW_LABEL => {
             api.prevent_close();
@@ -406,6 +404,7 @@ pub fn resize_meeting_popup<R: Runtime>(
         },
     );
     if point.x != position.x || point.y != position.y {
+        with_state(app, |state| state.expect_move(point));
         window.set_position(PhysicalPosition::new(point.x, point.y))?;
     }
     Ok(())
@@ -506,6 +505,7 @@ fn place_window<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) -> ta
     };
     let margin = physical_length(placement::DEFAULT_EDGE_MARGIN_LOGICAL, scale);
     let point = placement::place(saved, size, area, margin);
+    with_state(app, |state| state.expect_move(point));
     window.set_position(PhysicalPosition::new(point.x, point.y))
 }
 
