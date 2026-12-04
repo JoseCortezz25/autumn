@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTheme } from '@/features/theme/hooks/use-theme';
 import { hideMeetingPopup } from '../../api/meeting-client';
 import { startMeetingPopupDragging } from '../../api/meeting-window-client';
@@ -75,7 +75,7 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
   // Mirrors the persisted theme onto <html data-theme> for this window.
   useTheme();
   const visibility = useMeetingPopupVisibility();
-  const { meeting, applyMeeting, isGone } = usePopupMeeting(
+  const { meeting, applyMeeting } = usePopupMeeting(
     meetingId,
     visibility.isVisible
   );
@@ -94,13 +94,24 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
     visibility.isListening && meeting !== null
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // The Expand / Collapse button. A switch remounts the layout, so focus on
+  // the button would fall to the page; it moves to the new layout's button.
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const shouldRefocusToggleRef = useRef(false);
 
-  // A meeting deleted while recording leaves nothing to control.
   useEffect(() => {
-    if (isGone) {
-      void hideMeetingPopup().catch(() => undefined);
+    if (shouldRefocusToggleRef.current) {
+      shouldRefocusToggleRef.current = false;
+      toggleRef.current?.focus();
     }
-  }, [isGone]);
+  }, [layout.mode]);
+
+  function switchLayout() {
+    shouldRefocusToggleRef.current =
+      toggleRef.current !== null &&
+      document.activeElement === toggleRef.current;
+    layout.switchMode();
+  }
 
   async function run(command: () => Promise<MeetingDto>) {
     try {
@@ -195,7 +206,11 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
   }
 
   const timer = (
-    <MeetingClock meeting={meeting} label={meetingMessages.elapsedLabel} />
+    <MeetingClock
+      meeting={meeting}
+      label={meetingMessages.elapsedLabel}
+      isTicking={visibility.isVisible}
+    />
   );
   const statusLabel = meetingMessages.statusLabels[meeting.status];
   const isMeterLive = isVoiceMeterLive(meeting.status, mutes);
@@ -215,7 +230,8 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
             labels={{ ...COMPACT_LABELS, status: statusLabel }}
             isPending={recording.isPending}
             onStop={stop}
-            onExpand={layout.switchMode}
+            onExpand={switchLayout}
+            toggleRef={toggleRef}
             onDragStart={startDrag}
           />
         ) : (
@@ -235,7 +251,8 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
             onTogglePause={togglePause}
             onStop={stop}
             onToggleMute={toggleMute}
-            onCollapse={layout.switchMode}
+            onCollapse={switchLayout}
+            toggleRef={toggleRef}
             onDragStart={startDrag}
           />
         )}

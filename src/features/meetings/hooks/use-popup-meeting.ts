@@ -5,8 +5,6 @@ import {
   useRef,
   useState
 } from 'react';
-import { toAppError } from '@/shared/ipc/app-error';
-import { ERROR_CODES } from '@/shared/ipc/contracts';
 import type { UnlistenFn } from '@/shared/ipc/client';
 import { getMeeting, onMeetingChanged } from '../api/meeting-client';
 import type { MeetingDto } from '../api/meeting.contracts';
@@ -16,8 +14,6 @@ export interface PopupMeeting {
   meeting: MeetingDto | null;
   /** Applies a meeting returned by a command, so the view does not wait for an event. */
   applyMeeting: (meeting: MeetingDto) => void;
-  /** True once the meeting no longer exists. */
-  isGone: boolean;
 }
 
 /**
@@ -25,13 +21,15 @@ export interface PopupMeeting {
  * every `meeting-changed` for this meeting (Rust sends it after any recording
  * command, from either window) and each time the popup is shown. A re-read
  * equal to the shown meeting keeps the same object, so nothing re-renders.
+ * A failed read keeps the last meeting: if its note is deleted while it
+ * records, the recording keeps running and these controls are the only way
+ * left to stop it (Rust shows the popup while a recording is live).
  */
 export function usePopupMeeting(
   meetingId: string,
   isVisible: boolean
 ): PopupMeeting {
   const [meeting, setMeeting] = useState<MeetingDto | null>(null);
-  const [isGone, setIsGone] = useState(false);
   // Bumped by every read and applied command: only the newest answer lands.
   const tokenRef = useRef(0);
 
@@ -54,13 +52,8 @@ export function usePopupMeeting(
       if (token === tokenRef.current) {
         keep(next);
       }
-    } catch (error: unknown) {
-      if (
-        token === tokenRef.current &&
-        toAppError(error).code === ERROR_CODES.notFound
-      ) {
-        setIsGone(true);
-      }
+    } catch {
+      // Keep the last meeting; the next event or show reads again.
     }
   });
 
@@ -95,5 +88,5 @@ export function usePopupMeeting(
     }
   }, [isVisible]);
 
-  return { meeting, applyMeeting, isGone };
+  return { meeting, applyMeeting };
 }

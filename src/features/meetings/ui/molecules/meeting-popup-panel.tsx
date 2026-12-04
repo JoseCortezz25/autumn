@@ -38,6 +38,8 @@ export interface MeetingPopupPanelProps {
   onStop: () => void;
   onToggleMute: (source: AudioSource) => void;
   onCollapse: () => void;
+  /** The Collapse button, so focus can follow it into the other layout. */
+  toggleRef?: Ref<HTMLButtonElement>;
   /** Starts the window drag from the card background (never from a button). */
   onDragStart: () => void;
 }
@@ -58,6 +60,7 @@ export function MeetingPopupPanel({
   onStop,
   onToggleMute,
   onCollapse,
+  toggleRef,
   onDragStart
 }: MeetingPopupPanelProps) {
   function handleMouseDown(event: MouseEvent<HTMLDivElement>) {
@@ -94,6 +97,7 @@ export function MeetingPopupPanel({
           label={labels.collapse}
           tone={ICON_BUTTON_TONES.ghost}
           onClick={onCollapse}
+          ref={toggleRef}
         />
       </div>
       <div

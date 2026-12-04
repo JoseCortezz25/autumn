@@ -28,6 +28,8 @@ export interface MeetingPopupCompactProps {
   isPending: boolean;
   onStop: () => void;
   onExpand: () => void;
+  /** The Expand button, so focus can follow it into the other layout. */
+  toggleRef?: Ref<HTMLButtonElement>;
   /** Starts the window drag from the pill background (never from a button). */
   onDragStart: () => void;
 }
@@ -45,6 +47,7 @@ export function MeetingPopupCompact({
   isPending,
   onStop,
   onExpand,
+  toggleRef,
   onDragStart
 }: MeetingPopupCompactProps) {
   function handleMouseDown(event: MouseEvent<HTMLDivElement>) {
@@ -93,6 +96,7 @@ export function MeetingPopupCompact({
         label={labels.expand}
         tone={ICON_BUTTON_TONES.ghost}
         onClick={onExpand}
+        ref={toggleRef}
       />
     </div>
   );
