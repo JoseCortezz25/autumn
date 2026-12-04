@@ -4,7 +4,6 @@ import {
   MEETING_KINDS,
   MEETING_STATUSES
 } from '../api/meeting.contracts';
-import type { AudioSource } from '../api/meeting.contracts';
 import {
   TRACK_STATES,
   popupTrackCount,
@@ -176,12 +175,10 @@ describe('toTrackRows', () => {
       system: { mute: 'Mute call', unmute: 'Unmute call' }
     }
   };
-  const barsOf = (source: AudioSource) => (source === 'microphone' ? [1] : [2]);
 
   it('words each row and names the action of its toggle', () => {
     const rows = toTrackRows(
       tracksFor({ ...CALL, isSystemMuted: true }),
-      barsOf,
       labels
     );
     expect(rows).toEqual([
@@ -191,7 +188,6 @@ describe('toTrackRows', () => {
         name: 'You',
         detail: 'Microphone',
         stateLabel: 'Live',
-        bars: [1],
         meterLabel: 'You level',
         canToggleMute: true,
         isMuted: false,
@@ -203,7 +199,6 @@ describe('toTrackRows', () => {
         name: 'Others',
         detail: 'Call audio',
         stateLabel: 'Muted',
-        bars: [2],
         meterLabel: 'Others level',
         canToggleMute: true,
         isMuted: true,

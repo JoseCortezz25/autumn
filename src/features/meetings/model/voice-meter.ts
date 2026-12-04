@@ -1,20 +1,44 @@
-import { AUDIO_SOURCES, MEETING_STATUSES } from '../api/meeting.contracts';
-import type {
-  AudioSource,
-  MeetingLevelDto,
-  MeetingStatus
-} from '../api/meeting.contracts';
+import { MEETING_STATUSES } from '../api/meeting.contracts';
+import type { MeetingLevelDto, MeetingStatus } from '../api/meeting.contracts';
 import type { SourceMutes } from './recording-state';
 
 /**
- * Bars of the voice meter. The meter is a short scrolling history: one bar per
- * level reading (about 9 a second, so about 4 s of history), newest on the right, so speech reads as a
- * moving waveform rather than a static row.
+ * The voice meter. Rust already reports a perceptual level (chunk RMS mapped
+ * from -60 dBFS to 0 dBFS onto 0..1), so the meter draws it linearly. The
+ * meter is a short scrolling history of slim bars, newest on the right; it is
+ * drawn outside React (see `MeetingTrackMeter`), fed through a
+ * `VoiceMeterHandle`, so a level reading never re-renders a component tree.
  */
-export const VOICE_METER_BAR_COUNT = 36;
 
-/** Lifts quiet speech: a typical voice sits well below full scale. */
-const VOICE_METER_GAIN = 1.25;
+/** Width of one bar, in CSS pixels. */
+export const METER_BAR_WIDTH_PX = 3;
+/** Space between two bars, in CSS pixels. */
+export const METER_BAR_GAP_PX = 3;
+/** Height of a silent bar: a flat row of short pills. */
+export const METER_BAR_MIN_PX = 3;
+/** A new bar scrolls in at this rate (about the level poll rate). */
+export const METER_SAMPLE_INTERVAL_MS = 110;
+/** Time constant of the rise toward a louder reading: fast, so onsets read. */
+export const METER_ATTACK_MS = 35;
+/** Time constant of the fall toward a quieter reading: slower, so speech does not flicker. */
+export const METER_RELEASE_MS = 280;
+
+/** What a meter accepts: one level (0..1) per reading, or a reset to silence. */
+export interface VoiceMeterHandle {
+  push: (level: number) => void;
+  clear: () => void;
+}
+
+/** The three meters a recording can feed. */
+export const VOICE_METER_CHANNELS = {
+  microphone: 'microphone',
+  system: 'system',
+  /** The compact pill: the louder track per reading. */
+  combined: 'combined'
+} as const;
+
+export type VoiceMeterChannel =
+  (typeof VOICE_METER_CHANNELS)[keyof typeof VOICE_METER_CHANNELS];
 
 /**
  * The meter reacts while audio is written: recording, with at least one track
@@ -41,76 +65,60 @@ export function clampUnit(value: number): number {
 }
 
 /**
- * Appends a level reading (0..1) to the history, keeping the newest
- * `VOICE_METER_BAR_COUNT` readings (oldest first).
+ * Moves the shown level toward `target` over `elapsedMs`: an exponential
+ * approach with a short time constant when rising (attack) and a longer one
+ * when falling (release). Never overshoots the target.
  */
-export function pushVoiceLevel(
-  history: readonly number[],
-  level: number
-): number[] {
-  const next = [...history, clampUnit(level)];
-  return next.slice(Math.max(0, next.length - VOICE_METER_BAR_COUNT));
+export function smoothLevel(
+  current: number,
+  target: number,
+  elapsedMs: number
+): number {
+  const from = clampUnit(current);
+  const to = clampUnit(target);
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) {
+    return from;
+  }
+  const timeConstant = to > from ? METER_ATTACK_MS : METER_RELEASE_MS;
+  const progress = 1 - Math.exp(-elapsedMs / timeConstant);
+  return from + (to - from) * progress;
 }
 
-/**
- * Bar heights (0..1), oldest left, for a level history. The square root and a
- * small gain make quiet speech visible; missing readings (a history shorter
- * than the meter) are flat bars on the left. An empty history rests flat.
- */
-export function voiceMeterBars(history: readonly number[]): number[] {
-  const recent = history.slice(
-    Math.max(0, history.length - VOICE_METER_BAR_COUNT)
-  );
-  const padding = VOICE_METER_BAR_COUNT - recent.length;
-  return Array.from({ length: VOICE_METER_BAR_COUNT }, (_, index) =>
-    index < padding
-      ? 0
-      : clampUnit(
-          Math.sqrt(clampUnit(recent[index - padding] ?? 0)) * VOICE_METER_GAIN
-        )
-  );
-}
-
-/** Recent level readings per track (oldest first), one history per source. */
-export type TrackLevelHistory = Readonly<
-  Record<AudioSource, readonly number[]>
->;
-
-export const EMPTY_TRACK_LEVELS: TrackLevelHistory = {
-  [AUDIO_SOURCES.microphone]: [],
-  [AUDIO_SOURCES.system]: []
-};
-
-/**
- * Appends one per-track reading to each history. A track the recording does
- * not have (`system: null`) reads as silence, so both histories stay aligned.
- */
-export function pushTrackLevels(
-  history: TrackLevelHistory,
+/** The compact meter's level: the louder of the two tracks. */
+export function combinedLevel(
   reading: Pick<MeetingLevelDto, 'microphone' | 'system'>
-): TrackLevelHistory {
-  return {
-    [AUDIO_SOURCES.microphone]: pushVoiceLevel(
-      history.microphone,
-      reading.microphone
-    ),
-    [AUDIO_SOURCES.system]: pushVoiceLevel(history.system, reading.system ?? 0)
-  };
+): number {
+  return Math.max(
+    clampUnit(reading.microphone),
+    clampUnit(reading.system ?? 0)
+  );
+}
+
+/** Bar height in CSS pixels: a flat pill for silence, the full track at 1. */
+export function meterBarHeight(level: number, trackHeight: number): number {
+  return Math.max(METER_BAR_MIN_PX, clampUnit(level) * trackHeight);
+}
+
+/** Bars a meter of `width` CSS pixels keeps: every slot plus the one scrolling in. */
+export function meterBarCapacity(width: number): number {
+  const slot = METER_BAR_WIDTH_PX + METER_BAR_GAP_PX;
+  const slots = Number.isFinite(width) && width > 0 ? width / slot : 0;
+  return Math.ceil(slots) + 2;
 }
 
 /**
- * One combined history for the compact meter: per reading, the louder of the
- * two tracks (muted and paused tracks already read as 0).
+ * Appends `level` (clamped) to `history` in place, oldest first, keeping at
+ * most `capacity` readings. In place because it runs on every animation frame
+ * sample; callers own the array.
  */
-export function combinedLevels(history: TrackLevelHistory): number[] {
-  const microphone = history.microphone;
-  const system = history.system;
-  const length = Math.max(microphone.length, system.length);
-  // Align on the newest reading: both histories end at the same tick.
-  return Array.from({ length }, (_, index) =>
-    Math.max(
-      microphone[microphone.length - length + index] ?? 0,
-      system[system.length - length + index] ?? 0
-    )
-  );
+export function pushMeterLevel(
+  history: number[],
+  level: number,
+  capacity: number
+): void {
+  history.push(clampUnit(level));
+  const excess = history.length - Math.max(1, capacity);
+  if (excess > 0) {
+    history.splice(0, excess);
+  }
 }

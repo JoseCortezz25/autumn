@@ -1,3 +1,8 @@
+import { useEffect, useImperativeHandle, useRef } from 'react';
+import type { Ref } from 'react';
+import type { VoiceMeterHandle } from '../../model/voice-meter';
+import { createMeterPainter } from './meeting-track-meter-painter';
+import type { MeterPainter } from './meeting-track-meter-painter';
 import './meeting-track-meter.css';
 
 /** The ink of a meter: one hue per track, neutral for the combined meter. */
@@ -11,26 +16,61 @@ export type TrackMeterTone =
   (typeof TRACK_METER_TONES)[keyof typeof TRACK_METER_TONES];
 
 export interface MeetingTrackMeterProps {
-  /** Bar heights, each 0..1, oldest (left) to newest (right). */
-  bars: readonly number[];
   tone: TrackMeterTone;
   /** Not being heard (muted, paused, not started): flat, dimmed bars. */
   isResting?: boolean;
   label: string;
+  /**
+   * Level feed. Readings arrive about 9 times a second for up to three meters;
+   * as props they would re-render every parent each time, so they go through
+   * this imperative handle and only repaint the canvas.
+   */
+  ref?: Ref<VoiceMeterHandle>;
 }
 
 /**
- * Scrolling level meter: slim rounded bars, one per recent reading, easing to
- * their heights in the track's color. Resting bars sit flat and dimmed.
+ * Scrolling level meter: slim rounded bars, newest on the right, drawn on one
+ * canvas in the track's color (see `createMeterPainter`). Silence rests as a
+ * flat row of short pills; resting meters are dimmed.
  */
 export function MeetingTrackMeter({
-  bars,
   tone,
   isResting = false,
-  label
+  label,
+  ref
 }: MeetingTrackMeterProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const painterRef = useRef<MeterPainter | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas === null) {
+      return;
+    }
+    const painter = createMeterPainter(canvas);
+    painterRef.current = painter;
+    return () => {
+      painter.dispose();
+      painterRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    painterRef.current?.setResting(isResting);
+  }, [isResting, tone]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      push: level => painterRef.current?.push(level),
+      clear: () => painterRef.current?.clear()
+    }),
+    []
+  );
+
   return (
-    <span
+    <canvas
+      ref={canvasRef}
       role="img"
       aria-label={label}
       className={[
@@ -40,15 +80,6 @@ export function MeetingTrackMeter({
       ]
         .filter(Boolean)
         .join(' ')}
-    >
-      {bars.map((bar, index) => (
-        <span
-          // Bars are positional and never reorder, so the index is a stable key.
-          key={index}
-          className="meeting-track-meter__bar"
-          style={{ height: `${Math.round((isResting ? 0 : bar) * 100)}%` }}
-        />
-      ))}
-    </span>
+    />
   );
 }

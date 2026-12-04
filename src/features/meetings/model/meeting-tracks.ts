@@ -138,8 +138,6 @@ export interface TrackRow {
   name: string;
   detail: string;
   stateLabel: string;
-  /** Meter bar heights (0..1), oldest first. */
-  bars: readonly number[];
   meterLabel: string;
   canToggleMute: boolean;
   isMuted: boolean;
@@ -155,12 +153,11 @@ export interface TrackRowLabels {
 }
 
 /**
- * Words and meter bars for each track view. `barsOf` turns a source into its
- * meter bars (a row that is not live draws them flat).
+ * Words for each track view. The meters are fed apart from these rows (see
+ * `useMeetingLevel`), so a level reading never rebuilds them.
  */
 export function toTrackRows(
   tracks: readonly TrackView[],
-  barsOf: (source: AudioSource) => readonly number[],
   labels: TrackRowLabels
 ): TrackRow[] {
   return tracks.map(track => {
@@ -172,7 +169,6 @@ export function toTrackRows(
       name,
       detail,
       stateLabel: labels.states[track.state],
-      bars: barsOf(track.source),
       meterLabel: labels.level(name),
       canToggleMute: track.canToggleMute,
       isMuted: track.isMuted,

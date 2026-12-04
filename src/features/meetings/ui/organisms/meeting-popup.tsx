@@ -28,24 +28,16 @@ import {
   tracksFor,
   withSystemAudioSilence
 } from '../../model/meeting-tracks';
-import {
-  combinedLevels,
-  isVoiceMeterLive,
-  voiceMeterBars
-} from '../../model/voice-meter';
-import {
-  formatElapsedTime,
-  meetingElapsedMilliseconds,
-  sourceMutesOf
-} from '../../model/recording-state';
+import { isVoiceMeterLive } from '../../model/voice-meter';
+import { sourceMutesOf } from '../../model/recording-state';
 import { meetingMessages, meetingTrackRowLabels } from '../../messages';
 import { MeetingPopupCompact } from '../molecules/meeting-popup-compact';
 import { MeetingPopupPanel } from '../molecules/meeting-popup-panel';
+import { MeetingClock } from './meeting-clock';
 import './meeting-popup.css';
 
 const PANEL_LABELS = {
   bar: meetingMessages.popup.label,
-  elapsed: meetingMessages.elapsedLabel,
   pause: meetingMessages.controls.pause,
   resume: meetingMessages.controls.resume,
   stop: meetingMessages.controls.stopShort,
@@ -59,7 +51,6 @@ const PANEL_LABELS = {
 
 const COMPACT_LABELS = {
   bar: meetingMessages.popup.label,
-  elapsed: meetingMessages.elapsedLabel,
   level: meetingMessages.popup.level,
   stop: meetingMessages.controls.stop,
   expand: meetingMessages.popup.expand
@@ -101,10 +92,7 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
     meeting !== null &&
     (meeting.status === MEETING_STATUSES.recording ||
       meeting.status === MEETING_STATUSES.paused);
-  const recording = useMeetingRecording(
-    meetingId,
-    meeting !== null && meeting.runningSince !== null
-  );
+  const recording = useMeetingRecording(meetingId);
   const levels = useMeetingLevel(
     meetingId,
     meeting !== null && meeting.status === MEETING_STATUSES.recording
@@ -219,8 +207,8 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
     return null;
   }
 
-  const elapsed = formatElapsedTime(
-    meetingElapsedMilliseconds(meeting, recording.now)
+  const timer = (
+    <MeetingClock meeting={meeting} label={meetingMessages.elapsedLabel} />
   );
   const statusLabel = meetingMessages.statusLabels[meeting.status];
   const isMeterLive = isVoiceMeterLive(meeting.status, mutes);
@@ -229,10 +217,8 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
       {mode === POPUP_MODES.compact ? (
         <MeetingPopupCompact
           isPaused={isPaused}
-          elapsed={elapsed}
-          levelBars={voiceMeterBars(
-            isMeterLive ? combinedLevels(levels.history) : []
-          )}
+          timer={timer}
+          meterRef={levels.meters.combined}
           isResting={!isMeterLive}
           labels={{ ...COMPACT_LABELS, status: statusLabel }}
           isPending={recording.isPending}
@@ -243,15 +229,15 @@ function MeetingPopupContent({ meetingId }: { meetingId: string }) {
       ) : (
         <MeetingPopupPanel
           isPaused={isPaused}
-          elapsed={elapsed}
+          timer={timer}
           tracks={toTrackRows(
             withSystemAudioSilence(
               tracksFor(meeting),
               levels.isSystemAudioSilent
             ),
-            source => voiceMeterBars(levels.history[source]),
             meetingTrackRowLabels
           )}
+          meterRefs={levels.meters}
           labels={{ ...PANEL_LABELS, status: statusLabel }}
           isPending={recording.isPending}
           onTogglePause={togglePause}

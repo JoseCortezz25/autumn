@@ -1,8 +1,5 @@
+import type { ReactNode, Ref } from 'react';
 import { MeetingActionButton } from '../atoms/meeting-action-button';
-import {
-  ICON_BUTTON_TONES,
-  MeetingIconButton
-} from '../atoms/meeting-icon-button';
 import { MeetingStatusDot } from '../atoms/meeting-status-dot';
 import type { StatusDotTone } from '../atoms/meeting-status-dot';
 import { MeetingKindPicker } from './meeting-kind-picker';
@@ -15,6 +12,7 @@ import type {
 } from '../../api/meeting.contracts';
 import { MEETING_STATUSES } from '../../api/meeting.contracts';
 import type { TrackRow } from '../../model/meeting-tracks';
+import type { VoiceMeterHandle } from '../../model/voice-meter';
 import './recording-panel.css';
 
 /** One track row of the panel (worded by `toTrackRows`). */
@@ -30,9 +28,7 @@ export interface RecordingPanelLabels {
   pause: string;
   resume: string;
   stop: string;
-  openPopup: string;
   tracks: string;
-  elapsed: string;
   unavailableHint: string;
   silentHint: string;
 }
@@ -41,22 +37,23 @@ export interface RecordingPanelProps {
   status: MeetingStatus;
   /** "Recording", "Paused", "Recording ended"... announced politely on change. */
   statusLabel: string;
-  elapsed: string;
+  /** The running timer (its own component, so its ticks re-render only it). */
+  timer: ReactNode;
   /** Kind chosen before the start (only the draft shows the picker). */
   kind: MeetingKind;
   kindOptions: ReadonlyArray<MeetingKindPickerOption<MeetingKind>>;
   tracks: readonly RecordingPanelTrack[];
+  /** Feeds each track's meter (see `useMeetingLevel`). */
+  meterRefs?: Readonly<Record<AudioSource, Ref<VoiceMeterHandle>>>;
   /** Duration and kind of an ended recording. */
   endedSummary: string;
   labels: RecordingPanelLabels;
   isPending: boolean;
-  canOpenPopup: boolean;
   onKindChange: (kind: MeetingKind) => void;
   onStart: () => void;
   onTogglePause: () => void;
   onStop: () => void;
   onToggleMute: (source: AudioSource) => void;
-  onOpenPopup: () => void;
 }
 
 const DOT_TONES: Record<MeetingStatus, StatusDotTone> = {
@@ -76,20 +73,19 @@ const DOT_TONES: Record<MeetingStatus, StatusDotTone> = {
 export function RecordingPanel({
   status,
   statusLabel,
-  elapsed,
+  timer,
   kind,
   kindOptions,
   tracks,
+  meterRefs,
   endedSummary,
   labels,
   isPending,
-  canOpenPopup,
   onKindChange,
   onStart,
   onTogglePause,
   onStop,
-  onToggleMute,
-  onOpenPopup
+  onToggleMute
 }: RecordingPanelProps) {
   if (status === MEETING_STATUSES.ended) {
     return (
@@ -120,7 +116,7 @@ export function RecordingPanel({
           name={track.name}
           detail={track.detail}
           stateLabel={track.stateLabel}
-          bars={track.bars}
+          meterRef={meterRefs?.[track.source]}
           meterLabel={track.meterLabel}
           unavailableHint={labels.unavailableHint}
           silentHint={labels.silentHint}
@@ -181,22 +177,8 @@ export function RecordingPanel({
           <span className="recording-panel__state-label" aria-live="polite">
             {statusLabel}
           </span>
-          <span
-            className="recording-panel__timer"
-            role="timer"
-            aria-label={`${labels.elapsed} ${elapsed}`}
-          >
-            {elapsed}
-          </span>
+          <span className="recording-panel__timer">{timer}</span>
         </div>
-        {canOpenPopup ? (
-          <MeetingIconButton
-            icon="splitView"
-            label={labels.openPopup}
-            tone={ICON_BUTTON_TONES.ghost}
-            onClick={onOpenPopup}
-          />
-        ) : null}
       </div>
       {trackRows}
       <div className="recording-panel__actions">
