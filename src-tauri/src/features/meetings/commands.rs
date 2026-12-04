@@ -95,11 +95,13 @@ pub async fn rename_meeting(
 
 #[tauri::command]
 pub async fn update_meeting_notes(
+    app: AppHandle,
     state: State<'_, AppState>,
     request: UpdateMeetingNotesRequest,
 ) -> Result<MeetingDto, AppErrorDto> {
     let repository = state.meeting_repository();
-    run_blocking(move || {
+    let meeting_id = request.meeting_id.clone();
+    let result = run_blocking(move || {
         service::update_meeting_notes(
             &repository,
             &request.meeting_id,
@@ -108,7 +110,12 @@ pub async fn update_meeting_notes(
         )
         .map(MeetingDto::from)
     })
-    .await
+    .await;
+    // Another block (a second marker, the other pane) shows the same notes.
+    if result.is_ok() {
+        announce_change(&app, &meeting_id);
+    }
+    result
 }
 
 /// Deletes a meeting (transcript, transcription job and recording files).
