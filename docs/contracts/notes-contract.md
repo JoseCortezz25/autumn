@@ -773,9 +773,10 @@ recording controls, its own notes and its transcript.
 - **Insertion.** The editors' `/meeting` command calls `create_meeting
   { noteId, title?, kind? }` (default title `Meeting`, default kind `virtual`)
   and then inserts the marker at the caret, saving the note through the usual
-  `update_note` path, with the caret after the block (on a new empty
-  paragraph when nothing editable follows). `create_meeting` never touches the
-  note. When the editor is gone by the time `create_meeting` answers (the user
+  `update_note` path. The caret goes into the next block that holds text; at
+  the end of the note or of a column, or before another block that holds no
+  text (a database, a meeting, a page), it goes on a new empty paragraph.
+  `create_meeting` never touches the note. When the editor is gone by the time `create_meeting` answers (the user
   switched notes), the app deletes the meeting it just created, so no meeting
   is left without a block.
 - **Removing a marker never deletes a meeting.** The meeting stays stored and

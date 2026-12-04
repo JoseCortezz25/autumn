@@ -874,6 +874,35 @@ describe('Markdown positions inside columns (image paste, /image, /database)', (
     expect(editor.state.selection.$from.parent.type.name).toBe('paragraph');
   });
 
+  const MEETING = '<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->';
+
+  it.each([
+    ['a list', '- one\n- two\n', 'one'],
+    ['a quote', '> quoted\n', 'quoted'],
+    ['a table', '| A | B |\n| --- | --- |\n| a | b |\n', 'A']
+  ])(
+    'puts the caret into %s right after an inserted block, with no blank line',
+    (_, after, caretText) => {
+      const editor = openTestEditor(`Intro\n\n${after}`);
+      caretIn(editor, 'Intro', 5);
+      editor.view.dispatch(insertBlocksAtCaret(editor.state, MEETING));
+      expect(markdownOf(editor)).toBe(`Intro\n\n${MEETING}\n\n${after}`);
+      expect(editor.state.selection.$from.parent.textContent).toBe(caretText);
+    }
+  );
+
+  it('adds an empty line when a block follows that cannot hold the caret', () => {
+    const other = '<!-- meeting: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->';
+    const editor = openTestEditor(`Intro\n\n${other}\n`);
+    caretIn(editor, 'Intro', 5);
+    editor.view.dispatch(insertBlocksAtCaret(editor.state, MEETING));
+    const { $from } = editor.state.selection;
+    expect($from.parent.type.name).toBe(BLOCK_NODES.paragraph);
+    expect($from.parent.content.size).toBe(0);
+    expect(markdownOf(editor)).toContain(`${MEETING}\n\n`);
+    expect(markdownOf(editor)).toContain(other);
+  });
+
   it('pastes a layout into a column as its blocks', () => {
     const slice = markdownSlice(`${TWO}\n`, schema, true);
     const names: string[] = [];

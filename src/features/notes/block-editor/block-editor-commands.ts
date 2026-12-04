@@ -462,15 +462,25 @@ export function insertBlocksAtCaret(
   const end = position + nodes.reduce((sum, node) => sum + node.nodeSize, 0);
   const last = nodes[nodes.length - 1] as ProseMirrorNode | undefined;
   const after = transaction.doc.resolve(end).nodeAfter;
-  if (last && !last.isTextblock && !after?.isTextblock) {
-    // Nothing to type into after a block (a database, a meeting, a page): an
-    // empty line takes the caret, so typing never replaces the block.
+  // After a block (a database, a meeting, a page) the caret goes into the
+  // next block that holds text (a paragraph, a list, a quote, a table). When
+  // nothing follows (end of the note or of the column), or what follows is
+  // a block of the same sort (the caret would select it, and typing would
+  // replace it), an empty line takes the caret instead.
+  const needsLine =
+    last !== undefined &&
+    !last.isTextblock &&
+    (after === null || (after.isLeaf && !after.isTextblock));
+  if (needsLine) {
     transaction.insert(end, state.schema.nodes[BLOCK_NODES.paragraph].create());
     return transaction
       .setSelection(TextSelection.create(transaction.doc, end + 1))
       .scrollIntoView();
   }
+  const $end = transaction.doc.resolve(end);
   return transaction
-    .setSelection(Selection.near(transaction.doc.resolve(end), 1))
+    .setSelection(
+      TextSelection.findFrom($end, 1, true) ?? Selection.near($end, 1)
+    )
     .scrollIntoView();
 }
