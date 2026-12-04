@@ -24,7 +24,10 @@ import {
   MEETING_NOTES_ISSUES,
   useMeetingNotes
 } from '../../hooks/use-meeting-notes';
-import { deleteMeeting } from '../../api/meeting-client';
+import { useMeetingDeletion } from '../../hooks/use-meeting-deletion';
+import { useMeetingBlockView } from '../../hooks/use-meeting-block-view';
+import { MEETING_BLOCK_TABS } from '../../model/meeting-block-view';
+import type { MeetingBlockTab } from '../../model/meeting-block-view';
 import { canStartTranscription } from '../../model/transcription-view';
 import type {
   MeetingDetailDto,
@@ -46,14 +49,6 @@ import {
 } from '../../model/meeting-tracks';
 import { meetingMessages, meetingTrackRowLabels } from '../../messages';
 import './meeting-block.css';
-
-export const MEETING_BLOCK_TABS = {
-  notes: 'notes',
-  transcript: 'transcript'
-} as const;
-
-export type MeetingBlockTab =
-  (typeof MEETING_BLOCK_TABS)[keyof typeof MEETING_BLOCK_TABS];
 
 const KIND_OPTIONS: ReadonlyArray<MeetingKindPickerOption<MeetingKind>> = [
   {
@@ -153,11 +148,10 @@ function LoadedMeetingBlock({
   const recording = useMeetingRecording(stored.id);
   const title = useMeetingTitle(stored, onMeetingChange);
   const notes = useMeetingNotes(stored, onRefresh);
-  const [tab, setTab] = useState<MeetingBlockTab>(MEETING_BLOCK_TABS.notes);
+  const view = useMeetingBlockView(stored.id);
+  const deletion = useMeetingDeletion(stored.id);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  // The kind picked before the start; `null` follows the stored kind.
-  const [pickedKind, setPickedKind] = useState<MeetingKind | null>(null);
   const isEnded = stored.status === MEETING_STATUSES.ended;
   const isLive =
     stored.status === MEETING_STATUSES.recording ||
@@ -180,7 +174,8 @@ function LoadedMeetingBlock({
 
   function handleDelete() {
     setIsDeleteOpen(false);
-    deleteMeeting(stored.id)
+    deletion
+      .remove()
       .then(onRefresh)
       .catch((error: unknown) => {
         setErrorMessage(
@@ -191,7 +186,7 @@ function LoadedMeetingBlock({
       });
   }
 
-  const kind = pickedKind ?? stored.kind;
+  const kind = view.pickedKind ?? stored.kind;
   const trackRows = toTrackRows(
     withSystemAudioSilence(tracksFor(stored, kind), levels.isSystemAudioSilent),
     meetingTrackRowLabels
@@ -206,7 +201,7 @@ function LoadedMeetingBlock({
     detail.segments.length > 0,
     isEnded
   );
-  const isTranscriptShown = tab === MEETING_BLOCK_TABS.transcript;
+  const isTranscriptShown = view.tab === MEETING_BLOCK_TABS.transcript;
 
   return (
     <section
@@ -232,7 +227,7 @@ function LoadedMeetingBlock({
               ? meetingMessages.block.deleteWhileLive
               : meetingMessages.block.delete
           }
-          disabled={isLive || recording.isPending}
+          disabled={isLive || recording.isPending || deletion.isDeleting}
           onClick={() => setIsDeleteOpen(true)}
         />
       </div>
@@ -262,7 +257,7 @@ function LoadedMeetingBlock({
         )}
         labels={PANEL_LABELS}
         isPending={recording.isPending}
-        onKindChange={setPickedKind}
+        onKindChange={view.setPickedKind}
         // Rust shows the floating controls once the main window loses focus.
         onStart={() => void runCommand(() => recording.start(kind))}
         onTogglePause={() =>
@@ -285,9 +280,9 @@ function LoadedMeetingBlock({
       <div className="meeting-block__tabs">
         <MeetingTabs<MeetingBlockTab>
           options={TAB_OPTIONS}
-          value={tab}
+          value={view.tab}
           ariaLabel={meetingMessages.sectionsLabel}
-          onChange={setTab}
+          onChange={view.setTab}
         />
       </div>
       <div className="meeting-block__panel" hidden={isTranscriptShown}>
