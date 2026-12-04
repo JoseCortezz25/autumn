@@ -1,4 +1,4 @@
-import type { MeetingStatus } from '../api/meeting.contracts';
+import type { MeetingDto, MeetingStatus } from '../api/meeting.contracts';
 import {
   MUTE_ACTIONS,
   PAUSE_ACTIONS,
@@ -170,3 +170,25 @@ export function writePopupMode(
     // The popup still switches; it just reopens expanded next time.
   }
 }
+
+/**
+ * True when a re-read meeting matches the one shown. Every field is a
+ * primitive, so a shallow comparison is exact; keeping the shown object when
+ * nothing changed saves the popup a render.
+ */
+export function isSameMeeting(
+  shown: MeetingDto | null,
+  next: MeetingDto
+): boolean {
+  if (shown === null) {
+    return false;
+  }
+  const keys = Object.keys(next) as Array<keyof MeetingDto>;
+  return (
+    keys.length === Object.keys(shown).length &&
+    keys.every(key => shown[key] === next[key])
+  );
+}
+
+/** Exit animation of a layout before the window is resized (see `meeting-popup.css`). */
+export const POPUP_LAYOUT_EXIT_MS = 120;
