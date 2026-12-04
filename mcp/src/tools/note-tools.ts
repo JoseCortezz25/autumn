@@ -384,6 +384,8 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       'Permanently delete a note. This cannot be undone; confirm with the user before calling it ' +
       'unless they explicitly asked for the deletion. Its child pages (and their children) are ' +
       "deleted with it, and its `<!-- page: <id> -->` line is removed from its parent's content. " +
+      'The meetings it (or a child page) hosts are deleted with it; the call is refused with ' +
+      'validation_failed while one of them is being recorded. ' +
       'Images it referenced are kept but detached.',
     inputSchema: { id: noteIdField },
     annotations: DESTRUCTIVE_DELETE,
