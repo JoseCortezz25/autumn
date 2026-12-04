@@ -257,8 +257,8 @@ pub fn toggle_mute(
     Ok(meeting)
 }
 
-/// Voice-meter levels per track (0..=1): each track's peak since the previous
-/// read. Paused audio and a muted track read as 0, matching what is written to
+/// Voice-meter levels per track (0..=1): each track's loudest perceptual level
+/// (`audio_capture::perceptual_level`) since the previous read. Paused audio and a muted track read as 0, matching what is written to
 /// the files. A meeting that is not the one recording (or a busy recorder)
 /// reads as silence with no system track: the meter is cosmetic, so it never
 /// surfaces an error. Reads close together share one result (see
@@ -287,7 +287,7 @@ fn recording_levels_at(
         return Ok(levels);
     }
     let is_paused = controls.clock.is_paused();
-    // Always clear every held peak so audio from a paused or muted span never leaks into the next read.
+    // Always clear every held level so audio from a paused or muted span never leaks into the next read.
     let audible = |track: &CaptureControl| {
         let level = track.take_level();
         if is_paused || track.is_muted() {

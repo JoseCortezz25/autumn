@@ -118,14 +118,15 @@ impl RecordingClock {
 }
 
 /// Flags of one track, shared between the use cases and its audio callback, plus
-/// the peak level the callback reports for the voice meter.
+/// the level the callback reports for the voice meter (see `perceptual_level`).
 #[derive(Debug)]
 pub struct CaptureControl {
     clock: Arc<RecordingClock>,
     muted: AtomicBool,
-    /// Bit pattern of the highest chunk peak (0..=1) since the last read. Non-negative
-    /// floats order like their bits, so `fetch_max` keeps the loudest chunk.
-    peak_bits: AtomicU32,
+    /// Bit pattern of the loudest chunk level (0..=1) since the last read.
+    /// Non-negative floats order like their bits, so `fetch_max` keeps the
+    /// loudest chunk.
+    level_bits: AtomicU32,
     /// Set while the track has delivered only exact zeros for too long (see
     /// `signal_watch`). Only the system track is watched.
     is_digitally_silent: AtomicBool,
@@ -136,7 +137,7 @@ impl CaptureControl {
         Self {
             clock,
             muted: AtomicBool::new(false),
-            peak_bits: AtomicU32::new(0),
+            level_bits: AtomicU32::new(0),
             is_digitally_silent: AtomicBool::new(false),
         }
     }
@@ -154,14 +155,15 @@ impl CaptureControl {
         self.muted.load(Ordering::Acquire)
     }
 
-    /// Called from the audio callback: lock-free, keeps the loudest peak seen.
-    pub fn record_level(&self, peak: f32) {
-        self.peak_bits.fetch_max(peak.to_bits(), Ordering::Relaxed);
+    /// Called from the audio callback: lock-free, keeps the loudest level seen.
+    pub fn record_level(&self, level: f32) {
+        self.level_bits
+            .fetch_max(level.to_bits(), Ordering::Relaxed);
     }
 
-    /// Returns the loudest peak since the previous call and starts the next window.
+    /// Returns the loudest level since the previous call and starts the next window.
     pub fn take_level(&self) -> f32 {
-        f32::from_bits(self.peak_bits.swap(0, Ordering::Relaxed))
+        f32::from_bits(self.level_bits.swap(0, Ordering::Relaxed))
     }
 
     /// Called from the audio callback with the silence watch's verdict.
@@ -176,15 +178,38 @@ impl CaptureControl {
     }
 }
 
-/// Peak of one chunk on a 0..=1 scale. Silence is 0; full scale (and anything
-/// louder, which 16-bit input cannot produce but the clamp covers) is 1.
-pub fn peak_level(samples: &[i16]) -> f32 {
-    let peak = samples
+/// Quietest level the voice meter shows, in dBFS (RMS). Anything at or below it,
+/// digital silence included, reads as 0.
+pub const METER_FLOOR_DBFS: f32 = -60.0;
+
+/// Perceptual level of one chunk for the voice meter, on a 0..=1 scale.
+///
+/// The chunk's RMS is expressed in dBFS (0 dBFS is a full-scale square wave)
+/// and mapped linearly from `METER_FLOOR_DBFS` (0) to 0 dBFS (1):
+/// `level = clamp((20 * log10(rms) - FLOOR) / -FLOOR, 0, 1)`. So each 6 dB is
+/// a tenth of the meter: quiet speech around -45 dBFS reads about 0.25 and
+/// normal speech around -25 dBFS about 0.6, where a linear sample peak read
+/// about 0.01 and 0.06. RMS, not the peak, so a single click does not pin the
+/// meter. Smoothing (fast attack, slow release) is left to the UI.
+pub fn perceptual_level(samples: &[i16]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let sum_of_squares: f64 = samples
         .iter()
-        .map(|sample| u32::from(sample.unsigned_abs()))
-        .max()
-        .unwrap_or(0);
-    (peak as f32 / FULL_SCALE).min(1.0)
+        .map(|sample| {
+            let value = f64::from(*sample);
+            value * value
+        })
+        .sum();
+    let rms = (sum_of_squares / samples.len() as f64).sqrt() / f64::from(FULL_SCALE);
+    if rms <= 0.0 {
+        return 0.0;
+    }
+    let dbfs = 20.0 * rms.min(1.0).log10();
+    let floor = f64::from(METER_FLOOR_DBFS);
+    // A finite value in 0..=1, so narrowing to f32 loses nothing that matters.
+    ((dbfs - floor) / -floor).clamp(0.0, 1.0) as f32
 }
 
 /// Fills `out` with one device buffer: the converted samples, or silence of the
@@ -518,7 +543,7 @@ where
                     |sample| i16::from_sample(sample),
                     &mut chunk,
                 );
-                control.record_level(peak_level(&chunk));
+                control.record_level(perceptual_level(&chunk));
                 // Muted audio is silence we wrote, not silence we heard: not fed.
                 if let Some(watch) = silence.as_mut().filter(|_| !is_muted) {
                     control.set_digitally_silent(watch.observe(&chunk));
@@ -776,25 +801,72 @@ mod tests {
         std::fs::remove_file(&path).expect("cleanup");
     }
 
-    #[test]
-    fn peak_level_maps_silence_to_zero_and_full_scale_to_one() {
-        assert_eq!(peak_level(&[]), 0.0);
-        assert_eq!(peak_level(&[0, 0, 0]), 0.0);
-        assert_eq!(peak_level(&[i16::MAX]), 1.0);
-        assert_eq!(peak_level(&[0, -i16::MAX, 100]), 1.0);
+    /// A chunk whose RMS sits at `dbfs` (a constant amplitude: RMS equals the amplitude).
+    fn chunk_at_dbfs(dbfs: f32) -> Vec<i16> {
+        let amplitude = (FULL_SCALE * 10f32.powf(dbfs / 20.0)).round() as i16;
+        vec![amplitude; 480]
+    }
+
+    fn assert_close(actual: f32, expected: f32) {
+        assert!(
+            (actual - expected).abs() < 0.01,
+            "expected about {expected}, got {actual}"
+        );
     }
 
     #[test]
-    fn peak_level_is_proportional_and_clamped_to_the_unit_range() {
-        let half = peak_level(&[i16::MAX / 2]);
-        assert!((half - 0.5).abs() < 0.001, "half scale was {half}");
+    fn perceptual_level_reads_silence_as_zero_and_full_scale_as_one() {
+        assert_eq!(perceptual_level(&[]), 0.0);
+        assert_eq!(perceptual_level(&[0, 0, 0]), 0.0);
+        assert_eq!(perceptual_level(&[i16::MAX; 64]), 1.0);
         // -32768 has no positive counterpart; its magnitude must clamp, not overflow.
-        assert_eq!(peak_level(&[i16::MIN]), 1.0);
-        assert!((0.0..=1.0).contains(&peak_level(&[i16::MIN, 7])));
+        assert_eq!(perceptual_level(&[i16::MIN; 64]), 1.0);
     }
 
     #[test]
-    fn take_level_returns_the_loudest_peak_once_then_resets() {
+    fn perceptual_level_maps_the_db_range_linearly_onto_the_unit_range() {
+        assert_close(perceptual_level(&chunk_at_dbfs(-20.0)), 40.0 / 60.0);
+        assert_close(perceptual_level(&chunk_at_dbfs(-30.0)), 0.5);
+        assert_close(perceptual_level(&chunk_at_dbfs(-45.0)), 0.25);
+        assert_close(perceptual_level(&chunk_at_dbfs(-6.0)), 0.9);
+    }
+
+    #[test]
+    fn quiet_speech_moves_the_meter_where_a_linear_peak_did_not() {
+        // About -40 dBFS: a linear peak read 0.01 (an invisible bar).
+        let quiet = perceptual_level(&chunk_at_dbfs(-40.0));
+        assert!(quiet > 0.3, "quiet speech read {quiet}");
+    }
+
+    #[test]
+    fn perceptual_level_stays_flat_at_and_below_the_floor() {
+        assert_eq!(perceptual_level(&chunk_at_dbfs(-70.0)), 0.0);
+        assert_eq!(perceptual_level(&[1, -1, 1, -1]), 0.0);
+        assert!(perceptual_level(&chunk_at_dbfs(METER_FLOOR_DBFS)) < 0.01);
+    }
+
+    #[test]
+    fn perceptual_level_uses_the_rms_not_the_peak() {
+        // One full-scale click in a silent chunk pinned a peak meter at 1; the
+        // RMS spreads it over the chunk: 1 / sqrt(1000), about -30 dBFS.
+        let mut chunk = vec![0_i16; 1000];
+        chunk[0] = i16::MAX;
+        assert_close(perceptual_level(&chunk), 0.5);
+    }
+
+    #[test]
+    fn perceptual_level_grows_with_loudness_and_stays_in_the_unit_range() {
+        let mut previous = 0.0;
+        for dbfs in [-55.0, -45.0, -35.0, -25.0, -15.0, -5.0, 0.0] {
+            let level = perceptual_level(&chunk_at_dbfs(dbfs));
+            assert!(level > previous, "{dbfs} dBFS read {level}");
+            assert!((0.0..=1.0).contains(&level));
+            previous = level;
+        }
+    }
+
+    #[test]
+    fn take_level_returns_the_loudest_level_once_then_resets() {
         let control = CaptureControl::new(Arc::new(RecordingClock::default()));
         assert_eq!(control.take_level(), 0.0);
         control.record_level(0.25);
