@@ -630,6 +630,12 @@ function renderBlock(block: PdfBlock, ctx: RenderContext): ReactNode {
           {exportMessages.pdfDocument.database}
         </Text>
       );
+    case 'meeting':
+      return (
+        <Text style={[styles.placeholder, spacing(ctx)]}>
+          {exportMessages.pdfDocument.meeting}
+        </Text>
+      );
     case 'columns':
       return renderColumns(block.columns, ctx);
     default:

@@ -121,6 +121,8 @@ export type PdfBlock =
   | { kind: 'images'; images: PdfImageRef[] }
   /** An embedded database (rendered as a short placeholder). */
   | { kind: 'database' }
+  /** A meeting block, a marker line (rendered as a short placeholder). */
+  | { kind: 'meeting' }
   /** A column layout: columns side by side, each its share of the width. */
   | { kind: 'columns'; columns: PdfColumn[] };
 

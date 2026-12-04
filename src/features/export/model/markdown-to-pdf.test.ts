@@ -284,6 +284,20 @@ describe('buildPdfDocument — quotes, callouts, code and rules', () => {
     ).toEqual([{ kind: 'database' }]);
   });
 
+  it('renders a meeting marker line as a placeholder block', () => {
+    expect(
+      buildPdfDocument('<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->')
+    ).toEqual([{ kind: 'meeting' }]);
+  });
+
+  it('keeps an indented meeting marker as literal text', () => {
+    expect(
+      buildPdfDocument(
+        '  <!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->'
+      )
+    ).not.toContainEqual({ kind: 'meeting' });
+  });
+
   it('builds horizontal rules', () => {
     expect(buildPdfDocument('a\n\n---\n\n***')).toEqual([
       {

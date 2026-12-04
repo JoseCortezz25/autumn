@@ -33,6 +33,7 @@ import type {
   WikiLink
 } from '@/features/notes';
 import { parseDatabaseFence } from '@/features/databases';
+import { parseMeetingMarkerLine } from '@/features/meetings';
 import { parseImageUri } from '@/shared/markdown/notacion-image-uri';
 import { PDF_TASK_STATES, PLAIN_TEXT_STYLE } from './pdf-document';
 import type {
@@ -629,6 +630,17 @@ function commentText(source: MarkdownSource, comment: SyntaxNode): string {
   return source.text.slice(comment.from, comment.to).replace(/\n$/, '');
 }
 
+/** Whether `comment` is a meeting marker line (at the start of its line). */
+function isMeetingMarker(source: MarkdownSource, comment: SyntaxNode): boolean {
+  const lineStart = source.text.lastIndexOf('\n', comment.from - 1) + 1;
+  const text = commentText(source, comment);
+  return (
+    lineStart === comment.from &&
+    !text.includes('\n') &&
+    parseMeetingMarkerLine(text) !== null
+  );
+}
+
 /** Whether `below` starts on the line right after `above` (one line break between them). */
 function isRightBelow(
   source: MarkdownSource,
@@ -866,6 +878,11 @@ function appendBlock(
     case 'CommentBlock':
       // A table's metadata comments are never text: its table uses them.
       if (isTableMetadataBlock(source, node)) {
+        return;
+      }
+      // A meeting block holds audio and a transcript: only a placeholder.
+      if (isMeetingMarker(source, node)) {
+        blocks.push({ kind: 'meeting' });
         return;
       }
       blocks.push(
