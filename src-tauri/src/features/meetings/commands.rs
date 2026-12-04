@@ -146,8 +146,14 @@ pub async fn stop_meeting_recording(
     let transcripts = state.transcription_repository();
     let worker = state.transcription_worker();
     let meeting_id = request.meeting_id.clone();
+    let handle = app.clone();
     let result = run_blocking(move || {
-        let meeting = service::stop_recording(&repository, &recorder, &request.meeting_id)?;
+        // The popup hides once the recording is no longer live, not after the
+        // finalize below: it draws nothing for an ended meeting.
+        let meeting =
+            service::stop_recording_then(&repository, &recorder, &request.meeting_id, || {
+                meeting_popup::sync_meeting_popup(&handle)
+            })?;
         // Transcription starts by itself once the recording ends. A failure to
         // queue it must not fail the stop: the user can still start it by hand.
         let _ = crate::features::transcription::service::start_transcription(
