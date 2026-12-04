@@ -69,7 +69,8 @@ pub enum DeleteMeetingOutcome {
 
 pub trait MeetingRepository {
     fn get(&self, id: &MeetingId) -> Result<Option<MeetingDetail>, AppError>;
-    /// The meetings hosted by `note_id`, oldest first; `None` when the note
+    /// The meetings hosted by `note_id` in creation order (`created_at`, then
+    /// insertion order for the same millisecond); `None` when the note
     /// does not exist.
     fn list_for_note(&self, note_id: &NoteId) -> Result<Option<Vec<Meeting>>, AppError>;
     /// Creates a draft meeting hosted by an existing note. The host's content

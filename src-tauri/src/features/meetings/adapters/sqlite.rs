@@ -123,7 +123,7 @@ fn load_meeting_by_id(conn: &Connection, id: &str) -> Result<Option<Meeting>, Ap
 
 fn load_meetings_by_note(conn: &Connection, note_id: &str) -> Result<Vec<Meeting>, AppError> {
     let mut statement = conn.prepare(&format!(
-        "{SELECT_MEETING} WHERE m.note_id = ?1 ORDER BY m.created_at ASC, m.id ASC"
+        "{SELECT_MEETING} WHERE m.note_id = ?1 ORDER BY m.created_at ASC, m.rowid ASC"
     ))?;
     let rows = statement
         .query_map(params![note_id], MeetingRow::from_row)?
@@ -233,7 +233,7 @@ pub(crate) fn embed_meeting_blocks(tx: &Transaction<'_>) -> Result<(), AppError>
     let hosted: Vec<(String, String)> = {
         let mut statement = tx.prepare(
             "SELECT m.note_id, m.id FROM meetings m JOIN notes n ON n.id = m.note_id \
-             ORDER BY m.note_id, m.created_at DESC, m.id DESC",
+             ORDER BY m.note_id, m.created_at DESC, m.rowid DESC",
         )?;
         statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

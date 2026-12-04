@@ -875,6 +875,36 @@ mod tests {
     }
 
     #[test]
+    fn meetings_created_in_the_same_millisecond_are_listed_in_creation_order() {
+        let fixture = Fixture::new();
+        let meetings = fixture.meetings();
+        let note_id = NoteId::parse(&host_note(&fixture, "Weekly")).expect("id");
+        // The second id sorts first: only the creation order can put it last.
+        let ids = [
+            "ffffffff-ffff-4fff-bfff-ffffffffffff",
+            "00000000-0000-4000-8000-000000000000",
+        ]
+        .map(|raw| MeetingId::parse(raw).expect("id"));
+        for id in &ids {
+            meetings
+                .create(NewMeeting {
+                    id: id.clone(),
+                    title: NoteTitle::parse("Meeting").expect("title"),
+                    note_id: note_id.clone(),
+                    kind: MeetingKind::Virtual,
+                    now: 1_000,
+                })
+                .expect("create");
+        }
+        let listed: Vec<MeetingId> = list_meetings_for_note(&meetings, note_id.as_str())
+            .expect("list")
+            .into_iter()
+            .map(|meeting| meeting.id)
+            .collect();
+        assert_eq!(listed, ids.to_vec());
+    }
+
+    #[test]
     fn create_meeting_needs_an_existing_host_note() {
         let fixture = Fixture::new();
         let meetings = fixture.meetings();

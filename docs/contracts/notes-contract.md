@@ -784,7 +784,8 @@ recording controls, its own notes and its transcript.
   that stays hosted by the note, listed by `list_meetings_for_note` and
   deleted with the note.
 - **Removing a marker never deletes a meeting.** The meeting stays stored and
-  listed by `list_meetings_for_note`. Only `delete_meeting` deletes a meeting
+  listed by `list_meetings_for_note` (creation order: `created_at`, then
+  insertion order for meetings created in the same millisecond). Only `delete_meeting` deletes a meeting
   (refused while it is recording, paused or starting; it removes its segments,
   transcription job and WAV files).
 - **Transcription on delete.** Deleting a meeting (directly or with its host
