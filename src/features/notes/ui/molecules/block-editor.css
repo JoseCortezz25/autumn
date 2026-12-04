@@ -901,6 +901,22 @@
   max-width: calc(50% + 50cqw - var(--block-table-page-inset));
 }
 
+/*
+ * Wide databases: the same growth as a wide table. The embedded block sets
+ * `--database-table-width` (its table's full width); the block, header
+ * included, takes that width between the note column and the same limit,
+ * and its table scrolls past it. The node's host keeps the column width
+ * and the block overflows it to the right, like a wide table does.
+ */
+.block-editor
+  .block-editor__content
+  > .block-editor__database
+  > .database-block {
+  width: var(--database-table-width, 100%);
+  min-width: 100%;
+  max-width: calc(50% + 50cqw - var(--block-table-page-inset));
+}
+
 .block-editor .cm-lp-table:not(.cm-lp-table--sized) :is(th, td) {
   min-width: var(--block-table-column);
 }

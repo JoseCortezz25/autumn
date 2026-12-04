@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { useCopyFeedback } from '@/shared/hooks/use-copy-feedback';
 import { Button } from '@/shared/ui/atoms/button';
 import { Icon } from '@/shared/ui/atoms/icon';
@@ -953,11 +953,19 @@ export function DatabaseTable({
   const tableWidth =
     columns.reduce((total, column) => total + widthOf(column.id), titleWidth) +
     TRAILING_COLUMN_WIDTH;
+  /*
+   * The table's full width, for the note editor: a top-level block grows to
+   * it (into the free space right of the note column) before it scrolls.
+   */
+  const blockStyle = {
+    '--database-table-width': `${tableWidth}px`
+  } as CSSProperties;
 
   return (
     <div
       ref={blockRef}
       className="database-block"
+      style={blockStyle}
       onKeyDown={handleBlockKeyDown}
     >
       <div className="database-block__header">

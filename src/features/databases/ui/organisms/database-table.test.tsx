@@ -719,6 +719,26 @@ describe('column resize', () => {
     expect(slots).toEqual(['280px', '480px', '680px']);
   });
 
+  it('gives the block its full table width so the note editor can widen it', () => {
+    const current = database([STATUS, LINK]);
+    render({ database: current, rows: [row('r1', 'Task')] }, fakeActions());
+    const block = document.querySelector<HTMLElement>('.database-block');
+    const tableWidth = () =>
+      block?.style.getPropertyValue('--database-table-width');
+    // Title 280 + two columns of 200 + the "Add property" column (160).
+    expect(tableWidth()).toBe('840px');
+    expect(
+      document.querySelector<HTMLElement>('.database-table')?.style.width
+    ).toBe('840px');
+
+    // The width follows a live resize, so the block grows while dragging.
+    const handle = byLabel(messages.resizeColumn('Status'));
+    pointer(handle, 'pointerdown', 500);
+    pointer(handle, 'pointermove', 600);
+    expect(tableWidth()).toBe('940px');
+    pointer(handle, 'pointerup', 600);
+  });
+
   it('writes nothing for a click without a drag', () => {
     const actions = fakeActions();
     render({ database: database([STATUS]), rows: [] }, actions);
