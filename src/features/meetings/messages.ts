@@ -22,7 +22,13 @@ export const meetingMessages = {
     deleteDescription:
       'Its recording, transcript and notes are deleted for good. The line in the note stays and shows the meeting as missing.',
     deleteFailed: 'The meeting could not be deleted.',
-    deleteWhileLive: 'Stop the recording before deleting the meeting.'
+    deleteWhileLive: 'Stop the recording before deleting the meeting.',
+    duration: {
+      seconds: (seconds: number) => `${seconds} s`,
+      minutes: (minutes: number) => `${minutes} min`,
+      hours: (hours: number, minutes: number) =>
+        minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`
+    }
   },
   statusLabels: {
     draft: 'Draft',
@@ -137,6 +143,10 @@ export const meetingMessages = {
     done: 'Transcription complete.',
     language: (code: string) => `Language: ${code}`,
     model: (name: string) => `Model: ${name}`,
+    credit: (model: string, language: string | null) =>
+      language === null
+        ? `Transcribed with the ${model} model`
+        : `Transcribed with the ${model} model, language ${language}`,
     failed: 'The transcription failed.',
     cancelled: 'The transcription was cancelled.',
     actionFailed: 'The transcription could not be updated. Please try again.',

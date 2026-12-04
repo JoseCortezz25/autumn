@@ -176,3 +176,21 @@ export function toTrackRows(
     };
   });
 }
+
+/**
+ * The track whose state needs words below the controls (call audio not
+ * recorded, or captured as silence), or `null` when every track is fine.
+ */
+export function trackNoticeOf(
+  tracks: readonly Pick<TrackView, 'state'>[]
+): typeof TRACK_STATES.unavailable | typeof TRACK_STATES.silent | null {
+  for (const track of tracks) {
+    if (
+      track.state === TRACK_STATES.unavailable ||
+      track.state === TRACK_STATES.silent
+    ) {
+      return track.state;
+    }
+  }
+  return null;
+}
