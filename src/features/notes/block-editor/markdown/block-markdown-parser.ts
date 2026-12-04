@@ -74,13 +74,13 @@ const NATIVE_KINDS: ReadonlySet<BlockKind> = new Set([
 /**
  * Constructs that keep their whole block as Markdown source: HTML is never
  * rendered, reference links resolve against definitions elsewhere in the
- * note, a `[TOC]` line inside a paragraph or list is rendered by Live in
- * place, and a list mixing tasks and plain items has no editor node.
+ * note, and a `[TOC]` line inside a paragraph or list is rendered by Live in
+ * place. Mixed bullet/task lists are split into separate runs by the segmenter
+ * (and unsplit mixed or ordered task lists are still rejected in `parseList`).
  */
 const FALLBACK_FEATURES: ReadonlySet<BlockFeature> = new Set([
   BLOCK_FEATURES.referenceLink,
   BLOCK_FEATURES.inlineHtml,
-  BLOCK_FEATURES.mixedTaskList,
   BLOCK_FEATURES.tocLine
 ]);
 
@@ -897,12 +897,22 @@ function parseNestedBlocks(text: string): NestedBlocks {
   if (segmented.leading !== '' || segmented.trailing !== '') {
     unsupported();
   }
-  return {
-    content: segmented.blocks.map(parseBlockOrThrow),
-    isLoose: segmented.separators.some(
-      separator => countLineBreaks(separator) > 1
-    )
-  };
+  const gaps = segmented.blocks.map((_, index) =>
+    index === 0 ? 0 : countLineBreaks(segmented.separators[index - 1]) - 1
+  );
+  const isLoose = gaps.slice(1).some(gap => gap > 0);
+  const defaultGap = isLoose ? 1 : 0;
+  const content = segmented.blocks.map((block, index) => {
+    const node = parseBlockOrThrow(block);
+    if (index > 0 && gaps[index] !== defaultGap) {
+      return {
+        ...node,
+        attrs: { ...node.attrs, blankLinesBefore: gaps[index] }
+      };
+    }
+    return node;
+  });
+  return { content, isLoose };
 }
 
 function parseQuote(source: string): JSONContent {

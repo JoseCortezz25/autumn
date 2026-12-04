@@ -199,7 +199,11 @@ describe('segmentMarkdown — features', () => {
 
   it('flags tasks, mixed task lists and nesting', () => {
     expect(featuresOf('- [ ] a\n- [x] b')).toEqual([BLOCK_FEATURES.task]);
-    expect(featuresOf('- [ ] a\n- b')).toEqual([
+    expect(featuresOf('1. [ ] a\n2. b')).toEqual([
+      BLOCK_FEATURES.task,
+      BLOCK_FEATURES.mixedTaskList
+    ]);
+    expect(featuresOf('> - [ ] a\n> - b')).toEqual([
       BLOCK_FEATURES.task,
       BLOCK_FEATURES.mixedTaskList
     ]);
@@ -207,6 +211,71 @@ describe('segmentMarkdown — features', () => {
       BLOCK_FEATURES.task,
       BLOCK_FEATURES.nestedList
     ]);
+  });
+
+  it('splits mixed bullet and task lists into contiguous runs', () => {
+    const tight = segmentMarkdown('- [ ] a\n- b');
+    expect(tight.blocks.map(block => block.source)).toEqual(['- [ ] a', '- b']);
+    expect(tight.separators).toEqual(['\n']);
+    expect(tight.blocks.map(block => block.features)).toEqual([
+      [BLOCK_FEATURES.task],
+      []
+    ]);
+    expectWellFormed('- [ ] a\n- b', tight);
+
+    const alternating = '- [ ] a\n- b\n- [ ] c';
+    const alternatingSegmented = segmentMarkdown(alternating);
+    expect(alternatingSegmented.blocks.map(block => block.source)).toEqual([
+      '- [ ] a',
+      '- b',
+      '- [ ] c'
+    ]);
+    expect(alternatingSegmented.separators).toEqual(['\n', '\n']);
+    expectWellFormed(alternating, alternatingSegmented);
+
+    const loose = '- [ ] a\n\n- [ ] b\n\n- c';
+    const looseSegmented = segmentMarkdown(loose);
+    expect(looseSegmented.blocks.map(block => block.source)).toEqual([
+      '- [ ] a\n\n- [ ] b',
+      '- c'
+    ]);
+    expect(looseSegmented.separators).toEqual(['\n\n']);
+    expectWellFormed(loose, looseSegmented);
+
+    const multiBlank = '- [ ] a\n- [ ] b\n  - [ ] c\n\n\n\n- d';
+    const multiBlankSegmented = segmentMarkdown(multiBlank);
+    expect(multiBlankSegmented.blocks.map(block => block.source)).toEqual([
+      '- [ ] a\n- [ ] b\n  - [ ] c',
+      '- d'
+    ]);
+    expect(multiBlankSegmented.separators).toEqual(['\n\n\n\n']);
+    expectWellFormed(multiBlank, multiBlankSegmented);
+
+    const indented = ' - [ ] a\n - b';
+    const indentedSegmented = segmentMarkdown(indented);
+    expect(indentedSegmented.blocks.map(block => block.source)).toEqual([
+      ' - [ ] a',
+      ' - b'
+    ]);
+    expect(indentedSegmented.separators).toEqual(['\n']);
+    expectWellFormed(indented, indentedSegmented);
+
+    const crlfBlank = '- [ ] a\r\n   \r\n- b';
+    const crlfBlankSegmented = segmentMarkdown(crlfBlank);
+    expect(crlfBlankSegmented.blocks.map(block => block.source)).toEqual([
+      '- [ ] a',
+      '- b'
+    ]);
+    expect(crlfBlankSegmented.separators).toEqual(['\r\n   \r\n']);
+    expectWellFormed(crlfBlank, crlfBlankSegmented);
+
+    const ordered = '1. [ ] a\n2. b';
+    const orderedSegmented = segmentMarkdown(ordered);
+    expect(orderedSegmented.blocks.map(block => block.source)).toEqual([
+      ordered
+    ]);
+    expect(orderedSegmented.separators).toEqual([]);
+    expectWellFormed(ordered, orderedSegmented);
   });
 
   it('flags a [TOC] line that is not a whole block, outside code', () => {

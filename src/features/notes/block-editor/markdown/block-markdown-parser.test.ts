@@ -62,7 +62,30 @@ describe('native blocks render back to their exact source', () => {
     ['fence', '```ts title="x"\nconst a = 1;\n\nconst b = 2;\n```'],
     ['tilde fence', '~~~~\ncode\n~~~~'],
     ['empty fence', '```\n```'],
-    ['code in a list', '- item\n\n  ```sh\n  echo hi\n  ```']
+    ['code in a list', '- item\n\n  ```sh\n  echo hi\n  ```'],
+    [
+      'nested mixed list (tight bullet parent)',
+      '- parent\n  - [ ] task\n  - plain'
+    ],
+    [
+      'nested mixed list (loose bullet parent, tight children)',
+      '- parent\n\n  - [ ] task\n  - plain'
+    ],
+    [
+      'nested mixed list (loose bullet parent, loose children)',
+      '- parent\n\n  - [ ] task\n\n  - plain'
+    ],
+    [
+      'nested mixed list (tight task parent)',
+      '- [ ] parent\n  - [ ] task\n  - plain'
+    ],
+    [
+      'nested mixed list (loose task parent with extra blank line)',
+      '- [ ] parent\n\n  - [ ] task\n\n\n  - plain'
+    ],
+    ['mixed list in tight quote', '> - [ ] a\n> - b'],
+    ['mixed list in loose quote (tight runs)', '> intro\n>\n> - [ ] a\n> - b'],
+    ['mixed list in loose quote (loose runs)', '> - [ ] a\n>\n> - b']
   ])('%s', (_, source) => {
     expect(roundTrip(source)).toBe(source);
   });
@@ -99,6 +122,18 @@ describe('Phase 3 constructs render back to their exact source', () => {
     ],
     ['bare callout', '> [!CALLOUT Purple Pin]'],
     ['spaced callout', '> [!callout teal check]\n>\n> - a\n> - b'],
+    [
+      'callout with tight mixed list',
+      '> [!callout blue info]\n> - [ ] a\n> - b'
+    ],
+    [
+      'loose callout with tight mixed list',
+      '> [!callout teal check]\n>\n> Body.\n>\n> - a\n> - [ ] b'
+    ],
+    [
+      'loose callout with spaced mixed list',
+      '> [!callout green check]\n> - [ ] a\n>\n>\n> - b'
+    ],
     ['callout without spaces', '>[!callout gray info]\n>No space.'],
     ['toc', '  [toc]  '],
     [
@@ -131,7 +166,7 @@ describe('blocks that stay Markdown source', () => {
     ['HTML block', '<div>\nx\n</div>'],
     ['reference definition', '[ref]: https://a.b'],
     ['toc inside a paragraph', 'a\n[TOC]\nb'],
-    ['mixed task list', '- [ ] a\n- b'],
+    ['mixed ordered task list', '1. [ ] a\n2. b'],
     ['tab-indented code', '\tcode']
   ])('%s is never native', (_, source) => {
     expect(parse(source)).toBeNull();

@@ -248,6 +248,32 @@ describe('block editor editing', () => {
     );
     expect(markdownOf(editor)).toBe('first\r\n\r\nsecond\r\n\r\nthird\r\n');
   });
+
+  it('keeps [taskList, spacer, spacer, bulletList] symmetric across save and reload', () => {
+    const editor = openEditor('- [ ] first\n- [ ] second\n');
+    const { paragraph, bulletList, listItem } = editor.schema.nodes;
+    const bullet = bulletList.create(null, [
+      listItem.create(null, [
+        paragraph.create(null, editor.schema.text('plain'))
+      ])
+    ]);
+    const end = editor.state.doc.content.size;
+    editor.view.dispatch(
+      editor.state.tr.insert(end, [
+        paragraph.create(),
+        paragraph.create(),
+        bullet
+      ])
+    );
+    const saved = markdownOf(editor) ?? '';
+    expect(saved).toBe('- [ ] first\n- [ ] second\n\n\n\n- plain\n');
+    expect(isBlockEditorSafe(saved, schema)).toBe(true);
+
+    const reloaded = openEditor(saved);
+    const types = topLevelNodes(reloaded.state.doc).map(node => node.type.name);
+    expect(types).toEqual(['taskList', 'paragraph', 'paragraph', 'bulletList']);
+    expect(markdownOf(reloaded)).toBe(saved);
+  });
 });
 
 describe('external content replace', () => {

@@ -464,9 +464,10 @@ export interface DropTarget {
 }
 
 /**
- * Lists that Markdown would read as one list when only a blank line
- * separates them (same bullet character, or same ordered delimiter; a task
- * list is a bullet list too).
+ * Lists that the block editor would read back as one list when only a blank
+ * line separates them (same list kind and marker/delimiter). Task lists and
+ * bullet lists split into separate runs on read, so they have distinct
+ * families.
  */
 function listFamily(list: ProseMirrorNode): string {
   if (list.type.name === BLOCK_NODES.orderedList) {
@@ -474,7 +475,10 @@ function listFamily(list: ProseMirrorNode): string {
     return `ordered${typeof delimiter === 'string' ? delimiter : '.'}`;
   }
   const marker: unknown = list.attrs.marker;
-  return `bullet${typeof marker === 'string' ? marker : '-'}`;
+  const bullet = typeof marker === 'string' ? marker : '-';
+  return list.type.name === BLOCK_NODES.taskList
+    ? `task${bullet}`
+    : `bullet${bullet}`;
 }
 
 /** Position of child `index` of the node whose content starts at `contentStart`. */

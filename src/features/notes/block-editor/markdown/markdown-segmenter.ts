@@ -744,13 +744,87 @@ function withTableMetadata(
   return joined;
 }
 
+/**
+ * Splits a `BulletList` mixing task items and plain items into maximal
+ * contiguous runs of each kind, preserving exact source offsets and
+ * separators. If any run fails validation or does not re-parse cleanly as
+ * a single `BulletList`, falls back to `[range]`.
+ */
+function splitMixedBulletList(
+  source: string,
+  range: ScannedRange
+): ScannedRange[] {
+  if (range.layout || range.node?.name !== 'BulletList') {
+    return [range];
+  }
+  const items = childrenNamed(range.node, 'ListItem');
+  const runs: SyntaxNode[][] = [];
+  let currentRun: SyntaxNode[] = [];
+  let currentIsTask: boolean | null = null;
+  for (const item of items) {
+    const isTask = item.getChild('Task') !== null;
+    if (currentIsTask === isTask) {
+      currentRun.push(item);
+    } else {
+      currentRun = [item];
+      runs.push(currentRun);
+      currentIsTask = isTask;
+    }
+  }
+  if (runs.length < 2) {
+    return [range];
+  }
+  const split: ScannedRange[] = [];
+  for (const run of runs) {
+    const firstItem = run[0];
+    const lastItem = run[run.length - 1];
+    const localFrom = lineStartOf(range.base, firstItem.from);
+    const last =
+      lastItem.to > localFrom && range.base[lastItem.to - 1] === '\n'
+        ? lastItem.to - 1
+        : lastItem.to;
+    const localTo = contentEndOf(
+      range.base,
+      localFrom,
+      Math.max(last, localFrom)
+    );
+    const from = localFrom + range.shift;
+    const to = localTo + range.shift;
+    if (from >= to) {
+      return [range];
+    }
+    const previous = split[split.length - 1];
+    if (previous) {
+      if (from <= previous.to) {
+        return [range];
+      }
+      const separator = source.slice(previous.to, from);
+      if (!separator.includes('\n') || !separator.split('\n').every(isBlank)) {
+        return [range];
+      }
+    }
+    const runSource = source.slice(from, to);
+    const parsed = noteMarkdownParser.parse(runSource).topNode.firstChild;
+    if (!parsed || parsed.nextSibling || parsed.name !== 'BulletList') {
+      return [range];
+    }
+    split.push({ from, to, node: parsed, base: runSource, shift: from });
+  }
+  if (split[0].from !== range.from || split[split.length - 1].to !== range.to) {
+    return [range];
+  }
+  return split;
+}
+
 function build(
   source: string,
   scanned: Scan,
   labels: ReadonlySet<string>,
   lineEnding: LineEnding
 ): SegmentedMarkdown {
-  const ranges = withTableMetadata(source, scanned.ranges);
+  const ranges = withTableMetadata(source, scanned.ranges).flatMap(range =>
+    splitMixedBulletList(source, range)
+  );
   if (ranges.length === 0) {
     return {
       leading: '',
