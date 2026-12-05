@@ -822,8 +822,9 @@ recording controls, its own notes and its transcript.
   the sweep goes on with the next file. It only looks at regular files
   directly in its recordings folder whose name is one it writes
   (`<meeting-id>.wav`, `<meeting-id>-system.wav`, lowercase id); other names,
-  folders and symlinks are never touched, and it does nothing while a
-  recording is starting or live. An explicit delete (`delete_meeting`, a note
+  folders and symlinks are never touched. It does not start while a
+  recording is starting or live, and it never moves a file of the meeting the
+  recorder holds. An explicit delete (`delete_meeting`, a note
   delete in the app) still removes that meeting's WAV files permanently.
 - **MCP.** The server keeps markers as opaque lines (`get_note`, `update_note`)
   and exposes `get_meeting` (read-only: title, status, kind, times, notes and
