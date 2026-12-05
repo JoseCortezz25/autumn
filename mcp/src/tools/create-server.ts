@@ -10,7 +10,7 @@ import { MEETING_TOOLS } from './meeting-tools';
 import { NOTE_TOOLS } from './note-tools';
 import type { ToolMetadata } from './tool-definition';
 
-export const SERVER_NAME = 'notacion';
+export const SERVER_NAME = 'autumn';
 export const SERVER_VERSION = '0.2.0';
 
 /** Every declared tool in registration order (what `--manifest` describes). */

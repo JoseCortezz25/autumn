@@ -22,7 +22,7 @@ function isHostBinary(file: string): boolean {
       : process.platform === 'win32'
         ? 'windows'
         : 'linux';
-  return file.startsWith(`notacion-mcp-${arch}-`) && file.includes(os);
+  return file.startsWith(`autumn-mcp-${arch}-`) && file.includes(os);
 }
 
 function findBinary(): string {
@@ -60,7 +60,7 @@ async function main(): Promise<void> {
     '--manifest prints the manifest embedded by the app'
   );
   const database = createTempDatabase();
-  const client = new Client({ name: 'notacion-smoke', version: '0.0.0' });
+  const client = new Client({ name: 'autumn-smoke', version: '0.0.0' });
   const transport = new StdioClientTransport({
     command: binary,
     env: { NOTACION_DB_PATH: database.path },
@@ -69,8 +69,8 @@ async function main(): Promise<void> {
   try {
     await client.connect(transport);
     assert(
-      client.getServerVersion()?.name === 'notacion',
-      'initialize handshake with the notacion server'
+      client.getServerVersion()?.name === 'autumn',
+      'initialize handshake with the autumn server'
     );
 
     const { tools } = await client.listTools();

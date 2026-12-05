@@ -27,4 +27,5 @@ dist-ssr
 .atl/
 
 # MCP sidecar binaries (built by `pnpm mcp:build`)
+src-tauri/binaries/autumn-mcp-*
 src-tauri/binaries/notacion-mcp-*

@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn embedded_manifest_parses_and_declares_the_note_and_group_tools() {
         let manifest = embedded_manifest().expect("embedded manifest");
-        assert_eq!(manifest.name, "notacion");
+        assert_eq!(manifest.name, "autumn");
         assert_eq!(manifest.schema_version, SUPPORTED_SCHEMA_VERSION);
         let names: Vec<&str> = manifest
             .tools
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn rejects_an_unknown_schema_version() {
-        let raw = r#"{"name":"notacion","version":"0.1.0","schemaVersion":2,"tools":[]}"#;
+        let raw = r#"{"name":"autumn","version":"0.1.0","schemaVersion":2,"tools":[]}"#;
         assert!(parse_manifest(raw).is_err());
     }
 
@@ -117,7 +117,7 @@ mod tests {
     fn rejects_duplicate_tool_names_and_malformed_json() {
         let tool = r#"{"name":"a","title":"A","description":"","readOnly":true,"destructive":false,"idempotent":true,"inputs":[]}"#;
         let raw = format!(
-            r#"{{"name":"notacion","version":"0.1.0","schemaVersion":1,"tools":[{tool},{tool}]}}"#
+            r#"{{"name":"autumn","version":"0.1.0","schemaVersion":1,"tools":[{tool},{tool}]}}"#
         );
         assert!(parse_manifest(&raw).is_err());
         assert!(parse_manifest("{").is_err());

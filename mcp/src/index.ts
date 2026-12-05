@@ -23,10 +23,10 @@ async function main(): Promise<void> {
   process.on('SIGTERM', shutdown);
 
   await server.connect(new StdioServerTransport());
-  logInfo(`notacion MCP server ${SERVER_VERSION} ready on stdio`);
+  logInfo(`autumn MCP server ${SERVER_VERSION} ready on stdio`);
 }
 
-/** `notacion-mcp --manifest` prints the tool manifest and never opens the database. */
+/** `autumn-mcp --manifest` prints the tool manifest and never opens the database. */
 function printManifest(): void {
   process.stdout.write(serializeManifest(buildManifest()));
 }

@@ -109,7 +109,7 @@ mod tests {
             is_executable: true,
         })
         .expect("setup");
-        assert_eq!(setup.binary.path, PathBuf::from("/app/MacOS/notacion-mcp"));
+        assert_eq!(setup.binary.path, PathBuf::from("/app/MacOS/autumn-mcp"));
         assert!(setup.binary.probe.is_executable);
         assert_eq!(setup.database_path, PathBuf::from("/data/notacion.db"));
         assert!(!setup.manifest.tools.is_empty());

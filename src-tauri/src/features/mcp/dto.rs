@@ -123,7 +123,7 @@ mod tests {
         };
         let setup = get_mcp_setup(&environment, |_| BinaryProbe::default()).expect("setup");
         let value = serde_json::to_value(McpSetupDto::from(setup)).expect("serialize");
-        assert_eq!(value["binary"]["path"], "/app/notacion-mcp");
+        assert_eq!(value["binary"]["path"], "/app/autumn-mcp");
         assert_eq!(value["binary"]["isFound"], false);
         assert_eq!(value["binary"]["isExecutable"], false);
         assert_eq!(value["databasePath"], "/data/notacion.db");

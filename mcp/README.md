@@ -1,13 +1,13 @@
-# notacion MCP server
+# Autumn MCP server
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that lets AI
-agents (Claude Code, Claude Desktop, opencode, ...) read and edit your notacion
+agents (Claude Code, Claude Desktop, opencode, ...) read and edit your Autumn
 notes. It is a separate stdio process (TypeScript, compiled with
 `bun build --compile`) that opens the **same SQLite file** as the desktop app and
 enforces the same rules (`docs/contracts/notes-contract.md`). The app notices
 its writes within about a second and refreshes.
 
-- It never creates or migrates the database: open the notacion app once first.
+- It never creates or migrates the database: open the Autumn app once first.
 - At startup it checks `PRAGMA user_version` and refuses to run on a mismatch
   (update the server to the version bundled with your app).
 - It logs to stderr only (tool names and error codes, never note content).
@@ -51,7 +51,7 @@ rejected by the MCP SDK before reaching the server.
 ## Build
 
 ```bash
-pnpm mcp:build   # -> src-tauri/binaries/notacion-mcp-<target-triple>
+pnpm mcp:build   # -> src-tauri/binaries/autumn-mcp-<target-triple>
 ```
 
 The Tauri build runs this automatically (`beforeBuildCommand`) and ships the
@@ -61,7 +61,7 @@ MCP clients do.
 The build also writes `src-tauri/src/features/mcp/mcp-manifest.json`, which the
 app embeds for **Settings → AI / MCP** (binary path, tool list and per-agent
 setup snippets). It is generated from the same tool declarations the server
-registers (`src/tools/tool-definition.ts`); `notacion-mcp --manifest` prints
+registers (`src/tools/tool-definition.ts`); `autumn-mcp --manifest` prints
 the same JSON without opening the database. `bun test` fails if the committed
 file drifts from the tools, so run `pnpm mcp:build` after changing a tool.
 
@@ -71,12 +71,12 @@ The easiest way is **Settings → AI / MCP** in the app: it shows the exact
 binary path for your install and ready-to-copy snippets for Claude Code,
 Claude Desktop, Cursor, VS Code, opencode and Codex CLI. Manually, use the
 built binary path (or the sidecar installed next to the app, e.g.
-`/Applications/notacion.app/Contents/MacOS/notacion-mcp` on macOS).
+`/Applications/Autumn.app/Contents/MacOS/autumn-mcp` on macOS).
 
 **Claude Code**
 
 ```bash
-claude mcp add notacion -- /path/to/notacion-mcp-aarch64-apple-darwin
+claude mcp add autumn -- /path/to/autumn-mcp-aarch64-apple-darwin
 ```
 
 **Claude Desktop** (`claude_desktop_config.json`)
@@ -84,8 +84,8 @@ claude mcp add notacion -- /path/to/notacion-mcp-aarch64-apple-darwin
 ```json
 {
   "mcpServers": {
-    "notacion": {
-      "command": "/path/to/notacion-mcp-aarch64-apple-darwin"
+    "autumn": {
+      "command": "/path/to/autumn-mcp-aarch64-apple-darwin"
     }
   }
 }
@@ -96,9 +96,9 @@ claude mcp add notacion -- /path/to/notacion-mcp-aarch64-apple-darwin
 ```json
 {
   "mcp": {
-    "notacion": {
+    "autumn": {
       "type": "local",
-      "command": ["/path/to/notacion-mcp-aarch64-apple-darwin"],
+      "command": ["/path/to/autumn-mcp-aarch64-apple-darwin"],
       "enabled": true
     }
   }
@@ -116,7 +116,7 @@ By default the server uses the app's database:
 | Linux   | `$XDG_DATA_HOME/com.alfonsochavarro.notacion/notacion.db` (or `~/.local/share/...`) |
 
 Set `NOTACION_DB_PATH` to point it elsewhere, e.g.
-`claude mcp add notacion -e NOTACION_DB_PATH=/path/to/notacion.db -- /path/to/binary`.
+`claude mcp add autumn -e NOTACION_DB_PATH=/path/to/notacion.db -- /path/to/binary`.
 
 ## Safety notes
 

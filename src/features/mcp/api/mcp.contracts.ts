@@ -28,7 +28,7 @@ export interface McpToolDto {
 }
 
 export interface McpManifestDto {
-  /** Server name agents register (`notacion`). */
+  /** Server name agents register (`autumn`). */
   name: string;
   version: string;
   tools: McpToolDto[];

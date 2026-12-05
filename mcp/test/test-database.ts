@@ -29,7 +29,7 @@ export interface TempDatabase {
 export function createTempDatabase(
   options: { userVersion?: number } = {}
 ): TempDatabase {
-  const directory = mkdtempSync(join(tmpdir(), 'notacion-mcp-test-'));
+  const directory = mkdtempSync(join(tmpdir(), 'autumn-mcp-test-'));
   const path = join(directory, 'notacion.db');
   const database = new Database(path, { create: true, readwrite: true });
   database.run('PRAGMA journal_mode = WAL');

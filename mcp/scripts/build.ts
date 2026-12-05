@@ -1,6 +1,6 @@
 /**
  * Compiles the MCP server into a single executable named the way Tauri expects
- * sidecars: `src-tauri/binaries/notacion-mcp-<target-triple>[.exe]`, and
+ * sidecars: `src-tauri/binaries/autumn-mcp-<target-triple>[.exe]`, and
  * writes the tool manifest the desktop app embeds (`include_str!`) for its
  * AI / MCP setup screen. Both come from the same tool declarations.
  */
@@ -11,7 +11,7 @@ import { MANIFEST_PATH } from './manifest-path';
 
 const PACKAGE_ROOT = resolve(import.meta.dir, '..');
 const BINARIES_DIRECTORY = resolve(PACKAGE_ROOT, '../src-tauri/binaries');
-const BINARY_NAME = 'notacion-mcp';
+const BINARY_NAME = 'autumn-mcp';
 
 /** Rust target triple -> Bun `--compile` target. */
 const BUN_TARGETS: Readonly<Record<string, string>> = {

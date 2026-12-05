@@ -10,8 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// `bundle.externalBin` base name (`binaries/notacion-mcp`).
-pub const SIDECAR_NAME: &str = "notacion-mcp";
+/// `bundle.externalBin` base name (`binaries/autumn-mcp`).
+pub const SIDECAR_NAME: &str = "autumn-mcp";
 
 /// File name of the sidecar as installed next to the app (no triple suffix).
 pub fn installed_file_name(is_windows: bool) -> String {
@@ -113,22 +113,22 @@ mod tests {
 
     #[test]
     fn installed_names_drop_the_triple_like_tauri_does() {
-        assert_eq!(installed_file_name(false), "notacion-mcp");
-        assert_eq!(installed_file_name(true), "notacion-mcp.exe");
+        assert_eq!(installed_file_name(false), "autumn-mcp");
+        assert_eq!(installed_file_name(true), "autumn-mcp.exe");
         assert_eq!(
             build_output_file_name("x86_64-pc-windows-msvc", true),
-            "notacion-mcp-x86_64-pc-windows-msvc.exe"
+            "autumn-mcp-x86_64-pc-windows-msvc.exe"
         );
     }
 
     #[test]
     fn bundled_app_looks_only_next_to_the_executable() {
-        let exe_dir = Path::new("/Applications/notacion.app/Contents/MacOS");
+        let exe_dir = Path::new("/Applications/autumn.app/Contents/MacOS");
         let candidates = sidecar_candidates(Some(exe_dir), None, TRIPLE, false);
         assert_eq!(
             candidates,
             vec![PathBuf::from(
-                "/Applications/notacion.app/Contents/MacOS/notacion-mcp"
+                "/Applications/autumn.app/Contents/MacOS/autumn-mcp"
             )]
         );
     }
@@ -144,8 +144,8 @@ mod tests {
         assert_eq!(
             candidates,
             vec![
-                PathBuf::from("/repo/src-tauri/binaries/notacion-mcp-aarch64-apple-darwin"),
-                PathBuf::from("/repo/src-tauri/target/debug/notacion-mcp"),
+                PathBuf::from("/repo/src-tauri/binaries/autumn-mcp-aarch64-apple-darwin"),
+                PathBuf::from("/repo/src-tauri/target/debug/autumn-mcp"),
             ]
         );
     }
@@ -153,14 +153,14 @@ mod tests {
     #[test]
     fn windows_candidates_use_the_exe_extension() {
         let candidates = sidecar_candidates(
-            Some(Path::new(r"C:\Program Files\notacion")),
+            Some(Path::new(r"C:\Program Files\Autumn")),
             None,
             "x86_64-pc-windows-msvc",
             true,
         );
         assert_eq!(
             candidates,
-            vec![Path::new(r"C:\Program Files\notacion").join("notacion-mcp.exe")]
+            vec![Path::new(r"C:\Program Files\Autumn").join("autumn-mcp.exe")]
         );
     }
 
@@ -187,7 +187,7 @@ mod tests {
 
     #[test]
     fn probe_reports_missing_files_and_directories() {
-        let missing = std::env::temp_dir().join("notacion-mcp-definitely-missing");
+        let missing = std::env::temp_dir().join("autumn-mcp-definitely-missing");
         assert_eq!(probe_file(&missing), BinaryProbe::default());
         assert!(!probe_file(&std::env::temp_dir()).exists);
     }
@@ -196,8 +196,7 @@ mod tests {
     #[test]
     fn probe_detects_the_executable_bit() {
         use std::os::unix::fs::PermissionsExt;
-        let path =
-            std::env::temp_dir().join(format!("notacion-mcp-probe-{}", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("autumn-mcp-probe-{}", uuid::Uuid::new_v4()));
         std::fs::write(&path, b"#!/bin/sh\n").expect("write");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("chmod");
         let plain = probe_file(&path);

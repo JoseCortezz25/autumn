@@ -13,40 +13,40 @@ const agents: Record<AgentClient, AgentGuideCopy> = {
     label: 'Claude Code',
     steps: () => [
       'Open a terminal where the `claude` command is available.',
-      'Run this command. `--scope user` makes notacion available in every project; use `--scope project` to share it through a repository’s `.mcp.json` instead.',
-      'Start a new Claude Code session and run `/mcp` to check that notacion is connected.'
+      'Run this command. `--scope user` makes Autumn available in every project; use `--scope project` to share it through a repository’s `.mcp.json` instead.',
+      'Start a new Claude Code session and run `/mcp` to check that Autumn is connected.'
     ]
   },
   claudeDesktop: {
     label: 'Claude Desktop',
     steps: location => [
       `In Claude Desktop open Settings → Developer → Edit Config. It opens \`${location ?? ''}\`.`,
-      'Add the notacion entry inside `"mcpServers"`, next to any servers already there.',
-      'Quit Claude Desktop completely and open it again. The notacion tools appear in the tools menu of a new chat.'
+      'Add the `autumn` entry inside `"mcpServers"`, next to any servers already there.',
+      'Quit Claude Desktop completely and open it again. The Autumn tools appear in the tools menu of a new chat.'
     ]
   },
   cursor: {
     label: 'Cursor',
     steps: location => [
       `Open \`${location ?? ''}\` (create it if it does not exist). For one project only, use \`.cursor/mcp.json\` in that project.`,
-      'Add the notacion entry inside `"mcpServers"` and save.',
-      'Open Cursor Settings → MCP and check that notacion is enabled.'
+      'Add the `autumn` entry inside `"mcpServers"` and save.',
+      'Open Cursor Settings → MCP and check that the `autumn` entry is enabled.'
     ]
   },
   vscode: {
     label: 'VS Code',
     steps: location => [
       `Create \`${location ?? ''}\` in your workspace, or run “MCP: Open User Configuration” from the Command Palette to use it everywhere.`,
-      'Add the notacion entry inside `"servers"` and save. Click Start above the entry if VS Code asks.',
-      'Open Copilot Chat in Agent mode and turn on the notacion tools in the tools picker.'
+      'Add the `autumn` entry inside `"servers"` and save. Click Start above the entry if VS Code asks.',
+      'Open Copilot Chat in Agent mode and turn on the Autumn tools in the tools picker.'
     ]
   },
   opencode: {
     label: 'opencode',
     steps: location => [
       `Open \`${location ?? ''}\` for every project, or \`opencode.json\` in a project root.`,
-      'Add the notacion entry inside `"mcp"`, next to any servers already there.',
-      'Restart opencode. The notacion tools are offered to the agent automatically.'
+      'Add the `autumn` entry inside `"mcp"`, next to any servers already there.',
+      'Restart opencode. The Autumn tools are offered to the agent automatically.'
     ]
   },
   codex: {
@@ -54,18 +54,18 @@ const agents: Record<AgentClient, AgentGuideCopy> = {
     steps: location => [
       `Open \`${location ?? ''}\` (create it if it does not exist). The Codex IDE extension reads the same file.`,
       'Add this table at the end of the file and save.',
-      'Start a new Codex session and run `/mcp` to see the notacion tools.'
+      'Start a new Codex session and run `/mcp` to see the Autumn tools.'
     ]
   }
 };
 
 const setupPrompt: AgentSetupPromptCopy = {
-  goal: 'Connect the notacion MCP server (local notes app) to the coding agent you are running in.',
+  goal: 'Connect the Autumn MCP server (local notes app) to the coding agent you are running in.',
   identify: clientNames =>
     `First, identify which of these clients you are running in: ${clientNames}. If you are none of them, say so and stop without changing anything.`,
   rulesTitle: 'Rules:',
   rules: [
-    'Preserve all existing configuration and every other MCP server. Only add or update the `notacion` entry.',
+    'Preserve all existing configuration and every other MCP server. Only add or update the `autumn` entry.',
     'Create the configuration file (and its folder) if it does not exist.',
     'Keep the file valid JSON or TOML after your edit.',
     'Never print, copy or change secrets (API keys, tokens, environment values) you find in the file.',
@@ -79,44 +79,44 @@ const setupPrompt: AgentSetupPromptCopy = {
     claudeCode: {
       name: 'Claude Code',
       action: () =>
-        'Run this command (user scope, so notacion works in every project). If it reports that notacion already exists, remove that entry with `claude mcp remove` (same name and scope) and run it again.',
+        'Run this command (user scope, so Autumn works in every project). If it reports that autumn already exists, remove that entry with `claude mcp remove` (same name and scope) and run it again.',
       verify:
-        'ask me to start a new Claude Code session and run `/mcp`; notacion should be listed as connected.'
+        'ask me to start a new Claude Code session and run `/mcp`; `autumn` should be listed as connected.'
     },
     claudeDesktop: {
       name: 'Claude Desktop',
       action: location =>
         `Edit \`${location ?? ''}\` and merge this into it, keeping every other entry inside \`"mcpServers"\`:`,
       verify:
-        'ask me to quit Claude Desktop completely and open it again; the notacion tools appear in the tools menu of a new chat.'
+        'ask me to quit Claude Desktop completely and open it again; the Autumn tools appear in the tools menu of a new chat.'
     },
     cursor: {
       name: 'Cursor',
       action: location =>
         `Edit \`${location ?? ''}\` and merge this into it, keeping every other entry inside \`"mcpServers"\`:`,
       verify:
-        'ask me to open Cursor Settings → MCP and check that notacion is enabled.'
+        'ask me to open Cursor Settings → MCP and check that the `autumn` entry is enabled.'
     },
     vscode: {
       name: 'VS Code (GitHub Copilot)',
       action: location =>
         `Edit \`${location ?? ''}\` in the workspace (or the user configuration from “MCP: Open User Configuration”) and merge this into it, keeping every other entry inside \`"servers"\`:`,
       verify:
-        'ask me to open Copilot Chat in Agent mode, start the server if asked, and turn on the notacion tools in the tools picker.'
+        'ask me to open Copilot Chat in Agent mode, start the server if asked, and turn on the Autumn tools in the tools picker.'
     },
     opencode: {
       name: 'opencode',
       action: location =>
         `Edit \`${location ?? ''}\` and merge this into it, keeping every other entry inside \`"mcp"\` (keep an existing \`$schema\`):`,
       verify:
-        'ask me to restart opencode; the notacion tools are offered automatically.'
+        'ask me to restart opencode; the Autumn tools are offered automatically.'
     },
     codex: {
       name: 'Codex (CLI or IDE extension)',
       action: location =>
         `Edit \`${location ?? ''}\` and add or replace this table, leaving every other table untouched:`,
       verify:
-        'ask me to start a new Codex session and run `/mcp` to see the notacion tools.'
+        'ask me to start a new Codex session and run `/mcp` to see the Autumn tools.'
     }
   }
 };
@@ -145,7 +145,7 @@ const toolKinds: Record<
 
 export const mcpMessages = {
   intro:
-    'MCP (Model Context Protocol) lets AI agents use notacion’s tools to search, read and edit your notes. The server runs on this computer and works directly on your local notes database.',
+    'MCP (Model Context Protocol) lets AI agents use Autumn’s tools to search, read and edit your notes. The server runs on this computer and works directly on your local notes database.',
   loading: 'Loading the MCP setup…',
   loadFailed: 'The MCP setup could not be loaded.',
   retry: 'Try again',
@@ -154,12 +154,12 @@ export const mcpMessages = {
     missing: 'Server not found',
     notExecutable: 'Not executable',
     missingHint:
-      'Build it with `pnpm mcp:build` from the notacion repository (or reinstall the app), then check again.',
+      'Build it with `pnpm mcp:build` from the Autumn repository (or reinstall the app), then check again.',
     notExecutableHint: (path: string) =>
       `Make it executable, for example with \`chmod +x "${path}"\`, then check again.`,
     checkAgain: 'Check again',
     summary: (version: string, toolCount: number) =>
-      `notacion MCP ${version} · ${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}`
+      `Autumn MCP ${version} · ${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}`
   },
   paths: {
     label: 'Locations',
@@ -180,7 +180,7 @@ export const mcpMessages = {
     askAgent: {
       title: 'Ask your agent',
       description:
-        'Paste this prompt into any supported coding agent. It finds out which client it is running in and adds notacion to its configuration for you.',
+        'Paste this prompt into any supported coding agent. It finds out which client it is running in and adds Autumn to its configuration for you.',
       caption: 'Prompt',
       promptLabel: 'Setup prompt for your coding agent',
       prompt: setupPrompt

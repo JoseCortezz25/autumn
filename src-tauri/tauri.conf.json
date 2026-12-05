@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "notacion",
+  "productName": "Autumn",
   "version": "0.2.0",
   "identifier": "com.alfonsochavarro.notacion",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Notacion",
+        "title": "Autumn",
         "width": 1180,
         "height": 760,
         "minWidth": 620,
@@ -63,6 +63,6 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "externalBin": ["binaries/notacion-mcp"]
+    "externalBin": ["binaries/autumn-mcp"]
   }
 }

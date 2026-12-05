@@ -54,17 +54,17 @@ describe('openDatabase', () => {
       temp = createTempDatabase({ userVersion });
       expect(() => openDatabase(temp?.path ?? '')).toThrow(
         new RegExp(
-          `expected 15, found ${userVersion}\\. Open the notacion app once so it can migrate`
+          `expected 15, found ${userVersion}\\. Open the Autumn app once so it can migrate`
         )
       );
     }
   );
 
   test('refuses a missing file and never creates it', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'notacion-mcp-missing-'));
+    const directory = mkdtempSync(join(tmpdir(), 'autumn-mcp-missing-'));
     const path = join(directory, 'notacion.db');
     try {
-      expect(() => openDatabase(path)).toThrow(/Open the notacion app once/);
+      expect(() => openDatabase(path)).toThrow(/Open the Autumn app once/);
       expect(existsSync(path)).toBe(false);
     } finally {
       rmSync(directory, { recursive: true, force: true });
