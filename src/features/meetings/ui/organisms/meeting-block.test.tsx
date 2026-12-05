@@ -374,3 +374,86 @@ describe('MeetingBlock rename', () => {
     expect(host.textContent).toContain('Meeting not found');
   });
 });
+
+function menuLabels(): Array<{ label: string; isEnabled: boolean }> {
+  return Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')
+  ).map(item => ({
+    label: item.querySelector('.ui-menu__label')?.textContent ?? '',
+    isEnabled: !item.disabled && item.getAttribute('aria-disabled') !== 'true'
+  }));
+}
+
+describe('MeetingBlock menu by phase', () => {
+  it('offers only Delete on a draft', async () => {
+    await renderBlock(detailOf(meeting()));
+    openActions();
+    expect(menuLabels()).toEqual([
+      { label: 'Delete meeting', isEnabled: true }
+    ]);
+  });
+
+  it('offers only a disabled Delete while live', async () => {
+    await renderBlock(
+      detailOf(meeting({ status: 'paused', runningSince: null }))
+    );
+    openActions();
+    expect(menuLabels()).toEqual([
+      { label: 'Delete meeting', isEnabled: false }
+    ]);
+  });
+
+  it('offers Copy transcript and Delete once transcribed', async () => {
+    await renderBlock(detailOf(ended(), [SEGMENT]));
+    openActions();
+    expect(menuLabels()).toEqual([
+      { label: 'Copy transcript', isEnabled: true },
+      { label: 'Delete meeting', isEnabled: true }
+    ]);
+  });
+});
+
+describe('MeetingBlock command failures', () => {
+  const FAILURE = new AppError({
+    code: 'internal_error',
+    message: 'device lost',
+    retryable: false,
+    requestId: 'r4'
+  });
+  const recording = () =>
+    detailOf(meeting({ status: 'recording', runningSince: Date.now() }));
+
+  function alerts(): string[] {
+    return Array.from(
+      host.querySelectorAll('.meeting-block__notice[role="alert"]')
+    ).map(alert => alert.textContent ?? '');
+  }
+
+  it.each([
+    ['Pause', () => vi.mocked(client.pauseMeetingRecording)],
+    ['Stop', () => vi.mocked(client.stopMeetingRecording)],
+    ['Mute microphone', () => vi.mocked(client.toggleMeetingMute)]
+  ])('says why %s failed', async (name, command) => {
+    command().mockRejectedValue(FAILURE);
+    await renderBlock(recording());
+    act(() => buttonNamed(name)?.click());
+    await flush();
+    expect(command()).toHaveBeenCalled();
+    expect(alerts()).toHaveLength(1);
+    expect(alerts()[0]).not.toBe('');
+  });
+
+  it('says why the delete failed', async () => {
+    vi.mocked(client.deleteMeeting).mockRejectedValue(FAILURE);
+    await renderBlock(detailOf(meeting()));
+    openActions();
+    act(() => menuItem('Delete meeting')?.click());
+    const confirm = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('dialog button')
+    ).find(button => button.textContent === 'Delete meeting');
+    act(() => confirm?.click());
+    await flush();
+    expect(client.deleteMeeting).toHaveBeenCalled();
+    expect(alerts()).toEqual(['The meeting could not be deleted.']);
+  });
+});
