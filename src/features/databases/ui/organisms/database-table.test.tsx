@@ -62,7 +62,6 @@ function row(
   return {
     id,
     title,
-    kind: 'page',
     groupId: null,
     version: 1,
     createdAt,

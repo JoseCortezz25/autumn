@@ -16,7 +16,7 @@ pub fn page_marker(note_id: &str) -> String {
     format!("<!-- page: {note_id} -->")
 }
 
-fn is_lowercase_uuid(text: &str) -> bool {
+pub(crate) fn is_lowercase_uuid(text: &str) -> bool {
     text.len() == 36
         && text.bytes().enumerate().all(|(index, byte)| match index {
             8 | 13 | 18 | 23 => byte == b'-',

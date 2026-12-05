@@ -29,7 +29,8 @@ pub struct AcceptCallPromptRequest {
 #[serde(rename_all = "camelCase")]
 pub struct CallMeetingDto {
     pub meeting_id: String,
-    pub note_id: Option<String>,
+    /// The new note that holds the meeting's block: the one to open.
+    pub note_id: String,
     pub is_recording: bool,
     /// Why the recording did not start, when it did not (safe message only).
     pub error_message: Option<String>,
@@ -39,7 +40,7 @@ impl CallMeetingDto {
     pub fn new(meeting: &Meeting, error_message: Option<String>) -> Self {
         Self {
             meeting_id: meeting.id.as_str().to_owned(),
-            note_id: meeting.note_id.as_ref().map(|id| id.as_str().to_owned()),
+            note_id: meeting.note_id.as_str().to_owned(),
             is_recording: error_message.is_none(),
             error_message,
         }
@@ -83,7 +84,7 @@ mod tests {
         );
         let dto = CallMeetingDto {
             meeting_id: "m".to_owned(),
-            note_id: Some("n".to_owned()),
+            note_id: "n".to_owned(),
             is_recording: false,
             error_message: Some("No microphone.".to_owned()),
         };

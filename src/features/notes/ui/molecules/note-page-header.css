@@ -5,10 +5,6 @@
   align-items: stretch;
 }
 
-.note-page-header__extra {
-  margin-top: 12px;
-}
-
 .note-page-header__created {
   margin-top: 6px;
   color: var(--color-text-subtle);

@@ -1,10 +1,11 @@
-//! Meetings: a meeting owns a manual-notes note and an (initially empty)
-//! transcript made of timed segments.
+//! Meetings: a meeting is a block hosted by an ordinary note (contract §14),
+//! with its own notes and a transcript made of timed segments.
 
 pub mod adapters;
 pub mod commands;
 pub mod domain;
 pub mod dto;
+pub mod markers;
 pub mod ports;
 pub mod recording;
 pub mod service;

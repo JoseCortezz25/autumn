@@ -15,6 +15,7 @@ import type { TableAlignment } from '../model/markdown-table';
 import { parseCalloutMarker } from '../model/callout';
 import type { CalloutMarker } from '../model/callout';
 import { findDatabaseBlocks, parseDatabaseFence } from '@/features/databases';
+import { parseMeetingMarkerLine } from '@/features/meetings';
 import {
   HIGHLIGHT_NODES,
   highlightColorNode,
@@ -231,6 +232,8 @@ export type LivePreviewItem =
       /** Other databases in the same note (move targets). */
       siblingDatabaseIds: string[];
     }
+  /** A meeting marker line, replaced by the meeting's block. */
+  | { kind: 'meeting'; from: number; to: number; meetingId: string }
   | { kind: 'toc'; from: number; to: number; entries: TocEntry[] }
   /** The marker line of a callout, replaced by its header. */
   | {
@@ -271,6 +274,7 @@ const REPLACING_KINDS: ReadonlySet<LivePreviewItem['kind']> = new Set([
   'table',
   'toc',
   'database',
+  'meeting',
   'callout-header'
 ]);
 
@@ -839,6 +843,24 @@ export function planLivePreview(
     return true;
   }
 
+  /**
+   * A meeting marker line renders as the meeting's block. Like a database,
+   * never revealed by the caret: clicks inside the block would move the
+   * selection onto the line and swap the block out. Raw mode shows the line.
+   */
+  function planMeetingMarker(node: SyntaxNode): boolean {
+    const line = doc.lineAt(node.from);
+    if (line.from !== node.from || doc.lineAt(node.to).number !== line.number) {
+      return false;
+    }
+    const meetingId = parseMeetingMarkerLine(line.text);
+    if (meetingId === null) {
+      return false;
+    }
+    items.push({ kind: 'meeting', from: line.from, to: line.to, meetingId });
+    return true;
+  }
+
   function planTable(node: SyntaxNode) {
     const from = doc.lineAt(node.from).from;
     const to = doc.lineAt(node.to).to;
@@ -1103,9 +1125,12 @@ export function planLivePreview(
           planTable(node);
           return false;
         case 'HTMLBlock':
-        case 'HTMLTag':
         case 'CommentBlock':
           // Raw HTML is never rendered; it stays visible as source text.
+          // A meeting marker line is the one comment shown as a block.
+          planMeetingMarker(node);
+          return false;
+        case 'HTMLTag':
           return false;
         default:
           return undefined;

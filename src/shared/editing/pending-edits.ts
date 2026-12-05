@@ -1,10 +1,11 @@
 /**
- * Tracks note edits that are not in SQLite yet so the window can flush them
- * before it closes or is hidden (an edit typed less than one autosave delay
- * before closing would otherwise be lost).
+ * Tracks edits (notes, meeting titles and meeting notes) that are not in
+ * SQLite yet so the window can flush them before it closes or is hidden (an
+ * edit typed less than one autosave delay before closing would otherwise be
+ * lost).
  *
- * - An open note registers a flusher: commit the title and save now.
- * - A save started when a note is left (unmount) is tracked until it settles.
+ * - An open editor registers a flusher: commit the title and save now.
+ * - A save started when an editor is left (unmount) is tracked until it settles.
  */
 export type PendingEditsFlusher = () => Promise<void>;
 

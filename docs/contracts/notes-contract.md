@@ -1,4 +1,4 @@
-# Notes Data Contract (v11)
+# Notes Data Contract (v12)
 
 Shared validation contract for every writer of `notacion.db`: the Tauri app
 (Rust core, authoritative implementation in `src-tauri/src/features/*/domain.rs`)
@@ -16,15 +16,15 @@ when either implementation drifts from it. Update all three together.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | File              | `notacion.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 14`                                               |
+| Schema version    | `PRAGMA user_version = 15`                                               |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for (a v1 to v13 database is refused; the
-app migrates it to v14 on its next start).
+it differs from the version it was built for (a v1 to v14 database is refused; the
+app migrates it to v15 on its next start).
 
 Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
 (`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
@@ -43,7 +43,7 @@ never a path). Status moves `draft` -> `recording` -> `ended`; a recording start
 only from `draft`, and a meeting that already has a `recording_file` cannot record
 again. At startup, meetings still marked `recording` or paused are set to `ended`.
 
-v7 (`v007_meeting_controls.sql`) adds `notes.kind` (`page` or `meeting`, §3) and
+v7 (`v007_meeting_controls.sql`) adds `notes.kind` (`page` or `meeting`; gone in v15) and
 the recording controls of `meetings`: `paused_at` (set while paused; a `recording`
 row with `paused_at` is the `paused` state), `active_ms` (recorded milliseconds
 excluding paused time), `running_since` (start of the running segment, `NULL`
@@ -105,6 +105,28 @@ database (§10.5). The rows of every database are numbered `0..n` from their cre
 order (`created_at ASC, id ASC`), so the visible order does not change on upgrade; no
 `version` or `updated_at` changes. Notes that are not rows keep `0` (meaningless).
 
+v15 (`v015_meeting_blocks.sql`, then a Rust step in the same transaction) makes
+meetings blocks inside ordinary notes (§14). It drops the v7 trigger and
+`notes.kind`: there is one kind of note. A meeting is **hosted** by a note
+(`meetings.note_id`, required by triggers for every new or updated row) and a
+note may host any number of meetings. `meetings.title` becomes the meeting's own
+title (set from its note's title on upgrade). It adds `meetings.notes` (the
+meeting's own Markdown notes, at most 262 144 bytes) and `meetings.notes_version`
+(INTEGER ≥ 1, default 1), and a trigger that deletes every meeting a note hosts
+when the note is deleted (segments and transcription jobs follow by cascade).
+The Rust step puts a marker line `<!-- meeting: <id> -->` at the top of each
+former meeting note, followed by a blank line and the old content (an empty
+note becomes the marker alone; a note written with `\r\n` gets `\r\n`). A
+meeting whose marker is already among the note's leading lines (marker or
+blank lines at the very top) gets no second one; a note left unchanged keeps
+its `version`. Otherwise the note's `version` is bumped and its link index
+rewritten; its `updated_at` is
+kept so the recency order does not move. A note whose content would exceed the
+limit (§3) is left as it was; its meeting stays hosted and listed. Meetings
+with no note (their note was deleted before v7) are kept with their transcript
+and recordings and are never read. Recording state is not touched; the usual
+startup step ends interrupted recordings.
+
 ## 2. Identifiers & timestamps
 
 - All ids (`notes.id`, `groups.id`, `images.id`) are lowercase hyphenated UUID
@@ -126,7 +148,6 @@ order (`created_at ASC, id ASC`), so the visible order does not change on upgrad
 | `parent_id`  | `NULL` (top-level) or the id of the host note. Self-reference, `ON DELETE CASCADE`. |
 | `database_id`| `NULL` (ordinary page) or the id of the database this note is a row of. `ON DELETE SET NULL`. Set together with `parent_id` (§10). |
 | `properties` | JSON object keyed by column id (§10.3). Always an object; `'{}'` by default. |
-| `kind`       | `page` (default) or `meeting`. A `meeting` note has exactly one `meetings` row (§1, v7). |
 | `pinned_at`  | `NULL` (not pinned) or when the note was pinned (Unix ms, ≥ 0). Metadata: see §3.2. |
 
 ### 3.1 Manual order
@@ -462,8 +483,9 @@ never moves it. Both the app and the MCP server list rows in this order.
 - **Bulk delete** (`delete_database_rows { databaseId, noteIds }`, app only): 1 to 500
   distinct row ids, deleted permanently in one transaction (with their child pages,
   like `delete_note`). Ids that no longer exist are skipped; a note that is not a row
-  of `databaseId` is `conflict` and nothing is deleted; a recording meeting refuses
-  the whole call (`validation_failed`). Returns `deletedNoteIds`.
+  of `databaseId` is `conflict` and nothing is deleted; a meeting that is recording or
+  paused and hosted by any note the call would delete (a row or one of its descendant
+  pages) refuses the whole call (`validation_failed`). Returns `deletedNoteIds`.
 - When the table view has a `sort` (below), the app shows that sort and offers no
   manual reorder; the manual order is kept and reappears when the sort is removed.
 
@@ -701,3 +723,120 @@ of the same page are not held back.
   renderers hide it.
 - **Known gap.** Row moves and unlinks that reparent a row's ordinary child
   pages (§10.1) do not rewrite markers.
+
+## 14. Meeting markers (note Markdown)
+
+A meeting is shown in its host note (§1, v15) as a **meeting block**: a line in
+the host's `content`
+
+```
+<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->
+```
+
+that names the meeting by id. The block shows the meeting's own title, its
+recording controls, its own notes and its transcript.
+
+### 14.1 Grammar
+
+- **Line.** After an optional trailing `\r`: `<!--`, optional spaces/tabs,
+  `meeting:`, optional spaces/tabs, a lowercase hyphenated UUID, optional
+  spaces/tabs, `-->`, optional trailing spaces/tabs. Alone on its line, with no
+  leading indentation. Writers write exactly `<!-- meeting: <id> -->`.
+- **Block.** The line is also a CommonMark block of its own (an HTML comment
+  block that is that one line) at the top level of the note or of a column
+  body. A marker line right after a paragraph line, a quote or a list item
+  starts its own block (an HTML comment interrupts a paragraph), so it is a
+  marker.
+- **Not markers.** A line inside fenced code (§9.1) or inside a multi-line
+  HTML block (`<div>` … `</div>`, or a comment opened on an earlier line), a
+  line in a quote, callout or list item (including an indented continuation
+  line), an indented line, an uppercase id or keyword, an id that is not a
+  UUID, or text after `-->`.
+- **Columns.** A marker line in a column body (§11) is a marker.
+- **Vectors.** `docs/contracts/meeting-marker-vectors.json` holds the shared
+  cases. `parse` (one line) and `prepend` are asserted by the Rust core
+  (`src-tauri/src/features/meetings/markers.rs`), the MCP server
+  (`mcp/src/features/notes/meeting-markers.ts`) and the editors
+  (`src/features/meetings/model/meeting-marker.ts`). `ids` (which lines of a
+  note show a meeting) is asserted by the three consumers that read markers:
+  the block editor, the CodeMirror Live editor and the PDF export. The MCP
+  server never reads markers; the Rust core reads only a note's leading marker
+  lines (the v15 migration, §1), which are top-level blocks for every reader.
+
+### 14.2 Rules
+
+- **The row is the source of truth.** The meeting row owns its title, notes,
+  transcript and recordings. The marker only says where the block shows.
+- **No sync.** No writer adds, moves or removes markers on its own (unlike
+  page markers, §13.2). The only automatic marker is the migration's (§1, v15)
+  and the note that call detection creates (its content is the marker alone).
+- **Insertion.** The editors' `/meeting` command calls `create_meeting
+  { noteId, title?, kind? }` (default title `Meeting`, default kind `virtual`)
+  and then inserts the marker at the caret, saving the note through the usual
+  `update_note` path. The caret goes to the start of the next block when
+  typing there inserts text (a paragraph, a list, a quote, a table, a layout
+  whose first column starts with text); at the end of the note or of a
+  column, or before a block that cannot take it at its start (a database, a
+  meeting, a page, or a layout whose first column starts with one), it goes
+  on a new empty paragraph.
+  `create_meeting` never touches the note. When the editor is gone by the time `create_meeting` answers (the user
+  switched notes), the app deletes the meeting it just created, so no meeting
+  is left without a block. If that delete fails, the app logs the meeting id
+  and the error code (every failed `delete_meeting` is logged that way) and
+  nothing retries it: the meeting is an empty draft (no recording, no notes)
+  that stays hosted by the note, listed by `list_meetings_for_note` and
+  deleted with the note.
+- **Removing a marker never deletes a meeting.** The meeting stays stored and
+  listed by `list_meetings_for_note` (creation order: `created_at`, then
+  insertion order for meetings created in the same millisecond). Only `delete_meeting` deletes a meeting
+  (refused while it is recording, paused or starting; it removes its segments,
+  transcription job and WAV files).
+- **Transcription on delete.** Deleting a meeting (directly or with its host
+  note) cancels its transcription instead of being refused: the job row goes
+  in the same transaction as the meeting, so the worker can write nothing more
+  for it, and after the commit the app tells the worker to stop a running job
+  at its next checkpoint. A refused delete leaves the job alone.
+- **Missing meeting.** A marker whose id names no stored meeting shows a
+  "Meeting not found" block. Nothing rewrites the line.
+- **Repeated markers.** Two markers of the same meeting show the same meeting
+  twice.
+- **Title.** 1–200 characters, the note title rules (§3); `rename_meeting`
+  never touches the host note.
+- **Notes.** Markdown text, at most 262 144 bytes, no NUL. `update_meeting_notes
+  { meetingId, notes, expectedNotesVersion }` is guarded by `notes_version`
+  (a mismatch is `conflict`) and bumps it; the recording controls bump
+  `meetings.version`, not `notes_version`, so typing notes during a recording
+  never conflicts with the recording.
+- **Delete rules.** Deleting a note deletes every meeting it hosts (§1, v15).
+  `delete_note` and `delete_database_rows` (§10.5) are refused
+  (`validation_failed`) while a meeting hosted by the note, or by any note the
+  call would delete with it, is recording or paused. The app removes the WAV
+  files of the deleted meetings after the commit (best effort; a failure is
+  logged with the meeting id and the error kind only, never a path).
+- **Recordings sweep.** At startup, on a background thread (it never delays
+  the window, and a failure never stops the app), the app moves the WAV files
+  whose meeting no longer exists to the operating system's Trash (the Recycle
+  Bin on Windows, the freedesktop.org Trash on Linux), so the user can get
+  them back. It never deletes them: a file the Trash refuses stays where it
+  is, the failure is logged with the meeting id and an error code only, and
+  the sweep goes on with the next file. It only looks at regular files
+  directly in its recordings folder whose name is one it writes
+  (`<meeting-id>.wav`, `<meeting-id>-system.wav`, lowercase id); other names,
+  folders and symlinks are never touched. It does not start while a
+  recording is starting or live, and it never moves a file of the meeting the
+  recorder holds. An explicit delete (`delete_meeting`, a note
+  delete in the app) still removes that meeting's WAV files permanently.
+- **MCP.** The server keeps markers as opaque lines (`get_note`, `update_note`)
+  and exposes `get_meeting` (read-only: title, status, kind, times, notes and
+  transcript; never file names). It applies the same delete guard.
+
+### 14.3 Consumers
+
+- **Block editor and CodeMirror Live editor.** Show the meeting block; Raw
+  shows the line. Deleting the block deletes only the line.
+- **Links and search.** The line is an HTML comment: not a wiki-link (§9).
+- **Export.** `.md` export writes the line as stored (other Markdown renderers
+  hide it); PDF export prints a short placeholder instead of the line.
+- **Known gap.** A note deleted through MCP leaves its meetings' WAV files in
+  the recordings folder until the app's next start, which moves them to the
+  Trash (recordings sweep, §14.2).

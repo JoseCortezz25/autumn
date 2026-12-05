@@ -11,6 +11,9 @@ use crate::features::databases::ports::{
     RenameRowOutcome, ReorderRowOutcome, RowAnchor, RowCopy, RowWriteOutcome, SchemaWriteOutcome,
     UnlinkRowOutcome, ViewWriteOutcome,
 };
+use crate::features::meetings::adapters::sqlite::{
+    has_live_meeting_in_note_tree, live_meeting_in_note_error,
+};
 use crate::features::notes::adapters::sqlite::{
     apply_update, is_self_or_descendant, load_note, write_link_index,
 };
@@ -718,20 +721,13 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             {
                 return Ok(DeleteRowsOutcome::NotInDatabase);
             }
-            // A recording meeting cannot lose its note while the microphone is open.
-            let mut recording = tx.prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM meetings WHERE note_id = ?1 AND status = 'recording')",
-            )?;
+            // A meeting hosted by a row (or a note below it) cannot be deleted
+            // while it is recording or paused: the whole call is refused.
             for (id, _) in &existing {
-                let is_recording: bool =
-                    recording.query_row(params![id.as_str()], |row| row.get(0))?;
-                if is_recording {
-                    return Err(AppError::validation(
-                        "Stop the recording before deleting this meeting.",
-                    ));
+                if has_live_meeting_in_note_tree(&tx, id.as_str())? {
+                    return Err(live_meeting_in_note_error());
                 }
             }
-            drop(recording);
             let mut delete = tx.prepare_cached("DELETE FROM notes WHERE id = ?1")?;
             let mut deleted = Vec::with_capacity(existing.len());
             for (id, _) in existing {

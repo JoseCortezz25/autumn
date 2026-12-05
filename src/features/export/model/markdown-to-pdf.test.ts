@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildPdfDocument, collectPdfImageIds } from './markdown-to-pdf';
 import { PLAIN_TEXT_STYLE } from './pdf-document';
 import type { PdfBlock, PdfInline, PdfTextStyle } from './pdf-document';
+import vectorsJson from '../../../../docs/contracts/meeting-marker-vectors.json';
 
 const IMAGE_A = '3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f';
 const IMAGE_B = '11111111-2222-4333-8444-555555555555';
@@ -282,6 +283,20 @@ describe('buildPdfDocument — quotes, callouts, code and rules', () => {
         '```notacion-database\n3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f\n```'
       )
     ).toEqual([{ kind: 'database' }]);
+  });
+
+  it('renders a meeting marker line as a placeholder block', () => {
+    expect(
+      buildPdfDocument('<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->')
+    ).toEqual([{ kind: 'meeting' }]);
+  });
+
+  it('keeps an indented meeting marker as literal text', () => {
+    expect(
+      buildPdfDocument(
+        '  <!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->'
+      )
+    ).not.toContainEqual({ kind: 'meeting' });
   });
 
   it('builds horizontal rules', () => {
@@ -602,4 +617,23 @@ describe('buildPdfDocument — robustness', () => {
   it('normalizes Windows line endings', () => {
     expect(paragraphOf('one\r\ntwo')).toEqual(['one two']);
   });
+});
+
+describe('meeting placeholders (shared vectors)', () => {
+  const vectors: { ids: { name: string; content: string; ids: string[] }[] } =
+    vectorsJson;
+
+  /** Meeting placeholders anywhere in `blocks` (columns included). */
+  function meetingCount(blocks: ReadonlyArray<PdfBlock>): number {
+    return JSON.stringify(blocks).split('"kind":"meeting"').length - 1;
+  }
+
+  it.each(vectors.ids.map(item => [item.name, item] as const))(
+    'meeting placeholders: %s',
+    (_, item) => {
+      expect(meetingCount(buildPdfDocument(item.content))).toBe(
+        item.ids.length
+      );
+    }
+  );
 });

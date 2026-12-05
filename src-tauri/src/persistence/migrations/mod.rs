@@ -1,5 +1,6 @@
 //! Versioned schema migrations tracked with `PRAGMA user_version`.
 
+use crate::features::meetings::adapters::sqlite::embed_meeting_blocks;
 use crate::features::notes::adapters::sqlite::backfill_link_index;
 use crate::ipc::error::AppError;
 use rusqlite::{Connection, Transaction};
@@ -71,6 +72,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: include_str!("v014_database_row_positions.sql"),
         after_sql: None,
+    },
+    Migration {
+        sql: include_str!("v015_meeting_blocks.sql"),
+        after_sql: Some(embed_meeting_blocks),
     },
 ];
 
@@ -220,8 +225,8 @@ mod tests {
     fn fresh_database_has_the_databases_schema() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(SCHEMA_VERSION, 14);
-        assert_eq!(current_version(&conn).expect("version"), 14);
+        assert_eq!(SCHEMA_VERSION, 15);
+        assert_eq!(current_version(&conn).expect("version"), 15);
         let columns = notes_columns(&conn);
         for expected in [
             "parent_id",
@@ -353,12 +358,18 @@ mod tests {
 
         apply_migrations(&mut conn).expect("migrate");
 
-        let kind: String = conn
-            .query_row("SELECT kind FROM notes WHERE id = ?1", [note_id], |row| {
-                row.get(0)
-            })
-            .expect("kind");
-        assert_eq!(kind, "meeting");
+        // v7 made it a meeting note; v15 makes it a plain note holding the block.
+        let content: String = conn
+            .query_row(
+                "SELECT content FROM notes WHERE id = ?1",
+                [note_id],
+                |row| row.get(0),
+            )
+            .expect("content");
+        assert_eq!(
+            content,
+            "<!-- meeting: 77777777-7777-4777-8777-777777777777 -->"
+        );
         let (running_since, active_ms): (Option<i64>, i64) = conn
             .query_row(
                 "SELECT running_since, active_ms FROM meetings WHERE id = '77777777-7777-4777-8777-777777777777'",
@@ -683,7 +694,7 @@ mod tests {
         }
 
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(current_version(&conn).expect("version"), 14);
+        assert_eq!(current_version(&conn).expect("version"), SCHEMA_VERSION);
 
         let ordered = |database: &str| -> Vec<(String, i64)> {
             conn.prepare(
@@ -727,6 +738,402 @@ mod tests {
             )
             .expect("page");
         assert_eq!(page, 0);
+    }
+
+    fn table_columns(conn: &Connection, table: &str) -> Vec<String> {
+        conn.prepare("SELECT name FROM pragma_table_info(?1)")
+            .expect("prepare")
+            .query_map([table], |row| row.get(0))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("rows")
+    }
+
+    fn count(conn: &Connection, sql: &str) -> i64 {
+        conn.query_row(sql, [], |row| row.get(0)).expect("count")
+    }
+
+    #[test]
+    fn fresh_database_has_plain_notes_and_hosted_meetings() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_migrations(&mut conn).expect("migrate");
+        assert!(!notes_columns(&conn).iter().any(|column| column == "kind"));
+        let meeting_columns = table_columns(&conn, "meetings");
+        for expected in ["notes", "notes_version", "title", "note_id"] {
+            assert!(
+                meeting_columns.iter().any(|column| column == expected),
+                "{expected}"
+            );
+        }
+        // A meeting without a host note is refused.
+        assert!(
+            conn.execute(
+                "INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m', 'M', 1, 1)",
+                [],
+            )
+            .is_err()
+        );
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES ('n', 'N', 'n', '', 1, 1, 1)",
+            [],
+        )
+        .expect("note");
+        conn.execute(
+            "INSERT INTO meetings (id, title, note_id, created_at, updated_at) \
+             VALUES ('m', 'M', 'n', 1, 1)",
+            [],
+        )
+        .expect("hosted meeting");
+        let (notes, notes_version): (String, i64) = conn
+            .query_row(
+                "SELECT notes, notes_version FROM meetings WHERE id = 'm'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("defaults");
+        assert_eq!((notes.as_str(), notes_version), ("", 1));
+        assert!(
+            conn.execute("UPDATE meetings SET note_id = NULL WHERE id = 'm'", [])
+                .is_err()
+        );
+        assert!(
+            conn.execute(
+                "UPDATE meetings SET notes = ?1 WHERE id = 'm'",
+                ["a".repeat(262_145)],
+            )
+            .is_err(),
+            "the notes limit is enforced"
+        );
+        conn.execute("DELETE FROM notes WHERE id = 'n'", [])
+            .expect("delete host");
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM meetings"), 0);
+    }
+
+    const PAGE: &str = "10000000-0000-4000-8000-000000000001";
+    const MEETING_NOTE: &str = "10000000-0000-4000-8000-000000000002";
+    const EMPTY_MEETING_NOTE: &str = "10000000-0000-4000-8000-000000000003";
+    const LIVE_MEETING_NOTE: &str = "10000000-0000-4000-8000-000000000004";
+    const FULL_MEETING_NOTE: &str = "10000000-0000-4000-8000-000000000005";
+    const CRLF_MEETING_NOTE: &str = "10000000-0000-4000-8000-000000000006";
+    const MEETING: &str = "20000000-0000-4000-8000-000000000002";
+    const EMPTY_MEETING: &str = "20000000-0000-4000-8000-000000000003";
+    const LIVE_MEETING: &str = "20000000-0000-4000-8000-000000000004";
+    const FULL_MEETING: &str = "20000000-0000-4000-8000-000000000005";
+    const CRLF_MEETING: &str = "20000000-0000-4000-8000-000000000006";
+    const ORPHAN_MEETING: &str = "20000000-0000-4000-8000-000000000007";
+
+    /// A v14 database with a page, meeting notes (with and without content,
+    /// CRLF, recording, near the content limit) and a meeting without a note.
+    fn v14_database_with_meetings() -> Connection {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 14);
+        let near_limit = format!("{}[[Page]]", "x".repeat(1_048_576 - 20));
+        let notes: [(&str, &str, &str, &str, i64); 6] = [
+            (PAGE, "page", "Page", "see [[Weekly]]", 3),
+            (
+                MEETING_NOTE,
+                "meeting",
+                "Weekly",
+                "# Agenda\n\n[[Page]] first",
+                4,
+            ),
+            (EMPTY_MEETING_NOTE, "meeting", "Empty", "", 1),
+            (LIVE_MEETING_NOTE, "meeting", "Live", "Live notes", 2),
+            (FULL_MEETING_NOTE, "meeting", "Full", &near_limit, 5),
+            (CRLF_MEETING_NOTE, "meeting", "Crlf", "a\r\nb", 1),
+        ];
+        for (id, kind, title, content, version) in notes {
+            conn.execute(
+                "INSERT INTO notes (id, title, title_key, content, kind, version, created_at, updated_at) \
+                 VALUES (?1, ?2, lower(?2), ?3, ?4, ?5, 10, 20)",
+                rusqlite::params![id, title, content, kind, version],
+            )
+            .expect("note");
+        }
+        let tx = conn.transaction().expect("tx");
+        backfill_link_index(&tx).expect("links");
+        tx.commit().expect("commit");
+        let meetings: [(&str, Option<&str>, &str, &str); 6] = [
+            (MEETING, Some(MEETING_NOTE), "Old title", "ended"),
+            (EMPTY_MEETING, Some(EMPTY_MEETING_NOTE), "Empty", "draft"),
+            (LIVE_MEETING, Some(LIVE_MEETING_NOTE), "Live", "recording"),
+            (FULL_MEETING, Some(FULL_MEETING_NOTE), "Full", "ended"),
+            (CRLF_MEETING, Some(CRLF_MEETING_NOTE), "Crlf", "ended"),
+            (ORPHAN_MEETING, None, "Orphan", "ended"),
+        ];
+        for (id, note_id, title, status) in meetings {
+            conn.execute(
+                "INSERT INTO meetings (id, title, status, note_id, created_at, updated_at, \
+                 version, recording_file, running_since) VALUES (?1, ?2, ?3, ?4, 1, 1, 2, ?5, \
+                 CASE WHEN ?3 = 'recording' THEN 1 END)",
+                rusqlite::params![id, title, status, note_id, format!("{id}.wav")],
+            )
+            .expect("meeting");
+            conn.execute(
+                "INSERT INTO meeting_segments (meeting_id, position, start_ms, end_ms, text) \
+                 VALUES (?1, 0, 0, 10, 'hello')",
+                [id],
+            )
+            .expect("segment");
+            conn.execute(
+                "INSERT INTO transcription_jobs (meeting_id, state, requested_at, updated_at) \
+                 VALUES (?1, 'done', 1, 1)",
+                [id],
+            )
+            .expect("job");
+        }
+        conn
+    }
+
+    fn note_state(conn: &Connection, id: &str) -> (String, i64, i64) {
+        conn.query_row(
+            "SELECT content, version, updated_at FROM notes WHERE id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .expect("note")
+    }
+
+    #[test]
+    fn v14_meeting_notes_become_plain_notes_holding_their_meeting_block() {
+        let mut conn = v14_database_with_meetings();
+        apply_migrations(&mut conn).expect("migrate");
+        assert_eq!(current_version(&conn).expect("version"), 15);
+        assert!(!notes_columns(&conn).iter().any(|column| column == "kind"));
+
+        // A page is untouched.
+        assert_eq!(
+            note_state(&conn, PAGE),
+            ("see [[Weekly]]".to_owned(), 3, 20)
+        );
+        // The marker comes first, then a blank line and the content unchanged;
+        // the version moves, `updated_at` does not.
+        assert_eq!(
+            note_state(&conn, MEETING_NOTE),
+            (
+                format!("<!-- meeting: {MEETING} -->\n\n# Agenda\n\n[[Page]] first"),
+                5,
+                20
+            )
+        );
+        assert_eq!(
+            note_state(&conn, EMPTY_MEETING_NOTE),
+            (format!("<!-- meeting: {EMPTY_MEETING} -->"), 2, 20)
+        );
+        assert_eq!(
+            note_state(&conn, LIVE_MEETING_NOTE),
+            (
+                format!("<!-- meeting: {LIVE_MEETING} -->\n\nLive notes"),
+                3,
+                20
+            )
+        );
+        assert_eq!(
+            note_state(&conn, CRLF_MEETING_NOTE).0,
+            format!("<!-- meeting: {CRLF_MEETING} -->\r\n\r\na\r\nb")
+        );
+        // The link index still holds the moved link.
+        assert_eq!(
+            count(
+                &conn,
+                &format!(
+                    "SELECT COUNT(*) FROM note_links WHERE source_note_id = '{MEETING_NOTE}' \
+                     AND target_key = 'page'"
+                )
+            ),
+            1
+        );
+
+        // The meeting takes its note's title; the recording state is kept (the
+        // app ends interrupted recordings at startup).
+        let (title, status, notes, notes_version): (String, String, String, i64) = conn
+            .query_row(
+                "SELECT title, status, notes, notes_version FROM meetings WHERE id = ?1",
+                [MEETING],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("meeting");
+        assert_eq!(
+            (
+                title.as_str(),
+                status.as_str(),
+                notes.as_str(),
+                notes_version
+            ),
+            ("Weekly", "ended", "", 1)
+        );
+        let live_status: String = conn
+            .query_row(
+                "SELECT status FROM meetings WHERE id = ?1",
+                [LIVE_MEETING],
+                |row| row.get(0),
+            )
+            .expect("live");
+        assert_eq!(live_status, "recording");
+    }
+
+    #[test]
+    fn v14_note_too_full_for_a_marker_keeps_its_content_and_its_meeting() {
+        let mut conn = v14_database_with_meetings();
+        let before = note_state(&conn, FULL_MEETING_NOTE);
+        apply_migrations(&mut conn).expect("migrate");
+        assert_eq!(note_state(&conn, FULL_MEETING_NOTE), before);
+        let host: String = conn
+            .query_row(
+                "SELECT note_id FROM meetings WHERE id = ?1",
+                [FULL_MEETING],
+                |row| row.get(0),
+            )
+            .expect("still hosted");
+        assert_eq!(host, FULL_MEETING_NOTE);
+    }
+
+    #[test]
+    fn v14_meeting_without_a_note_is_kept_with_its_transcript() {
+        let mut conn = v14_database_with_meetings();
+        apply_migrations(&mut conn).expect("migrate");
+        let (note_id, title): (Option<String>, String) = conn
+            .query_row(
+                "SELECT note_id, title FROM meetings WHERE id = ?1",
+                [ORPHAN_MEETING],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("orphan");
+        assert_eq!((note_id, title.as_str()), (None, "Orphan"));
+        assert_eq!(
+            count(
+                &conn,
+                &format!(
+                    "SELECT COUNT(*) FROM meeting_segments WHERE meeting_id = '{ORPHAN_MEETING}'"
+                )
+            ),
+            1
+        );
+        // Ending interrupted recordings still works on every row.
+        conn.execute(
+            "UPDATE meetings SET status = 'ended' WHERE status = 'recording'",
+            [],
+        )
+        .expect("end");
+    }
+
+    #[test]
+    fn v15_deleting_a_former_meeting_note_deletes_its_meeting_segments_and_job() {
+        let mut conn = v14_database_with_meetings();
+        apply_migrations(&mut conn).expect("migrate");
+        conn.execute("DELETE FROM notes WHERE id = ?1", [MEETING_NOTE])
+            .expect("delete");
+        for table in ["meetings", "meeting_segments", "transcription_jobs"] {
+            let column = if table == "meetings" {
+                "id"
+            } else {
+                "meeting_id"
+            };
+            assert_eq!(
+                count(
+                    &conn,
+                    &format!("SELECT COUNT(*) FROM {table} WHERE {column} = '{MEETING}'")
+                ),
+                0,
+                "{table}"
+            );
+        }
+        // The other meetings are untouched.
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM meetings"), 5);
+        conn.execute("DELETE FROM notes WHERE id = ?1", [PAGE])
+            .expect("a page without meetings deletes as before");
+    }
+
+    #[test]
+    fn v14_note_that_already_starts_with_its_marker_is_not_given_a_second_one() {
+        let mut conn = v14_database_with_meetings();
+        let own = format!("<!-- meeting: {MEETING} -->\n\n# Agenda");
+        let other = format!("<!-- meeting: {CRLF_MEETING} -->");
+        for (id, content) in [(MEETING_NOTE, &own), (EMPTY_MEETING_NOTE, &other)] {
+            conn.execute(
+                "UPDATE notes SET content = ?2 WHERE id = ?1",
+                rusqlite::params![id, content],
+            )
+            .expect("content");
+        }
+        apply_migrations(&mut conn).expect("migrate");
+
+        // Its own marker on top already: content and version stay as they were.
+        assert_eq!(note_state(&conn, MEETING_NOTE), (own, 4, 20));
+        // Another meeting's marker is not its own: the marker goes above it.
+        assert_eq!(
+            note_state(&conn, EMPTY_MEETING_NOTE),
+            (
+                format!("<!-- meeting: {EMPTY_MEETING} -->\n\n{other}"),
+                2,
+                20
+            )
+        );
+    }
+
+    #[test]
+    fn v15_deleting_a_database_row_deletes_the_meetings_hosted_below_it() {
+        let mut conn = v14_database_with_meetings();
+        const DATABASE: &str = "30000000-0000-4000-8000-000000000001";
+        const ROW: &str = "10000000-0000-4000-8000-000000000008";
+        conn.execute(
+            "INSERT INTO databases (id, host_note_id, name, created_at, updated_at) \
+             VALUES (?1, ?2, 'Tasks', 1, 1)",
+            [DATABASE, PAGE],
+        )
+        .expect("database");
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, kind, version, created_at, \
+             updated_at, parent_id, database_id) VALUES (?1, 'Row', 'row', '', 'page', 1, 1, 1, \
+             ?2, ?3)",
+            [ROW, PAGE, DATABASE],
+        )
+        .expect("row");
+        // One meeting note is a row of its own, another is a page below the row.
+        conn.execute(
+            "UPDATE notes SET parent_id = ?2, database_id = ?3 WHERE id = ?1",
+            [CRLF_MEETING_NOTE, PAGE, DATABASE],
+        )
+        .expect("meeting row");
+        conn.execute(
+            "UPDATE notes SET parent_id = ?2 WHERE id = ?1",
+            [MEETING_NOTE, ROW],
+        )
+        .expect("page below the row");
+        apply_migrations(&mut conn).expect("migrate");
+
+        for row in [ROW, CRLF_MEETING_NOTE] {
+            conn.execute("DELETE FROM notes WHERE id = ?1", [row])
+                .expect("delete row");
+        }
+        for meeting in [MEETING, CRLF_MEETING] {
+            for (table, column) in [
+                ("meetings", "id"),
+                ("meeting_segments", "meeting_id"),
+                ("transcription_jobs", "meeting_id"),
+            ] {
+                assert_eq!(
+                    count(
+                        &conn,
+                        &format!("SELECT COUNT(*) FROM {table} WHERE {column} = '{meeting}'")
+                    ),
+                    0,
+                    "{table} of {meeting}"
+                );
+            }
+        }
+        assert_eq!(
+            count(
+                &conn,
+                &format!("SELECT COUNT(*) FROM notes WHERE id = '{MEETING_NOTE}'")
+            ),
+            0,
+            "the page below the row went with it"
+        );
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM meetings"), 4);
     }
 
     #[test]

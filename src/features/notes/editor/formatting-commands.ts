@@ -93,6 +93,8 @@ export interface FormattingRuntime {
   onRequestImage: () => void;
   /** Creates a database for this note and inserts its block at the caret. */
   onRequestDatabase: () => void;
+  /** Creates a meeting hosted by this note and inserts its marker at the caret. */
+  onRequestMeeting: () => void;
 }
 
 function dispatchEdit(view: EditorView, edit: FormattingEdit | null): boolean {
@@ -377,6 +379,8 @@ export function slashCompletionSource(
           runtime.onRequestImage();
         } else if (id === SLASH_COMMAND_IDS.database) {
           runtime.onRequestDatabase();
+        } else if (id === SLASH_COMMAND_IDS.meeting) {
+          runtime.onRequestMeeting();
         } else if (id === SLASH_COMMAND_IDS.wikilink) {
           startCompletion(view);
         }

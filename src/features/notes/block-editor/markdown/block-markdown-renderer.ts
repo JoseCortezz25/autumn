@@ -24,6 +24,7 @@ import {
 import type { TableStyle, TableTint } from '../../model/table-style';
 import { databaseFenceOf } from '../extensions/database-node';
 import { pageLinkMarkdownOf } from '../extensions/page-link-node';
+import { meetingMarkdownOf } from '../extensions/meeting-node';
 import { imageMarkdown } from '../extensions/image-node';
 import { linkChipMarkdown } from '../extensions/link-chip-node';
 import { wikilinkMarkdown } from '../extensions/wikilink-node';
@@ -670,6 +671,8 @@ function renderNode(node: ProseMirrorNode): string {
       return databaseFenceOf(node);
     case BLOCK_NODES.pageLink:
       return pageLinkMarkdownOf(node);
+    case BLOCK_NODES.meetingEmbed:
+      return meetingMarkdownOf(node);
     case BLOCK_NODES.blockquote:
       return prefixLines(
         renderChildren(node, node.attrs.tight === true),

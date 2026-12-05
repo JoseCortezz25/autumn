@@ -1,9 +1,38 @@
 //! Meeting domain: identity, lifecycle states and the transitions between them.
-//! A meeting is a note of kind `meeting`; the title is the note's title.
+//! A meeting is a block hosted by an ordinary note (contract §14): it owns its
+//! title, its own Markdown notes (the "mini notes") and its transcript.
 
 use crate::features::notes::domain::NoteId;
 use crate::features::text_rules;
 use crate::ipc::error::AppError;
+
+/// Title given to a meeting created without one (the block can be renamed).
+pub const DEFAULT_MEETING_TITLE: &str = "Meeting";
+
+/// Upper bound of a meeting's own notes, in UTF-8 bytes (contract §14).
+pub const MAX_MEETING_NOTES_BYTES: usize = 262_144;
+
+/// A meeting's own notes: Markdown, at most `MAX_MEETING_NOTES_BYTES`, no NUL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeetingNotes(String);
+
+impl MeetingNotes {
+    pub fn parse(raw: String) -> Result<Self, AppError> {
+        if raw.len() > MAX_MEETING_NOTES_BYTES {
+            return Err(AppError::validation("The meeting notes are too long."));
+        }
+        if raw.contains('\0') {
+            return Err(AppError::validation(
+                "The meeting notes contain invalid characters.",
+            ));
+        }
+        Ok(Self(raw))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MeetingId(String);
@@ -172,8 +201,13 @@ pub struct Meeting {
     pub kind: MeetingKind,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
-    /// The meeting's note. `None` only for rows whose note is gone.
-    pub note_id: Option<NoteId>,
+    /// The note that hosts the meeting's block.
+    pub note_id: NoteId,
+    /// The meeting's own Markdown notes ("mini notes"), not the host's content.
+    pub notes: String,
+    /// Optimistic-concurrency revision of `notes` only. `version` also moves
+    /// with every recording control, so the notes have their own guard.
+    pub notes_version: i64,
     /// File name of the microphone WAV inside the recordings folder (no directory).
     /// A legacy single-track recording is this microphone track.
     pub recording_file: Option<String>,
@@ -284,6 +318,24 @@ mod tests {
         assert!(MeetingKind::from_stored("hybrid").is_err());
         assert!(MeetingKind::Virtual.records_system_audio());
         assert!(!MeetingKind::InPerson.records_system_audio());
+    }
+
+    #[test]
+    fn meeting_notes_accept_the_limit_and_refuse_more_or_nul() {
+        assert!(MeetingNotes::parse("a".repeat(MAX_MEETING_NOTES_BYTES)).is_ok());
+        assert_eq!(
+            MeetingNotes::parse("a".repeat(MAX_MEETING_NOTES_BYTES + 1))
+                .err()
+                .map(|error| error.code),
+            Some(ErrorCode::ValidationFailed)
+        );
+        assert!(MeetingNotes::parse("a\0b".to_owned()).is_err());
+        assert_eq!(
+            MeetingNotes::parse("- item".to_owned())
+                .expect("ok")
+                .as_str(),
+            "- item"
+        );
     }
 
     #[test]

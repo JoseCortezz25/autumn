@@ -692,7 +692,7 @@ describe('the block menu, "+" and the line keys in columns', () => {
         '.cm-tooltip-autocomplete .cm-completionLabel'
       ) ?? [])
     ].map(label => label.textContent);
-    expect(labels).toHaveLength(16);
+    expect(labels).toHaveLength(17);
     expect(labels).not.toContain('2 columns');
     type(editor, 'h1');
     press(editor, 'Enter');
@@ -765,7 +765,7 @@ describe('the block menu, "+" and the line keys in columns', () => {
 });
 
 describe('the / column commands', () => {
-  it('are offered after the 15 commands, by number', () => {
+  it('are offered after the 16 commands, by number', () => {
     const labels = noteMessages.formatting.slashCommands;
     const columns = noteMessages.formatting.columns.commands;
     expect(
@@ -867,9 +867,71 @@ describe('Markdown positions inside columns (image paste, /image, /database)', (
         '~~~notacion-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~'
       )
     );
+    // The caret waits on an empty line after the block, in the same column.
     expect(markdownOf(editor)).toBe(
-      ':::: columns\n::: column\nLeft\n:::\n::: column\n~~~notacion-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~\n:::\n::::\n'
+      ':::: columns\n::: column\nLeft\n:::\n::: column\n~~~notacion-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~\n\n:::\n::::\n'
     );
+    expect(editor.state.selection.$from.parent.type.name).toBe('paragraph');
+  });
+
+  const MEETING = '<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->';
+
+  it.each([
+    ['a list', '- one\n- two\n', 'one'],
+    ['a quote', '> quoted\n', 'quoted'],
+    ['a table', '| A | B |\n| --- | --- |\n| a | b |\n', 'A']
+  ])(
+    'puts the caret into %s right after an inserted block, with no blank line',
+    (_, after, caretText) => {
+      const editor = openTestEditor(`Intro\n\n${after}`);
+      caretIn(editor, 'Intro', 5);
+      editor.view.dispatch(insertBlocksAtCaret(editor.state, MEETING));
+      expect(markdownOf(editor)).toBe(`Intro\n\n${MEETING}\n\n${after}`);
+      expect(editor.state.selection.$from.parent.textContent).toBe(caretText);
+    }
+  );
+
+  it('adds an empty line when a block follows that cannot hold the caret', () => {
+    const other = '<!-- meeting: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->';
+    const editor = openTestEditor(`Intro\n\n${other}\n`);
+    caretIn(editor, 'Intro', 5);
+    editor.view.dispatch(insertBlocksAtCaret(editor.state, MEETING));
+    const { $from } = editor.state.selection;
+    expect($from.parent.type.name).toBe(BLOCK_NODES.paragraph);
+    expect($from.parent.content.size).toBe(0);
+    expect(markdownOf(editor)).toContain(`${MEETING}\n\n`);
+    expect(markdownOf(editor)).toContain(other);
+  });
+
+  const ATOM_COLUMNS = `:::: columns\n::: column\n<!-- meeting: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->\n:::\n::: column\n<!-- meeting: 2b3c4d5e-6f70-4b8c-9d0e-1f2a3b4c5d6e -->\n:::\n::::`;
+
+  it.each([
+    ['at the end of the note', `Intro\n\n${ATOM_COLUMNS}\n`],
+    ['with text after it', `Intro\n\n${ATOM_COLUMNS}\n\nAfter\n`]
+  ])(
+    'adds an empty line before a layout that starts with a block, %s',
+    (_, source) => {
+      const editor = openTestEditor(source);
+      caretIn(editor, 'Intro', 5);
+      editor.view.dispatch(insertBlocksAtCaret(editor.state, MEETING));
+      const { selection } = editor.state;
+      expect(selection).toBeInstanceOf(TextSelection);
+      expect(selection.$from.parent.type.name).toBe(BLOCK_NODES.paragraph);
+      expect(selection.$from.parent.content.size).toBe(0);
+      // The empty line sits between the new block and the layout.
+      expect(selection.$from.depth).toBe(1);
+      expect(
+        editor.state.doc.resolve(selection.$from.after()).nodeAfter?.type.name
+      ).toBe(BLOCK_NODES.columns);
+    }
+  );
+
+  it('puts the caret into a layout that starts with text', () => {
+    const editor = openTestEditor(`Intro\n\n${TWO}\n`);
+    caretIn(editor, 'Intro', 5);
+    editor.view.dispatch(insertBlocksAtCaret(editor.state, MEETING));
+    expect(markdownOf(editor)).toBe(`Intro\n\n${MEETING}\n\n${TWO}\n`);
+    expect(editor.state.selection.$from.parent.textContent).toBe('Left');
   });
 
   it('pastes a layout into a column as its blocks', () => {

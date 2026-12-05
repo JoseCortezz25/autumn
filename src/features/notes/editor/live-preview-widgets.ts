@@ -42,6 +42,8 @@ export interface LivePreviewRuntime extends ImageFrameRuntime {
     databaseId: string,
     siblingDatabaseIds: readonly string[]
   ) => () => void;
+  /** Mounts a meeting block into `host`; returns its unmount function. */
+  mountMeetingBlock: (host: HTMLElement, meetingId: string) => () => void;
   /** Mounts a callout header (icon and style menu) into `host`; returns its unmount function. */
   mountCalloutHeader: (
     host: HTMLElement,
@@ -783,6 +785,43 @@ export class DatabaseWidget extends WidgetType {
   }
 
   /** Clicks and typing belong to the table, not to the editor. */
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** Unmount functions of the meeting blocks currently mounted in the editor. */
+const meetingUnmounts = new WeakMap<HTMLElement, () => void>();
+
+/** A meeting marker line: the meeting's React block mounted into the widget. */
+export class MeetingWidget extends WidgetType {
+  constructor(
+    private readonly meetingId: string,
+    private readonly runtime: LivePreviewRuntime
+  ) {
+    super();
+  }
+
+  eq(other: MeetingWidget): boolean {
+    return other.meetingId === this.meetingId;
+  }
+
+  toDOM(): HTMLElement {
+    const host = document.createElement('div');
+    host.className = 'cm-lp-meeting';
+    meetingUnmounts.set(
+      host,
+      this.runtime.mountMeetingBlock(host, this.meetingId)
+    );
+    return host;
+  }
+
+  destroy(dom: HTMLElement): void {
+    meetingUnmounts.get(dom)?.();
+    meetingUnmounts.delete(dom);
+  }
+
+  /** Clicks and typing belong to the meeting block, not to the editor. */
   ignoreEvent(): boolean {
     return true;
   }

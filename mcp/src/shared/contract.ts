@@ -7,12 +7,17 @@
 export const APP_IDENTIFIER = 'com.alfonsochavarro.notacion';
 export const DATABASE_FILE_NAME = 'notacion.db';
 /** `PRAGMA user_version` this build was written for. Never migrate. */
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 export const BUSY_TIMEOUT_MS = 5000;
 
 export const MAX_NOTE_TITLE_CHARS = 200;
 export const MAX_NOTE_CONTENT_BYTES = 1_048_576;
 export const DEFAULT_NOTE_TITLE = 'Untitled';
+
+/** Meetings (contract §14); read only by this server. */
+export const MAX_MEETING_TITLE_CHARS = MAX_NOTE_TITLE_CHARS;
+export const DEFAULT_MEETING_TITLE = 'Meeting';
+export const MAX_MEETING_NOTES_BYTES = 262_144;
 
 export const MAX_SEARCH_QUERY_CHARS = 200;
 export const MAX_SEARCH_RESULTS = 500;

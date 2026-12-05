@@ -2,9 +2,11 @@ import type { Database } from 'bun:sqlite';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { DatabaseRepository } from '../features/databases/database-repository';
 import { GroupRepository } from '../features/groups/group-repository';
+import { MeetingRepository } from '../features/meetings/meeting-repository';
 import { NoteRepository } from '../features/notes/note-repository';
 import { DATABASE_TOOLS } from './database-tools';
 import { GROUP_TOOLS } from './group-tools';
+import { MEETING_TOOLS } from './meeting-tools';
 import { NOTE_TOOLS } from './note-tools';
 import type { ToolMetadata } from './tool-definition';
 
@@ -15,7 +17,8 @@ export const SERVER_VERSION = '0.2.0';
 export const DECLARED_TOOLS: ReadonlyArray<ToolMetadata> = [
   ...NOTE_TOOLS,
   ...GROUP_TOOLS,
-  ...DATABASE_TOOLS
+  ...DATABASE_TOOLS,
+  ...MEETING_TOOLS
 ];
 
 export const SERVER_INSTRUCTIONS =
@@ -39,6 +42,11 @@ export const SERVER_INSTRUCTIONS =
   'these lines in sync with the page tree: create_note with a `parentId` appends one to the ' +
   "parent's content, move_note_to_parent moves it from the old parent to the new one, and " +
   "delete_note removes it from the parent; each such change bumps the parent's `version`. " +
+  'A line `<!-- meeting: <meeting-id> -->` alone shows a meeting recorded in the app as a ' +
+  'block (its recording controls, transcript and own notes); get_meeting reads it. Keep these ' +
+  'lines exactly as they are when rewriting content: this server cannot create meetings, ' +
+  'removing a line does not delete its meeting, and deleting a note deletes the meetings it ' +
+  'hosts (refused with validation_failed while one of them is being recorded). ' +
   'Read before writing: update_note needs ' +
   'the `version` from get_note and fails with `conflict` if the note changed meanwhile. ' +
   'pin_note and unpin_note pin a note to the top of the app sidebar without changing its ' +
@@ -46,7 +54,7 @@ export const SERVER_INSTRUCTIONS =
   'delete_note and delete_group are permanent. Errors carry a stable `code`: validation_failed, ' +
   'not_found, conflict, storage_error, internal_error.';
 
-/** Builds the MCP server exposing only the declared note and group tools. */
+/** Builds the MCP server exposing only the declared tools. */
 export function createServer(database: Database): McpServer {
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
@@ -66,6 +74,10 @@ export function createServer(database: Database): McpServer {
   };
   for (const tool of DATABASE_TOOLS) {
     tool.register(server, databaseContext);
+  }
+  const meetings = new MeetingRepository(database);
+  for (const tool of MEETING_TOOLS) {
+    tool.register(server, meetings);
   }
   return server;
 }

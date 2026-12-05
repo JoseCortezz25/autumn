@@ -5,10 +5,32 @@ use super::ports::MeetingDetail;
 use super::recording::TrackLevels;
 use serde::{Deserialize, Serialize};
 
+/// Creates a draft meeting hosted by an existing note. A missing or blank
+/// title becomes the default title; a missing kind is `virtual`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CreateMeetingRequest {
+    pub note_id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub kind: Option<MeetingKindDto>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RenameMeetingRequest {
+    pub meeting_id: String,
     pub title: String,
+}
+
+/// Replaces the meeting's own notes, guarded by its `notesVersion`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateMeetingNotesRequest {
+    pub meeting_id: String,
+    pub notes: String,
+    pub expected_notes_version: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -109,8 +131,12 @@ pub struct MeetingDto {
     pub kind: MeetingKindDto,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
-    /// The meeting's note id, or `null` for a row whose note is gone.
-    pub note_id: Option<String>,
+    /// The note that hosts the meeting's block.
+    pub note_id: String,
+    /// The meeting's own Markdown notes (not the host note's content).
+    pub notes: String,
+    /// Revision of `notes`, for `update_meeting_notes`.
+    pub notes_version: i64,
     /// Microphone recording file name only (never a path), or `null` before the first recording.
     pub recording_file: Option<String>,
     /// System-audio file name only, or `null` when system audio was not recorded.
@@ -135,7 +161,9 @@ impl From<Meeting> for MeetingDto {
             kind: meeting.kind.into(),
             started_at: meeting.started_at,
             ended_at: meeting.ended_at,
-            note_id: meeting.note_id.map(|id| id.as_str().to_owned()),
+            note_id: meeting.note_id.as_str().to_owned(),
+            notes: meeting.notes,
+            notes_version: meeting.notes_version,
             recording_file: meeting.recording_file,
             system_recording_file: meeting.system_recording_file,
             active_ms: meeting.active_ms,
@@ -222,6 +250,7 @@ impl From<TrackLevels> for MeetingLevelDto {
 mod tests {
     use super::*;
     use crate::features::meetings::domain::{MeetingId, MeetingStatus};
+    use crate::features::notes::domain::NoteId;
     use serde_json::json;
 
     #[test]
@@ -252,7 +281,9 @@ mod tests {
             kind: MeetingKind::InPerson,
             started_at: Some(1),
             ended_at: None,
-            note_id: None,
+            note_id: NoteId::from_stored("n".to_owned()),
+            notes: "- todo".to_owned(),
+            notes_version: 3,
             recording_file: Some("m.wav".to_owned()),
             system_recording_file: Some("m-system.wav".to_owned()),
             active_ms: 0,
@@ -269,6 +300,9 @@ mod tests {
         assert_eq!(value["isSystemMuted"], json!(false));
         assert!(value.get("isMuted").is_none());
         assert_eq!(value["kind"], json!("inPerson"));
+        assert_eq!(value["noteId"], json!("n"));
+        assert_eq!(value["notes"], json!("- todo"));
+        assert_eq!(value["notesVersion"], json!(3));
 
         let segment = MeetingSegmentDto::from(MeetingSegment {
             position: 0,
@@ -302,6 +336,41 @@ mod tests {
         );
         assert!(
             serde_json::from_value::<StartRecordingRequest>(json!({ "meetingId": "x" })).is_err()
+        );
+    }
+
+    #[test]
+    fn create_rename_and_notes_requests_read_camel_case_and_reject_unknown_fields() {
+        let minimal: CreateMeetingRequest =
+            serde_json::from_value(json!({ "noteId": "n" })).expect("parse");
+        assert_eq!(
+            (minimal.note_id.as_str(), minimal.title, minimal.kind),
+            ("n", None, None)
+        );
+        let full: CreateMeetingRequest =
+            serde_json::from_value(json!({ "noteId": "n", "title": "Sync", "kind": "inPerson" }))
+                .expect("parse");
+        assert_eq!(full.title.as_deref(), Some("Sync"));
+        assert_eq!(full.kind, Some(MeetingKindDto::InPerson));
+        assert!(serde_json::from_value::<CreateMeetingRequest>(json!({ "title": "x" })).is_err());
+
+        let rename: RenameMeetingRequest =
+            serde_json::from_value(json!({ "meetingId": "m", "title": "T" })).expect("parse");
+        assert_eq!(
+            (rename.meeting_id.as_str(), rename.title.as_str()),
+            ("m", "T")
+        );
+
+        let notes: UpdateMeetingNotesRequest = serde_json::from_value(
+            json!({ "meetingId": "m", "notes": "x", "expectedNotesVersion": 2 }),
+        )
+        .expect("parse");
+        assert_eq!(notes.expected_notes_version, 2);
+        assert!(
+            serde_json::from_value::<UpdateMeetingNotesRequest>(
+                json!({ "meetingId": "m", "notes": "x", "version": 2 })
+            )
+            .is_err()
         );
     }
 

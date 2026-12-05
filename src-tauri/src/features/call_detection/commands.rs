@@ -74,9 +74,10 @@ pub async fn dismiss_call_prompt(
         .map_err(|_| AppErrorDto::from(AppError::internal("The call prompt could not be hidden.")))
 }
 
-/// "Record": creates a meeting note titled `title`, records it as a call and
-/// asks the main window to open the note. The floating controls follow the
-/// usual rule (shown while the main window is not focused).
+/// "Record": creates a note titled `title` holding one meeting block, records
+/// that meeting as a call and asks the main window to open the note. The
+/// floating controls follow the usual rule (shown while the main window is not
+/// focused).
 /// Only valid while the prompt is open (the app it offered comes from Rust,
 /// never from the page).
 #[tauri::command]

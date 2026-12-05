@@ -3033,6 +3033,82 @@ mod tests {
         assert_eq!(row_titles(&fixture, &database).len(), 3);
     }
 
+    /// Hosts a meeting in `note` with `status` (no public command sets it).
+    fn host_meeting(fixture: &Fixture, note: &Note, status: &str) -> String {
+        let id = uuid::Uuid::new_v4().to_string();
+        fixture
+            .storage
+            .with_connection(|conn| {
+                conn.execute(
+                    "INSERT INTO meetings (id, title, status, note_id, created_at, updated_at, \
+                     running_since) VALUES (?1, 'Meeting', ?2, ?3, 1, 1, \
+                     CASE WHEN ?2 = 'recording' THEN 1 END)",
+                    rusqlite::params![id, status, note.id.as_str()],
+                )?;
+                Ok(())
+            })
+            .expect("meeting");
+        id
+    }
+
+    fn meeting_exists(fixture: &Fixture, id: &str) -> bool {
+        fixture
+            .storage
+            .with_connection(|conn| {
+                Ok(conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM meetings WHERE id = ?1)",
+                    [id],
+                    |row| row.get(0),
+                )?)
+            })
+            .expect("exists")
+    }
+
+    #[test]
+    fn bulk_delete_is_refused_while_a_meeting_below_a_row_is_live() {
+        let fixture = Fixture::new();
+        let (database, a, b, _) = three_rows(&fixture);
+        let child = fixture.note("Child of B");
+        fixture.nest(&child, &b);
+        let live = host_meeting(&fixture, &child, "recording");
+        let ended = host_meeting(&fixture, &a, "ended");
+
+        assert_eq!(
+            code(delete_database_rows(
+                &fixture.databases,
+                database.id.as_str(),
+                &ids(&[&a, &b]),
+            )),
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            row_titles(&fixture, &database).len(),
+            3,
+            "the whole call is refused"
+        );
+        assert!(meeting_exists(&fixture, &live) && meeting_exists(&fixture, &ended));
+
+        // Once it ends, the delete goes through the row to its child page and
+        // takes both meetings with it.
+        fixture
+            .storage
+            .with_connection(|conn| {
+                conn.execute(
+                    "UPDATE meetings SET status = 'ended', running_since = NULL WHERE id = ?1",
+                    [live.as_str()],
+                )?;
+                Ok(())
+            })
+            .expect("end");
+        delete_database_rows(&fixture.databases, database.id.as_str(), &ids(&[&a, &b]))
+            .expect("delete");
+        assert!(!meeting_exists(&fixture, &live) && !meeting_exists(&fixture, &ended));
+        assert_eq!(
+            code(get_note(&fixture.notes, child.id.as_str())),
+            ErrorCode::NotFound
+        );
+    }
+
     #[test]
     fn bulk_delete_removes_rows_in_one_transaction() {
         let fixture = Fixture::new();

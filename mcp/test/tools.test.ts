@@ -66,6 +66,7 @@ describe('MCP tool surface', () => {
         'delete_note',
         'get_backlinks',
         'get_database',
+        'get_meeting',
         'get_note',
         'get_note_graph',
         'list_database_rows',
@@ -96,7 +97,8 @@ describe('MCP tool surface', () => {
       'get_note',
       'search_notes',
       'get_backlinks',
-      'get_note_graph'
+      'get_note_graph',
+      'get_meeting'
     ]) {
       expect(byName.get(name)?.annotations?.readOnlyHint).toBe(true);
     }
@@ -119,6 +121,110 @@ describe('MCP tool surface', () => {
     for (const name of ['create_note', 'update_note', 'append_to_note']) {
       expect(byName.get(name)?.description).toContain('[[Note title]]');
     }
+  });
+
+  test('instructions tell agents to keep meeting lines as they are', () => {
+    expect(SERVER_INSTRUCTIONS).toContain('<!-- meeting: <meeting-id> -->');
+    expect(SERVER_INSTRUCTIONS).toContain('get_meeting');
+  });
+
+  test('get_meeting reads a hosted meeting with its notes and transcript only', async () => {
+    const note = structured(
+      await call('create_note', { title: 'Weekly', content: '' })
+    ).note as { id: string };
+    const meetingId = '0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f';
+    database
+      .query(
+        'INSERT INTO meetings (id, title, status, paused_at, kind, note_id, notes, ' +
+          'recording_file, created_at, updated_at) ' +
+          "VALUES (?1, 'Sync', 'recording', 5, 'in_person', ?2, '- todo', 'x.wav', 1, 2)"
+      )
+      .run(meetingId, note.id);
+    database
+      .query(
+        'INSERT INTO meeting_segments (meeting_id, position, start_ms, end_ms, text, source) ' +
+          "VALUES (?1, 1, 900, 1500, 'second', 'system'), (?1, 0, 0, 800, 'first', 'microphone')"
+      )
+      .run(meetingId);
+
+    const meeting = structured(await call('get_meeting', { id: meetingId }))
+      .meeting as Record<string, unknown>;
+    expect(meeting).toMatchObject({
+      id: meetingId,
+      noteId: note.id,
+      title: 'Sync',
+      status: 'paused',
+      kind: 'in_person',
+      notes: '- todo',
+      segments: [
+        {
+          startMs: 0,
+          endMs: 800,
+          speaker: null,
+          source: 'microphone',
+          text: 'first'
+        },
+        {
+          startMs: 900,
+          endMs: 1500,
+          speaker: null,
+          source: 'system',
+          text: 'second'
+        }
+      ]
+    });
+    expect(JSON.stringify(meeting)).not.toContain('.wav');
+
+    expect(errorCode(await call('get_meeting', { id: 'nope' }))).toBe(
+      'validation_failed'
+    );
+    expect(
+      errorCode(
+        await call('get_meeting', {
+          id: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'
+        })
+      )
+    ).toBe('not_found');
+
+    // A note whose meeting is paused cannot be deleted; once ended it can,
+    // and the meeting and its transcript go with it.
+    expect(errorCode(await call('delete_note', { id: note.id }))).toBe(
+      'validation_failed'
+    );
+    database
+      .query(
+        "UPDATE meetings SET status = 'ended', paused_at = NULL WHERE id = ?1"
+      )
+      .run(meetingId);
+    expect((await call('delete_note', { id: note.id })).isError).toBeFalsy();
+    expect(errorCode(await call('get_meeting', { id: meetingId }))).toBe(
+      'not_found'
+    );
+    const segments = database
+      .query<{ count: number }, []>(
+        'SELECT COUNT(*) AS count FROM meeting_segments'
+      )
+      .get();
+    expect(segments?.count).toBe(0);
+  });
+
+  test('a live meeting in a child page protects the parent from delete_note', async () => {
+    const parent = structured(
+      await call('create_note', { title: 'Parent', content: '' })
+    ).note as { id: string };
+    const child = structured(
+      await call('create_note', { title: 'Child', parentId: parent.id })
+    ).note as { id: string };
+    database
+      .query(
+        'INSERT INTO meetings (id, title, status, note_id, created_at, updated_at) ' +
+          "VALUES ('2f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f', 'Live', 'recording', ?1, 1, 1)"
+      )
+      .run(child.id);
+    expect(errorCode(await call('delete_note', { id: parent.id }))).toBe(
+      'validation_failed'
+    );
+    expect((await call('get_note', { id: child.id })).isError).toBeFalsy();
   });
 
   test('linked notes expose backlinks and a graph', async () => {

@@ -15,6 +15,7 @@ import type { LivePreviewItem, SelectionSpan } from './live-preview-plan';
 import { buildLinkTitleIndex } from '../model/link-resolution';
 import { resolveCodeLanguage } from './code-languages';
 import { highlightSyntax } from './highlight-syntax';
+import vectorsJson from '../../../../docs/contracts/meeting-marker-vectors.json';
 import { underlineSyntax } from './underline-syntax';
 
 function stateOf(doc: string): EditorState {
@@ -919,6 +920,54 @@ describe('database blocks', () => {
   it('keeps the source when the fence is malformed', () => {
     const broken = plan('```notacion-database\nnope\n```').items;
     expect(broken.some(item => item.kind === 'database')).toBe(false);
+  });
+});
+
+describe('meeting blocks (shared vectors)', () => {
+  const vectors: { ids: { name: string; content: string; ids: string[] }[] } =
+    vectorsJson;
+
+  it.each(vectors.ids.map(item => [item.name, item] as const))(
+    'meeting blocks: %s',
+    (_, item) => {
+      const ids = plan(item.content).items.flatMap(entry =>
+        entry.kind === 'meeting' ? [entry.meetingId] : []
+      );
+      expect(ids).toEqual(item.ids);
+    }
+  );
+});
+
+describe('meeting blocks', () => {
+  const MEETING_ID = '0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f';
+  const marker = `<!-- meeting: ${MEETING_ID} -->`;
+
+  it('replaces a meeting marker line with a meeting item', () => {
+    const doc = `Intro\n\n${marker}\n\nAfter`;
+    const meetings = plan(doc).items.filter(item => item.kind === 'meeting');
+    expect(meetings).toEqual([
+      { kind: 'meeting', from: 7, to: 7 + marker.length, meetingId: MEETING_ID }
+    ]);
+  });
+
+  it('keeps the block when the caret is on its line, so clicks reach it', () => {
+    const items = plan(marker, [{ from: 3, to: 3 }]).items;
+    expect(items.some(item => item.kind === 'meeting')).toBe(true);
+  });
+
+  it('keeps other comments, indented markers and fenced markers as source', () => {
+    for (const doc of [
+      '<!-- table-widths: 100 auto -->',
+      `  ${marker}`,
+      `<!-- meeting: NOT-A-UUID -->`,
+      `\`\`\`\n${marker}\n\`\`\``,
+      `${marker} trailing`
+    ]) {
+      expect(
+        plan(doc).items.some(item => item.kind === 'meeting'),
+        doc
+      ).toBe(false);
+    }
   });
 });
 

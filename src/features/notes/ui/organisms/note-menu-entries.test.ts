@@ -23,7 +23,6 @@ const groups: ReadonlyArray<SectionGroup> = [
 
 function note(options: Partial<NoteSummaryDto> = {}): NoteSummaryDto {
   return {
-    kind: 'page',
     id: 'n1',
     title: 'Plan',
     groupId: 'work',

@@ -634,10 +634,11 @@ mod tests {
             let meetings = SqliteMeetingRepository::new(self.database.clone());
             let id = MeetingId::generate();
             meetings
-                .create(NewMeeting {
+                .create_with_host_note(NewMeeting {
                     id: id.clone(),
                     title: NoteTitle::parse(title).expect("title"),
                     note_id: NoteId::generate(),
+                    kind: MeetingKind::Virtual,
                     now,
                 })
                 .expect("create");

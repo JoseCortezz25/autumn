@@ -11,6 +11,7 @@ use super::dto::{
 };
 use super::service::{self, CreateNoteInput, UpdateNoteInput};
 use crate::app_state::AppState;
+use crate::features::meetings::service as meeting_service;
 use crate::ipc::error::AppErrorDto;
 use crate::ipc::run_blocking;
 use tauri::State;
@@ -92,7 +93,22 @@ pub async fn delete_note(
     request: DeleteNoteRequest,
 ) -> Result<(), AppErrorDto> {
     let repository = state.note_repository();
-    run_blocking(move || service::delete_note(&repository, &request.note_id)).await
+    let meetings = state.meeting_repository();
+    let recorder = state.meeting_recorder();
+    let worker = state.transcription_worker();
+    run_blocking(move || {
+        // The meetings hosted by the deleted notes go with them (contract
+        // §14); their transcriptions stop and their recording files are
+        // removed after the commit.
+        meeting_service::delete_notes_with_their_recordings(
+            &meetings,
+            recorder.recordings_dir(),
+            std::slice::from_ref(&request.note_id),
+            &|id| worker.request_cancel(id.as_str()),
+            || service::delete_note(&repository, &request.note_id),
+        )
+    })
+    .await
 }
 
 #[tauri::command]

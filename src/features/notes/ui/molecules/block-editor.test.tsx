@@ -88,6 +88,8 @@ function render(overrides: Partial<BlockEditorProps> = {}) {
     onOpenWikilink: vi.fn(),
     onOpenNote: vi.fn(),
     onCreateDatabase: vi.fn(() => Promise.resolve('db-1')),
+    onCreateMeeting: vi.fn(() => Promise.resolve('meeting-1')),
+    onMeetingNotInserted: vi.fn(),
     onUnsupported: vi.fn(),
     ...overrides
   };
@@ -334,9 +336,93 @@ describe('BlockEditor', () => {
       await Promise.resolve();
     });
     expect(props.onChange).toHaveBeenLastCalledWith(
-      `Intro\n\n<!-- page: ${pageId} -->\n`
+      `Intro\n\n<!-- page: ${pageId} -->\n\n`
     );
     expect(onPageCreated).toHaveBeenCalledWith(pageId);
+  });
+
+  it('inserts the block of the meeting /meeting created, with the caret after it', async () => {
+    const meetingId = '0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f';
+    const onCreateMeeting = vi.fn(() => Promise.resolve(meetingId));
+    const { props, editor } = render({ value: 'Intro\n', onCreateMeeting });
+    act(() => {
+      editor.commands.focus('end');
+      editor.commands.enter();
+      editor.commands.insertContent('/meeting');
+    });
+    editor.view.someProp('handleKeyDown', handler =>
+      handler(editor.view, new KeyboardEvent('keydown', { key: 'Enter' }))
+    );
+    expect(onCreateMeeting).toHaveBeenCalledOnce();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // An empty line after the block holds the caret.
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      `Intro\n\n<!-- meeting: ${meetingId} -->\n\n`
+    );
+    // Typing goes after the block instead of replacing it.
+    act(() => {
+      editor.commands.insertContent('After');
+    });
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      `Intro\n\n<!-- meeting: ${meetingId} -->\n\nAfter\n`
+    );
+  });
+
+  it('puts the caret after a database block inserted at the end', async () => {
+    const databaseId = '3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f';
+    const { props, editor } = render({
+      value: 'Intro\n',
+      onCreateDatabase: vi.fn(() => Promise.resolve(databaseId))
+    });
+    act(() => {
+      editor.commands.focus('end');
+      editor.commands.enter();
+      editor.commands.insertContent('/database');
+    });
+    editor.view.someProp('handleKeyDown', handler =>
+      handler(editor.view, new KeyboardEvent('keydown', { key: 'Enter' }))
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => {
+      editor.commands.insertContent('After');
+    });
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      `Intro\n\n\`\`\`notacion-database\n${databaseId}\n\`\`\`\n\nAfter\n`
+    );
+  });
+
+  it('hands back a meeting whose block could not be inserted (editor gone)', async () => {
+    const meetingId = '0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f';
+    let resolve: (id: string) => void = () => undefined;
+    const onCreateMeeting = vi.fn(
+      () => new Promise<string>(done => (resolve = done))
+    );
+    const onMeetingNotInserted = vi.fn();
+    const { editor } = render({
+      value: 'Intro\n',
+      onCreateMeeting,
+      onMeetingNotInserted
+    });
+    act(() => {
+      editor.commands.focus('end');
+      editor.commands.enter();
+      editor.commands.insertContent('/meeting');
+    });
+    editor.view.someProp('handleKeyDown', handler =>
+      handler(editor.view, new KeyboardEvent('keydown', { key: 'Enter' }))
+    );
+    expect(onCreateMeeting).toHaveBeenCalledOnce();
+    act(() => root?.unmount());
+    root = null;
+    await act(async () => {
+      resolve(meetingId);
+      await Promise.resolve();
+    });
+    expect(onMeetingNotInserted).toHaveBeenCalledWith(meetingId);
   });
 
   it('asks before a page block is removed; apply removes it, otherwise it stays', () => {
@@ -846,7 +932,7 @@ describe('BlockEditor block handle and menu', () => {
       '.cm-tooltip-autocomplete'
     );
     expect(list?.hidden).toBe(false);
-    expect(list?.querySelectorAll('li')).toHaveLength(20);
+    expect(list?.querySelectorAll('li')).toHaveLength(21);
     expect(document.activeElement).toBe(editor.view.dom);
     expect(props.onChange).toHaveBeenLastCalledWith(
       'One\n\n\nTwo **bold**\n\n- item\n'

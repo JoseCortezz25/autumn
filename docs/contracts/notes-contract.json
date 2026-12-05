@@ -3,7 +3,7 @@
   "database": {
     "appIdentifier": "com.alfonsochavarro.notacion",
     "fileName": "notacion.db",
-    "schemaVersion": 14,
+    "schemaVersion": 15,
     "busyTimeoutMs": 5000,
     "transcription": {
       "states": ["queued", "preparing_model", "downloading_model", "loading_model", "transcribing", "done", "failed", "cancelled"],
@@ -11,6 +11,12 @@
       "segmentBatchSize": 10,
       "maxSegmentChars": 4000
     }
+  },
+  "meeting": {
+    "maxTitleChars": 200,
+    "defaultTitle": "Meeting",
+    "maxNotesBytes": 262144,
+    "markerVectorsFile": "meeting-marker-vectors.json"
   },
   "note": {
     "maxTitleChars": 200,

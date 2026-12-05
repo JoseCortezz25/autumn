@@ -73,7 +73,6 @@ const DATABASE: DatabaseDto = {
 const ROW: DatabaseRowDto = {
   id: 'row',
   title: 'Untitled',
-  kind: 'page',
   groupId: null,
   version: 1,
   createdAt: 1,

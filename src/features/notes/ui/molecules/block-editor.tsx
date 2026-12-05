@@ -13,6 +13,7 @@ import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { buildDatabaseBlock, mountDatabaseBlock } from '@/features/databases';
+import { meetingMarker, mountMeetingBlock } from '@/features/meetings';
 import { pageMarker } from '../../model/page-marker';
 import { confirmPageRemoval } from '../../block-editor/extensions/page-link-node';
 import type {
@@ -211,6 +212,17 @@ export interface BlockEditorProps {
   /** Creates the database a `/database` command inserts; rejects when it cannot. */
   onCreateDatabase: () => Promise<string>;
   /**
+   * Creates the meeting a `/meeting` command inserts (hosted by this note);
+   * resolves with its id, rejects when it cannot.
+   */
+  onCreateMeeting: () => Promise<string>;
+  /**
+   * The meeting `/meeting` created could not be shown: the editor went away
+   * (note switched or closed) before it was created. The caller deletes it,
+   * so no meeting is left without a block.
+   */
+  onMeetingNotInserted: (meetingId: string) => void;
+  /**
    * Creates a database from a table ("Turn into database" in a table's
    * block menu); resolves with its id, rejects when it cannot. Without it
    * the item is not offered.
@@ -276,6 +288,7 @@ function handedSelection(view: EditorView): HandedSelection {
 interface BlockEditorUi {
   onRequestImage: () => void;
   onRequestDatabase: () => void;
+  onRequestMeeting: () => void;
   onRequestPage: () => void;
   onPageBlocksRemoved: (removal: PageRemoval) => void;
   onSelectionToolbarChange: (change: BlockToolbarChange) => void;
@@ -395,6 +408,9 @@ class PropsRuntime implements BlockEditorRuntime {
       onOpenNote: noteId => this.propsRef.current.onOpenNote(noteId)
     });
 
+  mountMeetingBlock = (host: HTMLElement, meetingId: string) =>
+    mountMeetingBlock(host, meetingId);
+
   get codeBlock(): CodeBlockLabels {
     return this.labels.codeBlock;
   }
@@ -416,6 +432,8 @@ class PropsRuntime implements BlockEditorRuntime {
   onRequestImage = () => this.uiRef.current.onRequestImage();
 
   onRequestDatabase = () => this.uiRef.current.onRequestDatabase();
+
+  onRequestMeeting = () => this.uiRef.current.onRequestMeeting();
 
   get pageLinkLabels(): PageLinkLabels {
     return this.labels.pageLink;
@@ -534,6 +552,11 @@ export function BlockEditor(props: BlockEditorProps) {
   /** The selection handed out by `getSelection`, for `applyEdit`. */
   const selectionRef = useRef<HandedSelection | null>(null);
   const editorRef = useRef<Editor | null>(null);
+  /**
+   * False once the component unmounted. Tiptap destroys the editor a moment
+   * later, so `isDestroyed` alone does not say the note was left.
+   */
+  const isMountedRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -575,6 +598,22 @@ export function BlockEditor(props: BlockEditorProps) {
               insertBlocksAtCaret(current.state, buildDatabaseBlock(databaseId))
             );
           }
+        })
+        // The workspace reports the failure; nothing is inserted.
+        .catch(() => undefined);
+    },
+    onRequestMeeting: () => {
+      propsRef.current
+        .onCreateMeeting()
+        .then(meetingId => {
+          const current = editorRef.current;
+          if (!isMountedRef.current || !current || current.isDestroyed) {
+            propsRef.current.onMeetingNotInserted(meetingId);
+            return;
+          }
+          current.view.dispatch(
+            insertBlocksAtCaret(current.state, meetingMarker(meetingId))
+          );
         })
         // The workspace reports the failure; nothing is inserted.
         .catch(() => undefined);
@@ -745,6 +784,13 @@ export function BlockEditor(props: BlockEditorProps) {
   );
 
   editorRef.current = editor;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // The round-trip guard, on the editor's own document: an untouched note
   // must write back exactly as stored. Never saves.

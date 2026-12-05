@@ -1,6 +1,7 @@
 import type { SyntaxNode } from '@lezer/common';
 import { parseDatabaseFence } from '@/features/databases';
 import { parseCalloutMarker } from '../../model/callout';
+import { parseMeetingMarkerLine } from '@/features/meetings';
 import { parsePageMarkerLine } from '../../model/page-marker';
 import { tableMetadataKind } from '../../model/table-metadata';
 import type { TableMetadataKind } from '../../model/table-metadata';
@@ -28,7 +29,8 @@ import { noteMarkdownParser } from './note-markdown-parser';
  * `<!-- table-style: … -->` on the lines right above it, in either order,
  * `model/table-metadata.ts`) are part of the table's block. A page marker
  * line (`<!-- page: <id> -->`, `model/page-marker.ts`) on its own is a
- * `page` block.
+ * `page` block, and a meeting marker line (`<!-- meeting: <id> -->`) a
+ * `meeting` block.
  */
 
 export const BLOCK_KINDS = {
@@ -44,6 +46,8 @@ export const BLOCK_KINDS = {
   database: 'database',
   /** A page marker line: a child page shown as a block. */
   page: 'page',
+  /** A meeting marker line: a meeting shown as a block. */
+  meeting: 'meeting',
   table: 'table',
   horizontalRule: 'horizontal-rule',
   tableOfContents: 'table-of-contents',
@@ -165,6 +169,7 @@ const LITERAL_KINDS: ReadonlySet<BlockKind> = new Set([
   BLOCK_KINDS.indentedCode,
   BLOCK_KINDS.database,
   BLOCK_KINDS.page,
+  BLOCK_KINDS.meeting,
   BLOCK_KINDS.html
 ]);
 
@@ -520,7 +525,8 @@ function firstLineOf(text: string): string {
 function blockKind(
   node: SyntaxNode | null,
   source: string,
-  text: string
+  text: string,
+  allowMeetings: boolean
 ): BlockKind {
   if (!node) {
     return BLOCK_KINDS.unknown;
@@ -533,8 +539,14 @@ function blockKind(
     return BLOCK_KINDS.setextHeading;
   }
   if (HTML_BLOCK_NODES.has(name)) {
-    return !text.includes('\n') && parsePageMarkerLine(text) !== null
-      ? BLOCK_KINDS.page
+    if (text.includes('\n')) {
+      return BLOCK_KINDS.html;
+    }
+    if (parsePageMarkerLine(text) !== null) {
+      return BLOCK_KINDS.page;
+    }
+    return allowMeetings && parseMeetingMarkerLine(text) !== null
+      ? BLOCK_KINDS.meeting
       : BLOCK_KINDS.html;
   }
   switch (name) {
@@ -628,7 +640,8 @@ function labelsOf(parses: ReadonlyArray<ParsedText>): ReadonlySet<string> {
 function plainBlock(
   source: string,
   range: ScannedRange,
-  labels: ReadonlySet<string>
+  labels: ReadonlySet<string>,
+  allowMeetings: boolean
 ): MarkdownBlock {
   const text = source.slice(range.from, range.to);
   // Node offsets are offsets in the parsed text, not in the note.
@@ -637,7 +650,7 @@ function plainBlock(
     to: range.to - range.shift,
     node: range.node
   };
-  const kind = blockKind(range.node, range.base, text);
+  const kind = blockKind(range.node, range.base, text, allowMeetings);
   return {
     kind,
     source: text,
@@ -657,7 +670,7 @@ function layoutBlock(
   const columns = layout.columns.map(
     ({ scan: scanned, ...column }): MarkdownColumn => ({
       ...column,
-      segmented: build(column.body, scanned, labels, lineEnding)
+      segmented: build(column.body, scanned, labels, lineEnding, true)
     })
   );
   const found = new Set<BlockFeature>();
@@ -820,7 +833,8 @@ function build(
   source: string,
   scanned: Scan,
   labels: ReadonlySet<string>,
-  lineEnding: LineEnding
+  lineEnding: LineEnding,
+  allowMeetings: boolean
 ): SegmentedMarkdown {
   const ranges = withTableMetadata(source, scanned.ranges).flatMap(range =>
     splitMixedBulletList(source, range)
@@ -837,7 +851,7 @@ function build(
   const blocks = ranges.map(range =>
     range.layout
       ? layoutBlock(source, range, range.layout, labels, lineEnding)
-      : plainBlock(source, range, labels)
+      : plainBlock(source, range, labels, allowMeetings)
   );
   const separators = blocks
     .slice(1)
@@ -858,6 +872,12 @@ export interface SegmentOptions {
    * only, so there they stay text.
    */
   allowColumns?: boolean;
+  /**
+   * Whether meeting marker lines are meeting blocks (the default). Off for
+   * text inside another block: a marker is a top-level line (contract
+   * §14.1), so in a quote or a list item it stays an HTML comment.
+   */
+  allowMeetings?: boolean;
 }
 
 /**
@@ -874,7 +894,8 @@ export function segmentMarkdown(
     source,
     scanned,
     labelsOf(scanned.parses),
-    detectLineEnding(source)
+    detectLineEnding(source),
+    options.allowMeetings ?? true
   );
 }
 

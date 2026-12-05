@@ -15,7 +15,6 @@ const UNTITLED = 'Untitled';
 
 function note(overrides: Partial<NoteDto> = {}): NoteDto {
   return {
-    kind: 'page',
     id: 'n1',
     title: 'Title',
     content: 'Body',

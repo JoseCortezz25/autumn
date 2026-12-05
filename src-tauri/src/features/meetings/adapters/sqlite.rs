@@ -1,16 +1,21 @@
 //! SQLite adapter for `MeetingRepository`. Row types stay private to this module.
 
 use crate::features::meetings::domain::{
-    AudioSource, Meeting, MeetingEvent, MeetingId, MeetingKind, MeetingSegment, MeetingStatus,
+    AudioSource, Meeting, MeetingEvent, MeetingId, MeetingKind, MeetingNotes, MeetingSegment,
+    MeetingStatus,
+};
+use crate::features::meetings::markers::{
+    leading_meeting_marker_ids, meeting_marker, prepend_meeting_marker,
 };
 use crate::features::meetings::ports::{
-    MeetingDetail, MeetingRepository, NewMeeting, RecordingFiles, StatusChange,
+    CreateMeetingOutcome, DeleteMeetingOutcome, MeetingDetail, MeetingRepository, NewMeeting,
+    RecordingFiles, StatusChange, UpdateMeetingNotesOutcome,
 };
-use crate::features::notes::adapters::sqlite::{NoteInsert, insert_note};
-use crate::features::notes::domain::{MarkdownContent, NoteId, NoteKind};
+use crate::features::notes::adapters::sqlite::{NoteInsert, insert_note, write_link_index};
+use crate::features::notes::domain::{MAX_NOTE_CONTENT_BYTES, MarkdownContent, NoteId, NoteTitle};
 use crate::ipc::error::AppError;
 use crate::persistence::Database;
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use std::sync::Arc;
 
 pub struct SqliteMeetingRepository {
@@ -31,7 +36,7 @@ struct MeetingRow {
     paused_at: Option<i64>,
     started_at: Option<i64>,
     ended_at: Option<i64>,
-    note_id: Option<String>,
+    note_id: String,
     recording_file: Option<String>,
     system_recording_file: Option<String>,
     active_ms: i64,
@@ -41,6 +46,8 @@ struct MeetingRow {
     created_at: i64,
     updated_at: i64,
     version: i64,
+    notes: String,
+    notes_version: i64,
 }
 
 impl MeetingRow {
@@ -63,6 +70,8 @@ impl MeetingRow {
             created_at: row.get(14)?,
             updated_at: row.get(15)?,
             version: row.get(16)?,
+            notes: row.get(17)?,
+            notes_version: row.get(18)?,
         })
     }
 
@@ -74,7 +83,9 @@ impl MeetingRow {
             kind: MeetingKind::from_stored(&self.kind)?,
             started_at: self.started_at,
             ended_at: self.ended_at,
-            note_id: self.note_id.map(NoteId::from_stored),
+            note_id: NoteId::from_stored(self.note_id),
+            notes: self.notes,
+            notes_version: self.notes_version,
             recording_file: self.recording_file,
             system_recording_file: self.system_recording_file,
             active_ms: self.active_ms,
@@ -88,18 +99,20 @@ impl MeetingRow {
     }
 }
 
-/// Meeting columns, in `MeetingRow::from_row` order. The title is the note's
-/// title (the note is the meeting's only title); `meetings.title` is the
-/// fallback for a row whose note is missing.
-const SELECT_MEETING: &str = "SELECT m.id, COALESCE(n.title, m.title), m.status, m.kind, m.paused_at, \
+/// Meeting columns, in `MeetingRow::from_row` order. Rows without a host note
+/// (left by versions before v7, contract §14) are never read: every query
+/// filters on `HOSTED`.
+const SELECT_MEETING: &str = "SELECT m.id, m.title, m.status, m.kind, m.paused_at, \
      m.started_at, m.ended_at, m.note_id, m.recording_file, m.system_recording_file, \
      m.active_ms, m.running_since, m.is_microphone_muted, m.is_system_muted, \
-     m.created_at, m.updated_at, m.version \
-     FROM meetings m LEFT JOIN notes n ON n.id = m.note_id";
+     m.created_at, m.updated_at, m.version, m.notes, m.notes_version \
+     FROM meetings m";
+
+const HOSTED: &str = "m.note_id IS NOT NULL";
 
 fn load_meeting_by_id(conn: &Connection, id: &str) -> Result<Option<Meeting>, AppError> {
     conn.query_row(
-        &format!("{SELECT_MEETING} WHERE m.id = ?1"),
+        &format!("{SELECT_MEETING} WHERE m.id = ?1 AND {HOSTED}"),
         params![id],
         MeetingRow::from_row,
     )
@@ -108,15 +121,51 @@ fn load_meeting_by_id(conn: &Connection, id: &str) -> Result<Option<Meeting>, Ap
     .transpose()
 }
 
-fn load_meeting_by_note(conn: &Connection, note_id: &str) -> Result<Option<Meeting>, AppError> {
-    conn.query_row(
-        &format!("{SELECT_MEETING} WHERE m.note_id = ?1 LIMIT 1"),
+fn load_meetings_by_note(conn: &Connection, note_id: &str) -> Result<Vec<Meeting>, AppError> {
+    let mut statement = conn.prepare(&format!(
+        "{SELECT_MEETING} WHERE m.note_id = ?1 ORDER BY m.created_at ASC, m.rowid ASC"
+    ))?;
+    let rows = statement
+        .query_map(params![note_id], MeetingRow::from_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.into_iter().map(MeetingRow::into_domain).collect()
+}
+
+fn note_exists(conn: &Connection, note_id: &str) -> Result<bool, AppError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM notes WHERE id = ?1)",
         params![note_id],
-        MeetingRow::from_row,
-    )
-    .optional()?
-    .map(MeetingRow::into_domain)
-    .transpose()
+        |row| row.get(0),
+    )?)
+}
+
+/// The note and every note below it (`parent_id` chain): the notes a delete
+/// of `?1` removes through `ON DELETE CASCADE`.
+const NOTE_TREE: &str = "WITH RECURSIVE tree(id) AS ( \
+       SELECT ?1 \
+       UNION SELECT n.id FROM notes n JOIN tree t ON n.parent_id = t.id \
+     )";
+
+/// True when a meeting hosted by `note_id` or one of its descendants is
+/// recording or paused. Deleting such a note would delete a live recording, so
+/// every note delete checks this first, in its own transaction.
+pub(crate) fn has_live_meeting_in_note_tree(
+    conn: &Connection,
+    note_id: &str,
+) -> Result<bool, AppError> {
+    Ok(conn.query_row(
+        &format!(
+            "{NOTE_TREE} SELECT EXISTS (SELECT 1 FROM meetings m JOIN tree t ON m.note_id = t.id \
+             WHERE m.status = 'recording')"
+        ),
+        params![note_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Error for a note delete refused by `has_live_meeting_in_note_tree`.
+pub(crate) fn live_meeting_in_note_error() -> AppError {
+    AppError::validation("Stop the recording before deleting this note.")
 }
 
 fn load_segments(conn: &Connection, meeting_id: &str) -> Result<Vec<MeetingSegment>, AppError> {
@@ -150,17 +199,73 @@ fn load_segments(conn: &Connection, meeting_id: &str) -> Result<Vec<MeetingSegme
         .collect()
 }
 
-fn with_segments(
-    conn: &Connection,
-    meeting: Option<Meeting>,
-) -> Result<Option<MeetingDetail>, AppError> {
-    match meeting {
-        None => Ok(None),
-        Some(meeting) => {
-            let segments = load_segments(conn, meeting.id.as_str())?;
-            Ok(Some(MeetingDetail { meeting, segments }))
+fn insert_meeting(conn: &Connection, meeting: &NewMeeting) -> Result<(), AppError> {
+    conn.execute(
+        "INSERT INTO meetings (id, title, status, kind, started_at, ended_at, note_id, \
+         active_ms, running_since, paused_at, is_microphone_muted, is_system_muted, \
+         notes, notes_version, created_at, updated_at, version) \
+         VALUES (?1, ?2, 'draft', ?3, NULL, NULL, ?4, 0, NULL, NULL, 0, 0, '', 1, ?5, ?5, 1)",
+        params![
+            meeting.id.as_str(),
+            meeting.title.as_str(),
+            meeting.kind.as_str(),
+            meeting.note_id.as_str(),
+            meeting.now
+        ],
+    )?;
+    Ok(())
+}
+
+fn read_back(conn: &Connection, id: &MeetingId) -> Result<Meeting, AppError> {
+    load_meeting_by_id(conn, id.as_str())?
+        .ok_or_else(|| AppError::internal("The meeting could not be read back."))
+}
+
+/// Migration v15 step (contract §14): puts the marker of every hosted meeting
+/// at the top of its host note, oldest meeting first, followed by a blank line
+/// and the previous content unchanged. Each rewritten note gets
+/// `version + 1`; `updated_at` is kept, so the migration does not reorder the
+/// recency lists. A meeting whose marker is already among the note's leading
+/// lines gets no second one, and a note left unchanged keeps its version. A
+/// note whose content would exceed the content limit keeps its content: its
+/// meetings stay hosted and listed, without a marker.
+pub(crate) fn embed_meeting_blocks(tx: &Transaction<'_>) -> Result<(), AppError> {
+    let hosted: Vec<(String, String)> = {
+        let mut statement = tx.prepare(
+            "SELECT m.note_id, m.id FROM meetings m JOIN notes n ON n.id = m.note_id \
+             ORDER BY m.note_id, m.created_at DESC, m.rowid DESC",
+        )?;
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    let mut index = 0;
+    while index < hosted.len() {
+        let note_id = hosted[index].0.clone();
+        let content: String = tx.query_row(
+            "SELECT content FROM notes WHERE id = ?1",
+            params![note_id],
+            |row| row.get(0),
+        )?;
+        // Newest first, each prepended: the oldest meeting ends up on top.
+        let mut rewritten = content.clone();
+        while index < hosted.len() && hosted[index].0 == note_id {
+            let meeting_id = hosted[index].1.as_str();
+            if !leading_meeting_marker_ids(&rewritten).contains(&meeting_id) {
+                rewritten = prepend_meeting_marker(&rewritten, meeting_id);
+            }
+            index += 1;
         }
+        if rewritten == content || rewritten.len() > MAX_NOTE_CONTENT_BYTES {
+            continue;
+        }
+        tx.execute(
+            "UPDATE notes SET content = ?2, version = version + 1 WHERE id = ?1",
+            params![note_id, rewritten],
+        )?;
+        write_link_index(tx, &note_id, &rewritten)?;
     }
+    Ok(())
 }
 
 /// The conditional UPDATE for one event. Each statement only matches the states
@@ -209,19 +314,37 @@ fn transition_sql(event: MeetingEvent) -> &'static str {
 impl MeetingRepository for SqliteMeetingRepository {
     fn get(&self, id: &MeetingId) -> Result<Option<MeetingDetail>, AppError> {
         self.database.with_connection(|conn| {
-            let meeting = load_meeting_by_id(conn, id.as_str())?;
-            with_segments(conn, meeting)
+            let Some(meeting) = load_meeting_by_id(conn, id.as_str())? else {
+                return Ok(None);
+            };
+            let segments = load_segments(conn, meeting.id.as_str())?;
+            Ok(Some(MeetingDetail { meeting, segments }))
         })
     }
 
-    fn get_for_note(&self, note_id: &NoteId) -> Result<Option<MeetingDetail>, AppError> {
+    fn list_for_note(&self, note_id: &NoteId) -> Result<Option<Vec<Meeting>>, AppError> {
         self.database.with_connection(|conn| {
-            let meeting = load_meeting_by_note(conn, note_id.as_str())?;
-            with_segments(conn, meeting)
+            if !note_exists(conn, note_id.as_str())? {
+                return Ok(None);
+            }
+            load_meetings_by_note(conn, note_id.as_str()).map(Some)
         })
     }
 
-    fn create(&self, meeting: NewMeeting) -> Result<Meeting, AppError> {
+    fn create(&self, meeting: NewMeeting) -> Result<CreateMeetingOutcome, AppError> {
+        self.database.with_connection(|conn| {
+            let tx = conn.transaction()?;
+            if !note_exists(&tx, meeting.note_id.as_str())? {
+                return Ok(CreateMeetingOutcome::NoteNotFound);
+            }
+            insert_meeting(&tx, &meeting)?;
+            let created = read_back(&tx, &meeting.id)?;
+            tx.commit()?;
+            Ok(CreateMeetingOutcome::Created(created))
+        })
+    }
+
+    fn create_with_host_note(&self, meeting: NewMeeting) -> Result<Meeting, AppError> {
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
             insert_note(
@@ -229,28 +352,120 @@ impl MeetingRepository for SqliteMeetingRepository {
                 &NoteInsert {
                     id: &meeting.note_id,
                     title: &meeting.title,
-                    content: &MarkdownContent::parse(String::new())?,
-                    kind: NoteKind::Meeting,
+                    content: &MarkdownContent::parse(meeting_marker(meeting.id.as_str()))?,
                     group_id: None,
                     parent_id: None,
                     now: meeting.now,
                 },
             )?;
-            tx.execute(
-                "INSERT INTO meetings (id, title, status, started_at, ended_at, note_id, \
-                 active_ms, running_since, paused_at, is_microphone_muted, is_system_muted, \
-                 created_at, updated_at, version) \
-                 VALUES (?1, ?2, 'draft', NULL, NULL, ?3, 0, NULL, NULL, 0, 0, ?4, ?4, 1)",
-                params![
-                    meeting.id.as_str(),
-                    meeting.title.as_str(),
-                    meeting.note_id.as_str(),
-                    meeting.now
-                ],
-            )?;
-            let created = load_meeting_by_id(&tx, meeting.id.as_str())?;
+            insert_meeting(&tx, &meeting)?;
+            let created = read_back(&tx, &meeting.id)?;
             tx.commit()?;
-            created.ok_or_else(|| AppError::internal("The created meeting could not be read back."))
+            Ok(created)
+        })
+    }
+
+    fn rename(
+        &self,
+        id: &MeetingId,
+        title: &NoteTitle,
+        now: i64,
+    ) -> Result<Option<Meeting>, AppError> {
+        self.database.with_connection(|conn| {
+            let tx = conn.transaction()?;
+            let changed = tx.execute(
+                "UPDATE meetings SET title = ?2, version = version + 1, updated_at = ?3 \
+                 WHERE id = ?1 AND note_id IS NOT NULL",
+                params![id.as_str(), title.as_str(), now],
+            )?;
+            if changed == 0 {
+                return Ok(None);
+            }
+            let renamed = read_back(&tx, id)?;
+            tx.commit()?;
+            Ok(Some(renamed))
+        })
+    }
+
+    fn update_notes(
+        &self,
+        id: &MeetingId,
+        notes: &MeetingNotes,
+        expected_notes_version: i64,
+        now: i64,
+    ) -> Result<UpdateMeetingNotesOutcome, AppError> {
+        self.database.with_connection(|conn| {
+            let tx = conn.transaction()?;
+            let changed = tx.execute(
+                "UPDATE meetings SET notes = ?2, notes_version = notes_version + 1, \
+                 updated_at = ?4 WHERE id = ?1 AND note_id IS NOT NULL AND notes_version = ?3",
+                params![id.as_str(), notes.as_str(), expected_notes_version, now],
+            )?;
+            if changed == 0 {
+                let exists = load_meeting_by_id(&tx, id.as_str())?.is_some();
+                return Ok(if exists {
+                    UpdateMeetingNotesOutcome::Conflict
+                } else {
+                    UpdateMeetingNotesOutcome::NotFound
+                });
+            }
+            let updated = read_back(&tx, id)?;
+            tx.commit()?;
+            Ok(UpdateMeetingNotesOutcome::Updated(updated))
+        })
+    }
+
+    fn delete(&self, id: &MeetingId) -> Result<DeleteMeetingOutcome, AppError> {
+        self.database.with_connection(|conn| {
+            let tx = conn.transaction()?;
+            let Some(current) = load_meeting_by_id(&tx, id.as_str())? else {
+                return Ok(DeleteMeetingOutcome::NotFound);
+            };
+            if matches!(
+                current.status,
+                MeetingStatus::Recording | MeetingStatus::Paused
+            ) {
+                return Ok(DeleteMeetingOutcome::Live);
+            }
+            // Segments and the transcription job go through their cascades.
+            tx.execute(
+                "DELETE FROM meetings WHERE id = ?1 AND status <> 'recording'",
+                params![id.as_str()],
+            )?;
+            tx.commit()?;
+            let recording_files = current
+                .recording_file
+                .into_iter()
+                .chain(current.system_recording_file)
+                .collect();
+            Ok(DeleteMeetingOutcome::Deleted { recording_files })
+        })
+    }
+
+    fn existing_ids(&self, ids: &[MeetingId]) -> Result<Vec<MeetingId>, AppError> {
+        self.database.with_connection(|conn| {
+            let mut statement =
+                conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM meetings WHERE id = ?1)")?;
+            let mut existing = Vec::new();
+            for id in ids {
+                let exists: bool = statement.query_row(params![id.as_str()], |row| row.get(0))?;
+                if exists {
+                    existing.push(id.clone());
+                }
+            }
+            Ok(existing)
+        })
+    }
+
+    fn ids_in_note_tree(&self, note_id: &NoteId) -> Result<Vec<MeetingId>, AppError> {
+        self.database.with_connection(|conn| {
+            let mut statement = conn.prepare(&format!(
+                "{NOTE_TREE} SELECT m.id FROM meetings m JOIN tree t ON m.note_id = t.id"
+            ))?;
+            let ids = statement
+                .query_map(params![note_id.as_str()], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(ids.into_iter().map(MeetingId::from_stored).collect())
         })
     }
 

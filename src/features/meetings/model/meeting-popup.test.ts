@@ -190,6 +190,8 @@ describe('isSameMeeting', () => {
     startedAt: 1,
     endedAt: null,
     noteId: 'n1',
+    notes: '',
+    notesVersion: 1,
     recordingFile: 'm1.wav',
     systemRecordingFile: 'm1-system.wav',
     activeMs: 0,

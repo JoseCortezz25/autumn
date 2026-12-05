@@ -86,6 +86,8 @@ export interface BlockEditorRuntime extends ImageFrameRuntime {
   onTableMenuRequest: (request: TableMenuRequest | null) => void;
   /** Mounts the embedded database table into `host`; returns its unmount function. */
   mountDatabaseBlock: (host: HTMLElement, databaseId: string) => () => void;
+  /** Mounts a meeting block into `host`; returns its unmount function. */
+  mountMeetingBlock: (host: HTMLElement, meetingId: string) => () => void;
   /** Copy of a fenced code block's copy button. */
   codeBlock: CodeBlockLabels;
   /** Copy for inserted Markdown (tables, callouts, links) and the `/` menu. */
@@ -96,6 +98,8 @@ export interface BlockEditorRuntime extends ImageFrameRuntime {
   onRequestImage: () => void;
   /** `/database`: creates a database for this note and inserts its block. */
   onRequestDatabase: () => void;
+  /** `/meeting`: creates a meeting hosted by this note and inserts its block. */
+  onRequestMeeting: () => void;
   /** Copy of page blocks and the `/page` command. */
   pageLinkLabels: PageLinkLabels;
   /** `/page`: creates a child page of this note and inserts its block. */
@@ -161,6 +165,7 @@ export const HEADLESS_BLOCK_EDITOR_RUNTIME: BlockEditorRuntime = {
   },
   onTableMenuRequest: noop,
   mountDatabaseBlock: () => noop,
+  mountMeetingBlock: () => noop,
   codeBlock: {
     copy: '',
     copied: '',
@@ -187,6 +192,7 @@ export const HEADLESS_BLOCK_EDITOR_RUNTIME: BlockEditorRuntime = {
       image: 'image',
       wikilink: 'wikilink',
       database: 'database',
+      meeting: 'meeting',
       callout: 'callout'
     }
   },
@@ -203,6 +209,7 @@ export const HEADLESS_BLOCK_EDITOR_RUNTIME: BlockEditorRuntime = {
   },
   onRequestImage: noop,
   onRequestDatabase: noop,
+  onRequestMeeting: noop,
   pageLinkLabels: {
     command: 'page',
     untitled: '',

@@ -1,6 +1,7 @@
 //! Call-detection use cases: the on/off preference and recording a detected
-//! call. Recording reuses the meeting use cases (create the meeting and its
-//! note, then start it as a call), so every meeting rule still applies.
+//! call. Recording reuses the meeting use cases (create a plain note holding
+//! one meeting block, then start that meeting as a call), so every meeting
+//! rule still applies.
 
 use crate::features::meetings::adapters::audio_capture::{
     CapturePaths, OpenedCaptures, RecordingClock,
@@ -34,14 +35,15 @@ pub fn set_call_detection_enabled(
     Ok(is_enabled)
 }
 
-/// Outcome of "Record" on the prompt. The meeting (and its note) exists even
-/// when the recording could not start, so the user can retry from the note.
+/// Outcome of "Record" on the prompt. The meeting (and its host note) exists
+/// even when the recording could not start, so the user can retry from the note.
 pub struct RecordedCall {
     pub meeting: Meeting,
     pub recording_error: Option<AppError>,
 }
 
-/// Creates a meeting titled `title` and starts recording it as a call
+/// Creates a new note titled `title` whose content is one meeting block (the
+/// meeting is titled `title` too) and starts recording that meeting as a call
 /// (microphone plus system audio). Refused before creating anything when a
 /// recording is already starting or running.
 pub fn record_detected_call<F>(
@@ -56,7 +58,8 @@ where
     if recorder.is_busy() {
         return Err(already_in_progress());
     }
-    let meeting = meeting_service::create_meeting(repository, title)?;
+    let meeting =
+        meeting_service::create_meeting_in_new_note(repository, title, MeetingKind::Virtual)?;
     match meeting_service::start_recording(
         repository,
         recorder,
@@ -149,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn record_creates_the_meeting_note_and_records_it_as_a_call() {
+    fn record_creates_a_note_with_one_meeting_block_and_records_it_as_a_call() {
         let fixture = Fixture::new();
         let repository = fixture.meetings();
         let recorded = record_detected_call(
@@ -164,8 +167,21 @@ mod tests {
         assert_eq!(meeting.title, "Zoom call · Nov 13, 2:07 PM");
         assert_eq!(meeting.status, MeetingStatus::Recording);
         assert_eq!(meeting.kind, MeetingKind::Virtual);
-        assert!(meeting.note_id.is_some());
         assert!(meeting.system_recording_file.is_some());
+        let note_content: String = fixture
+            .database
+            .with_connection(|conn| {
+                Ok(conn.query_row(
+                    "SELECT content FROM notes WHERE id = ?1",
+                    [meeting.note_id.as_str()],
+                    |row| row.get(0),
+                )?)
+            })
+            .expect("host note");
+        assert_eq!(
+            note_content,
+            crate::features::meetings::markers::meeting_marker(meeting.id.as_str())
+        );
         assert_eq!(
             fixture.recorder.active_meeting_id().as_ref(),
             Some(&meeting.id)
@@ -186,7 +202,6 @@ mod tests {
         )
         .expect("meeting created");
         assert_eq!(recorded.meeting.status, MeetingStatus::Draft);
-        assert!(recorded.meeting.note_id.is_some());
         assert!(recorded.recording_error.is_some());
         assert!(!fixture.recorder.is_busy());
     }

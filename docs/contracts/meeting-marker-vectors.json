@@ -1,0 +1,192 @@
+{
+  "description": "Shared meeting marker test vectors (docs/contracts/notes-contract.md section 14). 'parse' (one line) and 'prepend' are asserted by the Rust core (src-tauri/src/features/meetings/markers.rs), the MCP server (mcp/test/meeting-markers.test.ts) and the editor (src/features/meetings/model/meeting-marker.test.ts). 'ids' (which lines of a note show a meeting) is asserted by the three consumers that read markers: the block editor (meeting-node.test.ts), the CodeMirror Live editor (live-preview-plan.test.ts) and the PDF export (markdown-to-pdf.test.ts).",
+  "parse": [
+    {
+      "name": "canonical",
+      "line": "<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+    },
+    {
+      "name": "no spaces",
+      "line": "<!--meeting:0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f-->",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+    },
+    {
+      "name": "tabs and trailing spaces",
+      "line": "<!--\tmeeting:  0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f\t-->  ",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+    },
+    {
+      "name": "trailing carriage return",
+      "line": "<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\r",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+    },
+    {
+      "name": "leading indentation",
+      "line": " <!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "id": null
+    },
+    {
+      "name": "uppercase id",
+      "line": "<!-- meeting: 0F8F5D3E-1C2B-4A5D-9E8F-7A6B5C4D3E2F -->",
+      "id": null
+    },
+    {
+      "name": "uppercase keyword",
+      "line": "<!-- MEETING: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "id": null
+    },
+    {
+      "name": "not a uuid",
+      "line": "<!-- meeting: not-a-uuid -->",
+      "id": null
+    },
+    {
+      "name": "text after",
+      "line": "<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f --> text",
+      "id": null
+    },
+    {
+      "name": "page marker",
+      "line": "<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "id": null
+    },
+    {
+      "name": "missing keyword",
+      "line": "<!-- 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "id": null
+    }
+  ],
+  "ids": [
+    {
+      "name": "two markers",
+      "content": "Intro\n\n<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n\n<!-- meeting: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->",
+      "ids": [
+        "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+        "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+      ]
+    },
+    {
+      "name": "the same meeting twice",
+      "content": "<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n\n<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "ids": [
+        "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+        "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+      ]
+    },
+    {
+      "name": "page markers are not meeting markers",
+      "content": "<!-- page: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n<!-- meeting: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->",
+      "ids": [
+        "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+      ]
+    },
+    {
+      "name": "fenced code is not scanned",
+      "content": "```\n<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n```\n<!-- meeting: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d -->",
+      "ids": [
+        "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+      ]
+    },
+    {
+      "name": "tilde fence",
+      "content": "~~~md\n<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n~~~\n",
+      "ids": []
+    },
+    {
+      "name": "column body",
+      "content": ":::: columns\n::: column\n<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n:::\n::: column\nText\n:::\n::::",
+      "ids": [
+        "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+      ]
+    },
+    {
+      "name": "indented line",
+      "content": "  <!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "ids": []
+    },
+    {
+      "name": "quote",
+      "content": "> <!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "ids": []
+    },
+    {
+      "name": "callout",
+      "content": "> [!note]\n> <!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "ids": []
+    },
+    {
+      "name": "list item",
+      "content": "- <!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "ids": []
+    },
+    {
+      "name": "list item continuation",
+      "content": "- item\n\n  <!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "ids": []
+    },
+    {
+      "name": "html block",
+      "content": "<div>\n<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n</div>",
+      "ids": []
+    },
+    {
+      "name": "inside a comment opened earlier",
+      "content": "<!-- note\n<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "ids": []
+    },
+    {
+      "name": "right after a paragraph line",
+      "content": "Text\n<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\nMore",
+      "ids": [
+        "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+      ]
+    },
+    {
+      "name": "right after a quote",
+      "content": "> quote\n<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "ids": [
+        "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+      ]
+    },
+    {
+      "name": "right after a list item",
+      "content": "- item\n<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->",
+      "ids": [
+        "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f"
+      ]
+    }
+  ],
+  "prepend": [
+    {
+      "name": "empty note",
+      "content": "",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->"
+    },
+    {
+      "name": "content kept after a blank line",
+      "content": "# Agenda\n\n- item",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n\n# Agenda\n\n- item"
+    },
+    {
+      "name": "leading blank lines are kept",
+      "content": "\nText\n",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n\n\nText\n"
+    },
+    {
+      "name": "CRLF note",
+      "content": "Text\r\nMore",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\r\n\r\nText\r\nMore"
+    },
+    {
+      "name": "content that starts with a fence",
+      "content": "```\ncode\n```",
+      "id": "0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f",
+      "expected": "<!-- meeting: 0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f -->\n\n```\ncode\n```"
+    }
+  ]
+}

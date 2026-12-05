@@ -20,12 +20,10 @@ function note(
     groupId?: string | null;
     parentId?: string | null;
     databaseId?: string | null;
-    kind?: NoteSummaryDto['kind'];
     pinnedAt?: number | null;
   } = {}
 ): NoteSummaryDto {
   return {
-    kind: options.kind ?? 'page',
     id,
     title: options.title ?? id,
     groupId: options.groupId ?? null,
@@ -99,12 +97,12 @@ describe('selectRecentNotes', () => {
     expect(ids(recent)).toEqual(['kept']);
   });
 
-  it('lists sub-notes and meetings but not database rows', () => {
+  it('lists sub-notes but not database rows', () => {
     const recent = selectRecentNotes(
       [
         note('parent', 1),
         note('child', 2, { parentId: 'parent' }),
-        note('meeting', 3, { kind: 'meeting' }),
+        note('meeting', 3),
         note('row', 4, { parentId: 'parent', databaseId: 'db' })
       ],
       new Map(),

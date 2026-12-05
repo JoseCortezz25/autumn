@@ -67,6 +67,8 @@ const SUMMARY_COLUMNS =
   'id, title, group_id, version, created_at, updated_at, parent_id, database_id, pinned_at';
 const LIST_ORDER = 'ORDER BY updated_at DESC, id ASC';
 
+export type DeleteNoteOutcome = 'deleted' | 'not_found' | 'live_meeting';
+
 export type NoteListFilter =
   { kind: 'all' } | { kind: 'ungrouped' } | { kind: 'group'; groupId: GroupId };
 
@@ -353,9 +355,24 @@ export class NoteRepository {
     return run.immediate();
   }
 
-  /** Deletes the note (its descendants by cascade) and its parent's marker. */
-  delete(id: NoteId, now: number): boolean {
-    const run = this.#database.transaction((): boolean => {
+  /**
+   * Deletes the note (its descendants by cascade, the meetings they host by
+   * the v15 trigger) and its parent's marker. Refused while a meeting hosted
+   * by the note or a note below it is recording or paused (contract §14).
+   */
+  delete(id: NoteId, now: number): DeleteNoteOutcome {
+    const run = this.#database.transaction((): DeleteNoteOutcome => {
+      const live = this.#database
+        .query<{ live: number }, [string]>(
+          'WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT n.id FROM notes n ' +
+            'JOIN tree t ON n.parent_id = t.id) ' +
+            'SELECT EXISTS (SELECT 1 FROM meetings m JOIN tree t ON m.note_id = t.id ' +
+            "WHERE m.status = 'recording') AS live"
+        )
+        .get(id);
+      if (live !== null && live.live !== 0) {
+        return 'live_meeting';
+      }
       const page = this.#database
         .query<{ parent_id: string | null }, [string]>(
           'SELECT parent_id FROM notes WHERE id = ? AND database_id IS NULL'
@@ -366,10 +383,10 @@ export class NoteRepository {
           removePageMarkers(content, id)
         );
       }
-      return (
-        this.#database.query('DELETE FROM notes WHERE id = ?').run(id).changes >
-        0
-      );
+      return this.#database.query('DELETE FROM notes WHERE id = ?').run(id)
+        .changes > 0
+        ? 'deleted'
+        : 'not_found';
     });
     return run.immediate();
   }

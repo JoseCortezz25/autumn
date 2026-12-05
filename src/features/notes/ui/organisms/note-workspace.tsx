@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import type { DragEvent, KeyboardEvent, ReactNode, Ref } from 'react';
+import type { DragEvent, KeyboardEvent, Ref } from 'react';
 import { useNoteDocument } from '../../hooks/use-note-document';
 import { useNoteTitles } from '../../hooks/use-note-titles';
 import { useBacklinks } from '../../hooks/use-backlinks';
@@ -7,11 +7,10 @@ import { useBackToTop } from '../../hooks/use-back-to-top';
 import { useLinkPreviews } from '../../hooks/use-link-previews';
 import { LINK_STATES } from '../../model/link-resolution';
 import type { LinkResolution } from '../../model/link-resolution';
-import { NOTE_KINDS, PAGE_MARKER_PLACEMENTS } from '../../api/note.contracts';
+import { PAGE_MARKER_PLACEMENTS } from '../../api/note.contracts';
 import type {
   CreateNoteRequest,
   NoteDto,
-  NoteKind,
   NoteSummaryDto
 } from '../../api/note.contracts';
 import { countDescendants } from '../../model/note-tree';
@@ -61,6 +60,7 @@ import {
   createDefaultDatabase
 } from '@/features/databases';
 import type { TableDatabaseSource } from '@/features/databases';
+import { createMeeting, deleteMeeting } from '@/features/meetings';
 import { openExternalUrl } from '@/shared/ipc/external-link-client';
 import { getSharedErrorMessage, sharedMessages } from '@/shared/i18n/messages';
 import './note-workspace.css';
@@ -151,26 +151,11 @@ function handleOpenLink(href: string) {
   void openExternalUrl(href).catch(() => undefined);
 }
 
-/**
- * Extra blocks a feature (a meeting) adds around the shared note page.
- * Every slot is optional: a normal note renders with none of them.
- */
-export interface NoteWorkspaceSlots {
-  /** Kind-specific block under the title (a meeting's recording controls). */
-  headerExtra?: ReactNode;
-  /** Tabs between the header and the note body; they never remount the header. */
-  tabs?: ReactNode;
-  /** Hides the note body (editor and backlinks) while another tab shows. */
-  isBodyHidden?: boolean;
-  /** Content below the note body (a meeting's transcript panel). */
-  children?: ReactNode;
-}
-
 /** Imperative surface the app shell uses for app-wide shortcuts. */
 export interface NoteWorkspaceHandle {
   /**
    * Opens find in the note's editor. `false` when there is no editor to
-   * search (still loading, missing, or the body is hidden by a meeting tab).
+   * search (still loading or missing).
    */
   openFind: () => boolean;
   /**
@@ -180,11 +165,9 @@ export interface NoteWorkspaceHandle {
   focusEditor: () => boolean;
 }
 
-export interface NoteWorkspaceProps extends NoteWorkspaceSlots {
+export interface NoteWorkspaceProps {
   noteId: string;
   handleRef?: Ref<NoteWorkspaceHandle>;
-  /** Kind of the note: a meeting shows the microphone as its page icon. */
-  kind: NoteKind;
   mode: EditorMode;
   modifierLabel: string;
   /** Hide the Raw/Live switch (live-only preference). */
@@ -246,11 +229,6 @@ function statusTone(status: SaveStatus): 'neutral' | 'busy' | 'error' {
 export function NoteWorkspace({
   noteId,
   handleRef,
-  kind,
-  headerExtra,
-  tabs,
-  isBodyHidden = false,
-  children,
   mode,
   modifierLabel,
   isModeToggleHidden,
@@ -353,6 +331,28 @@ export function NoteWorkspace({
     }
   }
 
+  /** `/meeting`: creates a meeting hosted by this note; the editor inserts its block. */
+  async function handleCreateMeeting(): Promise<string> {
+    try {
+      const meeting = await createMeeting(noteId);
+      return meeting.id;
+    } catch (error: unknown) {
+      setUploadError(getSharedErrorMessage(toAppError(error).code));
+      throw error;
+    }
+  }
+
+  /**
+   * A meeting `/meeting` created whose block was never inserted: deleted, so
+   * no meeting is left without a block. If that fails, Rust logs it (meeting
+   * id and error code) and the empty draft stays hosted by this note: it is
+   * listed by `list_meetings_for_note` and deleted with the note (contract
+   * §14.2). Nothing retries it.
+   */
+  function handleMeetingNotInserted(meetingId: string) {
+    void deleteMeeting(meetingId).catch(() => undefined);
+  }
+
   /** "Turn into database" on a table: the database is created from its cells. */
   async function handleCreateDatabaseFromTable(
     source: TableDatabaseSource
@@ -428,11 +428,10 @@ export function NoteWorkspace({
   }, [isReady, isFreshNote]);
 
   useImperativeHandle(handleRef, () => ({
-    openFind: () =>
-      isReady && !isBodyHidden && (editorRef.current?.openFind() ?? false),
+    openFind: () => isReady && (editorRef.current?.openFind() ?? false),
     focusEditor: () => {
       const editor = editorRef.current;
-      if (!isReady || isBodyHidden || !editor) {
+      if (!isReady || !editor) {
         return false;
       }
       editor.focus();
@@ -647,7 +646,7 @@ export function NoteWorkspace({
           </div>
 
           <NotePageHeader
-            icon={kind === NOTE_KINDS.meeting ? 'mic' : 'note'}
+            icon="note"
             titleRef={titleRef}
             created={{
               label: messages.createdAt(
@@ -665,11 +664,7 @@ export function NoteWorkspace({
               onBlur: noteDocument.flush,
               onKeyDown: handleTitleKeyDown
             }}
-          >
-            {headerExtra}
-          </NotePageHeader>
-
-          {tabs ? <div className="workspace__tabs">{tabs}</div> : null}
+          />
 
           {state.hasConflictNotice || uploadError ? (
             <div className="workspace__notices">
@@ -703,7 +698,7 @@ export function NoteWorkspace({
             </div>
           ) : null}
 
-          <div className="workspace__notes" hidden={isBodyHidden}>
+          <div className="workspace__notes">
             <div className="workspace__body">
               <NoteBodyEditor
                 handleRef={editorRef}
@@ -727,6 +722,8 @@ export function NoteWorkspace({
                 onOpenNote={onOpenNote}
                 onCreateDatabase={handleCreateDatabase}
                 onCreateDatabaseFromTable={handleCreateDatabaseFromTable}
+                onCreateMeeting={handleCreateMeeting}
+                onMeetingNotInserted={handleMeetingNotInserted}
                 onCreatePage={handleCreatePage}
                 onPageCreated={pageId => void handlePageCreated(pageId)}
                 onPageBlocksRemoved={setPageRemoval}
@@ -758,8 +755,6 @@ export function NoteWorkspace({
               </div>
             ) : null}
           </div>
-
-          {children}
         </article>
       </div>
 

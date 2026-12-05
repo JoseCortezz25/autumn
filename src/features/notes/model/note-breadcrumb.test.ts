@@ -13,7 +13,6 @@ function note(
   options: { parentId?: string | null; databaseId?: string | null } = {}
 ): NoteSummaryDto {
   return {
-    kind: 'page',
     id,
     title: `Title ${id}`,
     groupId: null,

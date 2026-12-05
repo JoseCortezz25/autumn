@@ -29,6 +29,12 @@ const contractJsonSchema = z.object({
     maxContentBytes: z.number(),
     defaultTitle: z.string()
   }),
+  meeting: z.object({
+    maxTitleChars: z.number(),
+    defaultTitle: z.string(),
+    maxNotesBytes: z.number(),
+    markerVectorsFile: z.string()
+  }),
   search: z.object({ maxQueryChars: z.number(), maxResults: z.number() }),
   group: z.object({ maxNameChars: z.number(), maxGroups: z.number() }),
   errorCodes: z.array(z.string()),
@@ -91,6 +97,15 @@ describe('shared notes contract', () => {
       search: sharedContract.search,
       group: sharedContract.group
     });
+  });
+
+  test('meeting limits match the contract', () => {
+    expect({
+      maxTitleChars: contract.MAX_MEETING_TITLE_CHARS,
+      defaultTitle: contract.DEFAULT_MEETING_TITLE,
+      maxNotesBytes: contract.MAX_MEETING_NOTES_BYTES,
+      markerVectorsFile: 'meeting-marker-vectors.json'
+    }).toEqual(sharedContract.meeting);
   });
 
   test('link limits match the contract', () => {

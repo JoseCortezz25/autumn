@@ -220,6 +220,19 @@ impl MeetingRecorder {
         }
     }
 
+    /// True while `meeting_id` is starting, running or paused in this
+    /// recorder. An unreadable slot counts as holding it.
+    pub fn holds(&self, meeting_id: &MeetingId) -> bool {
+        match self.lock() {
+            Ok(slot) => match &*slot {
+                Slot::Idle => false,
+                Slot::Starting(id) => id == meeting_id,
+                Slot::Recording(active) => active.meeting_id == *meeting_id,
+            },
+            Err(_) => true,
+        }
+    }
+
     /// True while a recording is starting, running or paused. An unreadable
     /// slot counts as busy, so callers err on the side of "do not interrupt".
     pub fn is_busy(&self) -> bool {

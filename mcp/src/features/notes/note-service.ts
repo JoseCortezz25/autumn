@@ -244,8 +244,15 @@ export function appendToNote(
 }
 
 export function deleteNote(repository: NoteRepository, noteId: string): void {
-  if (!repository.delete(parseNoteId(noteId), nowMillis())) {
-    throw noteNotFound();
+  switch (repository.delete(parseNoteId(noteId), nowMillis())) {
+    case 'deleted':
+      return;
+    case 'not_found':
+      throw noteNotFound();
+    case 'live_meeting':
+      throw AppError.validation(
+        'A meeting in this note is being recorded; stop it in the app first.'
+      );
   }
 }
 

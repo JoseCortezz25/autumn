@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { pendingEdits } from '@/features/notes/model/pending-edits';
+import { pendingEdits } from '@/shared/editing/pending-edits';
 import { onWindowCloseRequested } from '@/shared/ipc/window-client';
 import type { UnlistenFn } from '@/shared/ipc/client';
 import { settleWithin } from './settle-within';

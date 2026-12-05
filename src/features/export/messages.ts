@@ -30,6 +30,7 @@ export const exportMessages = {
     missingImage: (alt: string) =>
       alt ? `[Image not found: ${alt}]` : '[Image not found]',
     database: '[Embedded database: not included in the PDF]',
+    meeting: '[Meeting: not included in the PDF]',
     creator: 'Notacion'
   }
 } as const;

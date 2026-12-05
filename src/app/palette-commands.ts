@@ -25,7 +25,6 @@ export const PALETTE_COMMAND_IDS = {
   settings: 'settings',
   newNote: 'newNote',
   newNoteInGroup: 'newNoteInGroup',
-  newMeeting: 'newMeeting',
   newGroup: 'newGroup',
   toggleSidebar: 'toggleSidebar',
   toggleEditorMode: 'toggleEditorMode',
@@ -163,15 +162,6 @@ export function buildPaletteCommands(
           keywords: keywords.newNote
         }
       ];
-
-  const newMeetingCommand: PaletteCommand[] = [
-    {
-      id: PALETTE_COMMAND_IDS.newMeeting,
-      label: labels.newMeeting,
-      icon: 'mic',
-      keywords: keywords.newMeeting
-    }
-  ];
 
   const editorModeCommand: PaletteCommand[] = state.canToggleEditorMode
     ? [
@@ -383,7 +373,6 @@ export function buildPaletteCommands(
 
   const actions: PaletteCommand[] = [
     ...newNoteCommands,
-    ...newMeetingCommand,
     {
       id: PALETTE_COMMAND_IDS.newGroup,
       label: labels.newGroup,

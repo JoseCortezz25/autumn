@@ -2,10 +2,27 @@ import { TRANSCRIPTION_ERROR_CODES } from './api/transcription.contracts';
 import type { TrackRowLabels } from './model/meeting-tracks';
 
 export const meetingMessages = {
-  defaultTitle: 'Untitled meeting',
-  treeLabel: 'Meeting',
-  sidebar: {
-    newMeeting: 'New meeting'
+  block: {
+    label: (title: string) => `Meeting: ${title}`,
+    title: 'Meeting title',
+    renameFailed: 'The meeting title could not be saved.',
+    loading: 'Loading meeting…',
+    missing: 'Meeting not found. It was deleted; remove this line to clear it.',
+    failed: 'This meeting could not be loaded.',
+    notesLabel: 'Meeting notes',
+    notesPlaceholder: 'Notes for this meeting…',
+    notesConflict:
+      'These notes changed somewhere else. Your text is kept here until you reload.',
+    notesReload: 'Reload notes',
+    notesTooLong: 'These notes are too long to save.',
+    notesSaveFailed:
+      'The meeting notes could not be saved. Keep typing to retry.',
+    delete: 'Delete meeting',
+    deleteTitle: 'Delete this meeting?',
+    deleteDescription:
+      'Its recording, transcript and notes are deleted for good. The line in the note stays and shows the meeting as missing.',
+    deleteFailed: 'The meeting could not be deleted.',
+    deleteWhileLive: 'Stop the recording before deleting the meeting.'
   },
   statusLabels: {
     draft: 'Draft',
@@ -142,10 +159,6 @@ export const meetingMessages = {
         'The transcript could not be saved.',
       cancelled: 'The transcription was cancelled.'
     }
-  },
-  detail: {
-    loading: 'Loading meeting…',
-    unavailable: 'This meeting could not be loaded.'
   },
   recording: {
     failed: 'The recording could not be saved. Please try again.'

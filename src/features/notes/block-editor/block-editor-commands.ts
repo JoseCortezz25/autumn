@@ -434,6 +434,25 @@ export function tableCellNodes(
  * in a column): in place of it when it is an empty line, otherwise after it
  * (Live inserts the `/database` fence on the emptied line at the caret).
  */
+/**
+ * Whether a text caret fits at the very start of `node`: following first
+ * children (into a list, a quote, a table or a layout's first column) leads
+ * to a block that holds text, not to an atom block (typing would replace it).
+ */
+function takesTextCaretAtStart(node: ProseMirrorNode): boolean {
+  let current: ProseMirrorNode | null = node;
+  while (current) {
+    if (current.isTextblock) {
+      return true;
+    }
+    if (current.isAtom) {
+      return false;
+    }
+    current = current.firstChild;
+  }
+  return false;
+}
+
 export function insertBlocksAtCaret(
   state: EditorState,
   markdown: string
@@ -460,7 +479,29 @@ export function insertBlocksAtCaret(
     transaction.insert(position, Fragment.fromArray(nodes));
   }
   const end = position + nodes.reduce((sum, node) => sum + node.nodeSize, 0);
+  const last = nodes[nodes.length - 1] as ProseMirrorNode | undefined;
+  const after = transaction.doc.resolve(end).nodeAfter;
+  // After a block (a database, a meeting, a page) the caret goes to the
+  // start of the next block when typing there inserts text: a paragraph, a
+  // list, a quote, a table. When nothing follows (end of the note or of the
+  // column), or the next block cannot take the caret at its start (a block of
+  // the same sort, or a layout whose first column starts with one: the caret
+  // would select that block or skip past the layout), an empty line takes the
+  // caret instead.
+  const needsLine =
+    last !== undefined &&
+    !last.isTextblock &&
+    (after === null || !takesTextCaretAtStart(after));
+  if (needsLine) {
+    transaction.insert(end, state.schema.nodes[BLOCK_NODES.paragraph].create());
+    return transaction
+      .setSelection(TextSelection.create(transaction.doc, end + 1))
+      .scrollIntoView();
+  }
+  const $end = transaction.doc.resolve(end);
   return transaction
-    .setSelection(Selection.near(transaction.doc.resolve(end), 1))
+    .setSelection(
+      TextSelection.findFrom($end, 1, true) ?? Selection.near($end, 1)
+    )
     .scrollIntoView();
 }
