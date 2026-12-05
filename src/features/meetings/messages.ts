@@ -29,6 +29,11 @@ export const meetingMessages = {
       'Its recording, transcript and notes are deleted for good. The line in the note stays and shows the meeting as missing.',
     deleteFailed: 'The meeting could not be deleted.',
     deleteWhileLive: 'Stop the recording before deleting the meeting.',
+    /** Marked on a collapsed block's row: its hidden body needs the user. */
+    attention: {
+      notes: 'Notes not saved',
+      transcription: 'Transcription failed'
+    },
     recordedAt: (date: string) => `Recorded ${date}`,
     duration: {
       seconds: (seconds: number) => `${seconds} s`,

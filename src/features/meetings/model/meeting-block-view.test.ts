@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_MEETING_BLOCK_VIEW,
+  MEETING_BLOCK_ATTENTIONS,
   MEETING_BLOCK_PHASES,
   MEETING_BLOCK_TABS,
   hasMeetingBlockTabs,
+  meetingBlockAttentionOf,
   meetingBlockPhaseOf,
   meetingBlockViewOf,
   openingMeetingBlockTab,
@@ -108,5 +110,36 @@ describe('resolveMeetingBlockTab', () => {
     expect(resolveMeetingBlockTab({ ...base, hasUsedNotes: true })).toBe(
       MEETING_BLOCK_TABS.notes
     );
+  });
+});
+
+describe('meetingBlockAttentionOf', () => {
+  const CALM = {
+    hasNotesIssue: false,
+    isTranscriptionFailed: false,
+    hasTranscriptionError: false
+  };
+
+  it('is null while nothing needs the user', () => {
+    expect(meetingBlockAttentionOf(CALM)).toBeNull();
+  });
+
+  it('points at the notes first: unsaved text matters most', () => {
+    expect(
+      meetingBlockAttentionOf({
+        hasNotesIssue: true,
+        isTranscriptionFailed: true,
+        hasTranscriptionError: true
+      })
+    ).toBe(MEETING_BLOCK_ATTENTIONS.notes);
+  });
+
+  it('points at the transcription when it failed or a command on it did', () => {
+    expect(
+      meetingBlockAttentionOf({ ...CALM, isTranscriptionFailed: true })
+    ).toBe(MEETING_BLOCK_ATTENTIONS.transcription);
+    expect(
+      meetingBlockAttentionOf({ ...CALM, hasTranscriptionError: true })
+    ).toBe(MEETING_BLOCK_ATTENTIONS.transcription);
   });
 });

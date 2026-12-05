@@ -5,12 +5,10 @@ import { MeetingTabs } from '../molecules/meeting-tabs';
 import type { MeetingTabsOption } from '../molecules/meeting-tabs';
 import { MeetingTranscript } from '../molecules/meeting-transcript';
 import { MeetingTranscriptionLine } from '../molecules/meeting-transcription-line';
-import {
-  MEETING_NOTES_ISSUES,
-  useMeetingNotes
-} from '../../hooks/use-meeting-notes';
-import { useTranscription } from '../../hooks/use-transcription';
-import type { MeetingDetailDto, MeetingDto } from '../../api/meeting.contracts';
+import { MEETING_NOTES_ISSUES } from '../../hooks/use-meeting-notes';
+import type { MeetingNotes } from '../../hooks/use-meeting-notes';
+import type { Transcription } from '../../hooks/use-transcription';
+import type { MeetingDetailDto } from '../../api/meeting.contracts';
 import {
   MEETING_BLOCK_PHASES,
   MEETING_BLOCK_TABS,
@@ -58,8 +56,9 @@ export interface MeetingBlockBodyProps {
   /** The tab picked this session, or `null` (the one with content opens). */
   pickedTab: MeetingBlockTab | null;
   onTabChange: (tab: MeetingBlockTab) => void;
-  onMeetingChange: (meeting: MeetingDto) => void;
-  onRefresh: () => void;
+  /** The meeting's notes and transcription (the block reads them for its row too). */
+  notes: MeetingNotes;
+  transcription: Transcription;
 }
 
 /**
@@ -73,13 +72,11 @@ export function MeetingBlockBody({
   phase,
   pickedTab,
   onTabChange,
-  onMeetingChange,
-  onRefresh
+  notes,
+  transcription
 }: MeetingBlockBodyProps) {
   const stored = detail.meeting;
   const isEnded = phase === MEETING_BLOCK_PHASES.ended;
-  const notes = useMeetingNotes(stored, onMeetingChange, onRefresh);
-  const transcription = useTranscription(stored.id, isEnded, onRefresh);
   const baseId = useId();
   // Chosen once, at mount; the notes keep the panel once the user works in
   // them (see `resolveMeetingBlockTab`).

@@ -129,6 +129,18 @@
   display: none;
 }
 
+/* A collapsed block whose hidden body needs the user (unsaved notes, a
+   failed transcription). */
+.meeting-block__attention {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 28px;
+  color: var(--color-danger-text);
+  animation: meeting-block-fade-in 160ms ease-out both;
+}
+
 /* The chevron points down while open and right while collapsed. */
 .meeting-block__toggle svg {
   transition: transform 160ms ease-out;
@@ -339,7 +351,8 @@
 
   .meeting-block__controls,
   .meeting-block__body,
-  .meeting-block__panel {
+  .meeting-block__panel,
+  .meeting-block__attention {
     animation: none;
   }
 }

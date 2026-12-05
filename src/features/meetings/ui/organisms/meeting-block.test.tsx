@@ -216,3 +216,76 @@ describe('MeetingBlock actions menu', () => {
     expect(client.deleteMeeting).not.toHaveBeenCalled();
   });
 });
+
+function toggle(): HTMLButtonElement | null {
+  return query<HTMLButtonElement>('.meeting-block__toggle');
+}
+
+function attention(): HTMLElement | null {
+  return query('.meeting-block__row [role="img"]');
+}
+
+describe('MeetingBlock collapse', () => {
+  it('collapses to its row and opens again, keeping the notes mounted', async () => {
+    await renderBlock(detailOf(meeting({ notes: 'Agenda' })));
+    const body = document.getElementById(
+      toggle()?.getAttribute('aria-controls') ?? ''
+    );
+    act(() => toggle()?.click());
+    expect(toggle()?.getAttribute('aria-expanded')).toBe('false');
+    expect(body?.hidden).toBe(true);
+    expect(body?.querySelector('textarea')?.value).toBe('Agenda');
+    act(() => toggle()?.click());
+    expect(toggle()?.getAttribute('aria-expanded')).toBe('true');
+    expect(body?.hidden).toBe(false);
+  });
+
+  it('marks a collapsed row whose notes could not be saved', async () => {
+    vi.mocked(client.updateMeetingNotes).mockRejectedValue({
+      code: 'storage_error',
+      message: 'disk full',
+      retryable: true,
+      requestId: 'r1'
+    });
+    await renderBlock(detailOf(meeting()));
+    const notes = query<HTMLTextAreaElement>('textarea');
+    act(() => notes?.focus());
+    act(() => {
+      const setValue = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value'
+      )?.set;
+      setValue?.call(notes, 'Lost words');
+      notes?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => notes?.blur());
+    await flush();
+    expect(attention()).toBeNull();
+    act(() => toggle()?.click());
+    expect(attention()?.getAttribute('aria-label')).toBe('Notes not saved');
+  });
+
+  it('marks a collapsed row whose transcription failed', async () => {
+    vi.mocked(transcriptionClient.getTranscriptionStatus).mockResolvedValue({
+      meetingId,
+      state: 'failed',
+      progress: 0,
+      bytesDone: 0,
+      bytesTotal: null,
+      modelId: null,
+      language: null,
+      errorCode: null
+    });
+    await renderBlock(detailOf(ended({ notes: 'Kept' })));
+    act(() => toggle()?.click());
+    expect(attention()?.getAttribute('aria-label')).toBe(
+      'Transcription failed'
+    );
+  });
+
+  it('shows no marker on a calm collapsed row', async () => {
+    await renderBlock(detailOf(ended({ notes: 'Kept' }), [SEGMENT]));
+    act(() => toggle()?.click());
+    expect(attention()).toBeNull();
+  });
+});

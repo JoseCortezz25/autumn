@@ -126,3 +126,39 @@ export function resolveMeetingBlockTab({
   }
   return hasUsedNotes ? MEETING_BLOCK_TABS.notes : openingTab;
 }
+
+/**
+ * What a collapsed block marks on its row because its hidden body holds it:
+ * notes that could not be saved, or a transcription that failed. The row's
+ * own failures (a rename, a recording command) show under the row anyway.
+ */
+export const MEETING_BLOCK_ATTENTIONS = {
+  notes: 'notes',
+  transcription: 'transcription'
+} as const;
+
+export type MeetingBlockAttention =
+  (typeof MEETING_BLOCK_ATTENTIONS)[keyof typeof MEETING_BLOCK_ATTENTIONS];
+
+export interface MeetingBlockAttentionInputs {
+  /** A notes conflict, notes too long, or a failed save. */
+  hasNotesIssue: boolean;
+  isTranscriptionFailed: boolean;
+  /** Starting or cancelling the transcription failed. */
+  hasTranscriptionError: boolean;
+}
+
+/** Unsaved notes come first: they are the user's own words. */
+export function meetingBlockAttentionOf({
+  hasNotesIssue,
+  isTranscriptionFailed,
+  hasTranscriptionError
+}: MeetingBlockAttentionInputs): MeetingBlockAttention | null {
+  if (hasNotesIssue) {
+    return MEETING_BLOCK_ATTENTIONS.notes;
+  }
+  if (isTranscriptionFailed || hasTranscriptionError) {
+    return MEETING_BLOCK_ATTENTIONS.transcription;
+  }
+  return null;
+}

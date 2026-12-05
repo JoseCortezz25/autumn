@@ -6,7 +6,13 @@ import {
 } from '../../hooks/use-meeting-detail';
 import type { MeetingDetailState } from '../../hooks/use-meeting-detail';
 import { useMeetingBlockView } from '../../hooks/use-meeting-block-view';
-import { meetingBlockPhaseOf } from '../../model/meeting-block-view';
+import { useMeetingNotes } from '../../hooks/use-meeting-notes';
+import { useTranscription } from '../../hooks/use-transcription';
+import {
+  MEETING_BLOCK_PHASES,
+  meetingBlockAttentionOf,
+  meetingBlockPhaseOf
+} from '../../model/meeting-block-view';
 import type { MeetingDetailDto, MeetingDto } from '../../api/meeting.contracts';
 import { meetingMessages } from '../../messages';
 import { MeetingBlockHeader } from './meeting-block-header';
@@ -85,6 +91,18 @@ function LoadedMeetingBlock({
   const view = useMeetingBlockView(stored.id);
   const bodyId = useId();
   const phase = meetingBlockPhaseOf(stored.status);
+  // Read here, not in the body: the row marks their issues while collapsed.
+  const notes = useMeetingNotes(stored, onMeetingChange, onRefresh);
+  const transcription = useTranscription(
+    stored.id,
+    phase === MEETING_BLOCK_PHASES.ended,
+    onRefresh
+  );
+  const attention = meetingBlockAttentionOf({
+    hasNotesIssue: notes.issue !== null,
+    isTranscriptionFailed: transcription.view.kind === 'failed',
+    hasTranscriptionError: transcription.actionError !== null
+  });
 
   return (
     <section
@@ -96,6 +114,7 @@ function LoadedMeetingBlock({
         phase={phase}
         kind={view.pickedKind ?? stored.kind}
         isCollapsed={view.isCollapsed}
+        attention={view.isCollapsed ? attention : null}
         bodyId={bodyId}
         onKindChange={view.setPickedKind}
         onToggleCollapsed={view.toggleCollapsed}
@@ -113,8 +132,8 @@ function LoadedMeetingBlock({
           phase={phase}
           pickedTab={view.tab}
           onTabChange={view.setTab}
-          onMeetingChange={onMeetingChange}
-          onRefresh={onRefresh}
+          notes={notes}
+          transcription={transcription}
         />
       </div>
     </section>

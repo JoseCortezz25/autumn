@@ -33,7 +33,10 @@ import {
   MEETING_STATUSES
 } from '../../api/meeting.contracts';
 import { MEETING_BLOCK_PHASES } from '../../model/meeting-block-view';
-import type { MeetingBlockPhase } from '../../model/meeting-block-view';
+import type {
+  MeetingBlockAttention,
+  MeetingBlockPhase
+} from '../../model/meeting-block-view';
 import {
   formatMeetingDate,
   formatMeetingDuration
@@ -80,6 +83,8 @@ export interface MeetingBlockHeaderProps {
   /** The picked kind before the start, else the stored one. */
   kind: MeetingKind;
   isCollapsed: boolean;
+  /** What the hidden body needs from the user, marked on the row; `null`: nothing. */
+  attention: MeetingBlockAttention | null;
   /** Id of the body the collapse toggle shows and hides. */
   bodyId: string;
   onKindChange: (kind: MeetingKind) => void;
@@ -100,6 +105,7 @@ export function MeetingBlockHeader({
   phase,
   kind,
   isCollapsed,
+  attention,
   bodyId,
   onKindChange,
   onToggleCollapsed,
@@ -309,6 +315,16 @@ export function MeetingBlockHeader({
           <span className="meeting-block__copy-status" role="status">
             {copyStatus}
           </span>
+          {attention === null ? null : (
+            <span
+              className="meeting-block__attention"
+              role="img"
+              aria-label={meetingMessages.block.attention[attention]}
+              title={meetingMessages.block.attention[attention]}
+            >
+              <Icon name="alert" size={15} />
+            </span>
+          )}
           <IconButton
             icon="chevronDown"
             label={
