@@ -140,7 +140,7 @@ export function MeetingBlockHeader({
 }: MeetingBlockHeaderProps) {
   const stored = detail.meeting;
   const recording = useMeetingRecording(stored.id);
-  const title = useMeetingTitle(stored, onMeetingChange);
+  const title = useMeetingTitle(stored, onMeetingChange, onRefresh);
   const deletion = useMeetingDeletion(stored.id);
   const levels = useMeetingLevel(
     stored.id,

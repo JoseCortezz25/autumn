@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppError } from '@/shared/ipc/app-error';
 import type {
   MeetingChangedPayload,
   MeetingDetailDto,
@@ -345,5 +346,31 @@ describe('MeetingBlock focus across phases', () => {
     expect(query('.meeting-block__notice[role="alert"]')?.textContent).not.toBe(
       ''
     );
+  });
+});
+
+describe('MeetingBlock rename', () => {
+  it('shows the missing row when the renamed meeting is gone', async () => {
+    const gone = new AppError({
+      code: 'not_found',
+      message: 'gone',
+      retryable: false,
+      requestId: 'r3'
+    });
+    vi.mocked(client.renameMeeting).mockRejectedValue(gone);
+    await renderBlock(detailOf(meeting()));
+    getDetail.mockRejectedValue(gone);
+    const title = query<HTMLInputElement>('.meeting-block__row input');
+    act(() => title?.focus());
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value'
+      )?.set?.call(title, 'Renamed');
+      title?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => title?.blur());
+    await flush();
+    expect(host.textContent).toContain('Meeting not found');
   });
 });
