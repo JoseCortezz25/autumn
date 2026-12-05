@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { canOpenInBlockEditor } from '../../block-editor/block-editor-schema';
 import { BlockEditor } from './block-editor';
 import { MarkdownEditor } from './markdown-editor';
+import { useVimMode } from '../../editor/vim-mode-context';
 import type {
   MarkdownEditorHandle,
   MarkdownEditorProps
@@ -17,8 +18,12 @@ const EDITOR_ENGINES = {
 type EditorEngine = (typeof EDITOR_ENGINES)[keyof typeof EDITOR_ENGINES];
 
 /** Live opens in the block editor when the round-trip guard allows it. */
-function engineFor(isLivePreview: boolean, value: string): EditorEngine {
-  return isLivePreview && canOpenInBlockEditor(value)
+function engineFor(
+  isLivePreview: boolean,
+  value: string,
+  isVimEnabled: boolean
+): EditorEngine {
+  return isLivePreview && !isVimEnabled && canOpenInBlockEditor(value)
     ? EDITOR_ENGINES.blocks
     : EDITOR_ENGINES.codeMirror;
 }
@@ -33,17 +38,22 @@ function engineFor(isLivePreview: boolean, value: string): EditorEngine {
  */
 export function NoteBodyEditor(props: MarkdownEditorProps) {
   const { isLivePreview, value, handleRef } = props;
-  const [engine, setEngine] = useState(() => engineFor(isLivePreview, value));
+  const isVimEnabled = useVimMode();
+  const [engine, setEngine] = useState(() =>
+    engineFor(isLivePreview, value, isVimEnabled)
+  );
   const [shownMode, setShownMode] = useState(isLivePreview);
+  const [shownVimMode, setShownVimMode] = useState(isVimEnabled);
   const bodyRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<MarkdownEditorHandle>(null);
   const isFocusPendingRef = useRef(false);
 
   // Entering or leaving Live picks the engine again (Raw may have changed
   // the note). Adjusted while rendering, so no frame shows the old engine.
-  if (shownMode !== isLivePreview) {
+  if (shownMode !== isLivePreview || shownVimMode !== isVimEnabled) {
     setShownMode(isLivePreview);
-    const next = engineFor(isLivePreview, value);
+    setShownVimMode(isVimEnabled);
+    const next = engineFor(isLivePreview, value, isVimEnabled);
     if (next !== engine) {
       isFocusPendingRef.current = Boolean(
         bodyRef.current?.contains(document.activeElement)

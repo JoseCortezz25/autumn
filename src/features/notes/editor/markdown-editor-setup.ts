@@ -14,7 +14,14 @@ import {
   Prec
 } from '@codemirror/state';
 import type { Extension } from '@codemirror/state';
-import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view';
+import {
+  EditorView,
+  drawSelection,
+  keymap,
+  placeholder,
+  tooltips
+} from '@codemirror/view';
+import { vim } from '@replit/codemirror-vim';
 import { editorTooltipSpace } from './tooltip-space';
 import { classHighlighter } from '@lezer/highlight';
 import type { SyntaxNode } from '@lezer/common';
@@ -156,6 +163,7 @@ function isPlatformModifier(event: MouseEvent): boolean {
 export interface MarkdownEditorOptions {
   doc: string;
   isLivePreview: boolean;
+  isVimEnabled?: boolean;
   ariaLabel: string;
   placeholderText: string;
   /** Note titles for link styling and `[[` autocomplete. */
@@ -170,6 +178,7 @@ export interface MarkdownEditorSetup {
   /** Effect payload that switches between raw and live editing. */
   modeExtension: (isLivePreview: boolean) => Extension;
   modeCompartment: Compartment;
+  vimCompartment: Compartment;
 }
 
 /**
@@ -181,6 +190,7 @@ export function createMarkdownEditorSetup(
 ): MarkdownEditorSetup {
   const { bridge } = options;
   const modeCompartment = new Compartment();
+  const vimCompartment = new Compartment();
   const livePreviewExtension = livePreview(bridge);
   const modeExtension = (isLivePreview: boolean): Extension =>
     isLivePreview
@@ -196,6 +206,9 @@ export function createMarkdownEditorSetup(
         ];
 
   const extensions: Extension[] = [
+    vimCompartment.of(
+      options.isVimEnabled ? [vim({ status: true }), drawSelection()] : []
+    ),
     // Keep `\r\n` and lone `\r` as typed: the stored Markdown is never normalized.
     EditorState.lineSeparator.of('\n'),
     history(),
@@ -300,6 +313,7 @@ export function createMarkdownEditorSetup(
   return {
     state: EditorState.create({ doc: options.doc, extensions }),
     modeExtension,
-    modeCompartment
+    modeCompartment,
+    vimCompartment
   };
 }

@@ -33,6 +33,15 @@ pub fn set_editor_mode(store: &dyn PreferenceStore, raw: &str) -> Result<EditorM
     Ok(mode)
 }
 
+pub fn get_vim_mode(store: &dyn PreferenceStore) -> Result<bool, AppError> {
+    Ok(store.load(PreferenceKey::VimMode)?.as_deref() == Some("on"))
+}
+
+pub fn set_vim_mode(store: &dyn PreferenceStore, enabled: bool) -> Result<bool, AppError> {
+    store.save(PreferenceKey::VimMode, if enabled { "on" } else { "off" })?;
+    Ok(enabled)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -43,6 +52,20 @@ mod tests {
 
     fn store() -> SqlitePreferenceStore {
         SqlitePreferenceStore::new(Arc::new(Database::open_in_memory().expect("db")))
+    }
+
+    #[test]
+    fn vim_mode_defaults_off_and_round_trips() {
+        let store = store();
+        assert!(!get_vim_mode(&store).expect("default"));
+        assert!(set_vim_mode(&store, true).expect("enable"));
+        assert!(get_vim_mode(&store).expect("read"));
+        assert!(!set_vim_mode(&store, false).expect("disable"));
+        assert!(!get_vim_mode(&store).expect("read"));
+        store
+            .save(PreferenceKey::VimMode, "invalid")
+            .expect("write unknown");
+        assert!(!get_vim_mode(&store).expect("unknown defaults off"));
     }
 
     #[test]

@@ -10,6 +10,7 @@ export const DROP_PANE_ATTRIBUTE = 'data-drop-pane';
 export interface NoteDropOptions {
   /** Split view is on screen (drops target a pane instead of a half). */
   isSplit: boolean;
+  isStacked?: boolean;
   isEnabled: boolean;
   onDropNote: (noteId: string, zone: PaneDropZone) => void;
 }
@@ -26,9 +27,11 @@ export interface NoteDropControl {
   };
 }
 
-function spanOf(element: Element): HorizontalSpan {
+function spanOf(element: Element, stacked: boolean): HorizontalSpan {
   const rect = element.getBoundingClientRect();
-  return { left: rect.left, width: rect.width };
+  return stacked
+    ? { left: rect.top, width: rect.height }
+    : { left: rect.left, width: rect.width };
 }
 
 function isNoteDrag(event: DragEvent<HTMLElement>): boolean {
@@ -43,6 +46,7 @@ function isNoteDrag(event: DragEvent<HTMLElement>): boolean {
  */
 export function useNoteDrop({
   isSplit,
+  isStacked = false,
   isEnabled,
   onDropNote
 }: NoteDropOptions): NoteDropControl {
@@ -72,9 +76,9 @@ export function useNoteDrop({
       child.hasAttribute(DROP_PANE_ATTRIBUTE)
     );
     return paneDropZoneAt(
-      event.clientX,
-      spanOf(container),
-      panes.map(spanOf),
+      isSplit && isStacked ? event.clientY : event.clientX,
+      spanOf(container, isSplit && isStacked),
+      panes.map(pane => spanOf(pane, isSplit && isStacked)),
       isSplit
     );
   }

@@ -25,6 +25,8 @@ const COMMANDS: &[&str] = &[
     "get_link_preview",
     "get_theme",
     "set_theme",
+    "get_vim_mode",
+    "set_vim_mode",
     "get_editor_mode",
     "set_editor_mode",
     "export_note",

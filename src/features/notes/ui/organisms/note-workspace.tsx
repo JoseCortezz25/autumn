@@ -167,6 +167,8 @@ export interface NoteWorkspaceHandle {
 
 export interface NoteWorkspaceProps {
   noteId: string;
+  shouldFocusEditor?: boolean;
+  onEditorFocused?: () => void;
   handleRef?: Ref<NoteWorkspaceHandle>;
   mode: EditorMode;
   modifierLabel: string;
@@ -228,6 +230,8 @@ function statusTone(status: SaveStatus): 'neutral' | 'busy' | 'error' {
 
 export function NoteWorkspace({
   noteId,
+  shouldFocusEditor,
+  onEditorFocused,
   handleRef,
   mode,
   modifierLabel,
@@ -426,6 +430,15 @@ export function NoteWorkspace({
     requestAnimationFrame(() => titleRef.current?.focus());
     // Runs once per fresh note, when it first becomes ready.
   }, [isReady, isFreshNote]);
+
+  useEffect(() => {
+    if (!isReady || !shouldFocusEditor) return;
+    const frame = requestAnimationFrame(() => {
+      editorRef.current?.focus();
+      onEditorFocused?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isReady, shouldFocusEditor, onEditorFocused]);
 
   useImperativeHandle(handleRef, () => ({
     openFind: () => isReady && (editorRef.current?.openFind() ?? false),
