@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/shared/ui/atoms/icon';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { ConfirmDialog } from '@/shared/ui/molecules/confirm-dialog';
@@ -77,6 +77,32 @@ const TRACK_NOTICES = {
 
 const COPY_ID = 'transcript';
 
+/**
+ * The control that takes the focus when a command the user ran from the
+ * row changes the phase (its controls are replaced): Stop once recording,
+ * the transcription's action once ended (else the collapse toggle), Start
+ * on a draft.
+ */
+function phaseFocusTargetOf(
+  row: HTMLElement,
+  phase: MeetingBlockPhase
+): HTMLElement | null {
+  switch (phase) {
+    case MEETING_BLOCK_PHASES.draft:
+      return row.querySelector('.meeting-action-button--start');
+    case MEETING_BLOCK_PHASES.live:
+      return row.querySelector('.meeting-action-button--stop');
+    case MEETING_BLOCK_PHASES.ended:
+      return (
+        row
+          .closest('.meeting-block')
+          ?.querySelector<HTMLElement>(
+            '.meeting-block__body:not([hidden]) .meeting-transcription-line button'
+          ) ?? row.querySelector('.meeting-block__toggle')
+      );
+  }
+}
+
 export interface MeetingBlockHeaderProps {
   detail: MeetingDetailDto;
   phase: MeetingBlockPhase;
@@ -122,6 +148,9 @@ export function MeetingBlockHeader({
   );
   const copyFeedback = useCopyFeedback();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  // The user ran a phase-changing command with the focus in the row.
+  const shouldFocusNextPhaseRef = useRef(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   // When the block mounted: the ended row leaves the year out for this one.
   const [now] = useState(Date.now);
@@ -134,10 +163,26 @@ export function MeetingBlockHeader({
       onMeetingChange(await command());
       setErrorMessage(null);
     } catch (error: unknown) {
+      shouldFocusNextPhaseRef.current = false;
       setErrorMessage(userFacingRecordingError(error));
       onRefresh();
     }
   }
+
+  /** Start and Stop replace the row's controls: the focus follows. */
+  function runPhaseCommand(command: () => Promise<MeetingDto>) {
+    shouldFocusNextPhaseRef.current =
+      rowRef.current?.contains(document.activeElement) ?? false;
+    void runCommand(command);
+  }
+
+  useEffect(() => {
+    if (!shouldFocusNextPhaseRef.current || rowRef.current === null) {
+      return;
+    }
+    shouldFocusNextPhaseRef.current = false;
+    phaseFocusTargetOf(rowRef.current, phase)?.focus();
+  }, [phase]);
 
   function handleDelete() {
     setIsDeleteOpen(false);
@@ -224,7 +269,7 @@ export function MeetingBlockHeader({
               }
               disabled={recording.isPending}
               // Rust shows the floating controls once the main window loses focus.
-              onClick={() => void runCommand(() => recording.start(kind))}
+              onClick={() => runPhaseCommand(() => recording.start(kind))}
             />
           </>
         );
@@ -251,7 +296,7 @@ export function MeetingBlockHeader({
             onTogglePause={() =>
               void runCommand(isPaused ? recording.resume : recording.pause)
             }
-            onStop={() => void runCommand(recording.stop)}
+            onStop={() => runPhaseCommand(recording.stop)}
             onToggleMute={source =>
               void runCommand(() => recording.toggleMute(source))
             }
@@ -279,7 +324,7 @@ export function MeetingBlockHeader({
 
   return (
     <>
-      <div className="meeting-block__row">
+      <div ref={rowRef} className="meeting-block__row">
         <div className="meeting-block__head">
           <span className="meeting-block__glyph" aria-hidden="true">
             {isLive ? (

@@ -289,3 +289,61 @@ describe('MeetingBlock collapse', () => {
     expect(attention()).toBeNull();
   });
 });
+
+function buttonNamed(name: string): HTMLButtonElement | undefined {
+  return Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+    button =>
+      button.getAttribute('aria-label') === name ||
+      button.textContent?.trim() === name
+  );
+}
+
+describe('MeetingBlock focus across phases', () => {
+  it('moves focus from Start to Stop when the recording starts', async () => {
+    const live = meeting({ status: 'recording', runningSince: Date.now() });
+    vi.mocked(client.startMeetingRecording).mockResolvedValue(live);
+    await renderBlock(detailOf(meeting()));
+    const start = buttonNamed('Start recording');
+    act(() => start?.focus());
+    act(() => start?.click());
+    await flush();
+    expect(document.activeElement).toBe(buttonNamed('Stop'));
+  });
+
+  it('moves focus from Stop to the transcription offer when it ends', async () => {
+    vi.mocked(client.stopMeetingRecording).mockResolvedValue(ended());
+    await renderBlock(
+      detailOf(meeting({ status: 'recording', runningSince: Date.now() }))
+    );
+    const stop = buttonNamed('Stop');
+    act(() => stop?.focus());
+    act(() => stop?.click());
+    await flush();
+    expect(document.activeElement).toBe(buttonNamed('Transcribe recording'));
+  });
+
+  it('leaves focus alone when the phase changes from elsewhere', async () => {
+    await renderBlock(detailOf(meeting()));
+    const notes = query<HTMLTextAreaElement>('textarea');
+    act(() => notes?.focus());
+    await changeTo(
+      detailOf(meeting({ status: 'recording', runningSince: Date.now() }))
+    );
+    expect(document.activeElement).toBe(notes);
+  });
+
+  it('surfaces a failed command under the row', async () => {
+    vi.mocked(client.startMeetingRecording).mockRejectedValue({
+      code: 'internal_error',
+      message: 'no microphone',
+      retryable: false,
+      requestId: 'r2'
+    });
+    await renderBlock(detailOf(meeting()));
+    act(() => buttonNamed('Start recording')?.click());
+    await flush();
+    expect(query('.meeting-block__notice[role="alert"]')?.textContent).not.toBe(
+      ''
+    );
+  });
+});
