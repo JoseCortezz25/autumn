@@ -34,7 +34,7 @@ import { defineTool } from './tool-definition';
 import type { ToolDefinition } from './tool-definition';
 
 const IMAGE_REFERENCE_NOTE =
-  'Note content is Markdown. Images stored in the app appear as `![alt](notacion-image://<image-id>)`; ' +
+  'Note content is Markdown. Images stored in the app appear as `![alt](autumn-image://<image-id>)`; ' +
   'keep those references intact when rewriting content. Images cannot be uploaded through this server, ' +
   'and remote image URLs are not displayed by the app.';
 

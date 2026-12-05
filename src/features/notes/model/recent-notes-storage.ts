@@ -6,7 +6,7 @@
 import { capNoteOpenTimes } from './recent-notes';
 import type { NoteOpenTimes } from './recent-notes';
 
-export const NOTE_OPEN_TIMES_STORAGE_KEY = 'notacion.recent-notes';
+export const NOTE_OPEN_TIMES_STORAGE_KEY = 'autumn.recent-notes';
 
 const STORAGE_VERSION = 1;
 

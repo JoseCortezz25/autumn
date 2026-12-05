@@ -31,9 +31,7 @@ describe('sidebar section collapsed storage', () => {
   it('round-trips each section under its own key', () => {
     const storage = memoryStorage();
     writeSectionCollapsed(storage, recent, true);
-    expect(storage.values.get('notacion.sidebar.recent-collapsed')).toBe(
-      'true'
-    );
+    expect(storage.values.get('autumn.sidebar.recent-collapsed')).toBe('true');
     expect(readSectionCollapsed(storage, recent)).toBe(true);
     expect(readSectionCollapsed(storage, pinned)).toBe(false);
     writeSectionCollapsed(storage, pinned, true);

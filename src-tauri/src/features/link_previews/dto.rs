@@ -15,7 +15,7 @@ pub struct GetLinkPreviewRequest {
 pub struct LinkPreviewDto {
     /// The page title; `null` when unknown (the chip derives a name).
     pub title: Option<String>,
-    /// Content id of the cached favicon, served as `notacion-favicon://<id>`.
+    /// Content id of the cached favicon, served as `autumn-favicon://<id>`.
     pub favicon_id: Option<String>,
     /// The URL after redirects.
     pub final_url: String,

@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { APP_IDENTIFIER, DATABASE_FILE_NAME } from '../shared/contract';
 
-export const DATABASE_PATH_ENV = 'NOTACION_DB_PATH';
+export const DATABASE_PATH_ENV = 'AUTUMN_DB_PATH';
 
 export interface DatabasePathEnvironment {
   platform: NodeJS.Platform;
@@ -50,7 +50,7 @@ function appDataDirectory(environment: DatabasePathEnvironment): string {
   return join(dataHome, APP_IDENTIFIER);
 }
 
-/** `NOTACION_DB_PATH` when set, otherwise the app's own database file. */
+/** `AUTUMN_DB_PATH` when set, otherwise the app's own database file. */
 export function resolveDatabasePath(
   environment: DatabasePathEnvironment = currentEnvironment()
 ): string {

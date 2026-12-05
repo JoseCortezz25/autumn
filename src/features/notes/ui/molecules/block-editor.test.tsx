@@ -61,7 +61,7 @@ const LABELS: MarkdownEditorLabels = {
   pageLink: noteMessages.pageLink
 };
 
-const IMAGE = '![](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)';
+const IMAGE = '![](autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)';
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -191,7 +191,7 @@ describe('BlockEditor', () => {
     const { props, handleRef, editor } = render({
       value: 'texto\n\n\n---\n',
       resolveImageSource: src =>
-        src.startsWith('notacion-image://') ? src : null
+        src.startsWith('autumn-image://') ? src : null
     });
     const handle = handleRef.current;
     if (!handle) {
@@ -309,7 +309,7 @@ describe('BlockEditor', () => {
       await Promise.resolve();
     });
     expect(props.onChange).toHaveBeenLastCalledWith(
-      'Intro\n\n```notacion-database\ndb-1\n```\n'
+      'Intro\n\n```autumn-database\ndb-1\n```\n'
     );
   });
 
@@ -391,7 +391,7 @@ describe('BlockEditor', () => {
       editor.commands.insertContent('After');
     });
     expect(props.onChange).toHaveBeenLastCalledWith(
-      `Intro\n\n\`\`\`notacion-database\n${databaseId}\n\`\`\`\n\nAfter\n`
+      `Intro\n\n\`\`\`autumn-database\n${databaseId}\n\`\`\`\n\nAfter\n`
     );
   });
 
@@ -1224,7 +1224,7 @@ describe('BlockEditor table menus', () => {
       rows: [{ title: '1', values: ['2'] }]
     });
     expect(props.onChange).toHaveBeenLastCalledWith(
-      `Intro\n\n\`\`\`notacion-database\n${databaseId}\n\`\`\`\n\nOutro\n`
+      `Intro\n\n\`\`\`autumn-database\n${databaseId}\n\`\`\`\n\nOutro\n`
     );
   });
 

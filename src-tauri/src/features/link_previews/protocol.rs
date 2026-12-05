@@ -1,4 +1,4 @@
-//! `notacion-favicon://` URI scheme: serves cached favicons to the webview
+//! `autumn-favicon://` URI scheme: serves cached favicons to the webview
 //! (which may not load remote images). The path is a content id, validated
 //! as 64 lowercase hex characters, so a request never names a file path.
 
@@ -6,7 +6,7 @@ use super::domain::{ContentHash, FaviconFormat};
 use super::ports::PreviewCache;
 use tauri::http::{Response, StatusCode, header};
 
-pub const FAVICON_URI_SCHEME: &str = "notacion-favicon";
+pub const FAVICON_URI_SCHEME: &str = "autumn-favicon";
 
 fn empty_response(status: StatusCode) -> Response<Vec<u8>> {
     let mut response = Response::new(Vec::new());
@@ -15,8 +15,8 @@ fn empty_response(status: StatusCode) -> Response<Vec<u8>> {
 }
 
 /// Builds the response for a favicon request. macOS/Linux deliver
-/// `notacion-favicon://localhost/<id>`, Windows
-/// `http://notacion-favicon.localhost/<id>`.
+/// `autumn-favicon://localhost/<id>`, Windows
+/// `http://autumn-favicon.localhost/<id>`.
 pub fn build_favicon_response(cache: &dyn PreviewCache, path: &str) -> Response<Vec<u8>> {
     let Some(id) = ContentHash::parse(path.trim_matches('/')) else {
         return empty_response(StatusCode::BAD_REQUEST);
@@ -47,7 +47,7 @@ mod tests {
 
     #[test]
     fn serves_cached_favicons_and_rejects_bad_paths() {
-        let dir = std::env::temp_dir().join(format!("notacion-favicons-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("autumn-favicons-{}", uuid::Uuid::new_v4()));
         let cache = DiskPreviewCache::new(dir.clone());
         let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
         png.extend_from_slice(&[1_u8; 8]);

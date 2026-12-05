@@ -1,6 +1,6 @@
-# Atomic Design Classification Catalog for `notacion`
+# Atomic Design Classification Catalog for `autumn`
 
-Mapping of `notacion` UI components to Atomic Design levels:
+Mapping of `autumn` UI components to Atomic Design levels:
 
 | Component                                 | Atomic Level | Scope                               | Rationale                                                                                 |
 | ----------------------------------------- | ------------ | ----------------------------------- | ----------------------------------------------------------------------------------------- |

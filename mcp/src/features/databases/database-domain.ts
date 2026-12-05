@@ -450,7 +450,7 @@ export function validatePropertyValue(column: Column, value: unknown): unknown {
   };
   if (!isColumnType(column.type)) {
     throw AppError.validation(
-      'This column type is not supported by this version of notacion.'
+      'This column type is not supported by this version of autumn.'
     );
   }
   switch (column.type) {

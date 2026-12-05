@@ -47,14 +47,14 @@ describe('ImageRowWidget', () => {
   const left: ImageRowEntry = {
     from: 10,
     to: 40,
-    src: 'notacion-image://left',
+    src: 'autumn-image://left',
     alt: 'left',
     width: 300
   };
   const right: ImageRowEntry = {
     from: 41,
     to: 70,
-    src: 'notacion-image://right',
+    src: 'autumn-image://right',
     alt: 'right',
     width: null
   };

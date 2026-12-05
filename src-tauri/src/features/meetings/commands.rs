@@ -286,7 +286,7 @@ pub(crate) fn announce_change(app: &AppHandle, meeting_id: &str) {
             meeting_id: meeting_id.to_owned(),
         };
         if let Err(error) = app.emit_to(label, MEETING_CHANGED_EVENT, payload) {
-            eprintln!("[notacion] failed to emit {MEETING_CHANGED_EVENT}: {error}");
+            eprintln!("[autumn] failed to emit {MEETING_CHANGED_EVENT}: {error}");
         }
     }
     meeting_popup::sync_meeting_popup(app);

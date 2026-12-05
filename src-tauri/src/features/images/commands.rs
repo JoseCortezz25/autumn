@@ -9,12 +9,12 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{State, Webview};
 
 /// Header carrying the image MIME type (required).
-pub const MIME_HEADER: &str = "x-notacion-image-mime";
+pub const MIME_HEADER: &str = "x-autumn-image-mime";
 /// Header carrying the owning note id (optional).
-pub const NOTE_ID_HEADER: &str = "x-notacion-note-id";
+pub const NOTE_ID_HEADER: &str = "x-autumn-note-id";
 
 /// Stores an image sent as a raw binary body. Returns its id for
-/// `notacion-image://<id>` references.
+/// `autumn-image://<id>` references.
 #[tauri::command]
 pub async fn add_image(
     state: State<'_, AppState>,

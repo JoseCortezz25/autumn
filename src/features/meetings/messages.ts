@@ -101,10 +101,10 @@ export const meetingMessages = {
     level: (name: string) => `${name} audio level`,
     unavailableShortHint: 'Allow call audio in System Settings.',
     unavailableHint:
-      'Call audio needs permission. Allow notacion in System Settings › Privacy & Security › Screen & System Audio Recording, then start a new recording.',
+      'Call audio needs permission. Allow Autumn in System Settings › Privacy & Security › Screen & System Audio Recording, then start a new recording.',
     silentShortHint: 'No call audio. Check System Audio Recording.',
     silentHint:
-      'No call audio detected — check that notacion (or your terminal in dev) is allowed under System Settings › Privacy & Security › Screen & System Audio Recording.'
+      'No call audio detected — check that Autumn (or your terminal in dev) is allowed under System Settings › Privacy & Security › Screen & System Audio Recording.'
   },
   popup: {
     label: 'Meeting controls',

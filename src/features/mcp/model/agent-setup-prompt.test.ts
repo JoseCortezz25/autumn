@@ -11,20 +11,20 @@ import type { SnippetInput } from './agent-snippets';
 const copy = mcpMessages.connect.askAgent.prompt;
 
 const MAC: SnippetInput = {
-  serverName: 'notacion',
-  binaryPath: '/Applications/notacion.app/Contents/MacOS/notacion-mcp',
+  serverName: 'autumn',
+  binaryPath: '/Applications/autumn.app/Contents/MacOS/autumn-mcp',
   platform: 'macos'
 };
 
 const WINDOWS: SnippetInput = {
-  serverName: 'notacion',
-  binaryPath: 'C:\\Program Files\\notacion\\notacion-mcp.exe',
+  serverName: 'autumn',
+  binaryPath: 'C:\\Program Files\\autumn\\autumn-mcp.exe',
   platform: 'windows'
 };
 
 const LINUX: SnippetInput = {
-  serverName: 'notacion',
-  binaryPath: "/home/o'neil/My Apps/notacion-mcp",
+  serverName: 'autumn',
+  binaryPath: "/home/o'neil/My Apps/autumn-mcp",
   platform: 'linux'
 };
 
@@ -56,14 +56,14 @@ describe('buildAgentSetupPrompt', () => {
   it('uses the same command path the setup tabs show', () => {
     const prompt = buildAgentSetupPrompt(MAC, copy);
     expect(prompt).toContain(
-      "claude mcp add --scope user notacion -- '/Applications/notacion.app/Contents/MacOS/notacion-mcp'"
+      "claude mcp add --scope user autumn -- '/Applications/autumn.app/Contents/MacOS/autumn-mcp'"
     );
     expect(prompt).toContain(
-      'command = "/Applications/notacion.app/Contents/MacOS/notacion-mcp"'
+      'command = "/Applications/autumn.app/Contents/MacOS/autumn-mcp"'
     );
     expect(
       buildAgentSetupPrompt(WINDOWS, copy).includes(
-        '"C:\\\\Program Files\\\\notacion\\\\notacion-mcp.exe"'
+        '"C:\\\\Program Files\\\\autumn\\\\autumn-mcp.exe"'
       )
     ).toBe(true);
   });
@@ -81,7 +81,7 @@ describe('buildAgentSetupPrompt', () => {
   it('never mentions the notes database', () => {
     for (const input of [MAC, WINDOWS, LINUX]) {
       const prompt = buildAgentSetupPrompt(input, copy);
-      expect(prompt).not.toMatch(/\.db\b|NOTACION_DB_PATH|database/i);
+      expect(prompt).not.toMatch(/\.db\b|AUTUMN_DB_PATH|database/i);
     }
   });
 

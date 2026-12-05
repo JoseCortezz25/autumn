@@ -116,8 +116,8 @@ describe('countMissingImages', () => {
   it('counts unloaded ids once and every foreign source', () => {
     const blocks = buildPdfDocument(
       [
-        `![a](notacion-image://${ID_A})`,
-        `![b](notacion-image://${ID_B}) ![b again](notacion-image://${ID_B})`,
+        `![a](autumn-image://${ID_A})`,
+        `![b](autumn-image://${ID_B}) ![b again](autumn-image://${ID_B})`,
         '![remote](https://example.com/x.png)'
       ].join('\n\n')
     );

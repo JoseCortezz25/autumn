@@ -25,7 +25,7 @@ use crate::features::transcription::adapters::wav_audio::load_whisper_audio;
 use crate::features::transcription::adapters::whisper_engine::WhisperEngine;
 use crate::features::transcription::service as transcription_service;
 use crate::features::transcription::worker::{TranscriptionDeps, TranscriptionWorker};
-use crate::persistence::{DATABASE_FILE_NAME, Database, change_watcher};
+use crate::persistence::{DATABASE_FILE_NAME, Database, LEGACY_DATABASE_FILE_NAME, change_watcher};
 use std::sync::Arc;
 use tauri::{App, Emitter, Manager};
 
@@ -43,7 +43,7 @@ pub struct AppState {
     pdf_export_sessions: Arc<PdfExportSessions>,
     /// Link chip previews (their own locks and on-disk cache).
     link_previews: Arc<LinkPreviewService>,
-    /// The on-disk preview cache, read by the `notacion-favicon` scheme.
+    /// The on-disk preview cache, read by the `autumn-favicon` scheme.
     preview_cache: Arc<dyn PreviewCache>,
 }
 
@@ -119,17 +119,42 @@ impl AppState {
     }
 }
 
+/// Renames the database older builds wrote (`notacion.db`) to `autumn.db`, with
+/// its WAL side files, so updating the app keeps the user's notes. Runs before
+/// the database is opened and never overwrites an existing `autumn.db`.
+fn adopt_legacy_database(data_dir: &std::path::Path) {
+    if data_dir.join(DATABASE_FILE_NAME).exists() {
+        return;
+    }
+    for suffix in ["", "-wal", "-shm"] {
+        let legacy = data_dir.join(format!("{LEGACY_DATABASE_FILE_NAME}{suffix}"));
+        if !legacy.exists() {
+            continue;
+        }
+        let destination = data_dir.join(format!("{DATABASE_FILE_NAME}{suffix}"));
+        if let Err(error) = std::fs::rename(&legacy, &destination) {
+            eprintln!(
+                "[autumn] could not rename {} to {}: {error}",
+                legacy.display(),
+                destination.display()
+            );
+            return;
+        }
+    }
+}
+
 /// Opens the database in the app-data directory, registers state, and starts
 /// the external-change watcher. Failing here aborts startup.
 pub fn initialize(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let data_dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&data_dir)?;
+    adopt_legacy_database(&data_dir);
     let database = Arc::new(Database::open(&data_dir.join(DATABASE_FILE_NAME))?);
     // A recording left behind by a crash can no longer be running: end it now.
     if let Err(error) =
         meeting_service::end_interrupted_recordings(&SqliteMeetingRepository::new(database.clone()))
     {
-        eprintln!("[notacion] could not end interrupted recordings: {error}");
+        eprintln!("[autumn] could not end interrupted recordings: {error}");
     }
 
     let handle = app.handle().clone();
@@ -138,7 +163,7 @@ pub fn initialize(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
             source: NotesChangeSource::External,
         };
         if let Err(error) = handle.emit_to(MAIN_WINDOW_LABEL, NOTES_CHANGED_EVENT, payload) {
-            eprintln!("[notacion] failed to emit {NOTES_CHANGED_EVENT}: {error}");
+            eprintln!("[autumn] failed to emit {NOTES_CHANGED_EVENT}: {error}");
         }
     });
 
@@ -161,7 +186,7 @@ pub fn initialize(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     if let Err(error) =
         transcription_service::recover_interrupted_jobs(transcription_repository.as_ref(), &worker)
     {
-        eprintln!("[notacion] could not recover transcriptions: {error}");
+        eprintln!("[autumn] could not recover transcriptions: {error}");
     }
     worker.wake();
     // Link previews are disposable: without a cache directory they go under
@@ -189,15 +214,15 @@ fn spawn_recordings_sweep(repository: SqliteMeetingRepository, recorder: Arc<Mee
             ) {
                 Ok(0) => {}
                 Ok(count) => eprintln!(
-                    "[notacion] moved {count} recording files of deleted meetings to the Trash"
+                    "[autumn] moved {count} recording files of deleted meetings to the Trash"
                 ),
                 Err(error) => {
-                    eprintln!("[notacion] could not sweep the recordings folder: {error}")
+                    eprintln!("[autumn] could not sweep the recordings folder: {error}")
                 }
             }
         });
     if let Err(error) = spawned {
-        eprintln!("[notacion] could not start the recordings sweep: {error:?}");
+        eprintln!("[autumn] could not start the recordings sweep: {error:?}");
     }
 }
 

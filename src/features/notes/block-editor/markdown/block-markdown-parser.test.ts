@@ -92,7 +92,7 @@ describe('native blocks render back to their exact source', () => {
 });
 
 describe('Phase 3 constructs render back to their exact source', () => {
-  const image = 'notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f';
+  const image = 'autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f';
   it.each([
     ['closing heading marks', '## Title ##'],
     ['indented heading', '  ### Indented'],
@@ -138,7 +138,7 @@ describe('Phase 3 constructs render back to their exact source', () => {
     ['toc', '  [toc]  '],
     [
       'database',
-      '~~~notacion-database\n8d2e3f4a-5b6c-4d7e-9f80-a1b2c3d4e5f6\n~~~'
+      '~~~autumn-database\n8d2e3f4a-5b6c-4d7e-9f80-a1b2c3d4e5f6\n~~~'
     ]
   ])('%s', (_, source) => {
     expect(roundTrip(source)).toBe(source);

@@ -149,11 +149,11 @@ fn sync<R: Runtime>(app: &AppHandle<R>, force_announce: bool) {
     if let Some(meeting_id) = live_meeting_id(app)
         && let Err(error) = prepare_window(app, &meeting_id)
     {
-        eprintln!("[notacion] could not prepare the meeting popup: {error}");
+        eprintln!("[autumn] could not prepare the meeting popup: {error}");
     }
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || apply_visibility(&handle, force_announce)) {
-        eprintln!("[notacion] could not update the meeting popup: {error}");
+        eprintln!("[autumn] could not update the meeting popup: {error}");
     }
 }
 
@@ -217,7 +217,7 @@ fn run_later(delay: Duration, task: impl FnOnce() + Send + 'static) {
             task();
         });
     if let Err(error) = spawned {
-        eprintln!("[notacion] could not schedule a meeting popup update: {error}");
+        eprintln!("[autumn] could not schedule a meeting popup update: {error}");
     }
 }
 
@@ -243,7 +243,7 @@ fn apply_visibility<R: Runtime>(app: &AppHandle<R>, force_announce: bool) {
                 with_state(app, |state| state.applied(should_show, Instant::now()));
             }
             Err(error) => {
-                eprintln!("[notacion] could not show or hide the meeting popup: {error}");
+                eprintln!("[autumn] could not show or hide the meeting popup: {error}");
             }
         }
     }
@@ -258,7 +258,7 @@ fn apply_visibility<R: Runtime>(app: &AppHandle<R>, force_announce: bool) {
         MEETING_POPUP_VISIBILITY_EVENT,
         PopupVisibilityDto { is_visible },
     ) {
-        eprintln!("[notacion] failed to emit {MEETING_POPUP_VISIBILITY_EVENT}: {error}");
+        eprintln!("[autumn] failed to emit {MEETING_POPUP_VISIBILITY_EVENT}: {error}");
     }
 }
 
@@ -467,7 +467,7 @@ pub(crate) fn join_full_screen_spaces<R: Runtime>(window: &WebviewWindow<R>) {
         ns_window.setCollectionBehavior(behavior);
     });
     if let Err(error) = result {
-        eprintln!("[notacion] the meeting popup cannot join full-screen spaces: {error}");
+        eprintln!("[autumn] the meeting popup cannot join full-screen spaces: {error}");
     }
 }
 
@@ -525,7 +525,7 @@ fn save_position<R: Runtime>(app: &AppHandle<R>, point: Point) {
     };
     if let Err(error) = write_position(&state.preference_store(), point) {
         eprintln!(
-            "[notacion] could not save the meeting popup position: {}",
+            "[autumn] could not save the meeting popup position: {}",
             error.message
         );
     }

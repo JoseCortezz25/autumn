@@ -842,12 +842,12 @@ describe('Markdown positions inside columns (image paste, /image, /database)', (
     editor.view.dispatch(
       insertMarkdownBlocks(
         editor.state,
-        `![a](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)`,
+        `![a](autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)`,
         caret.insertAt
       )
     );
     expect(markdownOf(editor)).toBe(
-      ':::: columns\n::: column\nLeft\n\n![a](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)\n:::\n::: column\nRight\n:::\n::::\n'
+      ':::: columns\n::: column\nLeft\n\n![a](autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)\n:::\n::: column\nRight\n:::\n::::\n'
     );
   });
 
@@ -864,12 +864,12 @@ describe('Markdown positions inside columns (image paste, /image, /database)', (
     editor.view.dispatch(
       insertBlocksAtCaret(
         editor.state,
-        '~~~notacion-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~'
+        '~~~autumn-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~'
       )
     );
     // The caret waits on an empty line after the block, in the same column.
     expect(markdownOf(editor)).toBe(
-      ':::: columns\n::: column\nLeft\n:::\n::: column\n~~~notacion-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~\n\n:::\n::::\n'
+      ':::: columns\n::: column\nLeft\n:::\n::: column\n~~~autumn-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~\n\n:::\n::::\n'
     );
     expect(editor.state.selection.$from.parent.type.name).toBe('paragraph');
   });

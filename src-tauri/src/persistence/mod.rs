@@ -10,7 +10,11 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// File name of the database inside the Tauri app-data directory.
-pub const DATABASE_FILE_NAME: &str = "notacion.db";
+pub const DATABASE_FILE_NAME: &str = "autumn.db";
+
+/// File name older builds used. Renamed once at startup so updating the app
+/// keeps the user's notes (`app_state::adopt_legacy_database`).
+pub const LEGACY_DATABASE_FILE_NAME: &str = "notacion.db";
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -96,7 +100,7 @@ pub(crate) mod test_support {
 
     impl TempDbPath {
         pub fn new() -> Self {
-            let name = format!("notacion-test-{}.db", uuid::Uuid::new_v4());
+            let name = format!("autumn-test-{}.db", uuid::Uuid::new_v4());
             Self(std::env::temp_dir().join(name))
         }
     }

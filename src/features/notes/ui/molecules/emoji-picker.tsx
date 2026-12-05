@@ -3,7 +3,11 @@ import type { UIEvent } from 'react';
 import { CalloutIconGlyph } from '../atoms/callout-icon-glyph';
 import { resolveCalloutIconName } from '../../model/callout';
 import type { CalloutIcon } from '../../model/callout';
-import { EMOJI_CATEGORIES, emojiLabel, searchEmojiNames } from '../emoji/emoji-catalog';
+import {
+  EMOJI_CATEGORIES,
+  emojiLabel,
+  searchEmojiNames
+} from '../emoji/emoji-catalog';
 import { loadEmojiArt } from '../emoji/emoji-art';
 import { readRecentEmoji, rememberEmoji } from '../emoji/emoji-recents';
 import './emoji-picker.css';

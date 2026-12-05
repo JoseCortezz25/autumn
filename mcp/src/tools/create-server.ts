@@ -22,12 +22,12 @@ export const DECLARED_TOOLS: ReadonlyArray<ToolMetadata> = [
 ];
 
 export const SERVER_INSTRUCTIONS =
-  'Tools for the notacion desktop notes app (local SQLite, shared with the running app). ' +
+  'Tools for the Autumn desktop notes app (local SQLite, shared with the running app). ' +
   'Notes are Markdown with a title and an optional group; `[[Note title]]` in content references ' +
   'another note (see get_backlinks and get_note_graph). `==text==` highlights text (yellow) and ' +
   '`=={color}text==` picks a color: yellow, orange, red, pink, purple, blue, teal, green or ' +
   'gray. `++text++` underlines text. ' +
-  '`![alt|300](notacion-image://<image-id>)` shows an image 300px wide (height follows the ' +
+  '`![alt|300](autumn-image://<image-id>)` shows an image 300px wide (height follows the ' +
   'aspect ratio). Blocks can sit side by side in 2 to 5 columns (Pandoc fenced divs, top ' +
   'level only, no nesting): a line `:::: columns`, then per column a line `::: column`, its ' +
   'Markdown blocks and a line `:::`, then a line `::::`; `::: {.column width="40%"}` sets a ' +

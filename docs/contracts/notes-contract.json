@@ -2,8 +2,8 @@
   "contractVersion": 2,
   "database": {
     "appIdentifier": "com.alfonsochavarro.notacion",
-    "fileName": "notacion.db",
-    "schemaVersion": 15,
+    "fileName": "autumn.db",
+    "schemaVersion": 17,
     "busyTimeoutMs": 5000,
     "transcription": {
       "states": ["queued", "preparing_model", "downloading_model", "loading_model", "transcribing", "done", "failed", "cancelled"],

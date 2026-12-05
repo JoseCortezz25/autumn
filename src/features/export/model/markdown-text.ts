@@ -60,7 +60,7 @@ const EMAIL = /^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/;
 /**
  * The target of a clickable PDF link, or `null` when the URL should stay
  * plain text: only `http`, `https` and `mailto` links are clickable (never
- * `javascript:`, `file:` or the app's own `notacion-image:` scheme). Bare
+ * `javascript:`, `file:` or the app's own `autumn-image:` scheme). Bare
  * `www.` hosts get `https://`, bare emails `mailto:`.
  */
 export function toLinkHref(raw: string): string | null {

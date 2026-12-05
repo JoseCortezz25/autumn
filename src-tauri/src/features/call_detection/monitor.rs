@@ -74,7 +74,7 @@ pub fn spawn_monitor(app: AppHandle, monitor: Arc<CallDetectionMonitor>) {
         .name("call-detection".into())
         .spawn(move || run(&app, &monitor, platform_detector(), &own_bundle_id));
     if let Err(error) = spawned {
-        eprintln!("[notacion] call detection could not start: {error}");
+        eprintln!("[autumn] call detection could not start: {error}");
     }
 }
 
@@ -100,9 +100,7 @@ fn run(
             Ok(activity) => call_apps(&activity, own_bundle_id),
             Err(error) => {
                 if !has_logged_error {
-                    eprintln!(
-                        "[notacion] call detection cannot read the microphone state: {error}"
-                    );
+                    eprintln!("[autumn] call detection cannot read the microphone state: {error}");
                     has_logged_error = true;
                 }
                 Vec::new()
@@ -112,7 +110,7 @@ fn run(
         match monitor.step(&apps, is_recording, now_ms) {
             Some(PromptAction::Show(call_app)) => {
                 if let Err(error) = prompt_window::show_call_prompt(app, &call_app) {
-                    eprintln!("[notacion] could not show the call prompt: {error}");
+                    eprintln!("[autumn] could not show the call prompt: {error}");
                 }
             }
             Some(PromptAction::Hide) => prompt_window::hide_call_prompt_logged(app),

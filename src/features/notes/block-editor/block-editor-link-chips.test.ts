@@ -146,15 +146,13 @@ describe('rendering', () => {
 
     resolve({
       title: 'A post title',
-      faviconUrl: 'notacion-favicon://localhost/abc'
+      faviconUrl: 'autumn-favicon://localhost/abc'
     });
     await flush();
     expect(onlyChip(editor)).toBe(chip);
     expect(labelOf(chip)).toBe('A post title');
     const favicon = chip.querySelector('img');
-    expect(favicon?.getAttribute('src')).toBe(
-      'notacion-favicon://localhost/abc'
-    );
+    expect(favicon?.getAttribute('src')).toBe('autumn-favicon://localhost/abc');
     expect(favicon?.getAttribute('width')).toBe('16');
     expect(markdownOf(editor)).toBe('a https://example.com/post b\n');
   });

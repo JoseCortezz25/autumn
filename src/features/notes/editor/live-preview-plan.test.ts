@@ -107,7 +107,7 @@ describe('planLivePreview: hidden markup', () => {
 
 describe('planLivePreview: widgets', () => {
   it('replaces an image-only line and shows it under the line while editing', () => {
-    const doc = `Intro\n![a cat](notacion-image://${IMAGE_ID})\nEnd`;
+    const doc = `Intro\n![a cat](autumn-image://${IMAGE_ID})\nEnd`;
     const lineFrom = doc.indexOf('![');
     const lineTo = doc.indexOf('\nEnd');
     const unfocused = plan(doc).items.find(item => item.kind === 'image');
@@ -115,7 +115,7 @@ describe('planLivePreview: widgets', () => {
       kind: 'image',
       from: lineFrom,
       to: lineTo,
-      src: `notacion-image://${IMAGE_ID}`,
+      src: `autumn-image://${IMAGE_ID}`,
       alt: 'a cat',
       width: null,
       indent: 0,
@@ -130,7 +130,7 @@ describe('planLivePreview: widgets', () => {
   });
 
   it('reads an Obsidian `|N` width and strips it from the alt', () => {
-    const doc = `![a cat|300x200](notacion-image://${IMAGE_ID})`;
+    const doc = `![a cat|300x200](autumn-image://${IMAGE_ID})`;
     expect(plan(doc).items.find(item => item.kind === 'image')).toMatchObject({
       alt: 'a cat',
       width: 300,
@@ -139,7 +139,7 @@ describe('planLivePreview: widgets', () => {
   });
 
   it('renders an image that is the only content of a list item at full size', () => {
-    const doc = `- Parent\n  - ![shot|240](notacion-image://${IMAGE_ID})\n  - After`;
+    const doc = `- Parent\n  - ![shot|240](autumn-image://${IMAGE_ID})\n  - After`;
     const imageFrom = doc.indexOf('![');
     const imageTo = doc.indexOf(')', imageFrom) + 1;
     const { items } = plan(doc);
@@ -147,7 +147,7 @@ describe('planLivePreview: widgets', () => {
       kind: 'image',
       from: imageFrom,
       to: imageTo,
-      src: `notacion-image://${IMAGE_ID}`,
+      src: `autumn-image://${IMAGE_ID}`,
       alt: 'shot',
       width: 240,
       indent: 4,
@@ -158,7 +158,7 @@ describe('planLivePreview: widgets', () => {
   });
 
   it('shows a list item image under its revealed line, indented to the text', () => {
-    const doc = `1. ![](notacion-image://${IMAGE_ID})`;
+    const doc = `1. ![](autumn-image://${IMAGE_ID})`;
     const { items } = plan(doc, [{ from: 5, to: 5 }]);
     expect(items.find(item => item.kind === 'image')).toMatchObject({
       from: doc.length,
@@ -169,7 +169,7 @@ describe('planLivePreview: widgets', () => {
   });
 
   it('keeps images mixed with list item text inline', () => {
-    const doc = `- see ![icon](notacion-image://${IMAGE_ID}) here`;
+    const doc = `- see ![icon](autumn-image://${IMAGE_ID}) here`;
     expect(plan(doc).items.find(item => item.kind === 'image')).toMatchObject({
       placement: IMAGE_PLACEMENTS.inline,
       indent: 0
@@ -224,8 +224,8 @@ describe('planLivePreview: widgets', () => {
 
 describe('planLivePreview: image rows', () => {
   const OTHER_IMAGE_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
-  const first = `![left|300](notacion-image://${IMAGE_ID})`;
-  const second = `![right](notacion-image://${OTHER_IMAGE_ID})`;
+  const first = `![left|300](autumn-image://${IMAGE_ID})`;
+  const second = `![right](autumn-image://${OTHER_IMAGE_ID})`;
 
   /** Source range of `syntax` in `doc`, searching from `fromIndex`. */
   function rangeOf(doc: string, syntax: string, fromIndex = 0) {
@@ -251,13 +251,13 @@ describe('planLivePreview: image rows', () => {
         images: [
           {
             ...rangeOf(doc, first),
-            src: `notacion-image://${IMAGE_ID}`,
+            src: `autumn-image://${IMAGE_ID}`,
             alt: 'left',
             width: 300
           },
           {
             ...rangeOf(doc, second),
-            src: `notacion-image://${OTHER_IMAGE_ID}`,
+            src: `autumn-image://${OTHER_IMAGE_ID}`,
             alt: 'right',
             width: null
           }
@@ -288,7 +288,7 @@ describe('planLivePreview: image rows', () => {
   });
 
   it('reads the width of each image from its own `|N`', () => {
-    const doc = `![a|120](notacion-image://${IMAGE_ID})  ![b](notacion-image://${IMAGE_ID}) ![c|480x200](notacion-image://${OTHER_IMAGE_ID}) `;
+    const doc = `![a|120](autumn-image://${IMAGE_ID})  ![b](autumn-image://${IMAGE_ID}) ![c|480x200](autumn-image://${OTHER_IMAGE_ID}) `;
     const [row] = rowsOf(plan(doc).items);
     expect(row).toMatchObject({
       from: 0,
@@ -893,7 +893,7 @@ describe('planLivePreview: underline', () => {
 describe('database blocks', () => {
   const DATABASE_ID = '0a1b2c3d-0000-4000-8000-000000000001';
   const OTHER_ID = '0a1b2c3d-0000-4000-8000-000000000002';
-  const fence = (id: string) => `\`\`\`notacion-database\n${id}\n\`\`\``;
+  const fence = (id: string) => `\`\`\`autumn-database\n${id}\n\`\`\``;
 
   it('replaces a database fence with a database item when the caret is off it', () => {
     const doc = `Intro\n\n${fence(DATABASE_ID)}\n\n${fence(OTHER_ID)}`;
@@ -918,7 +918,7 @@ describe('database blocks', () => {
   });
 
   it('keeps the source when the fence is malformed', () => {
-    const broken = plan('```notacion-database\nnope\n```').items;
+    const broken = plan('```autumn-database\nnope\n```').items;
     expect(broken.some(item => item.kind === 'database')).toBe(false);
   });
 });
@@ -1114,7 +1114,7 @@ describe('planLivePreview: reveal spans (active find match)', () => {
   });
 
   it('shows the source of an image line the span falls on', () => {
-    const doc = `Intro\n![a cat](notacion-image://${IMAGE_ID})\nEnd`;
+    const doc = `Intro\n![a cat](autumn-image://${IMAGE_ID})\nEnd`;
     const altFrom = doc.indexOf('cat');
     const { items } = planWithReveal(doc, [{ from: altFrom, to: altFrom + 3 }]);
     expect(items.find(item => item.kind === 'image')).toMatchObject({

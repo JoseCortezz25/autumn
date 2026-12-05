@@ -979,7 +979,7 @@ pub fn validate_property_value(column: &Column, value: &Value) -> Result<Value, 
             "This column is computed from the row and cannot be written.",
         )),
         ColumnType::Unsupported(_) => Err(AppError::validation(
-            "This column type is not supported by this version of notacion.",
+            "This column type is not supported by this version of autumn.",
         )),
         ColumnType::Number => {
             if !value.as_f64().is_some_and(f64::is_finite) {

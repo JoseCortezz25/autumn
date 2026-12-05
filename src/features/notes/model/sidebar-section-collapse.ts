@@ -5,8 +5,8 @@
  */
 
 export const SIDEBAR_SECTION_STORAGE_KEYS = {
-  pinned: 'notacion.sidebar.pinned-collapsed',
-  recent: 'notacion.sidebar.recent-collapsed'
+  pinned: 'autumn.sidebar.pinned-collapsed',
+  recent: 'autumn.sidebar.recent-collapsed'
 } as const;
 
 export type SidebarSectionStorageKey =

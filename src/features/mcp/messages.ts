@@ -166,7 +166,7 @@ export const mcpMessages = {
     binary: 'Server',
     database: 'Notes database',
     databaseHint:
-      'Agents use this database by default. Set NOTACION_DB_PATH in the agent’s server environment to use another one.'
+      'Agents use this database by default. Set AUTUMN_DB_PATH in the agent’s server environment to use another one.'
   },
   connect: {
     title: 'Set up manually',

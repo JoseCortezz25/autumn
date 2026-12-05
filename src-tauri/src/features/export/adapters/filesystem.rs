@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 fn write_failed(error: &std::io::Error) -> AppError {
     // Never expose paths: log only the error kind.
-    eprintln!("[notacion] export write failed: {:?}", error.kind());
+    eprintln!("[autumn] export write failed: {:?}", error.kind());
     AppError::storage("The export could not be written to the selected folder.")
 }
 

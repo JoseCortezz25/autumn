@@ -39,7 +39,7 @@ the link index up to date exactly like the app, and renaming a note through
 `update_note` rewrites links to it in other notes (bumping their `version`).
 
 Images cannot be uploaded through MCP. Note content may contain
-`![alt](notacion-image://<id>)` references to images stored in the app; agents
+`![alt](autumn-image://<id>)` references to images stored in the app; agents
 should keep them intact.
 
 Failed calls return `isError: true` with
@@ -109,14 +109,14 @@ claude mcp add autumn -- /path/to/autumn-mcp-aarch64-apple-darwin
 
 By default the server uses the app's database:
 
-| OS      | Path                                                                                |
-| ------- | ----------------------------------------------------------------------------------- |
-| macOS   | `~/Library/Application Support/com.alfonsochavarro.notacion/notacion.db`            |
-| Windows | `%APPDATA%\com.alfonsochavarro.notacion\notacion.db`                                |
-| Linux   | `$XDG_DATA_HOME/com.alfonsochavarro.notacion/notacion.db` (or `~/.local/share/...`) |
+| OS      | Path                                                                              |
+| ------- | --------------------------------------------------------------------------------- |
+| macOS   | `~/Library/Application Support/com.alfonsochavarro.notacion/autumn.db`            |
+| Windows | `%APPDATA%\com.alfonsochavarro.notacion\autumn.db`                                |
+| Linux   | `$XDG_DATA_HOME/com.alfonsochavarro.notacion/autumn.db` (or `~/.local/share/...`) |
 
-Set `NOTACION_DB_PATH` to point it elsewhere, e.g.
-`claude mcp add autumn -e NOTACION_DB_PATH=/path/to/notacion.db -- /path/to/binary`.
+Set `AUTUMN_DB_PATH` to point it elsewhere, e.g.
+`claude mcp add autumn -e AUTUMN_DB_PATH=/path/to/autumn.db -- /path/to/binary`.
 
 ## Safety notes
 

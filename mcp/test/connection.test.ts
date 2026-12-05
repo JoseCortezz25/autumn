@@ -47,14 +47,14 @@ describe('openDatabase', () => {
     );
   });
 
-  test.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])(
-    'refuses a v%p database (the app migrates it to v15 first)',
+  test.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])(
+    'refuses a v%p database (the app migrates it to v17 first)',
     userVersion => {
-      expect(SCHEMA_VERSION).toBe(15);
+      expect(SCHEMA_VERSION).toBe(17);
       temp = createTempDatabase({ userVersion });
       expect(() => openDatabase(temp?.path ?? '')).toThrow(
         new RegExp(
-          `expected 15, found ${userVersion}\\. Open the Autumn app once so it can migrate`
+          `expected 17, found ${userVersion}\\. Open the Autumn app once so it can migrate`
         )
       );
     }
@@ -62,7 +62,7 @@ describe('openDatabase', () => {
 
   test('refuses a missing file and never creates it', () => {
     const directory = mkdtempSync(join(tmpdir(), 'autumn-mcp-missing-'));
-    const path = join(directory, 'notacion.db');
+    const path = join(directory, 'autumn.db');
     try {
       expect(() => openDatabase(path)).toThrow(/Open the Autumn app once/);
       expect(existsSync(path)).toBe(false);

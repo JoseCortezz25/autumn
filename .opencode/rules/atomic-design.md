@@ -4,7 +4,7 @@ paths: src/**/*.{ts,tsx}
 
 # Atomic Design Componentization Rules
 
-All UI components in `notacion` MUST be classified, structured, and decoupled using **Atomic Design**.
+All UI components in `autumn` MUST be classified, structured, and decoupled using **Atomic Design**.
 
 ---
 

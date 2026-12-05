@@ -99,6 +99,6 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL)
         && let Err(error) = window.close()
     {
-        eprintln!("[notacion] could not close the window: {error}");
+        eprintln!("[autumn] could not close the window: {error}");
     }
 }

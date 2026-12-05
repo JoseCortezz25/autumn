@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn sha256_matches_the_known_digest_of_a_file() {
-        let dir = std::env::temp_dir().join(format!("notacion-sha-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("autumn-sha-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("dir");
         let path = dir.join("abc.bin");
         std::fs::write(&path, b"abc").expect("write");
@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn installed_accepts_a_matching_file_and_discards_a_bad_one() {
-        let dir = std::env::temp_dir().join(format!("notacion-models-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("autumn-models-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("dir");
         let files = ModelFiles::new(dir.clone());
         let good_model = ModelSpec {

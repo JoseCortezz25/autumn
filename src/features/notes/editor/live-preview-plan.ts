@@ -820,7 +820,7 @@ export function planLivePreview(
   }
 
   /**
-   * A `notacion-database` fence renders as its table while the caret is off
+   * A `autumn-database` fence renders as its table while the caret is off
    * it; any other fence (or a revealed one) keeps the code plan.
    */
   function planDatabaseFence(node: SyntaxNode): boolean {

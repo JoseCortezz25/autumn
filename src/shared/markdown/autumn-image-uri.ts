@@ -1,10 +1,10 @@
 /**
- * Contract for images inside note Markdown: `![alt](notacion-image://<uuid>)`.
+ * Contract for images inside note Markdown: `![alt](autumn-image://<uuid>)`.
  * Shared by the editor (inserting) and the renderer (resolving). See
  * docs/contracts/notes-contract.md.
  */
-export const NOTACION_IMAGE_SCHEME = 'notacion-image';
-const PREFIX = `${NOTACION_IMAGE_SCHEME}://`;
+export const AUTUMN_IMAGE_SCHEME = 'autumn-image';
+const PREFIX = `${AUTUMN_IMAGE_SCHEME}://`;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -12,7 +12,7 @@ export function buildImageUri(imageId: string): string {
   return `${PREFIX}${imageId}`;
 }
 
-/** Returns the image id for a well-formed `notacion-image://<uuid>` URI, else `null`. */
+/** Returns the image id for a well-formed `autumn-image://<uuid>` URI, else `null`. */
 export function parseImageUri(uri: string): string | null {
   if (!uri.toLowerCase().startsWith(PREFIX)) {
     return null;

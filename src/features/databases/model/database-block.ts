@@ -1,10 +1,10 @@
 /**
  * Pure parser for the embedded database format: a fenced block whose info
- * string is `notacion-database` and whose body is only the database id.
+ * string is `autumn-database` and whose body is only the database id.
  * Malformed blocks are not databases; they stay plain Markdown source.
  */
 
-export const DATABASE_BLOCK_INFO = 'notacion-database';
+export const DATABASE_BLOCK_INFO = 'autumn-database';
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -56,7 +56,7 @@ export function parseDatabaseFence(fence: string): string | null {
 
 /**
  * Every database block in `source`, in order. Any other fenced code is
- * skipped as a whole, so a `notacion-database` fence inside another fence
+ * skipped as a whole, so a `autumn-database` fence inside another fence
  * is not a database.
  */
 export function findDatabaseBlocks(source: string): DatabaseBlock[] {

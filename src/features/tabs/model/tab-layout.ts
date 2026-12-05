@@ -857,7 +857,7 @@ export function reduceTabLayout(
 // Persistence (localStorage): shape validation and serialization.
 // ---------------------------------------------------------------------------
 
-export const TAB_LAYOUT_STORAGE_KEY = 'notacion.tabs';
+export const TAB_LAYOUT_STORAGE_KEY = 'autumn.tabs';
 const STORAGE_VERSION = 3;
 const SINGLE_SPLIT_STORAGE_VERSION = 2;
 /** Version 1 also stored empty (Home) tabs; they are dropped on restore. */

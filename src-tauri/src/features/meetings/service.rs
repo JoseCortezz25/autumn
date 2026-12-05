@@ -194,7 +194,7 @@ pub fn delete_failure_log(meeting_id: &str, error_code: &str) -> String {
     let id = MeetingId::parse(meeting_id)
         .map(|id| id.as_str().to_owned())
         .unwrap_or_else(|_| "(invalid id)".to_owned());
-    format!("[notacion] could not delete meeting {id}: {error_code}")
+    format!("[autumn] could not delete meeting {id}: {error_code}")
 }
 
 /// Removes the WAV files a meeting can have: the two names derived from its
@@ -214,7 +214,7 @@ fn remove_recording_files(recordings_dir: &Path, id: &MeetingId, stored: &[Strin
                 remove_recording_file(&path, id);
             }
             Err(_) => eprintln!(
-                "[notacion] skipped a stored recording name of meeting {} that is not a plain file name",
+                "[autumn] skipped a stored recording name of meeting {} that is not a plain file name",
                 id.as_str()
             ),
         }
@@ -230,7 +230,7 @@ fn remove_recording_file(path: &Path, id: &MeetingId) -> bool {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
         Err(error) => {
             eprintln!(
-                "[notacion] could not remove a recording file of meeting {}: {:?}",
+                "[autumn] could not remove a recording file of meeting {}: {:?}",
                 id.as_str(),
                 error.kind()
             );
@@ -309,7 +309,7 @@ pub fn sweep_orphan_recordings(
 /// the error code, never a path.
 fn trash_failure_log(id: &MeetingId, error: &TrashError) -> String {
     format!(
-        "[notacion] could not move a recording file of meeting {} to the Trash: {}",
+        "[autumn] could not move a recording file of meeting {} to the Trash: {}",
         id.as_str(),
         error.code()
     )
@@ -365,7 +365,7 @@ pub fn delete_notes_with_their_recordings<T>(
         match meetings_in_note_tree(repository, note_id) {
             Ok(ids) => candidates.extend(ids),
             Err(error) => eprintln!(
-                "[notacion] could not list the meetings of a note before its delete: {error}"
+                "[autumn] could not list the meetings of a note before its delete: {error}"
             ),
         }
     }
@@ -376,7 +376,7 @@ pub fn delete_notes_with_their_recordings<T>(
         &candidates,
         stop_transcription,
     ) {
-        eprintln!("[notacion] could not remove deleted meetings' recordings: {error}");
+        eprintln!("[autumn] could not remove deleted meetings' recordings: {error}");
     }
     Ok(deleted)
 }
@@ -778,7 +778,7 @@ mod tests {
     }
 
     fn temp_recordings_dir() -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("notacion-recordings-test-{}", uuid::Uuid::new_v4()))
+        std::env::temp_dir().join(format!("autumn-recordings-test-{}", uuid::Uuid::new_v4()))
     }
 
     struct RecordingFixture {
@@ -1314,13 +1314,13 @@ mod tests {
         assert_eq!(
             delete_failure_log(id.as_str(), code),
             format!(
-                "[notacion] could not delete meeting {}: storage_error",
+                "[autumn] could not delete meeting {}: storage_error",
                 id.as_str()
             )
         );
         assert_eq!(
             delete_failure_log("../secret notes", code),
-            "[notacion] could not delete meeting (invalid id): storage_error"
+            "[autumn] could not delete meeting (invalid id): storage_error"
         );
     }
 
@@ -1493,7 +1493,7 @@ mod tests {
         let id = MeetingId::parse("0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f").expect("id");
         assert_eq!(
             trash_failure_log(&id, &TrashError::new("os_0x80070005")),
-            "[notacion] could not move a recording file of meeting \
+            "[autumn] could not move a recording file of meeting \
              0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f to the Trash: os_0x80070005"
         );
     }

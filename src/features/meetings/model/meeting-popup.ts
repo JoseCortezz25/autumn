@@ -132,7 +132,7 @@ export const POPUP_MODES = {
 export type PopupMode = (typeof POPUP_MODES)[keyof typeof POPUP_MODES];
 
 /** Remembered per device, so the popup reopens in the layout the user left it in. */
-export const POPUP_MODE_STORAGE_KEY = 'notacion.meeting-popup.mode';
+export const POPUP_MODE_STORAGE_KEY = 'autumn.meeting-popup.mode';
 
 /** A stored value back to a mode; anything unknown is the expanded card. */
 export function parsePopupMode(raw: string | null): PopupMode {

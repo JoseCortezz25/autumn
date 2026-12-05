@@ -236,6 +236,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "autumn"
+version = "0.2.0"
+dependencies = [
+ "cpal",
+ "hound",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-audio",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sysinfo",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-opener",
+ "trash",
+ "ureq",
+ "uuid",
+ "whisper-rs",
+ "windows",
+]
+
+[[package]]
 name = "base64"
 version = "0.21.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2475,34 +2503,6 @@ checksum = "d273983c5a657a70a3e8f2a01329822f3b8c8172b73826411a55751e404a0a4a"
 dependencies = [
  "memchr",
  "minimal-lexical",
-]
-
-[[package]]
-name = "notacion"
-version = "0.2.0"
-dependencies = [
- "cpal",
- "hound",
- "objc2",
- "objc2-app-kit",
- "objc2-core-audio",
- "objc2-core-foundation",
- "objc2-foundation",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "sysinfo",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-opener",
- "trash",
- "ureq",
- "uuid",
- "whisper-rs",
- "windows",
 ]
 
 [[package]]

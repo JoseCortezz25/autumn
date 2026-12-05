@@ -68,6 +68,6 @@ pnpm tauri build --runner cargo-xwin --target "${TARGET}" --bundles nsis
 
 printf '\nWindows artifacts:\n'
 ls -lh \
-  "${RELEASE_DIR}/notacion.exe" \
+  "${RELEASE_DIR}/autumn.exe" \
   "${RELEASE_DIR}/autumn-mcp.exe" \
   "${RELEASE_DIR}/bundle/nsis/"*-setup.exe

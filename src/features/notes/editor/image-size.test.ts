@@ -10,7 +10,7 @@ import {
   presetImageWidth
 } from './image-size';
 
-const SRC = 'notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f';
+const SRC = 'autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f';
 
 function apply(text: string, from: number, to: number, insert: string) {
   return text.slice(0, from) + insert + text.slice(to);
@@ -112,7 +112,7 @@ describe('imageResizeChange', () => {
   });
 
   it('picks the image with that src closest to the widget', () => {
-    const other = 'notacion-image://00000000-0000-4000-8000-000000000000';
+    const other = 'autumn-image://00000000-0000-4000-8000-000000000000';
     const line = `![a](${other}) ![b](${SRC}) ![c](${SRC})`;
     const third = line.lastIndexOf('![c]');
     const change = imageResizeChange(line, 0, SRC, 200, third)!;

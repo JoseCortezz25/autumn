@@ -194,7 +194,7 @@ describe('matches inside rendered nodes (P-FIND-12, P-TBL-03)', () => {
 
   it('finds an image by its alt text', () => {
     const editor = openTestEditor(
-      '![a red fox|200](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)\n'
+      '![a red fox|200](autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)\n'
     );
     search(editor, 'fox');
     expect(countOf(editor)?.count).toBe(1);

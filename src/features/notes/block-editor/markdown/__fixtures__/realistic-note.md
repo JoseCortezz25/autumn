@@ -32,11 +32,11 @@ export function roundTrip(markdown: string): string {
 }
 ```
 
-![Screenshot|480](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)
+![Screenshot|480](autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)
 
 ---
 
-```notacion-database
+```autumn-database
 7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5
 ```
 

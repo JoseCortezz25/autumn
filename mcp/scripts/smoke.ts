@@ -63,7 +63,7 @@ async function main(): Promise<void> {
   const client = new Client({ name: 'autumn-smoke', version: '0.0.0' });
   const transport = new StdioClientTransport({
     command: binary,
-    env: { NOTACION_DB_PATH: database.path },
+    env: { AUTUMN_DB_PATH: database.path },
     stderr: 'inherit'
   });
   try {

@@ -94,12 +94,12 @@ describe('segmentMarkdown — block kinds', () => {
       '> [!callout blue lightbulb]\n> body',
       '```js\ncode\n```',
       '    indented code',
-      `\`\`\`notacion-database\n${uuid}\n\`\`\``,
+      `\`\`\`autumn-database\n${uuid}\n\`\`\``,
       '| a | b |\n| - | - |\n| 1 | 2 |',
       '---',
       '[TOC]',
-      `![one](notacion-image://${uuid})`,
-      `![a](notacion-image://${uuid}) ![b](notacion-image://${uuid})`,
+      `![one](autumn-image://${uuid})`,
+      `![a](autumn-image://${uuid}) ![b](autumn-image://${uuid})`,
       '<div>\nhtml\n</div>',
       '[label]: https://example.com'
     ].join('\n\n');
@@ -125,13 +125,13 @@ describe('segmentMarkdown — block kinds', () => {
   });
 
   it('keeps a malformed database fence as a code block', () => {
-    expect(kindsOf('```notacion-database\nnot-a-uuid\n```')).toEqual([
+    expect(kindsOf('```autumn-database\nnot-a-uuid\n```')).toEqual([
       BLOCK_KINDS.fencedCode
     ]);
   });
 
   it('only treats a one-line paragraph of images as an image block', () => {
-    const image = '![a](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)';
+    const image = '![a](autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)';
     expect(kindsOf(`${image} text`)).toEqual([BLOCK_KINDS.paragraph]);
     expect(kindsOf(`${image}\n${image}`)).toEqual([BLOCK_KINDS.paragraph]);
     expect(kindsOf('![no url]()')).toEqual([BLOCK_KINDS.paragraph]);
@@ -160,7 +160,7 @@ describe('segmentMarkdown — features', () => {
   it('lists the inline constructs of a block in a stable order', () => {
     expect(
       featuresOf(
-        '*em* **strong** ~~del~~ ==mark== ++under++ `code` [l](u) <https://a.b> https://c.d ![i](notacion-image://x) [[Note]]'
+        '*em* **strong** ~~del~~ ==mark== ++under++ `code` [l](u) <https://a.b> https://c.d ![i](autumn-image://x) [[Note]]'
       )
     ).toEqual([
       BLOCK_FEATURES.emphasis,

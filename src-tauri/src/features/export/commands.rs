@@ -19,9 +19,9 @@ use tauri_plugin_dialog::DialogExt;
 
 const PICK_FOLDER_TITLE: &str = "Choose a folder for the exported notes";
 /// Header carrying the PDF export session id (`write_pdf_export_file`).
-pub const EXPORT_SESSION_HEADER: &str = "x-notacion-export-session";
+pub const EXPORT_SESSION_HEADER: &str = "x-autumn-export-session";
 /// Header carrying the id of the note the PDF belongs to.
-pub const NOTE_ID_HEADER: &str = "x-notacion-note-id";
+pub const NOTE_ID_HEADER: &str = "x-autumn-note-id";
 
 /// Blocking folder picker (runs on the blocking pool, never the main thread).
 fn pick_destination(window: &Window) -> Result<Option<PathBuf>, AppError> {

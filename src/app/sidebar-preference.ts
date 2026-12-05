@@ -1,5 +1,5 @@
 /** Per-device UI convenience: whether the sidebar is collapsed (localStorage). */
-export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'notacion.sidebar-collapsed';
+export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'autumn.sidebar-collapsed';
 
 export function parseSidebarCollapsed(raw: string | null): boolean {
   return raw === 'true';

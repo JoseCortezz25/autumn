@@ -44,7 +44,7 @@ function testRuntime(
   return {
     ...HEADLESS_BLOCK_EDITOR_RUNTIME,
     resolveImageSource: src =>
-      src.startsWith('notacion-image://') ? `blob:${src.slice(17)}` : null,
+      src.startsWith('autumn-image://') ? `blob:${src.slice(15)}` : null,
     onOpenImage: vi.fn(),
     onOpenWikilink: vi.fn(),
     mountDatabaseBlock: vi.fn(() => () => undefined),
@@ -258,11 +258,11 @@ describe('`[[` autocomplete', () => {
 });
 
 describe('images', () => {
-  const sized = `![Cat|300](notacion-image://${IMAGE_ID})`;
+  const sized = `![Cat|300](autumn-image://${IMAGE_ID})`;
 
   it('lays out an image line as a block and running text as thumbnails', () => {
     const editor = openEditor(
-      `${sized}\n\nText ![t](notacion-image://${IMAGE_ID}) here\n`
+      `${sized}\n\nText ![t](autumn-image://${IMAGE_ID}) here\n`
     );
     const images = editor.view.dom.querySelectorAll('.cm-lp-image');
     expect(images[0].className).toContain('cm-lp-image--block');
@@ -281,7 +281,7 @@ describe('images', () => {
   });
 
   it('lays out a line of images as a row and a list image next to its marker', () => {
-    const image = `![a](notacion-image://${IMAGE_ID})`;
+    const image = `![a](autumn-image://${IMAGE_ID})`;
     const editor = openEditor(`${image} ${image}\n\n- ${image}\n`);
     const rows = editor.view.dom.querySelectorAll('.cm-lp-image--row-item');
     expect(rows).toHaveLength(2);
@@ -357,7 +357,7 @@ describe('images', () => {
 
   it('a thumbnail still opens the viewer on click, Enter or Space', () => {
     const runtime = testRuntime();
-    const editor = openEditor(`See ![t](notacion-image://${IMAGE_ID}) here\n`, {
+    const editor = openEditor(`See ![t](autumn-image://${IMAGE_ID}) here\n`, {
       runtime
     });
     const thumbnail = element<HTMLImageElement>(editor, '.cm-lp-image img');
@@ -373,7 +373,7 @@ describe('images', () => {
     }
     expect(runtime.onOpenImage).toHaveBeenCalledTimes(3);
     expect(markdownOf(editor)).toBe(
-      `See ![t](notacion-image://${IMAGE_ID}) here\n`
+      `See ![t](autumn-image://${IMAGE_ID}) here\n`
     );
   });
 
@@ -384,7 +384,7 @@ describe('images', () => {
       '.cm-lp-image-size[data-choice="original"]'
     ).dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(markdownOf(editor)).toBe(
-      `Intro\n\n![Cat](notacion-image://${IMAGE_ID})\n`
+      `Intro\n\n![Cat](autumn-image://${IMAGE_ID})\n`
     );
     editor.commands.undo();
     expect(markdownOf(editor)).toBe(`Intro\n\n${sized}\n`);
@@ -395,7 +395,7 @@ describe('images', () => {
     element<HTMLElement>(editor, '.cm-lp-image-bar--right').dispatchEvent(
       new MouseEvent('dblclick', { bubbles: true })
     );
-    expect(markdownOf(editor)).toBe(`![Cat](notacion-image://${IMAGE_ID})\n`);
+    expect(markdownOf(editor)).toBe(`![Cat](autumn-image://${IMAGE_ID})\n`);
   });
 });
 
@@ -517,7 +517,7 @@ describe('database embeds', () => {
   it('mounts the database table for the fence id and never writes', () => {
     const runtime = testRuntime();
     const fence =
-      '~~~notacion-database\n8d2e3f4a-5b6c-4d7e-9f80-a1b2c3d4e5f6\n~~~\n';
+      '~~~autumn-database\n8d2e3f4a-5b6c-4d7e-9f80-a1b2c3d4e5f6\n~~~\n';
     const editor = openEditor(fence, { runtime });
     expect(runtime.mountDatabaseBlock).toHaveBeenCalledWith(
       expect.any(HTMLElement),

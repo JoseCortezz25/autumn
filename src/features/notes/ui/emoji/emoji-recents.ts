@@ -4,7 +4,7 @@
  * The list is presentation state: it never leaves the machine and it is
  * disposable, so a storage failure just means no recents section.
  */
-const STORAGE_KEY = 'notacion.callout.emoji.recents';
+const STORAGE_KEY = 'autumn.callout.emoji.recents';
 
 /** How many recents the picker keeps. */
 export const MAX_RECENTS = 16;
@@ -30,10 +30,10 @@ export function readRecentEmoji(): ReadonlyArray<string> {
 
 /** Puts the name first, drops duplicates, and persists the trimmed list. */
 export function rememberEmoji(name: string): ReadonlyArray<string> {
-  const next = [name, ...readRecentEmoji().filter(known => known !== name)].slice(
-    0,
-    MAX_RECENTS
-  );
+  const next = [
+    name,
+    ...readRecentEmoji().filter(known => known !== name)
+  ].slice(0, MAX_RECENTS);
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {

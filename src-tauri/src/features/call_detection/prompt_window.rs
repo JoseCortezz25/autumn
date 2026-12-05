@@ -68,7 +68,7 @@ pub fn hide_call_prompt<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 /// Hides the prompt; a failure is logged (the next poll or click tries again).
 pub fn hide_call_prompt_logged<R: Runtime>(app: &AppHandle<R>) {
     if let Err(error) = hide_call_prompt(app) {
-        eprintln!("[notacion] could not hide the call prompt: {error}");
+        eprintln!("[autumn] could not hide the call prompt: {error}");
     }
 }
 

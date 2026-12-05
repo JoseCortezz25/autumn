@@ -195,7 +195,7 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let database = Arc::new(Database::open_in_memory().expect("db"));
-            let dir = std::env::temp_dir().join(format!("notacion-pdf-{}", uuid::Uuid::new_v4()));
+            let dir = std::env::temp_dir().join(format!("autumn-pdf-{}", uuid::Uuid::new_v4()));
             fs::create_dir_all(&dir).expect("temp dir");
             Self {
                 notes: SqliteNoteRepository::new(database.clone()),

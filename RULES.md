@@ -1,6 +1,6 @@
-# RULES.md — `notacion` Quick-Reference Engineering Card
+# RULES.md — `autumn` Quick-Reference Engineering Card
 
-Fast reference for `notacion` non-negotiable conventions.
+Fast reference for `autumn` non-negotiable conventions.
 Full detail in `.claude/rules/` (`.opencode/rules/`) and `.claude/knowledge/critical-constraints.md`.
 
 ---
@@ -11,7 +11,7 @@ Full detail in `.claude/rules/` (`.opencode/rules/`) and `.claude/knowledge/crit
 - **Selective Ports & Adapters**: Introduce traits in `ports.rs` only for external boundaries (note/group repository on SQLite, image store). MCP is an input adapter calling the same use cases as the UI.
 - **Strict IPC Flow**: `UI Organism → Feature Hook → Typed IPC Client → Tauri Command → Rust Service → Port → Adapter`.
 - **No Raw IPC in Components**: Never import `invoke` or `listen` inside `.tsx` components.
-- **Final decisions** (SQLite via `rusqlite`, image BLOBs + `notacion-image://`, separate MCP process, CodeMirror 6 editor (Raw + Obsidian-style Live preview) with autosave, `.md` export as a copy, optimistic concurrency): see `business-logic.md` §4 and `docs/contracts/notes-contract.md`.
+- **Final decisions** (SQLite via `rusqlite`, image BLOBs + `autumn-image://`, separate MCP process, CodeMirror 6 editor (Raw + Obsidian-style Live preview) with autosave, `.md` export as a copy, optimistic concurrency): see `business-logic.md` §4 and `docs/contracts/notes-contract.md`.
 
 ---
 

@@ -14,7 +14,7 @@ pub const MAX_COLLISION_SUFFIX: u32 = 10_000;
 /// Name used when a title sanitizes to nothing.
 pub const FALLBACK_FILE_STEM: &str = "Untitled";
 /// Folder created by an "export all notes" run inside the chosen folder.
-pub const ALL_NOTES_FOLDER_NAME: &str = "Notacion export";
+pub const ALL_NOTES_FOLDER_NAME: &str = "Autumn export";
 /// Sub-folder next to the `.md` files that holds exported images.
 pub const ASSETS_FOLDER_NAME: &str = "assets";
 pub const MARKDOWN_EXTENSION: &str = "md";
@@ -27,7 +27,7 @@ pub const MAX_PDF_EXPORT_NOTES: usize = 5_000;
 /// Every PDF file starts with this header.
 const PDF_SIGNATURE: &[u8] = b"%PDF-";
 
-const IMAGE_URI_PREFIX: &str = "notacion-image://";
+const IMAGE_URI_PREFIX: &str = "autumn-image://";
 const UUID_LENGTH: usize = 36;
 const RESERVED_CHARS: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 const WINDOWS_RESERVED_NAMES: &[&str] = &[
@@ -143,7 +143,7 @@ pub fn image_extension(mime: &str) -> &'static str {
     }
 }
 
-/// One `notacion-image://<uuid>` occurrence in Markdown (byte range + canonical id).
+/// One `autumn-image://<uuid>` occurrence in Markdown (byte range + canonical id).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageReference {
     pub start: usize,
@@ -151,7 +151,7 @@ pub struct ImageReference {
     pub image_id: String,
 }
 
-/// Finds every well-formed `notacion-image://<uuid>` URI (scheme matched
+/// Finds every well-formed `autumn-image://<uuid>` URI (scheme matched
 /// case-insensitively). Malformed ids are ignored and left untouched.
 pub fn find_image_references(markdown: &str) -> Vec<ImageReference> {
     let lower = markdown.to_ascii_lowercase();
@@ -321,8 +321,8 @@ mod tests {
     fn finds_only_well_formed_image_uris() {
         let upper = ID.to_uppercase();
         let markdown = format!(
-            "![a](notacion-image://{ID}) text ![b](NOTACION-IMAGE://{upper} \"t\") \
-             ![c](notacion-image://not-a-uuid) notacion-image://"
+            "![a](autumn-image://{ID}) text ![b](AUTUMN-IMAGE://{upper} \"t\") \
+             ![c](autumn-image://not-a-uuid) autumn-image://"
         );
         let references = find_image_references(&markdown);
         assert_eq!(references.len(), 2);
@@ -330,22 +330,21 @@ mod tests {
         assert_eq!(references[1].image_id, ID);
         assert_eq!(
             &markdown[references[0].start..references[0].end],
-            format!("notacion-image://{ID}")
+            format!("autumn-image://{ID}")
         );
     }
 
     #[test]
     fn rewrites_resolved_links_and_keeps_missing_ones() {
         let missing = "11111111-2222-4333-8444-555555555555";
-        let markdown =
-            format!("# T\n\n![](notacion-image://{ID})\n![x](notacion-image://{missing})\n");
+        let markdown = format!("# T\n\n![](autumn-image://{ID})\n![x](autumn-image://{missing})\n");
         let references = find_image_references(&markdown);
         let rewritten = rewrite_image_links(&markdown, &references, |id| {
             (id == ID).then(|| format!("assets/{id}.png"))
         });
         assert_eq!(
             rewritten,
-            format!("# T\n\n![](assets/{ID}.png)\n![x](notacion-image://{missing})\n")
+            format!("# T\n\n![](assets/{ID}.png)\n![x](autumn-image://{missing})\n")
         );
         assert_eq!(rewrite_image_links("plain", &[], |_| None), "plain");
     }

@@ -1,6 +1,6 @@
 # Notes Data Contract (v12)
 
-Shared validation contract for every writer of `notacion.db`: the Tauri app
+Shared validation contract for every writer of `autumn.db`: the Tauri app
 (Rust core, authoritative implementation in `src-tauri/src/features/*/domain.rs`)
 and the MCP server (`mcp/`, TypeScript + `bun:sqlite`). **Both sides must
 enforce every rule below before writing.** The SQLite `CHECK` constraints in
@@ -15,16 +15,16 @@ when either implementation drifts from it. Update all three together.
 
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
-| File              | `notacion.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 15`                                               |
+| File              | `autumn.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
+| Schema version    | `PRAGMA user_version = 17`                                               |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for (a v1 to v14 database is refused; the
-app migrates it to v15 on its next start).
+it differs from the version it was built for (a v1 to v16 database is refused; the
+app migrates it to v17 on its next start).
 
 Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
 (`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
@@ -127,6 +127,19 @@ with no note (their note was deleted before v7) are kept with their transcript
 and recordings and are never read. Recording state is not touched; the usual
 startup step ends interrupted recordings.
 
+v16 (`v016_image_uri_scheme.sql`) rewrites the image URI scheme stored in note
+Markdown from `notacion-image://` to `autumn-image://` (§4). Every note that
+still points at the old scheme gets its content rewritten and its `version`
+bumped, so a client holding the previous version must re-read before writing;
+`updated_at` is kept so the recency order does not move. Builds before v16 keep
+working with their own scheme name only because the app also renames the
+database file at startup (`notacion.db` -> `autumn.db`, see §1).
+
+v17 (`v017_database_fence.sql`) rewrites the database block fence stored in note
+Markdown from `notacion-database` to `autumn-database` (§10). Same rules: the
+content of every note that still uses the old fence is rewritten and its
+`version` bumped; `updated_at` is kept.
+
 ## 2. Identifiers & timestamps
 
 - All ids (`notes.id`, `groups.id`, `images.id`) are lowercase hyphenated UUID
@@ -214,8 +227,8 @@ matched only by a fence line has no snippet.
 | `size`    | Equals `length(bytes)`.                                                                |
 | `note_id` | `NULL` or an existing note id; becomes `NULL` if the note is deleted.                  |
 
-Markdown references an image only as `notacion-image://<image-uuid>` (e.g.
-`![alt](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)`). Writers must
+Markdown references an image only as `autumn-image://<image-uuid>` (e.g.
+`![alt](autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)`). Writers must
 never insert filesystem paths or remote URLs as a way to embed stored images.
 Remote images are blocked by the app's CSP.
 

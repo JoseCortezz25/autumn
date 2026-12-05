@@ -19,24 +19,24 @@ describe('isDatabaseId', () => {
 describe('buildDatabaseBlock', () => {
   it('builds the fenced source that findDatabaseBlocks reads back', () => {
     const source = buildDatabaseBlock(ID);
-    expect(source).toBe('```notacion-database\n' + ID + '\n```');
+    expect(source).toBe('```autumn-database\n' + ID + '\n```');
     expect(parseDatabaseFence(source)).toBe(ID);
   });
 });
 
 describe('parseDatabaseFence', () => {
   it('rejects anything that is not exactly one database fence', () => {
-    expect(parseDatabaseFence('```notacion-database\nnope\n```')).toBeNull();
+    expect(parseDatabaseFence('```autumn-database\nnope\n```')).toBeNull();
     expect(parseDatabaseFence(`\`\`\`js\n${ID}\n\`\`\``)).toBeNull();
     expect(
-      parseDatabaseFence(`\`\`\`notacion-database\n${ID}\n${ID}\n\`\`\``)
+      parseDatabaseFence(`\`\`\`autumn-database\n${ID}\n${ID}\n\`\`\``)
     ).toBeNull();
-    expect(parseDatabaseFence(`\`\`\`notacion-database\n${ID}`)).toBeNull();
+    expect(parseDatabaseFence(`\`\`\`autumn-database\n${ID}`)).toBeNull();
   });
 
   it('accepts tilde fences and normalizes the id to lowercase', () => {
     const upper = ID.toUpperCase();
-    expect(parseDatabaseFence(`~~~notacion-database\n${upper}\n~~~`)).toBe(ID);
+    expect(parseDatabaseFence(`~~~autumn-database\n${upper}\n~~~`)).toBe(ID);
   });
 });
 
@@ -50,8 +50,7 @@ describe('findDatabaseBlocks', () => {
   });
 
   it('leaves malformed blocks as plain source', () => {
-    const source =
-      '```notacion-database\nbroken\n```\n\n```notacion-database\n';
+    const source = '```autumn-database\nbroken\n```\n\n```autumn-database\n';
     expect(findDatabaseBlocks(source)).toEqual([]);
   });
 

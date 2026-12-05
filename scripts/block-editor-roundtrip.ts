@@ -5,7 +5,7 @@
  *   bun scripts/block-editor-roundtrip.ts           # summary
  *   bun scripts/block-editor-roundtrip.ts --stats   # + block kind counts
  *
- * The database is opened READ-ONLY (and `query_only`), from `NOTACION_DB_PATH`
+ * The database is opened READ-ONLY (and `query_only`), from `AUTUMN_DB_PATH`
  * or the app's own data directory, like the MCP server. Output is limited to
  * counts and note ids: titles and content are never printed.
  *
@@ -193,7 +193,7 @@ function main(): void {
   try {
     database = new Database(path, { readonly: true });
   } catch {
-    console.log('Database not found or not readable (set NOTACION_DB_PATH).');
+    console.log('Database not found or not readable (set AUTUMN_DB_PATH).');
     process.exit(1);
   }
   database.exec('PRAGMA query_only = ON');

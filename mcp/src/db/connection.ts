@@ -65,7 +65,7 @@ function assertSchemaVersion(database: Database): void {
 export function openDatabase(path: string): Database {
   if (!existsSync(path)) {
     throw new DatabaseStartupError(
-      `No Autumn database found at ${path}. Open the Autumn app once so it can create it, or set NOTACION_DB_PATH.`
+      `No Autumn database found at ${path}. Open the Autumn app once so it can create it, or set AUTUMN_DB_PATH.`
     );
   }
   let database: Database;

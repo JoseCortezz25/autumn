@@ -34,7 +34,7 @@ where
     F: Fn() + Send + 'static,
 {
     let spawn_result = thread::Builder::new()
-        .name("notacion-change-watcher".into())
+        .name("autumn-change-watcher".into())
         .spawn(move || {
             let mut detector = ChangeDetector::new();
             loop {
@@ -44,13 +44,13 @@ where
                             on_external_change();
                         }
                     }
-                    Err(error) => eprintln!("[notacion] change watcher poll failed: {error}"),
+                    Err(error) => eprintln!("[autumn] change watcher poll failed: {error}"),
                 }
                 thread::sleep(POLL_INTERVAL);
             }
         });
     if let Err(error) = spawn_result {
-        eprintln!("[notacion] change watcher could not start: {error}");
+        eprintln!("[autumn] change watcher could not start: {error}");
     }
 }
 

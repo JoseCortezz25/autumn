@@ -8,7 +8,7 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub struct McpSetupDto {
     pub binary: McpBinaryDto,
-    /// Shown so the user can see (and override with `NOTACION_DB_PATH`) the
+    /// Shown so the user can see (and override with `AUTUMN_DB_PATH`) the
     /// file agents edit. Main-window only, never sent to the MCP process.
     pub database_path: String,
     /// `macos` | `windows` | `linux` | `other`.
@@ -118,7 +118,7 @@ mod tests {
             executable_dir: Some(PathBuf::from("/app")),
             dev_binaries_dir: None,
             target_triple: "x86_64-unknown-linux-gnu".to_owned(),
-            database_path: PathBuf::from("/data/notacion.db"),
+            database_path: PathBuf::from("/data/autumn.db"),
             platform: Platform::Linux,
         };
         let setup = get_mcp_setup(&environment, |_| BinaryProbe::default()).expect("setup");
@@ -126,7 +126,7 @@ mod tests {
         assert_eq!(value["binary"]["path"], "/app/autumn-mcp");
         assert_eq!(value["binary"]["isFound"], false);
         assert_eq!(value["binary"]["isExecutable"], false);
-        assert_eq!(value["databasePath"], "/data/notacion.db");
+        assert_eq!(value["databasePath"], "/data/autumn.db");
         assert_eq!(value["platform"], "linux");
         assert!(value["manifest"].get("schemaVersion").is_none());
         let tool = &value["manifest"]["tools"][0];

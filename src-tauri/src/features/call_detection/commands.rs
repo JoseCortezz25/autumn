@@ -122,7 +122,7 @@ fn announce(app: &AppHandle, call_meeting: &CallMeetingDto) {
         CALL_MEETING_CREATED_EVENT,
         call_meeting.clone(),
     ) {
-        eprintln!("[notacion] failed to emit {CALL_MEETING_CREATED_EVENT}: {error}");
+        eprintln!("[autumn] failed to emit {CALL_MEETING_CREATED_EVENT}: {error}");
     }
     meeting_commands::announce_change(app, &call_meeting.meeting_id);
 }

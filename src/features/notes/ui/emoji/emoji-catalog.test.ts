@@ -50,9 +50,7 @@ describe('searchEmojiNames', () => {
   });
 
   it('requires every word of the query, in any order', () => {
-    expect(searchEmojiNames('face cat')).toEqual(
-      searchEmojiNames('cat face')
-    );
+    expect(searchEmojiNames('face cat')).toEqual(searchEmojiNames('cat face'));
     expect(searchEmojiNames('cat face')).toContain('cat-face');
   });
 

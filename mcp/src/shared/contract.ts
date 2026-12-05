@@ -5,9 +5,9 @@
  * core asserts the same JSON against its own constants.
  */
 export const APP_IDENTIFIER = 'com.alfonsochavarro.notacion';
-export const DATABASE_FILE_NAME = 'notacion.db';
+export const DATABASE_FILE_NAME = 'autumn.db';
 /** `PRAGMA user_version` this build was written for. Never migrate. */
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 17;
 export const BUSY_TIMEOUT_MS = 5000;
 
 export const MAX_NOTE_TITLE_CHARS = 200;

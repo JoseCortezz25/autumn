@@ -114,7 +114,7 @@ describe('MCP tool surface', () => {
       expect(byName.get(name)?.inputSchema.required).toEqual(['id']);
     }
     expect(byName.get('create_note')?.annotations?.destructiveHint).toBe(false);
-    expect(byName.get('get_note')?.description).toContain('notacion-image://');
+    expect(byName.get('get_note')?.description).toContain('autumn-image://');
     expect(byName.get('update_note')?.inputSchema.required).toContain(
       'expectedVersion'
     );
@@ -407,7 +407,7 @@ describe('server instructions', () => {
     for (const syntax of [
       '==text==',
       '++text++',
-      'notacion-image://',
+      'autumn-image://',
       ':::: columns',
       '::: column',
       '::: {.column width="40%"}',

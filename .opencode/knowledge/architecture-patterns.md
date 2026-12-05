@@ -1,12 +1,12 @@
 # Architecture Patterns
 
-**Architecture, process boundaries, layers, IPC protocols, and component patterns for `notacion`.**
+**Architecture, process boundaries, layers, IPC protocols, and component patterns for `autumn`.**
 
 ---
 
 ## 1. Process Model & Boundaries
 
-`notacion` is a desktop notes application built with **Tauri 2 (Rust)** and **React 19 (TypeScript + Vite)**. Three runtime boundaries exist:
+`autumn` is a desktop notes application built with **Tauri 2 (Rust)** and **React 19 (TypeScript + Vite)**. Three runtime boundaries exist:
 
 1. **UI (Webview Frontend)**: React 19 inside the system webview. Owns layout (sidebar + main area), theme application, accessibility, ephemeral view state, and user intent capture.
 2. **Local Core (Rust Main Process)**: Owns note/group use cases, validation, SQLite persistence, image storage, and preferences. There is no embedded Node.js server; React and Rust communicate via Tauri IPC.
@@ -124,6 +124,6 @@ pub struct AppErrorDto {
 
 - All Tauri commands return `Result<TDto, AppErrorDto>`. Stable codes: `validation_failed`, `not_found`, `conflict`, `permission_denied`, `storage_error`, `internal_error`.
 - Commands are `async` and run SQLite work on the blocking pool (`spawn_blocking`); the connection `Mutex` is locked only inside that closure, never across `.await`.
-- `add_image` receives the raw image bytes as the IPC body (`tauri::ipc::Request`), with metadata in the `x-notacion-image-mime` / `x-notacion-note-id` headers.
+- `add_image` receives the raw image bytes as the IPC body (`tauri::ipc::Request`), with metadata in the `x-autumn-image-mime` / `x-autumn-note-id` headers.
 - `shared/ipc/client.ts` catches rejected `invoke()` promises, normalizes `unknown` into a typed `AppError`, and surfaces `code` for i18n and `requestId` for log correlation.
 - MCP tool handlers map the same internal errors to MCP error results using the same stable codes.

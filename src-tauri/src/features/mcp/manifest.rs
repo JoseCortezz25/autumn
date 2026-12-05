@@ -46,7 +46,7 @@ pub struct ToolInputManifest {
 /// the tool-name invariants the UI relies on).
 pub fn parse_manifest(raw: &str) -> Result<ServerManifest, AppError> {
     let manifest: ServerManifest = serde_json::from_str(raw).map_err(|error| {
-        eprintln!("[notacion] invalid MCP manifest: {error}");
+        eprintln!("[autumn] invalid MCP manifest: {error}");
         AppError::internal("The MCP tool manifest is invalid.")
     })?;
     if manifest.schema_version != SUPPORTED_SCHEMA_VERSION {
