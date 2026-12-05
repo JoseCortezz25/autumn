@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 
 /// Readers within this window of the previous level read share its result.
 /// The page and the floating popup both poll the meter (about every 110 ms);
-/// each read drains the held peaks, so without sharing they would split the
-/// peaks between them and both meters would flicker.
+/// each read drains the held levels, so without sharing they would split the
+/// levels between them and both meters would flicker.
 pub const SHARED_LEVEL_READ_WINDOW: Duration = Duration::from_millis(80);
 
-/// Live levels of the tracks of a recording, each 0..=1.
+/// Live levels of the tracks of a recording, each 0..=1 on the meter's dB scale
+/// (see `audio_capture::perceptual_level`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TrackLevels {
     pub microphone: f32,

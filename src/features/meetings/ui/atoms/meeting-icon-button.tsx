@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { Icon } from '@/shared/ui/atoms/icon';
 import type { IconName } from '@/shared/ui/atoms/icon';
 import './meeting-icon-button.css';
@@ -29,6 +30,7 @@ export interface MeetingIconButtonProps {
   pressed?: boolean;
   disabled?: boolean;
   onClick: () => void;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /** Round 32 px icon control with an 18 px glyph. Pure props. */
@@ -40,11 +42,13 @@ export function MeetingIconButton({
   tone = ICON_BUTTON_TONES.ghost,
   pressed,
   disabled = false,
-  onClick
+  onClick,
+  ref
 }: MeetingIconButtonProps) {
   const isStop = tone === ICON_BUTTON_TONES.stop;
   return (
     <button
+      ref={ref}
       type="button"
       className={`meeting-icon-button meeting-icon-button--${tone}`}
       aria-label={label}

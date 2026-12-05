@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { MEETING_STATUSES } from '../api/meeting.contracts';
+import type { MeetingDto } from '../api/meeting.contracts';
 import {
   POPUP_CONTROL_KINDS,
   POPUP_KEY_ACTIONS,
   POPUP_MODES,
   POPUP_MODE_STORAGE_KEY,
+  isSameMeeting,
   meetingIdFromSearch,
   parsePopupMode,
   popupControlsFor,
@@ -176,5 +178,48 @@ describe('popup modes', () => {
     expect(readPopupMode(broken)).toBe(POPUP_MODES.expanded);
     expect(() => writePopupMode(broken, POPUP_MODES.compact)).not.toThrow();
     expect(() => writePopupMode(null, POPUP_MODES.compact)).not.toThrow();
+  });
+});
+
+describe('isSameMeeting', () => {
+  const meeting: MeetingDto = {
+    id: 'm1',
+    title: 'Standup',
+    status: MEETING_STATUSES.recording,
+    kind: 'virtual',
+    startedAt: 1,
+    endedAt: null,
+    noteId: 'n1',
+    recordingFile: 'm1.wav',
+    systemRecordingFile: 'm1-system.wav',
+    activeMs: 0,
+    runningSince: 1,
+    isMicrophoneMuted: false,
+    isSystemMuted: false,
+    createdAt: 1,
+    updatedAt: 1,
+    version: 3
+  };
+
+  it('treats an identical re-read as the same meeting', () => {
+    expect(isSameMeeting(meeting, { ...meeting })).toBe(true);
+  });
+
+  it('notices any changed field', () => {
+    expect(isSameMeeting(meeting, { ...meeting, isSystemMuted: true })).toBe(
+      false
+    );
+    expect(
+      isSameMeeting(meeting, {
+        ...meeting,
+        status: MEETING_STATUSES.paused,
+        runningSince: null
+      })
+    ).toBe(false);
+    expect(isSameMeeting(meeting, { ...meeting, version: 4 })).toBe(false);
+  });
+
+  it('compares against no meeting yet', () => {
+    expect(isSameMeeting(null, meeting)).toBe(false);
   });
 });

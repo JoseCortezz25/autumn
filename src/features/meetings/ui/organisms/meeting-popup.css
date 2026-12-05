@@ -23,3 +23,54 @@ html[data-window='meeting-popup'] #root {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/*
+ * One layout (pill or card). It fades in when it mounts (a switch mounts the
+ * other one) and fades out before the window is resized, so the native
+ * resize happens while nothing is drawn. Transform and opacity only;
+ * scaled from the top-left corner, where the window keeps its position.
+ */
+.meeting-popup__layout {
+  width: 100%;
+  height: 100%;
+  transform-origin: top left;
+  animation: meeting-popup-layout-enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1)
+    both;
+}
+
+/* Matches POPUP_LAYOUT_EXIT_MS in model/meeting-popup.ts. */
+.meeting-popup__layout--leaving {
+  animation: meeting-popup-layout-exit 120ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+@keyframes meeting-popup-layout-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes meeting-popup-layout-exit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting-popup__layout,
+  .meeting-popup__layout--leaving {
+    animation: none;
+  }
+}

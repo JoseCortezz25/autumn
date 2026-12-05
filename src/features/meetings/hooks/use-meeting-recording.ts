@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   pauseMeetingRecording,
   resumeMeetingRecording,
@@ -12,12 +12,8 @@ import type {
   MeetingKind
 } from '../api/meeting.contracts';
 
-const CLOCK_TICK_MS = 1000;
-
 export interface MeetingRecording {
   isPending: boolean;
-  /** Current time, refreshed every second while the timer runs. */
-  now: number;
   /** Starts recording as `kind` (in person: microphone only; virtual: both tracks). */
   start: (kind: MeetingKind) => Promise<MeetingDto>;
   pause: () => Promise<MeetingDto>;
@@ -28,25 +24,12 @@ export interface MeetingRecording {
 }
 
 /**
- * Recording commands for one meeting. The clock ticks only while `isRunning`
- * (a running segment), so the displayed time freezes during pause.
+ * Recording commands for one meeting. The elapsed time lives in
+ * `useMeetingClock`, so its ticks never re-render the caller.
  */
-export function useMeetingRecording(
-  meetingId: string,
-  isRunning: boolean
-): MeetingRecording {
+export function useMeetingRecording(meetingId: string): MeetingRecording {
   const [isPending, setIsPending] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
   const inFlightRef = useRef(false);
-
-  useEffect(() => {
-    if (!isRunning) {
-      return;
-    }
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
-    return () => clearInterval(timer);
-  }, [isRunning]);
 
   async function run(
     command: (id: string) => Promise<MeetingDto>
@@ -67,7 +50,6 @@ export function useMeetingRecording(
 
   return {
     isPending,
-    now,
     start: (kind: MeetingKind) => run(id => startMeetingRecording(id, kind)),
     pause: () => run(pauseMeetingRecording),
     resume: () => run(resumeMeetingRecording),

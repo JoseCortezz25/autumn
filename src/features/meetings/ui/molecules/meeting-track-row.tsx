@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { Icon } from '@/shared/ui/atoms/icon';
 import {
   MeetingIconButton,
@@ -8,6 +9,7 @@ import type { AudioSource } from '../../api/meeting.contracts';
 import { AUDIO_SOURCES } from '../../api/meeting.contracts';
 import { TRACK_STATES } from '../../model/meeting-tracks';
 import type { TrackState } from '../../model/meeting-tracks';
+import type { VoiceMeterHandle } from '../../model/voice-meter';
 import './meeting-track-row.css';
 
 export const TRACK_ROW_DENSITIES = {
@@ -27,8 +29,8 @@ export interface MeetingTrackRowProps {
   detail: string;
   /** Short state text: Live, Muted, Paused, Ready, Not recorded. */
   stateLabel: string;
-  /** Meter bar heights (0..1), oldest first. */
-  bars: readonly number[];
+  /** Feeds this track's meter (see `MeetingTrackMeter`). */
+  meterRef?: Ref<VoiceMeterHandle>;
   meterLabel: string;
   /** Why the track is not recorded; shown only in the `unavailable` state. */
   unavailableHint: string;
@@ -57,7 +59,7 @@ export function MeetingTrackRow({
   name,
   detail,
   stateLabel,
-  bars,
+  meterRef,
   meterLabel,
   unavailableHint,
   silentHint,
@@ -119,7 +121,7 @@ export function MeetingTrackRow({
         </span>
       ) : (
         <MeetingTrackMeter
-          bars={bars}
+          ref={meterRef}
           tone={source}
           isResting={isResting}
           label={meterLabel}

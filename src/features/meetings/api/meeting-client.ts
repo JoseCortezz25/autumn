@@ -34,10 +34,10 @@ export function getMeeting(meetingId: string): Promise<MeetingDto> {
   return ipcInvoke<MeetingDto>('get_meeting', { request: { meetingId } });
 }
 
-export function showMeetingPopup(meetingId: string): Promise<void> {
-  return ipcInvoke<void>('show_meeting_popup', { request: { meetingId } });
-}
-
+/**
+ * Dismisses the popup (Escape) until the main window is focused again or the
+ * recording ends. Showing it is Rust's decision, so there is no show command.
+ */
 export function hideMeetingPopup(): Promise<void> {
   return ipcInvoke<void>('hide_meeting_popup');
 }

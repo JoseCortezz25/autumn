@@ -257,8 +257,8 @@ pub fn toggle_mute(
     Ok(meeting)
 }
 
-/// Voice-meter levels per track (0..=1): each track's peak since the previous
-/// read. Paused audio and a muted track read as 0, matching what is written to
+/// Voice-meter levels per track (0..=1): each track's loudest perceptual level
+/// (`audio_capture::perceptual_level`) since the previous read. Paused audio and a muted track read as 0, matching what is written to
 /// the files. A meeting that is not the one recording (or a busy recorder)
 /// reads as silence with no system track: the meter is cosmetic, so it never
 /// surfaces an error. Reads close together share one result (see
@@ -287,7 +287,7 @@ fn recording_levels_at(
         return Ok(levels);
     }
     let is_paused = controls.clock.is_paused();
-    // Always clear every held peak so audio from a paused or muted span never leaks into the next read.
+    // Always clear every held level so audio from a paused or muted span never leaks into the next read.
     let audible = |track: &CaptureControl| {
         let level = track.take_level();
         if is_paused || track.is_muted() {
@@ -320,8 +320,22 @@ pub fn stop_recording(
     recorder: &MeetingRecorder,
     meeting_id: &str,
 ) -> Result<Meeting, AppError> {
+    stop_recording_then(repository, recorder, meeting_id, || {})
+}
+
+/// `stop_recording`, calling `on_released` as soon as the recorder no longer
+/// holds the recording, before the slow part (finalizing the files, writing
+/// the stop). The floating popup hides there instead of after the whole stop.
+pub fn stop_recording_then(
+    repository: &dyn MeetingRepository,
+    recorder: &MeetingRecorder,
+    meeting_id: &str,
+    on_released: impl FnOnce(),
+) -> Result<Meeting, AppError> {
     let id = MeetingId::parse(meeting_id)?;
-    let finished = match recorder.take(&id)? {
+    let active = recorder.take(&id)?;
+    on_released();
+    let finished = match active {
         Some(active) => finish_tracks(active),
         None => Ok(()),
     };
@@ -716,6 +730,29 @@ mod tests {
         // An ended meeting cannot be recorded again.
         let again = start_recording(&meetings, recorder, &id, MeetingKind::Virtual, fake_capture);
         assert_eq!(code(again.expect_err("ended")), ErrorCode::ValidationFailed);
+    }
+
+    #[test]
+    fn stop_reports_the_release_before_the_meeting_is_ended() {
+        let fixture = RecordingFixture::new();
+        let meetings = fixture.meetings();
+        let recorder = &fixture.recorder;
+        let meeting = create_meeting(&meetings, "Early release").expect("create");
+        let id = meeting.id.as_str().to_owned();
+        start_recording(&meetings, recorder, &id, MeetingKind::Virtual, fake_capture)
+            .expect("start");
+
+        let mut seen = None;
+        let stopped = stop_recording_then(&meetings, recorder, &id, || {
+            // The recording is no longer live, but its stop is not written yet.
+            seen = Some((
+                recorder.active_meeting_id().is_none(),
+                stored(&meetings, &id).status,
+            ));
+        })
+        .expect("stop");
+        assert_eq!(seen, Some((true, MeetingStatus::Recording)));
+        assert_eq!(stopped.status, MeetingStatus::Ended);
     }
 
     #[test]

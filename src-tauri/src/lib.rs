@@ -73,14 +73,17 @@ pub fn run() {
         })
         .setup(|app| {
             app_state::initialize(app)?;
+            features::meeting_popup::register(app.handle());
             features::quick_note::register_shortcut(app.handle());
             features::call_detection::start(app.handle());
             Ok(())
         })
-        // Closing the main window finishes a running recording so its file is valid.
+        // Closing the main window finishes a running recording so its file is
+        // valid; the floating controls then hide with it.
         .on_window_event(|window, event| {
             if window.label() == MAIN_WINDOW_LABEL && matches!(event, WindowEvent::Destroyed) {
                 finalize_meeting_recording(window.app_handle());
+                features::meeting_popup::sync_meeting_popup(window.app_handle());
             }
             features::meeting_popup::handle_window_event(window, event);
         })
@@ -157,7 +160,6 @@ pub fn run() {
             transcription::commands::cancel_transcription,
             features::quick_note::commands::hide_quick_note,
             features::quick_note::commands::notify_notes_changed,
-            features::meeting_popup::commands::show_meeting_popup,
             features::meeting_popup::commands::hide_meeting_popup,
             features::meeting_popup::commands::resize_meeting_popup,
             features::call_detection::commands::get_call_detection,

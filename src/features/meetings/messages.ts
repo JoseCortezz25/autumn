@@ -28,8 +28,7 @@ export const meetingMessages = {
     mute: 'Mute microphone',
     unmute: 'Unmute microphone',
     muteSystem: 'Mute call audio',
-    unmuteSystem: 'Unmute call audio',
-    openPopupHint: 'Show the floating controls over other apps'
+    unmuteSystem: 'Unmute call audio'
   },
   panel: {
     label: 'Meeting recording',
@@ -82,7 +81,6 @@ export const meetingMessages = {
     level: 'Audio level',
     expand: 'Show both tracks',
     collapse: 'Make smaller',
-    openFailed: 'The floating controls could not be opened.',
     failed: 'The meeting could not be updated.',
     shortcuts: {
       pause: 'Space',

@@ -11,6 +11,6 @@ pub mod service;
 pub mod signal_watch;
 pub mod timeline;
 
-/// Event sent to the main window after a recording command ran, whichever window
-/// ran it (the page or the floating popup). The page re-reads the stored meeting.
+/// Event sent to the main window and the floating popup after a recording
+/// command ran, whichever window ran it. Both re-read the stored meeting.
 pub const MEETING_CHANGED_EVENT: &str = "meeting-changed";

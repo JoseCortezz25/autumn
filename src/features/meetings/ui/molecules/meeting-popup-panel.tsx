@@ -1,6 +1,5 @@
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode, Ref } from 'react';
 import { MeetingActionButton } from '../atoms/meeting-action-button';
-import { MeetingElapsedLabel } from '../atoms/meeting-elapsed-label';
 import {
   ICON_BUTTON_TONES,
   MeetingIconButton
@@ -9,12 +8,12 @@ import { MeetingStatusDot } from '../atoms/meeting-status-dot';
 import { MeetingTrackRow } from './meeting-track-row';
 import type { RecordingPanelTrack } from './recording-panel';
 import type { AudioSource } from '../../api/meeting.contracts';
+import type { VoiceMeterHandle } from '../../model/voice-meter';
 import './meeting-popup-panel.css';
 
 export interface MeetingPopupPanelLabels {
   bar: string;
   status: string;
-  elapsed: string;
   pause: string;
   resume: string;
   stop: string;
@@ -28,14 +27,19 @@ export interface MeetingPopupPanelLabels {
 
 export interface MeetingPopupPanelProps {
   isPaused: boolean;
-  elapsed: string;
+  /** The running timer (its own component, so its ticks re-render only it). */
+  timer: ReactNode;
   tracks: readonly RecordingPanelTrack[];
+  /** Feeds each track's meter (see `useMeetingLevel`). */
+  meterRefs?: Readonly<Record<AudioSource, Ref<VoiceMeterHandle>>>;
   labels: MeetingPopupPanelLabels;
   isPending: boolean;
   onTogglePause: () => void;
   onStop: () => void;
   onToggleMute: (source: AudioSource) => void;
   onCollapse: () => void;
+  /** The Collapse button, so focus can follow it into the other layout. */
+  toggleRef?: Ref<HTMLButtonElement>;
   /** Starts the window drag from the card background (never from a button). */
   onDragStart: () => void;
 }
@@ -47,14 +51,16 @@ export interface MeetingPopupPanelProps {
  */
 export function MeetingPopupPanel({
   isPaused,
-  elapsed,
+  timer,
   tracks,
+  meterRefs,
   labels,
   isPending,
   onTogglePause,
   onStop,
   onToggleMute,
   onCollapse,
+  toggleRef,
   onDragStart
 }: MeetingPopupPanelProps) {
   function handleMouseDown(event: MouseEvent<HTMLDivElement>) {
@@ -84,13 +90,14 @@ export function MeetingPopupPanel({
         <span className="meeting-popup-panel__status" aria-live="polite">
           {labels.status}
         </span>
-        <MeetingElapsedLabel value={elapsed} label={labels.elapsed} />
+        {timer}
         <span className="meeting-popup-panel__spacer" />
         <MeetingIconButton
           icon="collapse"
           label={labels.collapse}
           tone={ICON_BUTTON_TONES.ghost}
           onClick={onCollapse}
+          ref={toggleRef}
         />
       </div>
       <div
@@ -111,7 +118,7 @@ export function MeetingPopupPanel({
               name={track.name}
               detail={track.detail}
               stateLabel={track.stateLabel}
-              bars={track.bars}
+              meterRef={meterRefs?.[track.source]}
               meterLabel={track.meterLabel}
               unavailableHint={labels.unavailableHint}
               silentHint={labels.silentHint}

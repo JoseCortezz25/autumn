@@ -8,6 +8,7 @@ use super::dto::{
 };
 use super::service;
 use crate::app_state::{AppState, MAIN_WINDOW_LABEL};
+use crate::features::meeting_popup::{self, MEETING_POPUP_WINDOW_LABEL};
 use crate::ipc::error::AppErrorDto;
 use crate::ipc::run_blocking;
 use tauri::{AppHandle, Emitter, State};
@@ -46,9 +47,11 @@ pub async fn get_meeting(
     .await
 }
 
-/// Every lifecycle command below announces the change to the main window, whatever
-/// window issued it and whether or not it succeeded: a stop whose file write failed
-/// may still have ended the meeting, and the page must re-read it either way.
+/// Every lifecycle command below announces the change to the main window and
+/// the popup, whatever window issued it and whether or not it succeeded: a stop
+/// whose file write failed may still have ended the meeting, and both must
+/// re-read it either way. It also re-applies the popup visibility rule, so the
+/// popup hides as soon as a recording ends.
 #[tauri::command]
 pub async fn start_meeting_recording(
     app: AppHandle,
@@ -143,8 +146,14 @@ pub async fn stop_meeting_recording(
     let transcripts = state.transcription_repository();
     let worker = state.transcription_worker();
     let meeting_id = request.meeting_id.clone();
+    let handle = app.clone();
     let result = run_blocking(move || {
-        let meeting = service::stop_recording(&repository, &recorder, &request.meeting_id)?;
+        // The popup hides once the recording is no longer live, not after the
+        // finalize below: it draws nothing for an ended meeting.
+        let meeting =
+            service::stop_recording_then(&repository, &recorder, &request.meeting_id, || {
+                meeting_popup::sync_meeting_popup(&handle)
+            })?;
         // Transcription starts by itself once the recording ends. A failure to
         // queue it must not fail the stop: the user can still start it by hand.
         let _ = crate::features::transcription::service::start_transcription(
@@ -174,11 +183,14 @@ pub async fn get_meeting_recording_level(
     .await
 }
 
-fn announce_change(app: &AppHandle, meeting_id: &str) {
-    let payload = MeetingChangedDto {
-        meeting_id: meeting_id.to_owned(),
-    };
-    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, MEETING_CHANGED_EVENT, payload) {
-        eprintln!("[notacion] failed to emit {MEETING_CHANGED_EVENT}: {error}");
+pub(crate) fn announce_change(app: &AppHandle, meeting_id: &str) {
+    for label in [MAIN_WINDOW_LABEL, MEETING_POPUP_WINDOW_LABEL] {
+        let payload = MeetingChangedDto {
+            meeting_id: meeting_id.to_owned(),
+        };
+        if let Err(error) = app.emit_to(label, MEETING_CHANGED_EVENT, payload) {
+            eprintln!("[notacion] failed to emit {MEETING_CHANGED_EVENT}: {error}");
+        }
     }
+    meeting_popup::sync_meeting_popup(app);
 }

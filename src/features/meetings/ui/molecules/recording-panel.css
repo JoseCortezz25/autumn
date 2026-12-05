@@ -108,6 +108,13 @@
   color: var(--color-text-muted);
 }
 
+/* The timer slot holds the shared elapsed label; the panel sets its size. */
+.recording-panel__timer .meeting-elapsed-label {
+  color: inherit;
+  font-size: inherit;
+  letter-spacing: inherit;
+}
+
 .recording-panel__tracks {
   display: flex;
   flex-direction: column;

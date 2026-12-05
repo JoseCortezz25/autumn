@@ -30,11 +30,22 @@ export const AUDIO_SOURCES = {
 
 export type AudioSource = (typeof AUDIO_SOURCES)[keyof typeof AUDIO_SOURCES];
 
-/** Sent to the main window after any recording command, from the page or the popup. */
+/**
+ * Sent to the main window and the popup after any recording command, from
+ * either window (and after a detected call starts recording).
+ */
 export const MEETING_CHANGED_EVENT = 'meeting-changed';
 
 export interface MeetingChangedPayload {
   meetingId: string;
+}
+
+/** Sent to the popup when Rust shows or hides it. */
+export const MEETING_POPUP_VISIBILITY_EVENT =
+  'meeting-popup-visibility-changed';
+
+export interface MeetingPopupVisibilityPayload {
+  isVisible: boolean;
 }
 
 export interface MeetingDto {
@@ -64,7 +75,9 @@ export interface MeetingDto {
 
 /**
  * Voice-meter levels per track since the last read, each 0..1 (0 while paused
- * or muted). `system` is `null` when system audio is not recorded.
+ * or muted). Already perceptual: Rust maps the chunk RMS from -60 dBFS (0) to
+ * 0 dBFS (1), so the UI draws it as is. `system` is `null` when system audio
+ * is not recorded.
  */
 export interface MeetingLevelDto {
   microphone: number;

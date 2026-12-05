@@ -1,14 +1,11 @@
-//! Tauri input adapter for the meeting popup. `show_meeting_popup` is granted
-//! to the main window only; `hide_meeting_popup` and `resize_meeting_popup`
-//! only to the popup itself. All check the calling label again (defense in depth).
+//! Tauri input adapter for the meeting popup. Both commands are granted to the
+//! popup window only and check the calling label again (defense in depth).
+//! No command shows the popup: Rust decides that (see `visibility`).
 
 use super::{MAX_POPUP_TRACKS, MEETING_POPUP_WINDOW_LABEL, PopupMode};
-use crate::app_state::{AppState, MAIN_WINDOW_LABEL};
-use crate::features::meetings::dto::MeetingIdRequest;
-use crate::features::meetings::service;
 use crate::ipc::error::{AppError, AppErrorDto};
 use serde::Deserialize;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, WebviewWindow};
 
 fn ensure_label(window: &WebviewWindow, expected: &str) -> Result<(), AppErrorDto> {
     if window.label() == expected {
@@ -20,35 +17,13 @@ fn ensure_label(window: &WebviewWindow, expected: &str) -> Result<(), AppErrorDt
     }
 }
 
-/// Shows the popup for an existing meeting. The meeting must exist, so an
-/// unknown id never reaches the window URL. Async because it creates a window
-/// (sync commands can deadlock on Windows when they do that).
-#[tauri::command]
-pub async fn show_meeting_popup(
-    window: WebviewWindow,
-    app: AppHandle,
-    state: State<'_, AppState>,
-    request: MeetingIdRequest,
-) -> Result<(), AppErrorDto> {
-    ensure_label(&window, MAIN_WINDOW_LABEL)?;
-    let repository = state.meeting_repository();
-    service::get_meeting(&repository, &request.meeting_id).map_err(AppErrorDto::from)?;
-    super::show_meeting_popup(&app, &request.meeting_id).map_err(|_| {
-        AppErrorDto::from(AppError::internal(
-            "The meeting controls could not be shown.",
-        ))
-    })
-}
-
-/// Hides the popup after the close affordance or Escape. The recording continues.
+/// Hides the popup after Escape until the main window is focused again or the
+/// recording ends. The recording continues.
 #[tauri::command]
 pub fn hide_meeting_popup(window: WebviewWindow, app: AppHandle) -> Result<(), AppErrorDto> {
     ensure_label(&window, MEETING_POPUP_WINDOW_LABEL)?;
-    super::hide_meeting_popup(&app).map_err(|_| {
-        AppErrorDto::from(AppError::internal(
-            "The meeting controls could not be hidden.",
-        ))
-    })
+    super::dismiss_meeting_popup(&app);
+    Ok(())
 }
 
 /// Popup layout on the wire: `compact` or `expanded`.
@@ -77,6 +52,8 @@ pub struct ResizeMeetingPopupRequest {
 }
 
 /// Resizes the popup to its compact or expanded layout, keeping its position.
+/// The first call of a page also tells Rust the window is sized, so it may be
+/// shown from then on.
 #[tauri::command]
 pub async fn resize_meeting_popup(
     window: WebviewWindow,
@@ -93,7 +70,9 @@ pub async fn resize_meeting_popup(
         AppErrorDto::from(AppError::internal(
             "The meeting controls could not be resized.",
         ))
-    })
+    })?;
+    super::mark_layout_ready(&app);
+    Ok(())
 }
 
 #[cfg(test)]

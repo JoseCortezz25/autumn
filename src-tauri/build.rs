@@ -66,7 +66,6 @@ const COMMANDS: &[&str] = &[
     "stop_meeting_recording",
     "get_meeting_recording_level",
     "get_meeting",
-    "show_meeting_popup",
     "hide_meeting_popup",
     "resize_meeting_popup",
     "get_call_detection",

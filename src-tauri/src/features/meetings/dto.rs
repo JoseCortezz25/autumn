@@ -195,7 +195,9 @@ impl From<MeetingDetail> for MeetingDetailDto {
 }
 
 /// Voice-meter levels per track since the last read, each 0..=1 (0 while
-/// paused or muted). `system` is `null` when system audio is not recorded.
+/// paused or muted): the loudest chunk's RMS on a dB scale, -60 dBFS (0) to
+/// 0 dBFS (1); see `audio_capture::perceptual_level`. `system` is `null` when
+/// system audio is not recorded.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MeetingLevelDto {
