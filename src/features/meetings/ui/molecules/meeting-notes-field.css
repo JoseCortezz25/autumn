@@ -1,16 +1,25 @@
+/* Note body type (block-editor.css): 16px, the body's line height. */
 .meeting-notes-field {
   display: block;
+  box-sizing: border-box;
   width: 100%;
-  min-height: 120px;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
+  min-height: calc(1em * var(--block-line, 1.65));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
   color: var(--color-text);
+  caret-color: var(--color-accent);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.5;
-  resize: vertical;
+  font-size: 16px;
+  line-height: var(--block-line, 1.65);
+  resize: none;
+  overflow-wrap: anywhere;
+}
+
+/* The webview sizes the field to its text: no script measures it. */
+.meeting-notes-field--content-sized {
   field-sizing: content;
 }
 
@@ -18,7 +27,7 @@
   color: var(--color-text-subtle);
 }
 
-.meeting-notes-field:focus-visible {
-  border-color: var(--color-accent);
+/* Focus reads as in the note body: the caret, no ring. */
+.meeting-notes-field:focus {
   outline: none;
 }

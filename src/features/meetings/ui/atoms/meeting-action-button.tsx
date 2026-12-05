@@ -3,12 +3,13 @@ import type { IconName } from '@/shared/ui/atoms/icon';
 import './meeting-action-button.css';
 
 /**
- * - record: the primary red action (Start recording).
+ * - start: a quiet outlined button whose record dot is the only red
+ *   (Start recording, inside a note).
  * - neutral: soft gray (Pause, Resume).
- * - stop: red outline (Stop recording).
+ * - stop: red tinted (Stop recording).
  */
 export const ACTION_BUTTON_VARIANTS = {
-  record: 'record',
+  start: 'start',
   neutral: 'neutral',
   stop: 'stop'
 } as const;
@@ -17,8 +18,8 @@ export type ActionButtonVariant =
   (typeof ACTION_BUTTON_VARIANTS)[keyof typeof ACTION_BUTTON_VARIANTS];
 
 export const ACTION_BUTTON_SIZES = {
-  regular: 'regular',
-  large: 'large'
+  compact: 'compact',
+  regular: 'regular'
 } as const;
 
 export type ActionButtonSize =
@@ -28,7 +29,7 @@ export interface MeetingActionButtonProps {
   icon: IconName;
   label: string;
   variant: ActionButtonVariant;
-  /** `regular` is 36 px tall, `large` 44 px. */
+  /** `compact` is 28 px tall (the block's row), `regular` 36 px. */
   size?: ActionButtonSize;
   /** Stretches to the width of its container slot. */
   isBlock?: boolean;
@@ -53,7 +54,7 @@ export function MeetingActionButton({
 }: MeetingActionButtonProps) {
   // Pause and play are solid glyphs already; the stop square and the record dot are filled here.
   const isFilled = icon === 'stopSquare' || icon === 'record';
-  const iconSize = size === ACTION_BUTTON_SIZES.large ? 20 : 18;
+  const iconSize = size === ACTION_BUTTON_SIZES.compact ? 15 : 18;
   return (
     <button
       type="button"

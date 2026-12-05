@@ -1,6 +1,28 @@
 .meeting-tabs {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 18px;
-  border-bottom: 1px solid var(--color-border);
+}
+
+/*
+ * One pixel wide, scaled to the selected tab's width and moved under it
+ * (meeting-tabs.tsx). Transform only, so the slide is compositor work.
+ */
+.meeting-tabs__indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  height: 1.5px;
+  background: var(--color-text);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting-tabs__indicator {
+    transition: none;
+  }
 }

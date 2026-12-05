@@ -12,9 +12,13 @@ import type {
 export interface MeetingBlockViewState extends MeetingBlockView {
   setTab: (tab: MeetingBlockTab) => void;
   setPickedKind: (kind: MeetingKind) => void;
+  toggleCollapsed: () => void;
 }
 
-/** The block's tab and picked kind, restored when the block mounts again. */
+/**
+ * The block's tab, collapsed state and picked kind, restored when the block
+ * mounts again.
+ */
 export function useMeetingBlockView(meetingId: string): MeetingBlockViewState {
   const [view, setView] = useState(() => meetingBlockViewOf(meetingId));
 
@@ -26,6 +30,7 @@ export function useMeetingBlockView(meetingId: string): MeetingBlockViewState {
   return {
     ...view,
     setTab: tab => update({ ...view, tab }),
-    setPickedKind: pickedKind => update({ ...view, pickedKind })
+    setPickedKind: pickedKind => update({ ...view, pickedKind }),
+    toggleCollapsed: () => update({ ...view, isCollapsed: !view.isCollapsed })
   };
 }

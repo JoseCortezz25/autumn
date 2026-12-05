@@ -9,6 +9,7 @@ import {
   popupTrackCount,
   sourcesOf,
   toTrackRows,
+  trackNoticeOf,
   trackCountOf,
   tracksFor,
   withSystemAudioSilence
@@ -205,5 +206,32 @@ describe('toTrackRows', () => {
         muteLabel: 'Unmute call'
       }
     ]);
+  });
+});
+
+describe('trackNoticeOf', () => {
+  it('is null when every track records or waits normally', () => {
+    expect(trackNoticeOf([])).toBeNull();
+    expect(
+      trackNoticeOf([
+        { state: TRACK_STATES.live },
+        { state: TRACK_STATES.muted }
+      ])
+    ).toBeNull();
+  });
+
+  it('names the first track whose state needs words', () => {
+    expect(
+      trackNoticeOf([
+        { state: TRACK_STATES.live },
+        { state: TRACK_STATES.unavailable }
+      ])
+    ).toBe(TRACK_STATES.unavailable);
+    expect(
+      trackNoticeOf([
+        { state: TRACK_STATES.paused },
+        { state: TRACK_STATES.silent }
+      ])
+    ).toBe(TRACK_STATES.silent);
   });
 });

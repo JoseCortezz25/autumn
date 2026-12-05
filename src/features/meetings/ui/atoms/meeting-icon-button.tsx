@@ -17,6 +17,15 @@ export const ICON_BUTTON_TONES = {
 export type IconButtonTone =
   (typeof ICON_BUTTON_TONES)[keyof typeof ICON_BUTTON_TONES];
 
+/** `regular` is 32 px (floating controls), `small` 28 px (the block's row). */
+export const ICON_BUTTON_SIZES = {
+  regular: 'regular',
+  small: 'small'
+} as const;
+
+export type IconButtonSize =
+  (typeof ICON_BUTTON_SIZES)[keyof typeof ICON_BUTTON_SIZES];
+
 export interface MeetingIconButtonProps {
   icon: IconName;
   /** Accessible name. */
@@ -26,6 +35,7 @@ export interface MeetingIconButtonProps {
   /** Keyboard shortcut announced to assistive tech (`aria-keyshortcuts`). */
   shortcut?: string;
   tone?: IconButtonTone;
+  size?: IconButtonSize;
   /** Toggle state, announced as `aria-pressed`. */
   pressed?: boolean;
   disabled?: boolean;
@@ -33,24 +43,26 @@ export interface MeetingIconButtonProps {
   ref?: Ref<HTMLButtonElement>;
 }
 
-/** Round 32 px icon control with an 18 px glyph. Pure props. */
+/** Round icon control (32 or 28 px) with a 16-18 px glyph. Pure props. */
 export function MeetingIconButton({
   icon,
   label,
   title,
   shortcut,
   tone = ICON_BUTTON_TONES.ghost,
+  size = ICON_BUTTON_SIZES.regular,
   pressed,
   disabled = false,
   onClick,
   ref
 }: MeetingIconButtonProps) {
   const isStop = tone === ICON_BUTTON_TONES.stop;
+  const glyph = size === ICON_BUTTON_SIZES.small ? 16 : 18;
   return (
     <button
       ref={ref}
       type="button"
-      className={`meeting-icon-button meeting-icon-button--${tone}`}
+      className={`meeting-icon-button meeting-icon-button--${tone} meeting-icon-button--${size}`}
       aria-label={label}
       aria-keyshortcuts={shortcut}
       aria-pressed={pressed}
@@ -59,9 +71,9 @@ export function MeetingIconButton({
       onClick={onClick}
     >
       {isStop ? (
-        <Icon name={icon} size={16} fill="currentColor" />
+        <Icon name={icon} size={glyph - 2} fill="currentColor" />
       ) : (
-        <Icon name={icon} size={18} />
+        <Icon name={icon} size={glyph} />
       )}
     </button>
   );

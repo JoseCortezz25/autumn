@@ -31,6 +31,8 @@ export interface MeetingNotes {
   /** What the field shows: the unsaved draft, or the stored notes. */
   text: string;
   issue: MeetingNotesIssue | null;
+  /** Typed text not saved yet, with nothing in its way (a save is due). */
+  isSaving: boolean;
   onChange: (text: string) => void;
   /** Saves the unsaved draft now (blur). */
   flush: () => void;
@@ -73,6 +75,7 @@ export function useMeetingNotes(
   return {
     text: draft?.text ?? meeting.notes,
     issue: draft?.issue ?? null,
+    isSaving: draft !== undefined && draft.issue === null,
     onChange: text =>
       meetingNotesDrafts.edit(meetingId, text, meeting.notesVersion),
     flush: () => void meetingNotesDrafts.flush(meetingId),

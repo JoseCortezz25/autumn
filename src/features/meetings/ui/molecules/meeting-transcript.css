@@ -1,0 +1,52 @@
+.meeting-transcript {
+  --meeting-transcript-fade: 32px;
+
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/*
+ * The last lines clear the fade: the bottom padding equals the fade, so the
+ * end of the transcript reads fully once scrolled to.
+ */
+.meeting-transcript__scroll {
+  max-height: 24rem;
+  overflow-y: auto;
+  padding-bottom: var(--meeting-transcript-fade);
+  border-radius: var(--radius-sm);
+  overscroll-behavior: contain;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--meeting-transcript-fade)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--meeting-transcript-fade)),
+    transparent
+  );
+  scrollbar-width: thin;
+}
+
+.meeting-transcript__scroll:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.meeting-transcript__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meeting-transcript__credit {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: 12px;
+  line-height: 1.4;
+}

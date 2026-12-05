@@ -1,7 +1,8 @@
 /*
  * Sizes must match `popup_window_size` in
- * src-tauri/src/features/meeting_popup/mod.rs: padding 12, header 32, gaps 12,
- * track rows 40 (6 apart), actions 36.
+ * src-tauri/src/features/meeting_popup/mod.rs: edge 12 (the 1px border and
+ * 11px of padding, border-box), header 32, gaps 12, track rows 40 (6 apart),
+ * actions 36.
  */
 .meeting-popup-panel {
   display: flex;
@@ -10,9 +11,9 @@
   box-sizing: border-box;
   width: 100%;
   height: 100%;
-  padding: 12px;
+  padding: 11px;
   border: 1px solid var(--color-border);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
   box-shadow: var(--shadow-panel);
   color: var(--color-text);
@@ -25,27 +26,27 @@
   cursor: grabbing;
 }
 
+/* Dot and timer, like the block's live row; the status word is announced. */
 .meeting-popup-panel__header {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   height: 32px;
-  padding-left: 4px;
+  padding-left: 9px;
 }
 
 .meeting-popup-panel__status {
-  color: var(--color-danger-text);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.meeting-popup-panel--paused .meeting-popup-panel__status {
-  color: var(--color-highlight-orange-text);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .meeting-popup-panel .meeting-elapsed-label {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
 }
 

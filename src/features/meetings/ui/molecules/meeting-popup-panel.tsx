@@ -1,13 +1,14 @@
 import type { MouseEvent, ReactNode, Ref } from 'react';
 import { MeetingActionButton } from '../atoms/meeting-action-button';
 import {
+  ICON_BUTTON_SIZES,
   ICON_BUTTON_TONES,
   MeetingIconButton
 } from '../atoms/meeting-icon-button';
 import { MeetingStatusDot } from '../atoms/meeting-status-dot';
 import { MeetingTrackRow } from './meeting-track-row';
-import type { RecordingPanelTrack } from './recording-panel';
 import type { AudioSource } from '../../api/meeting.contracts';
+import type { TrackRow } from '../../model/meeting-tracks';
 import type { VoiceMeterHandle } from '../../model/voice-meter';
 import './meeting-popup-panel.css';
 
@@ -29,7 +30,7 @@ export interface MeetingPopupPanelProps {
   isPaused: boolean;
   /** The running timer (its own component, so its ticks re-render only it). */
   timer: ReactNode;
-  tracks: readonly RecordingPanelTrack[];
+  tracks: readonly TrackRow[];
   /** Feeds each track's meter (see `useMeetingLevel`). */
   meterRefs?: Readonly<Record<AudioSource, Ref<VoiceMeterHandle>>>;
   labels: MeetingPopupPanelLabels;
@@ -45,9 +46,10 @@ export interface MeetingPopupPanelProps {
 }
 
 /**
- * The expanded floating card: status and timer, one row per track (identifier,
- * meter, mute) and labelled Pause/Resume and Stop. The card background drags
- * the window. Pure props.
+ * The expanded floating card, in the block's language: live dot and timer
+ * (the status word is announced), one row per track (identifier, meter,
+ * mute) and labelled Pause/Resume and Stop. The card background drags the
+ * window. Pure props.
  */
 export function MeetingPopupPanel({
   isPaused,
@@ -96,6 +98,7 @@ export function MeetingPopupPanel({
           icon="collapse"
           label={labels.collapse}
           tone={ICON_BUTTON_TONES.ghost}
+          size={ICON_BUTTON_SIZES.small}
           onClick={onCollapse}
           ref={toggleRef}
         />
@@ -128,7 +131,6 @@ export function MeetingPopupPanel({
               muteShortcut={shortcut}
               muteTitle={labels.withShortcut(track.muteLabel, shortcut)}
               isMuteDisabled={isPending}
-              density="compact"
               onToggleMute={() => onToggleMute(track.source)}
             />
           );

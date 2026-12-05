@@ -31,11 +31,15 @@ export interface MeetingTitle {
  * The meeting's own title, saved on commit like a note title. Closing or
  * hiding the window, and leaving the block, commit a typed title (see
  * `pendingEdits`). A rename that fails keeps the typed title, in the field
- * and for the session: the block shows it again when it mounts.
+ * and for the session: the block shows it again when it mounts. A rename
+ * that is not kept (the meeting is gone, or a newer title replaced it)
+ * calls `onDropped`, so the caller reads the meeting again and shows what
+ * is stored (or that it is missing).
  */
 export function useMeetingTitle(
   meeting: MeetingDto,
-  onSaved: (meeting: MeetingDto) => void
+  onSaved: (meeting: MeetingDto) => void,
+  onDropped?: () => void
 ): MeetingTitle {
   const [typed, setTypedState] = useState<string | null>(
     () => meetingTitleDrafts.failed(meeting.id) ?? null
@@ -45,10 +49,10 @@ export function useMeetingTitle(
   );
   const typedRef = useRef(typed);
   const isMountedRef = useRef(false);
-  const latestRef = useRef({ meeting, onSaved });
+  const latestRef = useRef({ meeting, onSaved, onDropped });
 
   useEffect(() => {
-    latestRef.current = { meeting, onSaved };
+    latestRef.current = { meeting, onSaved, onDropped };
   });
 
   useEffect(() => {
@@ -86,6 +90,7 @@ export function useMeetingTitle(
     } else if (meetingTitleDrafts.failed(stored.id) === undefined) {
       // Not kept: the meeting is gone, or a newer title replaced this one.
       setHasFailed(false);
+      latestRef.current.onDropped?.();
     } else {
       setHasFailed(true);
       // Nothing typed since: show the title that was not saved.

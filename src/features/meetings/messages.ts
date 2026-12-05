@@ -7,22 +7,41 @@ export const meetingMessages = {
     title: 'Meeting title',
     renameFailed: 'The meeting title could not be saved.',
     loading: 'Loading meeting…',
-    missing: 'Meeting not found. It was deleted; remove this line to clear it.',
+    missing: 'Meeting not found',
+    missingHint: 'It was deleted. Remove this line to clear it.',
     failed: 'This meeting could not be loaded.',
+    actions: 'Meeting actions',
+    collapse: 'Collapse meeting',
+    expand: 'Expand meeting',
     notesLabel: 'Meeting notes',
-    notesPlaceholder: 'Notes for this meeting…',
+    notesPlaceholder: 'Write notes for this meeting…',
+    notesSaving: 'Saving…',
     notesConflict:
       'These notes changed somewhere else. Your text is kept here until you reload.',
     notesReload: 'Reload notes',
     notesTooLong: 'These notes are too long to save.',
-    notesSaveFailed:
-      'The meeting notes could not be saved. Keep typing to retry.',
+    notesSaveFailed: 'Not saved yet. Keep typing to retry.',
+    copyTranscript: 'Copy transcript',
+    transcriptCopied: 'Transcript copied',
     delete: 'Delete meeting',
     deleteTitle: 'Delete this meeting?',
     deleteDescription:
       'Its recording, transcript and notes are deleted for good. The line in the note stays and shows the meeting as missing.',
     deleteFailed: 'The meeting could not be deleted.',
-    deleteWhileLive: 'Stop the recording before deleting the meeting.'
+    deleteWhileLive: 'Stop the recording before deleting the meeting.',
+    /** Marked on a collapsed block's row: its hidden body needs the user. */
+    attention: {
+      notes: 'Notes not saved',
+      transcription: 'Transcription failed'
+    },
+    recordedAt: (date: string) => `Recorded ${date}`,
+    duration: {
+      seconds: (seconds: number) => `${seconds} s`,
+      minutes: (minutes: number) => `${minutes} min`,
+      hours: (hours: number, minutes: number) =>
+        minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`
+    },
+    durationLabel: (duration: string) => `Recorded for ${duration}`
   },
   statusLabels: {
     draft: 'Draft',
@@ -48,13 +67,7 @@ export const meetingMessages = {
     unmuteSystem: 'Unmute call audio'
   },
   panel: {
-    label: 'Meeting recording',
-    readyTitle: 'Record this meeting',
-    readyHint:
-      'Recording stays on this computer. You can pause, mute either side, or stop at any time.',
     kindLegend: 'Where is this meeting?',
-    endedTitle: 'Recording ended',
-    endedSummary: (duration: string, kind: string) => `${duration} · ${kind}`,
     starting: 'Starting…',
     tracksLabel: 'Audio tracks'
   },
@@ -64,7 +77,7 @@ export const meetingMessages = {
       hint: 'Everyone is in the room. Records your microphone.'
     },
     virtual: {
-      label: 'Virtual call',
+      label: 'Virtual',
       hint: 'Teams, Meet, Zoom… Records your microphone and the call audio.'
     }
   },
@@ -112,18 +125,14 @@ export const meetingMessages = {
       microphone: 'You',
       system: 'Others'
     },
-    beforeStop: 'The transcript will appear here after you stop the recording.',
     noSpeech: 'No speech was found in this recording.',
-    copy: 'Copy',
-    copied: 'Copied',
-    copySubject: 'transcript',
     copyFailed: 'The transcript could not be copied.'
   },
   transcription: {
-    section: 'Transcription',
     start: 'Transcribe recording',
+    progress: 'Transcription progress',
     startHint:
-      'Transcribes this recording on this computer. The speech model downloads the first time only.',
+      'Runs on this computer. The speech model downloads the first time only.',
     retry: 'Retry',
     cancel: 'Cancel',
     queued: 'Waiting for the current transcription',
@@ -134,9 +143,10 @@ export const meetingMessages = {
       `${downloaded} of ${total} MB`,
     loading: 'Loading the speech model…',
     transcribing: (percent: number) => `Transcribing… ${percent}%`,
-    done: 'Transcription complete.',
-    language: (code: string) => `Language: ${code}`,
-    model: (name: string) => `Model: ${name}`,
+    credit: (model: string, language: string | null) =>
+      language === null
+        ? `Transcribed with the ${model} model`
+        : `Transcribed with the ${model} model, language ${language}`,
     failed: 'The transcription failed.',
     cancelled: 'The transcription was cancelled.',
     actionFailed: 'The transcription could not be updated. Please try again.',
