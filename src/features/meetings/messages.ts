@@ -67,7 +67,6 @@ export const meetingMessages = {
     unmuteSystem: 'Unmute call audio'
   },
   panel: {
-    label: 'Meeting recording',
     kindLegend: 'Where is this meeting?',
     starting: 'Starting…',
     tracksLabel: 'Audio tracks'
