@@ -813,12 +813,18 @@ recording controls, its own notes and its transcript.
   call would delete with it, is recording or paused. The app removes the WAV
   files of the deleted meetings after the commit (best effort; a failure is
   logged with the meeting id and the error kind only, never a path).
-- **Recordings sweep.** At startup the app removes the WAV files whose meeting
-  no longer exists. It only looks at regular files directly in its recordings
-  folder whose name is one it writes (`<meeting-id>.wav`,
-  `<meeting-id>-system.wav`, lowercase id); other names, folders and symlinks
-  are never touched, and it does nothing while a recording is starting or
-  live.
+- **Recordings sweep.** At startup, on a background thread (it never delays
+  the window, and a failure never stops the app), the app moves the WAV files
+  whose meeting no longer exists to the operating system's Trash (the Recycle
+  Bin on Windows, the freedesktop.org Trash on Linux), so the user can get
+  them back. It never deletes them: a file the Trash refuses stays where it
+  is, the failure is logged with the meeting id and an error code only, and
+  the sweep goes on with the next file. It only looks at regular files
+  directly in its recordings folder whose name is one it writes
+  (`<meeting-id>.wav`, `<meeting-id>-system.wav`, lowercase id); other names,
+  folders and symlinks are never touched, and it does nothing while a
+  recording is starting or live. An explicit delete (`delete_meeting`, a note
+  delete in the app) still removes that meeting's WAV files permanently.
 - **MCP.** The server keeps markers as opaque lines (`get_note`, `update_note`)
   and exposes `get_meeting` (read-only: title, status, kind, times, notes and
   transcript; never file names). It applies the same delete guard.
@@ -831,4 +837,5 @@ recording controls, its own notes and its transcript.
 - **Export.** `.md` export writes the line as stored (other Markdown renderers
   hide it); PDF export prints a short placeholder instead of the line.
 - **Known gap.** A note deleted through MCP leaves its meetings' WAV files in
-  the recordings folder until the app's next start (recordings sweep, §14.2).
+  the recordings folder until the app's next start, which moves them to the
+  Trash (recordings sweep, §14.2).

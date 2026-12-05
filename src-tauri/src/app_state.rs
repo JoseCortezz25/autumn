@@ -11,6 +11,7 @@ use crate::features::link_previews::domain::SUCCESS_TTL_SECS;
 use crate::features::link_previews::ports::PreviewCache;
 use crate::features::link_previews::service::LinkPreviewService;
 use crate::features::meetings::adapters::sqlite::SqliteMeetingRepository;
+use crate::features::meetings::adapters::system_trash::SystemTrash;
 use crate::features::meetings::recording::{MeetingRecorder, RECORDINGS_DIR_NAME};
 use crate::features::meetings::service as meeting_service;
 use crate::features::notes::NOTES_CHANGED_EVENT;
@@ -55,13 +56,13 @@ pub struct LinkPreviewState {
 impl AppState {
     pub fn new(
         database: Arc<Database>,
-        meeting_recorder: MeetingRecorder,
+        meeting_recorder: Arc<MeetingRecorder>,
         transcription_worker: TranscriptionWorker,
         link_previews: LinkPreviewState,
     ) -> Self {
         Self {
             database,
-            meeting_recorder: Arc::new(meeting_recorder),
+            meeting_recorder,
             transcription_worker: Arc::new(transcription_worker),
             pdf_export_sessions: Arc::new(PdfExportSessions::default()),
             link_previews: Arc::new(link_previews.service),
@@ -141,16 +142,11 @@ pub fn initialize(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    let recorder = MeetingRecorder::new(data_dir.join(RECORDINGS_DIR_NAME));
-    // Files of meetings deleted elsewhere (MCP) or whose removal failed.
-    match meeting_service::sweep_orphan_recordings(
-        &SqliteMeetingRepository::new(database.clone()),
-        &recorder,
-    ) {
-        Ok(0) => {}
-        Ok(count) => eprintln!("[notacion] removed {count} recording files of deleted meetings"),
-        Err(error) => eprintln!("[notacion] could not sweep the recordings folder: {error}"),
-    }
+    let recorder = Arc::new(MeetingRecorder::new(data_dir.join(RECORDINGS_DIR_NAME)));
+    spawn_recordings_sweep(
+        SqliteMeetingRepository::new(database.clone()),
+        recorder.clone(),
+    );
     let recordings_dir = data_dir.join(RECORDINGS_DIR_NAME);
     let transcription_repository = Arc::new(SqliteTranscriptionRepository::new(database.clone()));
     let worker = TranscriptionWorker::spawn(TranscriptionDeps {
@@ -177,6 +173,32 @@ pub fn initialize(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let link_previews = link_preview_state(cache_root.join(LINK_PREVIEWS_DIR_NAME));
     app.manage(AppState::new(database, recorder, worker, link_previews));
     Ok(())
+}
+
+/// Moves the recording files of meetings deleted elsewhere (MCP) or whose
+/// removal failed to the Trash, on its own thread: moving files to the Trash
+/// can be slow, so it never delays the window, and a failure is only logged.
+fn spawn_recordings_sweep(repository: SqliteMeetingRepository, recorder: Arc<MeetingRecorder>) {
+    let spawned = std::thread::Builder::new()
+        .name("recordings-sweep".to_owned())
+        .spawn(move || {
+            match meeting_service::sweep_orphan_recordings(
+                &repository,
+                &recorder,
+                &SystemTrash::new(),
+            ) {
+                Ok(0) => {}
+                Ok(count) => eprintln!(
+                    "[notacion] moved {count} recording files of deleted meetings to the Trash"
+                ),
+                Err(error) => {
+                    eprintln!("[notacion] could not sweep the recordings folder: {error}")
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("[notacion] could not start the recordings sweep: {error:?}");
+    }
 }
 
 /// The link preview service over the network and an on-disk cache in

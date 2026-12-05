@@ -17,7 +17,7 @@ use super::domain::{
 };
 use super::ports::{
     CreateMeetingOutcome, DeleteMeetingOutcome, MeetingDetail, MeetingRepository, NewMeeting,
-    RecordingFiles, StatusChange, UpdateMeetingNotesOutcome,
+    RecordingFiles, RecordingTrash, StatusChange, TrashError, UpdateMeetingNotesOutcome,
 };
 use super::recording::{
     ActiveRecording, MeetingRecorder, TrackLevels, recording_file_name, safe_recording_path,
@@ -201,7 +201,7 @@ pub fn delete_failure_log(meeting_id: &str, error_code: &str) -> String {
 /// id and the stored names (a legacy recording may use another name). Best
 /// effort: a missing file is fine, a file that cannot be removed is logged
 /// (meeting id and error kind only, never a path) and left for the startup
-/// sweep. Names that are not plain recording file names are never joined to
+/// sweep (which moves it to the Trash). Names that are not plain recording file names are never joined to
 /// the folder.
 fn remove_recording_files(recordings_dir: &Path, id: &MeetingId, stored: &[String]) {
     let derived = [
@@ -252,15 +252,19 @@ fn recording_owner(file_name: &str) -> Option<MeetingId> {
     (recording_file_name(&id, source) == file_name).then_some(id)
 }
 
-/// Startup sweep: removes the recording files whose meeting no longer exists
-/// (a note deleted through MCP, a file that could not be removed on delete).
+/// Startup sweep: moves to the operating system's Trash the recording files
+/// whose meeting no longer exists (a note deleted through MCP, a file that
+/// could not be removed on delete), so the user can get them back. It never
+/// deletes a file: one the Trash refuses stays where it is (logged with the
+/// meeting id and an error code only) and the sweep goes on with the next.
 /// Only regular files directly in the recordings folder whose name is one the
-/// app writes are considered; other names, folders and symlinks are never
-/// touched, and nothing is touched while a recording is starting or live.
-/// Returns how many files were removed.
+/// app writes are considered, in name order; other names, folders and
+/// symlinks are never touched, and nothing is touched while a recording is
+/// starting or live. Returns how many files were moved.
 pub fn sweep_orphan_recordings(
     repository: &dyn MeetingRepository,
     recorder: &MeetingRecorder,
+    trash: &dyn RecordingTrash,
 ) -> Result<usize, AppError> {
     if recorder.is_busy() {
         return Ok(0);
@@ -283,20 +287,32 @@ pub fn sweep_orphan_recordings(
             files.push((id, entry.path()));
         }
     }
+    files.sort_by(|left, right| left.1.cmp(&right.1));
     let mut ids: Vec<MeetingId> = files.iter().map(|(id, _)| id.clone()).collect();
     ids.sort_by(|left, right| left.as_str().cmp(right.as_str()));
     ids.dedup();
     let existing = repository.existing_ids(&ids)?;
-    let mut removed = 0;
+    let mut moved = 0;
     for (id, path) in &files {
         if existing.contains(id) || recorder.holds(id) {
             continue;
         }
-        if remove_recording_file(path, id) {
-            removed += 1;
+        match trash.move_to_trash(path) {
+            Ok(()) => moved += 1,
+            Err(error) => eprintln!("{}", trash_failure_log(id, &error)),
         }
     }
-    Ok(removed)
+    Ok(moved)
+}
+
+/// The log line for a recording file the Trash refused: the meeting id and
+/// the error code, never a path.
+fn trash_failure_log(id: &MeetingId, error: &TrashError) -> String {
+    format!(
+        "[notacion] could not move a recording file of meeting {} to the Trash: {}",
+        id.as_str(),
+        error.code()
+    )
 }
 
 /// The meetings a delete of `note_id` (and its descendants) would remove.
@@ -334,9 +350,9 @@ pub fn remove_recordings_of_deleted_meetings(
 /// them), then stops the transcription and removes the recording files of
 /// the meetings it deleted. That cleanup is best effort: reading the meetings
 /// or removing a file never fails the delete, failures are logged (error
-/// codes and ids only) and the startup sweep removes files left behind. Used
-/// by the app's note and row deletes; the MCP server deletes notes without
-/// this step, so their files wait for the next sweep.
+/// codes and ids only) and the startup sweep moves files left behind to the
+/// Trash. Used by the app's note and row deletes; the MCP server deletes notes
+/// without this step, so their files wait for the next sweep.
 pub fn delete_notes_with_their_recordings<T>(
     repository: &dyn MeetingRepository,
     recordings_dir: &Path,
@@ -787,6 +803,47 @@ mod tests {
     }
 
     impl Drop for RecordingFixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// A Trash in a temp folder: a moved file keeps its name there. Files
+    /// listed in `refused` fail with `refused` and stay where they are.
+    struct FakeTrash {
+        dir: std::path::PathBuf,
+        refused: Vec<std::path::PathBuf>,
+    }
+
+    impl FakeTrash {
+        fn new() -> Self {
+            Self::refusing(Vec::new())
+        }
+
+        fn refusing(refused: Vec<std::path::PathBuf>) -> Self {
+            let dir = temp_recordings_dir();
+            std::fs::create_dir_all(&dir).expect("trash dir");
+            Self { dir, refused }
+        }
+
+        fn holds(&self, original: &Path) -> bool {
+            original
+                .file_name()
+                .is_some_and(|name| self.dir.join(name).is_file())
+        }
+    }
+
+    impl RecordingTrash for FakeTrash {
+        fn move_to_trash(&self, path: &Path) -> Result<(), TrashError> {
+            if self.refused.iter().any(|refused| refused == path) {
+                return Err(TrashError::new("refused"));
+            }
+            let name = path.file_name().ok_or_else(|| TrashError::new("no_name"))?;
+            std::fs::rename(path, self.dir.join(name)).map_err(|_| TrashError::new("io"))
+        }
+    }
+
+    impl Drop for FakeTrash {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
@@ -1310,7 +1367,7 @@ mod tests {
     }
 
     #[test]
-    fn the_sweep_removes_only_app_recording_files_of_meetings_that_are_gone() {
+    fn the_sweep_moves_to_the_trash_only_app_recording_files_of_meetings_that_are_gone() {
         let fixture = RecordingFixture::new();
         let meetings = fixture.meetings();
         let kept = create_titled(&meetings, "Kept").expect("kept");
@@ -1343,13 +1400,17 @@ mod tests {
             .join(format!("{}.wav", MeetingId::generate().as_str()));
         std::fs::create_dir(&folder).expect("folder");
 
-        let removed = sweep_orphan_recordings(&meetings, &fixture.recorder).expect("sweep");
+        let trash = FakeTrash::new();
 
-        assert_eq!(removed, 2);
+        let moved = sweep_orphan_recordings(&meetings, &fixture.recorder, &trash).expect("sweep");
+
+        assert_eq!(moved, 2);
         assert!(!gone_microphone.exists() && !gone_system.exists());
+        assert!(trash.holds(&gone_microphone) && trash.holds(&gone_system));
         assert!(kept_microphone.exists() && kept_system.exists());
         for path in untouched.iter().chain([&folder]) {
             assert!(path.exists(), "{}", path.display());
+            assert!(!trash.holds(path), "{}", path.display());
         }
     }
 
@@ -1367,10 +1428,11 @@ mod tests {
             .join(format!("{}.wav", MeetingId::generate().as_str()));
         std::os::unix::fs::symlink(&target, &link).expect("symlink");
 
-        let removed =
-            sweep_orphan_recordings(&fixture.meetings(), &fixture.recorder).expect("sweep");
+        let trash = FakeTrash::new();
+        let moved =
+            sweep_orphan_recordings(&fixture.meetings(), &fixture.recorder, &trash).expect("sweep");
 
-        assert_eq!(removed, 0);
+        assert_eq!(moved, 0);
         assert!(target.exists());
         assert!(link.symlink_metadata().is_ok(), "the link itself stays too");
         let _ = std::fs::remove_dir_all(&outside);
@@ -1387,9 +1449,10 @@ mod tests {
             .join(format!("{}.wav", MeetingId::generate().as_str()));
         std::fs::write(&orphan, b"RIFF").expect("file");
 
+        let trash = FakeTrash::new();
         fixture.recorder.reserve(&live.id).expect("reserve");
         assert_eq!(
-            sweep_orphan_recordings(&meetings, &fixture.recorder).expect("starting"),
+            sweep_orphan_recordings(&meetings, &fixture.recorder, &trash).expect("starting"),
             0
         );
         fixture.recorder.release(&live.id);
@@ -1402,26 +1465,60 @@ mod tests {
         )
         .expect("start");
         assert_eq!(
-            sweep_orphan_recordings(&meetings, &fixture.recorder).expect("live"),
+            sweep_orphan_recordings(&meetings, &fixture.recorder, &trash).expect("live"),
             0
         );
         assert!(orphan.exists());
 
         stop_recording(&meetings, &fixture.recorder, live.id.as_str()).expect("stop");
         assert_eq!(
-            sweep_orphan_recordings(&meetings, &fixture.recorder).expect("idle"),
+            sweep_orphan_recordings(&meetings, &fixture.recorder, &trash).expect("idle"),
             1
         );
-        assert!(!orphan.exists());
+        assert!(!orphan.exists() && trash.holds(&orphan));
     }
 
     #[test]
     fn the_sweep_without_a_recordings_folder_does_nothing() {
         let fixture = RecordingFixture::new();
         assert_eq!(
-            sweep_orphan_recordings(&fixture.meetings(), &fixture.recorder).expect("sweep"),
+            sweep_orphan_recordings(&fixture.meetings(), &fixture.recorder, &FakeTrash::new())
+                .expect("sweep"),
             0
         );
+    }
+
+    #[test]
+    fn a_trash_failure_is_logged_with_the_meeting_id_and_the_code_only() {
+        let id = MeetingId::parse("0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f").expect("id");
+        assert_eq!(
+            trash_failure_log(&id, &TrashError::new("os_0x80070005")),
+            "[notacion] could not move a recording file of meeting \
+             0f8f5d3e-1c2b-4a5d-9e8f-7a6b5c4d3e2f to the Trash: os_0x80070005"
+        );
+    }
+
+    #[test]
+    fn a_file_the_trash_refuses_stays_and_the_sweep_goes_on() {
+        let fixture = RecordingFixture::new();
+        std::fs::create_dir_all(&fixture.dir).expect("dir");
+        let file = |id: &MeetingId| {
+            let path = fixture.dir.join(format!("{}.wav", id.as_str()));
+            std::fs::write(&path, b"RIFF").expect("file");
+            path
+        };
+        // The sweep goes through files in name order: the refused one first.
+        let refused = file(&MeetingId::parse("00000000-0000-4000-8000-000000000001").expect("id"));
+        let next = file(&MeetingId::parse("ffffffff-ffff-4fff-bfff-fffffffffff1").expect("id"));
+        let trash = FakeTrash::refusing(vec![refused.clone()]);
+
+        let moved =
+            sweep_orphan_recordings(&fixture.meetings(), &fixture.recorder, &trash).expect("sweep");
+
+        assert_eq!(moved, 1);
+        assert!(refused.exists(), "a refused file is never deleted");
+        assert!(!trash.holds(&refused));
+        assert!(!next.exists() && trash.holds(&next));
     }
 
     #[test]

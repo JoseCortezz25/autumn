@@ -32,6 +32,8 @@ whisper-rs = "0.16.0"
 sysinfo = "0.40.1"
 sha2 = "0.11.1"
 ureq = "3.5.1"
+# The startup sweep moves orphan recordings to the Trash / Recycle Bin.
+trash = "5.4.0"
 
 # The meeting popup joins every Space and full-screen app (NSWindow collection behavior).
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -1,10 +1,36 @@
-//! Persistence port for meetings. Each mutating method runs in one transaction.
+//! Ports for meetings: persistence (each mutating method runs in one
+//! transaction) and the operating system's Trash.
 
 use super::domain::{
     Meeting, MeetingEvent, MeetingId, MeetingKind, MeetingNotes, MeetingSegment, MeetingStatus,
 };
 use crate::features::notes::domain::{NoteId, NoteTitle};
 use crate::ipc::error::AppError;
+use std::path::Path;
+
+/// The operating system's Trash (Recycle Bin on Windows), where the user can
+/// get a file back. The startup sweep moves orphan recordings there instead of
+/// deleting them.
+pub trait RecordingTrash {
+    /// Moves one file to the Trash. On failure the file stays where it is.
+    fn move_to_trash(&self, path: &Path) -> Result<(), TrashError>;
+}
+
+/// Why a move to the Trash failed: a short code for logs, never a path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrashError {
+    code: String,
+}
+
+impl TrashError {
+    pub fn new(code: impl Into<String>) -> Self {
+        Self { code: code.into() }
+    }
+
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+}
 
 pub struct NewMeeting {
     pub id: MeetingId,
