@@ -45,11 +45,10 @@ import { segmentMarkdown } from './markdown/markdown-segmenter';
 
 afterEach(destroyTestEditors);
 
-const IMAGE_A =
-  '![a|240](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)';
-const IMAGE_B = '![b](notacion-image://4a3c9d2f-0b5e-4d3c-9f20-1b2c3d4e5f60)';
+const IMAGE_A = '![a|240](autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)';
+const IMAGE_B = '![b](autumn-image://4a3c9d2f-0b5e-4d3c-9f20-1b2c3d4e5f60)';
 const DATABASE =
-  '~~~notacion-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~';
+  '~~~autumn-database\n7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5\n~~~';
 
 /** Position of the unit holding `text`: its innermost list item, else its top-level block. */
 function unitOf(editor: Editor, text: string): number {

@@ -89,7 +89,7 @@ mod tests {
             executable_dir: executable_dir.map(PathBuf::from),
             dev_binaries_dir: None,
             target_triple: "aarch64-apple-darwin".to_owned(),
-            database_path: PathBuf::from("/data/notacion.db"),
+            database_path: PathBuf::from("/data/autumn.db"),
             platform: Platform::MacOs,
         }
     }
@@ -109,9 +109,9 @@ mod tests {
             is_executable: true,
         })
         .expect("setup");
-        assert_eq!(setup.binary.path, PathBuf::from("/app/MacOS/notacion-mcp"));
+        assert_eq!(setup.binary.path, PathBuf::from("/app/MacOS/autumn-mcp"));
         assert!(setup.binary.probe.is_executable);
-        assert_eq!(setup.database_path, PathBuf::from("/data/notacion.db"));
+        assert_eq!(setup.database_path, PathBuf::from("/data/autumn.db"));
         assert!(!setup.manifest.tools.is_empty());
     }
 

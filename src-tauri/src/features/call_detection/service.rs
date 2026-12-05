@@ -97,7 +97,7 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let dir = std::env::temp_dir().join(format!(
-                "notacion-call-detection-test-{}",
+                "autumn-call-detection-test-{}",
                 uuid::Uuid::new_v4()
             ));
             Self {

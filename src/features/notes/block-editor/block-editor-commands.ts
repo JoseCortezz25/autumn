@@ -243,7 +243,7 @@ export function markdownSelection(
   return start === null || end === null ? null : { start, end };
 }
 
-const IMAGE_URI = /notacion-image:\/\/[0-9a-fA-F-]+/g;
+const IMAGE_URI = /autumn-image:\/\/[0-9a-fA-F-]+/g;
 
 /**
  * Loads `markdown` (the note with Markdown inserted, e.g. pasted images) as

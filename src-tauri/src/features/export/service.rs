@@ -317,8 +317,7 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let database = Arc::new(Database::open_in_memory().expect("db"));
-            let dir =
-                std::env::temp_dir().join(format!("notacion-export-{}", uuid::Uuid::new_v4()));
+            let dir = std::env::temp_dir().join(format!("autumn-export-{}", uuid::Uuid::new_v4()));
             fs::create_dir_all(&dir).expect("temp dir");
             Self {
                 notes: SqliteNoteRepository::new(database.clone()),
@@ -364,7 +363,7 @@ mod tests {
             .expect("image");
         let missing = "11111111-2222-4333-8444-555555555555";
         let content = format!(
-            "# Trip\n\n![](notacion-image://{id})\n![again](notacion-image://{id})\n![gone](notacion-image://{missing})\n",
+            "# Trip\n\n![](autumn-image://{id})\n![again](autumn-image://{id})\n![gone](autumn-image://{missing})\n",
             id = image.id.as_str()
         );
         let note = fixture.note("Trip / Lisbon", &content, None);
@@ -378,7 +377,7 @@ mod tests {
         assert_eq!(
             fixture.read("Trip Lisbon.md"),
             format!(
-                "# Trip\n\n![](assets/{id}.png)\n![again](assets/{id}.png)\n![gone](notacion-image://{missing})\n"
+                "# Trip\n\n![](assets/{id}.png)\n![again](assets/{id}.png)\n![gone](autumn-image://{missing})\n"
             )
         );
         assert_eq!(
@@ -450,7 +449,7 @@ mod tests {
         fixture.note("Loose", "u", None);
         fixture.note(
             "Board",
-            &format!("![](notacion-image://{})", image.id.as_str()),
+            &format!("![](autumn-image://{})", image.id.as_str()),
             Some(work.id.as_str()),
         );
         fixture.note("Groceries", "milk", Some(home.id.as_str()));
@@ -460,17 +459,17 @@ mod tests {
         assert_eq!(report.notes_written, 3);
         assert_eq!(report.images_written, 1);
         assert_eq!(report.folder_name, ALL_NOTES_FOLDER_NAME);
-        assert_eq!(fixture.read("Notacion export/Loose.md"), "u");
-        assert_eq!(fixture.read("Notacion export/Home/Groceries.md"), "milk");
+        assert_eq!(fixture.read("Autumn export/Loose.md"), "u");
+        assert_eq!(fixture.read("Autumn export/Home/Groceries.md"), "milk");
         assert_eq!(
-            fixture.read("Notacion export/Work/Board.md"),
+            fixture.read("Autumn export/Work/Board.md"),
             format!("![](assets/{}.png)", image.id.as_str())
         );
         assert!(
             fixture
                 .dir
                 .join(format!(
-                    "Notacion export/Work/assets/{}.png",
+                    "Autumn export/Work/assets/{}.png",
                     image.id.as_str()
                 ))
                 .is_file()

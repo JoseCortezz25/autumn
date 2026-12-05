@@ -25,7 +25,7 @@ describe('tool manifest', () => {
   test('`--manifest` prints the same manifest without opening a database', () => {
     const result = Bun.spawnSync(
       [process.execPath, 'run', ENTRY_POINT, MANIFEST_FLAG],
-      { env: { ...process.env, NOTACION_DB_PATH: '/nonexistent/notacion.db' } }
+      { env: { ...process.env, AUTUMN_DB_PATH: '/nonexistent/autumn.db' } }
     );
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString()).toBe(readFileSync(MANIFEST_PATH, 'utf8'));

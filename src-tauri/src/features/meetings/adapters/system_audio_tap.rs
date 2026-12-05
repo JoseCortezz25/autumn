@@ -1,5 +1,5 @@
 //! macOS system-audio source for call recordings: a global Core Audio process
-//! tap (every process except notacion) inside a private aggregate device.
+//! tap (every process except autumn) inside a private aggregate device.
 //!
 //! The tap is not tied to an output device or stream, unlike a loopback of the
 //! default output device. It keeps hearing the call when the output changes
@@ -70,18 +70,18 @@ impl SystemAudioTap {
             description.setMuteBehavior(CATapMuteBehavior::Unmuted);
             description.setPrivate(true);
             description.setName(&NSString::from_str(&format!(
-                "notacion call audio {pid}.{instance}"
+                "autumn call audio {pid}.{instance}"
             )));
             description
         };
 
         // SAFETY: reads the UUID the description was created with; the tap takes it.
         let tap_uid = unsafe { description.UUID().UUIDString() };
-        let aggregate_uid = format!("app.notacion.call-audio.{pid}.{instance}");
+        let aggregate_uid = format!("app.autumn.call-audio.{pid}.{instance}");
         let properties = aggregate_properties(
             &tap_uid,
             &aggregate_uid,
-            &format!("notacion call audio {pid}.{instance}"),
+            &format!("autumn call audio {pid}.{instance}"),
         )
         .ok_or(TapError {
             step: "describe aggregate device",
@@ -136,7 +136,7 @@ fn check(status: i32, step: &'static str) -> Result<(), TapError> {
     }
 }
 
-/// This process's Core Audio process object, so the tap never records notacion
+/// This process's Core Audio process object, so the tap never records autumn
 /// itself. Empty when the process has no audio object yet (nothing to exclude).
 fn own_process_objects() -> Retained<NSArray<NSNumber>> {
     let address = AudioObjectPropertyAddress {

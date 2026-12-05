@@ -22,7 +22,7 @@ const QUICK_NOTE_HEIGHT: f64 = 96.0;
 /// app already owns) is logged and never aborts startup.
 pub fn register_shortcut<R: Runtime>(app: &AppHandle<R>) {
     if let Err(error) = app.global_shortcut().register(QUICK_NOTE_SHORTCUT) {
-        eprintln!("[notacion] could not register the quick note shortcut: {error}");
+        eprintln!("[autumn] could not register the quick note shortcut: {error}");
     }
 }
 
@@ -32,7 +32,7 @@ pub fn handle_shortcut<R: Runtime>(app: &AppHandle<R>, _shortcut: &Shortcut, eve
         return;
     }
     if let Err(error) = show_quick_note(app) {
-        eprintln!("[notacion] could not show the quick note window: {error}");
+        eprintln!("[autumn] could not show the quick note window: {error}");
     }
 }
 

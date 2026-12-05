@@ -4,7 +4,7 @@
  * (image upload) or text: the sidebar moves the note to a group, the main
  * area opens it in a pane.
  */
-export const NOTE_DRAG_MIME = 'application/x-notacion-note';
+export const NOTE_DRAG_MIME = 'application/x-autumn-note';
 
 interface DragPayloadWriter {
   setData: (format: string, data: string) => void;

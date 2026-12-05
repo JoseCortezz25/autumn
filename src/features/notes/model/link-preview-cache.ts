@@ -13,7 +13,7 @@ import { previewKeyOf } from './link-chip';
 export interface LinkPreview {
   /** The page title; `null`: the chip shows the name derived from its URL. */
   title: string | null;
-  /** A loadable favicon URL (`notacion-favicon://…`); `null`: the generic icon. */
+  /** A loadable favicon URL (`autumn-favicon://…`); `null`: the generic icon. */
   faviconUrl: string | null;
 }
 

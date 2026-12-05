@@ -137,7 +137,7 @@ mod tests {
     use hound::{WavSpec, WavWriter};
 
     fn temp_file(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("notacion-audio-{}-{name}", uuid::Uuid::new_v4()))
+        std::env::temp_dir().join(format!("autumn-audio-{}-{name}", uuid::Uuid::new_v4()))
     }
 
     #[test]

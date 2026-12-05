@@ -1,6 +1,6 @@
-# Folder Patterns & Atomic Design in `notacion`
+# Folder Patterns & Atomic Design in `autumn`
 
-`notacion` combines a **Modular Monolith by Feature** (`src/features/<feature>/`) with **Atomic Design** (`atoms/`, `molecules/`, `organisms/`).
+`autumn` combines a **Modular Monolith by Feature** (`src/features/<feature>/`) with **Atomic Design** (`atoms/`, `molecules/`, `organisms/`).
 
 ---
 

@@ -2,7 +2,7 @@ import { isErrorCode } from '@/shared/ipc/contracts';
 import type { ErrorCode } from '@/shared/ipc/contracts';
 
 export const sharedMessages = {
-  appName: 'Notacion',
+  appName: 'Autumn',
   actions: {
     save: 'Save',
     cancel: 'Cancel',

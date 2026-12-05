@@ -9,6 +9,6 @@ export interface ImageDto {
 
 /** Headers read by the `add_image` command (body = raw image bytes). */
 export const IMAGE_HEADERS = {
-  mime: 'x-notacion-image-mime',
-  noteId: 'x-notacion-note-id'
+  mime: 'x-autumn-image-mime',
+  noteId: 'x-autumn-note-id'
 } as const;

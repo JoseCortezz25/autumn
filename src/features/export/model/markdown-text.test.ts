@@ -35,7 +35,7 @@ describe('toLinkHref', () => {
     expect(toLinkHref('javascript:alert(1)')).toBeNull();
     expect(toLinkHref('file:///etc/passwd')).toBeNull();
     expect(
-      toLinkHref('notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f')
+      toLinkHref('autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f')
     ).toBeNull();
     expect(toLinkHref('#section')).toBeNull();
     expect(toLinkHref('notes/plan.md')).toBeNull();

@@ -1,6 +1,6 @@
 # Critical Constraints
 
-**Non-negotiable architectural and engineering rules for `notacion` (Tauri 2 + Rust + React 19 + TypeScript).**
+**Non-negotiable architectural and engineering rules for `autumn` (Tauri 2 + Rust + React 19 + TypeScript).**
 
 ---
 

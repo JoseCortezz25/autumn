@@ -1,4 +1,4 @@
-# notacion
+# autumn
 
 A small local-first desktop notes app. Write Markdown notes, organize them in
 groups, paste images, and switch between light and dark mode. Everything is

@@ -8,8 +8,8 @@ import {
 
 describe('toJsonString', () => {
   it('escapes Windows backslashes and quotes', () => {
-    expect(toJsonString('C:\\Program Files\\notacion\\notacion-mcp.exe')).toBe(
-      '"C:\\\\Program Files\\\\notacion\\\\notacion-mcp.exe"'
+    expect(toJsonString('C:\\Program Files\\autumn\\autumn-mcp.exe')).toBe(
+      '"C:\\\\Program Files\\\\autumn\\\\autumn-mcp.exe"'
     );
     expect(toJsonString('/tmp/say "hi"')).toBe('"/tmp/say \\"hi\\""');
   });
@@ -18,8 +18,8 @@ describe('toJsonString', () => {
 describe('toTomlString', () => {
   it('produces a TOML basic string', () => {
     expect(
-      toTomlString('/Applications/notacion.app/Contents/MacOS/notacion-mcp')
-    ).toBe('"/Applications/notacion.app/Contents/MacOS/notacion-mcp"');
+      toTomlString('/Applications/autumn.app/Contents/MacOS/autumn-mcp')
+    ).toBe('"/Applications/autumn.app/Contents/MacOS/autumn-mcp"');
   });
 
   it('escapes backslashes, quotes and control characters', () => {
@@ -32,27 +32,27 @@ describe('toTomlString', () => {
 
 describe('toTomlKey', () => {
   it('keeps bare keys and quotes the rest', () => {
-    expect(toTomlKey('notacion')).toBe('notacion');
+    expect(toTomlKey('autumn')).toBe('autumn');
     expect(toTomlKey('my notes')).toBe('"my notes"');
   });
 });
 
 describe('toShellArgument', () => {
   it('single-quotes POSIX paths so spaces and $ are literal', () => {
-    expect(
-      toShellArgument('/Users/ana/My Apps/$HOME/notacion-mcp', false)
-    ).toBe("'/Users/ana/My Apps/$HOME/notacion-mcp'");
+    expect(toShellArgument('/Users/ana/My Apps/$HOME/autumn-mcp', false)).toBe(
+      "'/Users/ana/My Apps/$HOME/autumn-mcp'"
+    );
   });
 
   it('closes and reopens the quotes around a single quote', () => {
-    expect(toShellArgument("/Users/o'neil/notacion-mcp", false)).toBe(
-      "'/Users/o'\\''neil/notacion-mcp'"
+    expect(toShellArgument("/Users/o'neil/autumn-mcp", false)).toBe(
+      "'/Users/o'\\''neil/autumn-mcp'"
     );
   });
 
   it('double-quotes Windows paths and keeps backslashes', () => {
     expect(
-      toShellArgument('C:\\Program Files\\notacion\\notacion-mcp.exe', true)
-    ).toBe('"C:\\Program Files\\notacion\\notacion-mcp.exe"');
+      toShellArgument('C:\\Program Files\\autumn\\autumn-mcp.exe', true)
+    ).toBe('"C:\\Program Files\\autumn\\autumn-mcp.exe"');
   });
 });

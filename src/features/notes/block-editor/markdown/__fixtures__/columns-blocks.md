@@ -37,9 +37,9 @@ const fence = ':::';
 
     indented code
 
-![a|240](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)
+![a|240](autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)
 
-![b](notacion-image://4a3c9d2f-0b5e-4d3c-9f20-1b2c3d4e5f60) ![c](notacion-image://4a3c9d2f-0b5e-4d3c-9f20-1b2c3d4e5f61)
+![b](autumn-image://4a3c9d2f-0b5e-4d3c-9f20-1b2c3d4e5f60) ![c](autumn-image://4a3c9d2f-0b5e-4d3c-9f20-1b2c3d4e5f61)
 
 | a | b |
 | :- | -: |
@@ -49,7 +49,7 @@ const fence = ':::';
 
 [TOC]
 
-~~~notacion-database
+~~~autumn-database
 7c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5
 ~~~
 

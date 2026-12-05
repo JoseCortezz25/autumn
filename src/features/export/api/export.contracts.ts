@@ -44,6 +44,6 @@ export interface PdfExportSessionDto {
 
 /** Headers read by `write_pdf_export_file` (body = raw PDF bytes). */
 export const PDF_EXPORT_HEADERS = {
-  sessionId: 'x-notacion-export-session',
-  noteId: 'x-notacion-note-id'
+  sessionId: 'x-autumn-export-session',
+  noteId: 'x-autumn-note-id'
 } as const;

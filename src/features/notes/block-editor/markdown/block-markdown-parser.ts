@@ -866,7 +866,7 @@ function parseTableOfContents(source: string): JSONContent {
   return { type: BLOCK_NODES.tableOfContents, attrs: { marker: source } };
 }
 
-/** A `notacion-database` fence (the segmenter checked it), kept as written. */
+/** A `autumn-database` fence (the segmenter checked it), kept as written. */
 function parseDatabase(source: string): JSONContent {
   if (onlyNode(source).name !== 'FencedCode') {
     unsupported();

@@ -51,7 +51,7 @@ const LINES: ReadonlyArray<string> = [
   '| --- | :-: |',
   '| 1 | 2 \\| 3 |',
   '[TOC]',
-  '![img|300](notacion-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)',
+  '![img|300](autumn-image://3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f)',
   '[[Wiki link|alias]]',
   '[ref]: https://example.com',
   '<div>',

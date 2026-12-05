@@ -4,7 +4,7 @@ paths: src/**/*.{ts,tsx}, src-tauri/**/*.rs
 
 # Folder Structure & Modular Organization
 
-`notacion` follows a **Modular Monolith by Feature** on both frontend (`src/features/`) and Rust local core (`src-tauri/src/features/`), combined with **Atomic Design** (`atoms/`, `molecules/`, `organisms/`) for all UI components.
+`autumn` follows a **Modular Monolith by Feature** on both frontend (`src/features/`) and Rust local core (`src-tauri/src/features/`), combined with **Atomic Design** (`atoms/`, `molecules/`, `organisms/`) for all UI components.
 
 ---
 

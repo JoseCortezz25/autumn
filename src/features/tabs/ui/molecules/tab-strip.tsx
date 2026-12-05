@@ -4,7 +4,7 @@ import { Icon } from '@/shared/ui/atoms/icon';
 import { setNoteDragData } from '@/shared/dnd/note-drag';
 import './tab-strip.css';
 
-const TAB_DRAG_MIME = 'application/x-notacion-tab';
+const TAB_DRAG_MIME = 'application/x-autumn-tab';
 type DropPosition = 'before' | 'after' | 'pair';
 
 export interface TabStripTab {

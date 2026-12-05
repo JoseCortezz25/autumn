@@ -8,9 +8,9 @@ export function logInfo(message: string): void {
   if (IS_QUIET) {
     return;
   }
-  process.stderr.write(`[notacion-mcp] ${message}\n`);
+  process.stderr.write(`[autumn-mcp] ${message}\n`);
 }
 
 export function logError(message: string): void {
-  process.stderr.write(`[notacion-mcp] error: ${message}\n`);
+  process.stderr.write(`[autumn-mcp] error: ${message}\n`);
 }

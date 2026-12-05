@@ -202,10 +202,7 @@ impl PreviewCache for DiskPreviewCache {
             return;
         };
         if let Err(error) = write_atomically(&self.entry_path(key), &bytes) {
-            eprintln!(
-                "[notacion] could not cache a link preview: {}",
-                error.kind()
-            );
+            eprintln!("[autumn] could not cache a link preview: {}", error.kind());
         }
     }
 
@@ -216,7 +213,7 @@ impl PreviewCache for DiskPreviewCache {
         // Content-addressed: the same bytes are already there. Rewriting
         // refreshes the modification time used by `prune`.
         if let Err(error) = write_atomically(&path, bytes) {
-            eprintln!("[notacion] could not cache a favicon: {}", error.kind());
+            eprintln!("[autumn] could not cache a favicon: {}", error.kind());
             return None;
         }
         Some(id)
@@ -239,7 +236,7 @@ mod tests {
     impl TempDir {
         fn new() -> Self {
             let path =
-                std::env::temp_dir().join(format!("notacion-previews-{}", uuid::Uuid::new_v4()));
+                std::env::temp_dir().join(format!("autumn-previews-{}", uuid::Uuid::new_v4()));
             Self(path)
         }
     }

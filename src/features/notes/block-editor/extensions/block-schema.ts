@@ -38,7 +38,7 @@ export const BLOCK_NODES = {
   callout: 'callout',
   /** A `[TOC]` line. */
   tableOfContents: 'tableOfContents',
-  /** A `notacion-database` fence: the embedded database table. */
+  /** A `autumn-database` fence: the embedded database table. */
   databaseEmbed: 'databaseEmbed',
   /** A `<!-- meeting: <id> -->` line: the meeting's block (contract §14). */
   meetingEmbed: 'meetingEmbed',

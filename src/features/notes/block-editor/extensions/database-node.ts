@@ -7,7 +7,7 @@ import type { BlockEditorRuntime } from './block-editor-runtime';
 import { BLOCK_NODES } from './block-schema';
 
 /**
- * A `notacion-database` fence as the Live editor shows it: the embedded
+ * A `autumn-database` fence as the Live editor shows it: the embedded
  * database table (the databases feature's React organism, mounted into the
  * node), never its source. Clicks and typing belong to the table; database
  * edits never change the note. The fence is kept as written (`markdown`).

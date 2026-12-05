@@ -34,7 +34,7 @@ import type {
 } from '@/features/notes';
 import { parseDatabaseFence } from '@/features/databases';
 import { parseMeetingMarkerLine } from '@/features/meetings';
-import { parseImageUri } from '@/shared/markdown/notacion-image-uri';
+import { parseImageUri } from '@/shared/markdown/autumn-image-uri';
 import { PDF_TASK_STATES, PLAIN_TEXT_STYLE } from './pdf-document';
 import type {
   PdfBlock,

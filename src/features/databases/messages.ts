@@ -119,7 +119,7 @@ export const databaseMessages = {
     title: (count: number) =>
       count === 1 ? 'Delete this page?' : `Delete ${count} pages?`,
     description:
-      'Notacion has no trash: the pages and their sub-pages are deleted for good.',
+      'Autumn has no trash: the pages and their sub-pages are deleted for good.',
     confirm: 'Delete'
   },
   rowActions: {

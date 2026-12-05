@@ -15,13 +15,13 @@ const host = process.env.TAURI_DEV_HOST;
  */
 function styleNoncePlugin(): Plugin {
   return {
-    name: 'notacion-style-nonce',
+    name: 'autumn-style-nonce',
     apply: 'build',
     transformIndexHtml: () => [
       {
         tag: 'meta',
         attrs: {
-          name: 'notacion-style-nonce',
+          name: 'autumn-style-nonce',
           content: '__TAURI_STYLE_NONCE__'
         },
         injectTo: 'head'

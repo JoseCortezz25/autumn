@@ -12,7 +12,7 @@
 //! only allocates when no recycled buffer is available.
 //!
 //! System audio: on macOS (14.2+) a global process tap of every process except
-//! notacion, exposed by a private aggregate device that cpal opens as an input
+//! autumn, exposed by a private aggregate device that cpal opens as an input
 //! (`system_audio_tap`). It is not tied to the output device, so it survives a
 //! default-output change or a Bluetooth headset switching to its hands-free
 //! profile mid-call. On Windows cpal opens a WASAPI loopback client on the
@@ -51,10 +51,10 @@ const IDLE_TICK: Duration = Duration::from_millis(250);
 const NO_MICROPHONE_MESSAGE: &str = "No microphone is available for recording.";
 const UNSUPPORTED_FORMAT_MESSAGE: &str = "The audio device format is not supported.";
 const MICROPHONE_DENIED_MESSAGE: &str =
-    "Microphone access is denied. Allow notacion to use the microphone in System Settings.";
+    "Microphone access is denied. Allow autumn to use the microphone in System Settings.";
 const NO_SYSTEM_AUDIO_MESSAGE: &str = "System audio cannot be recorded on this computer.";
 const SYSTEM_AUDIO_DENIED_MESSAGE: &str =
-    "System audio recording is denied. Allow notacion to record system audio in System Settings.";
+    "System audio recording is denied. Allow autumn to record system audio in System Settings.";
 const RECORDING_FAILED_MESSAGE: &str = "The recording could not be written.";
 
 pub type SampleChunk = Vec<i16>;
@@ -330,7 +330,7 @@ pub fn open_meeting_captures(
             Ok(capture) => Some(capture),
             Err(error) => {
                 eprintln!(
-                    "[notacion] system audio is not recorded ({}): {}",
+                    "[autumn] system audio is not recorded ({}): {}",
                     error.code.as_str(),
                     error.message
                 );
@@ -366,12 +366,12 @@ const AGGREGATE_LOOKUP_ATTEMPTS: u32 = 20;
 #[cfg(target_os = "macos")]
 const AGGREGATE_LOOKUP_INTERVAL: Duration = Duration::from_millis(25);
 
-/// Opens a global tap of every process except notacion (see the module docs).
+/// Opens a global tap of every process except autumn (see the module docs).
 #[cfg(target_os = "macos")]
 fn open_system_audio(path: &Path, clock: &Arc<RecordingClock>) -> Result<ActiveCapture, AppError> {
     let tap = SystemAudioTap::create().map_err(|error| {
         eprintln!(
-            "[notacion] system audio tap failed at {} (status {})",
+            "[autumn] system audio tap failed at {} (status {})",
             error.step, error.status
         );
         AppError::validation(NO_SYSTEM_AUDIO_MESSAGE)
@@ -552,7 +552,7 @@ where
                     Ok(()) | Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {}
                 }
             },
-            |error| eprintln!("[notacion] recording stream error: {:?}", error.kind()),
+            |error| eprintln!("[autumn] recording stream error: {:?}", error.kind()),
             None,
         )
         .map_err(map_error)
@@ -674,10 +674,7 @@ mod tests {
     }
 
     fn temp_wav_path() -> std::path::PathBuf {
-        std::env::temp_dir().join(format!(
-            "notacion-capture-test-{}.wav",
-            uuid::Uuid::new_v4()
-        ))
+        std::env::temp_dir().join(format!("autumn-capture-test-{}.wav", uuid::Uuid::new_v4()))
     }
 
     #[test]

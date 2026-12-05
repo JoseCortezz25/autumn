@@ -38,7 +38,7 @@ Webview IPC inputs, MCP tool inputs, and note Markdown (which AI agents can writ
 - Sanitize HTML produced from note Markdown; never execute embedded scripts or event handlers.
 - Keep the explicit CSP in `src-tauri/tauri.conf.json` (never `"csp": null`); raw HTML in Markdown is never rendered.
 - `script-src` allows `'wasm-unsafe-eval'` only because the lazy PDF renderer (`@react-pdf/renderer`) lays out pages with yoga, which is WebAssembly. It allows compiling WebAssembly, not JS `eval`. Never add `'unsafe-eval'`.
-- Images load only from SQLite BLOBs via `notacion-image://<uuid>`; ids are validated as UUIDs, so references never resolve to filesystem paths. Only PNG/JPEG/GIF/WebP (no SVG), ≤ 10 MB, signature-checked.
+- Images load only from SQLite BLOBs via `autumn-image://<uuid>`; ids are validated as UUIDs, so references never resolve to filesystem paths. Only PNG/JPEG/GIF/WebP (no SVG), ≤ 10 MB, signature-checked.
 - Remote images stay blocked by the CSP. Never add a remote origin to `img-src`.
 
 ---
@@ -53,5 +53,5 @@ Rendering a note fetches the title and favicon of its bare URLs (`get_link_previ
 - **Request limits**: ~5 s resolve/connect/read timeouts (12 s per request), no cookies (the crate's cookie feature is off), no credentials, a generic User-Agent with no user or machine data, at most 256 KB of HTML and 64 KB per favicon; blocking I/O runs on the blocking pool.
 - **Content**: titles are decoded and cleaned text only (never HTML); favicons are accepted only as PNG/ICO/JPEG/GIF/WebP by signature (never SVG).
 - **Cache path policy** (`adapters/disk_cache.rs`): files live in the app's cache directory (`link-previews/entries/<sha256>.json`, `link-previews/favicons/<sha256>`); every file name is a SHA-256 hex computed by Rust, never text from a note, a page or the webview; symlinks and oversized files are never read; writes are atomic (temporary file + rename).
-- **`notacion-favicon://<sha256-hex>`** (`protocol.rs`): main window only; the path is validated as 64 lowercase hex characters; the bytes are re-checked (hash and signature) and served with their sniffed type, `nosniff` and `default-src 'none'`. It is the only scheme added to `img-src` (both CSP configs) for this feature.
+- **`autumn-favicon://<sha256-hex>`** (`protocol.rs`): main window only; the path is validated as 64 lowercase hex characters; the bytes are re-checked (hash and signature) and served with their sniffed type, `nosniff` and `default-src 'none'`. It is the only scheme added to `img-src` (both CSP configs) for this feature.
 - The command is granted to the `main` window only (`build.rs` + `capabilities/default.json`); there is no MCP tool.

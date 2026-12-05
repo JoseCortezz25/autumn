@@ -21,7 +21,7 @@ use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 /// Identifies the app generically; never carries user or machine data.
-const USER_AGENT: &str = "Mozilla/5.0 (compatible; NotacionLinkPreview/1.0)";
+const USER_AGENT: &str = "Mozilla/5.0 (compatible; AutumnLinkPreview/1.0)";
 
 const HTML_ACCEPT: &str = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1";
 const IMAGE_ACCEPT: &str = "image/png,image/x-icon,image/jpeg,image/gif,image/webp;q=0.9";

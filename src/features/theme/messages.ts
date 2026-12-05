@@ -30,7 +30,7 @@ export const themeMessages = {
     callDetectionLabel: 'Calls',
     callDetectionToggle: 'Detect calls and offer to record',
     callDetectionDescription:
-      'When Teams, Zoom, Meet, FaceTime or another app starts using the microphone, Notacion asks whether to record the call. Nothing is recorded until you choose Record.',
+      'When Teams, Zoom, Meet, FaceTime or another app starts using the microphone, Autumn asks whether to record the call. Nothing is recorded until you choose Record.',
     exportLabel: 'Export',
     exportAll: 'Export all notes…',
     exportAllPdf: 'Export all as PDF…',

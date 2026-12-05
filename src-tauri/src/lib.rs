@@ -192,6 +192,6 @@ fn finalize_meeting_recording(app: &tauri::AppHandle) {
     if let Err(error) =
         meetings::service::finalize_active_recording(&repository, &state.meeting_recorder())
     {
-        eprintln!("[notacion] could not finish the meeting recording: {error}");
+        eprintln!("[autumn] could not finish the meeting recording: {error}");
     }
 }

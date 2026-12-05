@@ -72,7 +72,7 @@ impl TranscriptionWorker {
             .spawn(move || run_loop(&deps, &thread_active, &wake_rx))
             .is_err()
         {
-            eprintln!("[notacion] the transcription worker could not start");
+            eprintln!("[autumn] the transcription worker could not start");
         }
         Self { wake, active }
     }
@@ -102,7 +102,7 @@ fn run_loop(deps: &TranscriptionDeps, active: &ActiveSlot, wake_rx: &Receiver<()
                 let _ = wake_rx.recv_timeout(IDLE_WAIT);
             }
             Err(_) => {
-                eprintln!("[notacion] the transcription queue could not be read");
+                eprintln!("[autumn] the transcription queue could not be read");
                 let _ = wake_rx.recv_timeout(RETRY_WAIT);
             }
         }
@@ -262,7 +262,7 @@ fn audible_tracks(
                 }
             }
             Err(_) => eprintln!(
-                "[notacion] the {} track could not be read and is skipped",
+                "[autumn] the {} track could not be read and is skipped",
                 track.source.as_str()
             ),
         }

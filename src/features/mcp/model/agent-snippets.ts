@@ -29,7 +29,7 @@ export interface AgentSnippet {
 }
 
 export interface SnippetInput {
-  /** Name the server is registered under (`notacion`). */
+  /** Name the server is registered under (`autumn`). */
   serverName: string;
   /** Absolute path of the MCP binary. */
   binaryPath: string;

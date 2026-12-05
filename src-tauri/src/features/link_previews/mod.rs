@@ -1,7 +1,7 @@
 //! Link previews: the title and favicon of a bare URL written in a note,
 //! shown on its link chip. One network fetch per page (cached), under a
 //! strict URL and address policy (`url_policy.rs`); favicons are served to
-//! the webview through the `notacion-favicon://` scheme (`protocol.rs`).
+//! the webview through the `autumn-favicon://` scheme (`protocol.rs`).
 
 pub mod adapters;
 pub mod commands;

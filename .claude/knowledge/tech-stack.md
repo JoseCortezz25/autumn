@@ -1,6 +1,6 @@
 # Tech Stack
 
-**Technology stack, versions, deterministic quality judges, and development commands for `notacion`.**
+**Technology stack, versions, deterministic quality judges, and development commands for `autumn`.**
 
 ---
 
@@ -29,7 +29,7 @@ See `business-logic.md` §4 for the full rationale.
 | **Markdown rendering** | Live preview = CodeMirror decorations from the GFM syntax tree; raw HTML stays as source text                                               |
 | **Editor**             | CodeMirror 6, per-note Raw/Live toggle (`live` default), debounced autosave (~600 ms)                                                       |
 | **MCP server runtime** | Separate stdio process: TypeScript + `@modelcontextprotocol/sdk`, `bun build --compile`, `bun:sqlite`, Tauri sidecar (`bundle.externalBin`) |
-| **Image storage**      | BLOBs in SQLite, served via the `notacion-image://` URI scheme                                                                              |
+| **Image storage**      | BLOBs in SQLite, served via the `autumn-image://` URI scheme                                                                                |
 | **Identifiers**        | `uuid` v4 strings                                                                                                                           |
 
 Persistence stays behind the Rust repository port: components never issue SQL. `tauri-plugin-sql` is not used.
@@ -82,7 +82,7 @@ pnpm run rust:test        # Rust unit, repository, and contract tests
 pnpm run check:pr         # Branch & PR conventions
 pnpm run mcp:typecheck    # MCP server typecheck (Bun; installs mcp/ deps first)
 pnpm run mcp:test         # MCP server tests (bun test)
-pnpm run mcp:build        # Compile src-tauri/binaries/notacion-mcp-<triple> (needed by any cargo build)
+pnpm run mcp:build        # Compile src-tauri/binaries/autumn-mcp-<triple> (needed by any cargo build)
 pnpm run mcp:smoke        # Build + drive the binary over stdio with the MCP client
 pnpm run check            # All deterministic checks (Frontend + MCP + Rust)
 ```

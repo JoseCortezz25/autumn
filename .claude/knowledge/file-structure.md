@@ -1,6 +1,6 @@
 # File Structure Conventions
 
-**Rules for directory layout, file naming, Rust/TypeScript module conventions, and Atomic Design placement in `notacion`.**
+**Rules for directory layout, file naming, Rust/TypeScript module conventions, and Atomic Design placement in `autumn`.**
 
 ---
 
@@ -9,7 +9,7 @@
 Create folders only as features are implemented—never pre-create empty directory trees.
 
 ```text
-notacion/
+autumn/
 ├── src/                                  # React 19 + TypeScript Frontend
 │   ├── main.tsx                          # React entrypoint
 │   ├── App.tsx                           # Root view / transitional shell
@@ -109,7 +109,7 @@ notacion/
 │   │   └── tools/                        # MCP tool registration (thin adapters over services)
 │   ├── test/                             # bun test; temp DBs built from the Rust migration .sql files
 │   └── scripts/                          # build.ts (sidecar binary), smoke.ts (stdio end-to-end)
-├── src-tauri/binaries/                   # notacion-mcp-<target-triple> sidecar (built, gitignored)
+├── src-tauri/binaries/                   # autumn-mcp-<target-triple> sidecar (built, gitignored)
 ├── docs/contracts/notes-contract.md      # Shared limits/invariants for the app and MCP
 └── docs/contracts/notes-contract.json    # Machine-readable limits asserted by Rust and MCP tests
 ```

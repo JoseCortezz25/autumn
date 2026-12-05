@@ -1,5 +1,5 @@
 import { ipcInvoke, toCustomSchemeUrl } from '@/shared/ipc/client';
-import { NOTACION_FAVICON_SCHEME } from './link-preview.contracts';
+import { AUTUMN_FAVICON_SCHEME } from './link-preview.contracts';
 import type {
   GetLinkPreviewRequest,
   LinkPreviewDto
@@ -20,6 +20,6 @@ const FAVICON_ID = /^[0-9a-f]{64}$/;
 /** Loadable URL of a cached favicon, or `null` for a malformed id. */
 export function faviconUrlOf(faviconId: string): string | null {
   return FAVICON_ID.test(faviconId)
-    ? toCustomSchemeUrl(NOTACION_FAVICON_SCHEME, faviconId)
+    ? toCustomSchemeUrl(AUTUMN_FAVICON_SCHEME, faviconId)
     : null;
 }

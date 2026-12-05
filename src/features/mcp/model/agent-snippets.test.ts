@@ -8,20 +8,20 @@ import {
 import type { SnippetInput } from './agent-snippets';
 
 const MAC: SnippetInput = {
-  serverName: 'notacion',
-  binaryPath: '/Applications/notacion.app/Contents/MacOS/notacion-mcp',
+  serverName: 'autumn',
+  binaryPath: '/Applications/autumn.app/Contents/MacOS/autumn-mcp',
   platform: 'macos'
 };
 
 const SPACED: SnippetInput = {
-  serverName: 'notacion',
-  binaryPath: "/Users/o'neil/My Apps/notacion-mcp",
+  serverName: 'autumn',
+  binaryPath: "/Users/o'neil/My Apps/autumn-mcp",
   platform: 'linux'
 };
 
 const WINDOWS: SnippetInput = {
-  serverName: 'notacion',
-  binaryPath: 'C:\\Program Files\\notacion\\notacion-mcp.exe',
+  serverName: 'autumn',
+  binaryPath: 'C:\\Program Files\\autumn\\autumn-mcp.exe',
   platform: 'windows'
 };
 
@@ -29,13 +29,13 @@ describe('buildAgentSnippet', () => {
   it('Claude Code: a user-scoped `claude mcp add` command', () => {
     expect(buildAgentSnippet('claudeCode', MAC)).toEqual({
       language: 'shell',
-      code: "claude mcp add --scope user notacion -- '/Applications/notacion.app/Contents/MacOS/notacion-mcp'"
+      code: "claude mcp add --scope user autumn -- '/Applications/autumn.app/Contents/MacOS/autumn-mcp'"
     });
     expect(buildAgentSnippet('claudeCode', SPACED).code).toBe(
-      "claude mcp add --scope user notacion -- '/Users/o'\\''neil/My Apps/notacion-mcp'"
+      "claude mcp add --scope user autumn -- '/Users/o'\\''neil/My Apps/autumn-mcp'"
     );
     expect(buildAgentSnippet('claudeCode', WINDOWS).code).toBe(
-      'claude mcp add --scope user notacion -- "C:\\Program Files\\notacion\\notacion-mcp.exe"'
+      'claude mcp add --scope user autumn -- "C:\\Program Files\\autumn\\autumn-mcp.exe"'
     );
   });
 
@@ -44,10 +44,10 @@ describe('buildAgentSnippet', () => {
       const snippet = buildAgentSnippet(client, WINDOWS);
       expect(snippet.language).toBe('json');
       expect(JSON.parse(snippet.code)).toEqual({
-        mcpServers: { notacion: { command: WINDOWS.binaryPath, args: [] } }
+        mcpServers: { autumn: { command: WINDOWS.binaryPath, args: [] } }
       });
       expect(snippet.code).toContain(
-        '"C:\\\\Program Files\\\\notacion\\\\notacion-mcp.exe"'
+        '"C:\\\\Program Files\\\\autumn\\\\autumn-mcp.exe"'
       );
     }
   });
@@ -56,7 +56,7 @@ describe('buildAgentSnippet', () => {
     const snippet = buildAgentSnippet('vscode', SPACED);
     expect(JSON.parse(snippet.code)).toEqual({
       servers: {
-        notacion: { type: 'stdio', command: SPACED.binaryPath, args: [] }
+        autumn: { type: 'stdio', command: SPACED.binaryPath, args: [] }
       }
     });
   });
@@ -66,7 +66,7 @@ describe('buildAgentSnippet', () => {
     expect(JSON.parse(snippet.code)).toEqual({
       $schema: 'https://opencode.ai/config.json',
       mcp: {
-        notacion: { type: 'local', command: [MAC.binaryPath], enabled: true }
+        autumn: { type: 'local', command: [MAC.binaryPath], enabled: true }
       }
     });
   });
@@ -74,10 +74,10 @@ describe('buildAgentSnippet', () => {
   it('Codex CLI: an `mcp_servers` TOML table', () => {
     expect(buildAgentSnippet('codex', MAC)).toEqual({
       language: 'toml',
-      code: '[mcp_servers.notacion]\ncommand = "/Applications/notacion.app/Contents/MacOS/notacion-mcp"'
+      code: '[mcp_servers.autumn]\ncommand = "/Applications/autumn.app/Contents/MacOS/autumn-mcp"'
     });
     expect(buildAgentSnippet('codex', WINDOWS).code).toBe(
-      '[mcp_servers.notacion]\ncommand = "C:\\\\Program Files\\\\notacion\\\\notacion-mcp.exe"'
+      '[mcp_servers.autumn]\ncommand = "C:\\\\Program Files\\\\autumn\\\\autumn-mcp.exe"'
     );
   });
 
@@ -90,7 +90,7 @@ describe('buildAgentSnippet', () => {
   it('keeps quotes in paths valid in every JSON snippet', () => {
     const quoted = {
       ...SPACED,
-      binaryPath: '/tmp/a "quoted" dir/notacion-mcp'
+      binaryPath: '/tmp/a "quoted" dir/autumn-mcp'
     };
     for (const client of AGENT_CLIENTS) {
       const snippet = buildAgentSnippet(client, quoted);

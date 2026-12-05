@@ -414,7 +414,7 @@ describe('Turn into database', () => {
     const source = `Intro\n\n<!-- table-style: header-column=on -->\n${BODY}\n\nOutro\n`;
     const { editor } = openEditor(source);
     const fence =
-      '```notacion-database\n0e8400e2-9b1d-41d4-a716-446655440000\n```';
+      '```autumn-database\n0e8400e2-9b1d-41d4-a716-446655440000\n```';
     const transaction = replaceTableWithDatabaseTransaction(
       editor.state,
       tableOf(editor.state.doc).position,

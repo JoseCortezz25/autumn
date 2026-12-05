@@ -77,6 +77,14 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("v015_meeting_blocks.sql"),
         after_sql: Some(embed_meeting_blocks),
     },
+    Migration {
+        sql: include_str!("v016_image_uri_scheme.sql"),
+        after_sql: None,
+    },
+    Migration {
+        sql: include_str!("v017_database_fence.sql"),
+        after_sql: None,
+    },
 ];
 
 /// Schema version this build expects. The MCP process must refuse to run on mismatch.
@@ -91,7 +99,7 @@ pub fn apply_migrations(conn: &mut Connection) -> Result<(), AppError> {
     let current = current_version(conn)?;
     if current > SCHEMA_VERSION {
         return Err(AppError::storage(
-            "The database was created by a newer version of notacion.",
+            "The database was created by a newer version of autumn.",
         ));
     }
     for (index, migration) in MIGRATIONS.iter().enumerate().skip(current as usize) {
@@ -225,8 +233,8 @@ mod tests {
     fn fresh_database_has_the_databases_schema() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(SCHEMA_VERSION, 15);
-        assert_eq!(current_version(&conn).expect("version"), 15);
+        assert_eq!(SCHEMA_VERSION, 17);
+        assert_eq!(current_version(&conn).expect("version"), 17);
         let columns = notes_columns(&conn);
         for expected in [
             "parent_id",
@@ -901,7 +909,7 @@ mod tests {
     fn v14_meeting_notes_become_plain_notes_holding_their_meeting_block() {
         let mut conn = v14_database_with_meetings();
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(current_version(&conn).expect("version"), 15);
+        assert_eq!(current_version(&conn).expect("version"), SCHEMA_VERSION);
         assert!(!notes_columns(&conn).iter().any(|column| column == "kind"));
 
         // A page is untouched.
@@ -1134,6 +1142,97 @@ mod tests {
             "the page below the row went with it"
         );
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM meetings"), 4);
+    }
+
+    #[test]
+    fn old_image_scheme_in_notes_is_rewritten_once() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 15);
+        let image = "11111111-2222-4333-8444-555555555555";
+        let legacy = format!("# T\n\n![](notacion-image://{image})");
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES ('old', 'Old', 'old', ?1, 7, 10, 20)",
+            [legacy],
+        )
+        .expect("note with the old scheme");
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES ('plain', 'Plain', 'plain', 'no images', 3, 10, 20)",
+            [],
+        )
+        .expect("note without images");
+
+        apply_migrations(&mut conn).expect("migrate");
+
+        let rewritten: (String, i64, i64) = conn
+            .query_row(
+                "SELECT content, version, updated_at FROM notes WHERE id = 'old'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("rewritten note");
+        assert_eq!(
+            rewritten,
+            (format!("# T\n\n![](autumn-image://{image})"), 8, 20),
+            "content is rewritten, version is bumped, updated_at is kept"
+        );
+        let untouched: (String, i64, i64) = conn
+            .query_row(
+                "SELECT content, version, updated_at FROM notes WHERE id = 'plain'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("plain note");
+        assert_eq!(untouched, ("no images".to_owned(), 3, 20));
+    }
+
+    #[test]
+    fn old_database_fence_in_notes_is_rewritten_once() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 16);
+        let database = "11111111-2222-4333-8444-555555555555";
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES ('old', 'Old', 'old', ?1, 4, 10, 20)",
+            [format!("Intro\n\n```notacion-database\n{database}\n```\n")],
+        )
+        .expect("note with the old fence");
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES ('plain', 'Plain', 'plain', 'no database', 3, 10, 20)",
+            [],
+        )
+        .expect("note without a database");
+
+        apply_migrations(&mut conn).expect("migrate");
+
+        let rewritten: (String, i64, i64) = conn
+            .query_row(
+                "SELECT content, version, updated_at FROM notes WHERE id = 'old'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("rewritten note");
+        assert_eq!(
+            rewritten,
+            (
+                format!("Intro\n\n```autumn-database\n{database}\n```\n"),
+                5,
+                20
+            ),
+            "fence is rewritten, version is bumped, updated_at is kept"
+        );
+        let untouched: (String, i64) = conn
+            .query_row(
+                "SELECT content, version FROM notes WHERE id = 'plain'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("plain note");
+        assert_eq!(untouched, ("no database".to_owned(), 3));
     }
 
     #[test]

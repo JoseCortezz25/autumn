@@ -82,7 +82,7 @@ impl std::error::Error for AppError {}
 impl From<rusqlite::Error> for AppError {
     fn from(error: rusqlite::Error) -> Self {
         // Never leak SQL or file paths: keep only a generic message publicly.
-        eprintln!("[notacion] storage failure: {error}");
+        eprintln!("[autumn] storage failure: {error}");
         Self::storage("The local database operation failed.")
     }
 }
@@ -101,7 +101,7 @@ impl From<AppError> for AppErrorDto {
     fn from(error: AppError) -> Self {
         let request_id = uuid::Uuid::new_v4().to_string();
         eprintln!(
-            "[notacion] request {request_id} failed with {}",
+            "[autumn] request {request_id} failed with {}",
             error.code.as_str()
         );
         Self {

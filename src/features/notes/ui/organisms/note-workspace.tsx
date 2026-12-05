@@ -49,10 +49,10 @@ import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import {
-  NOTACION_IMAGE_SCHEME,
+  AUTUMN_IMAGE_SCHEME,
   buildImageMarkdown,
   parseImageUri
-} from '@/shared/markdown/notacion-image-uri';
+} from '@/shared/markdown/autumn-image-uri';
 import { toCustomSchemeUrl } from '@/shared/ipc/client';
 import { toAppError } from '@/shared/ipc/app-error';
 import {
@@ -144,7 +144,7 @@ function imageFilesFrom(list: FileList): File[] {
 /** Only app-stored images load; anything else is shown as blocked (CSP). */
 function resolveImageSource(src: string): string | null {
   const imageId = parseImageUri(src);
-  return imageId ? toCustomSchemeUrl(NOTACION_IMAGE_SCHEME, imageId) : null;
+  return imageId ? toCustomSchemeUrl(AUTUMN_IMAGE_SCHEME, imageId) : null;
 }
 
 function handleOpenLink(href: string) {

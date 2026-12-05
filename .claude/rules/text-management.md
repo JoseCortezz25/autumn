@@ -4,7 +4,7 @@ paths: src/**/*.{ts,tsx}
 
 # Text Management & Internationalization (i18n)
 
-All user-facing text in `notacion` must be externalized to support internationalization (`i18n`) and prevent hardcoded strings in components.
+All user-facing text in `autumn` must be externalized to support internationalization (`i18n`) and prevent hardcoded strings in components.
 
 ---
 

@@ -15,4 +15,4 @@ export interface LinkPreviewDto {
 }
 
 /** URI scheme serving cached favicons (`link_previews/protocol.rs`). */
-export const NOTACION_FAVICON_SCHEME = 'notacion-favicon';
+export const AUTUMN_FAVICON_SCHEME = 'autumn-favicon';

@@ -4,7 +4,7 @@ paths: src/**/*.{ts,tsx}, src-tauri/**/*.rs
 
 # State Management, Concurrency & Lifecycle
 
-Each piece of state in `notacion` has exactly **one authoritative owner**.
+Each piece of state in `autumn` has exactly **one authoritative owner**.
 
 ---
 

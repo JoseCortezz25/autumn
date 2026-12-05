@@ -1,14 +1,14 @@
-//! `notacion-image://` URI scheme: serves image BLOBs from SQLite to the webview.
+//! `autumn-image://` URI scheme: serves image BLOBs from SQLite to the webview.
 
 use super::ports::ImageStore;
 use super::service;
 use crate::ipc::error::ErrorCode;
 use tauri::http::{Response, StatusCode, header};
 
-pub const IMAGE_URI_SCHEME: &str = "notacion-image";
+pub const IMAGE_URI_SCHEME: &str = "autumn-image";
 
 /// Extracts the image id from the request path. macOS/Linux deliver
-/// `notacion-image://localhost/<id>`, Windows `http://notacion-image.localhost/<id>`.
+/// `autumn-image://localhost/<id>`, Windows `http://autumn-image.localhost/<id>`.
 pub fn image_id_from_path(path: &str) -> &str {
     path.trim_matches('/')
 }

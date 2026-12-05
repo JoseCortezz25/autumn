@@ -43,7 +43,7 @@ export type PdfInline =
   /** A hard line break (`\` or two spaces at the end of a line). */
   | { kind: 'break' };
 
-/** An image reference: `![alt|N](notacion-image://<id>)`. */
+/** An image reference: `![alt|N](autumn-image://<id>)`. */
 export interface PdfImageRef {
   /** Stored image id, or `null` when the source is not an app image. */
   imageId: string | null;

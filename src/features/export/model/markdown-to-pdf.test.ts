@@ -149,7 +149,7 @@ describe('buildPdfDocument — inline formatting', () => {
 
   it('never links unsafe or app-internal schemes', () => {
     expect(
-      paragraphOf('[x](javascript:alert(1)) [y](notacion-image://abc)')
+      paragraphOf('[x](javascript:alert(1)) [y](autumn-image://abc)')
     ).toEqual(['x y']);
   });
 
@@ -280,7 +280,7 @@ describe('buildPdfDocument — quotes, callouts, code and rules', () => {
   it('renders an embedded database as a placeholder block', () => {
     expect(
       buildPdfDocument(
-        '```notacion-database\n3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f\n```'
+        '```autumn-database\n3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f\n```'
       )
     ).toEqual([{ kind: 'database' }]);
   });
@@ -346,7 +346,7 @@ describe('buildPdfDocument — tables', () => {
 
   it('shows the alt text of an image inside a cell', () => {
     const block = single(
-      `| a |\n|---|\n| ![logo](notacion-image://${IMAGE_A}) |`
+      `| a |\n|---|\n| ![logo](autumn-image://${IMAGE_A}) |`
     );
     expect(
       block.kind === 'table' && block.rows.map(r => r.map(runsOf))
@@ -471,15 +471,15 @@ describe('buildPdfDocument — table of contents', () => {
 
 describe('buildPdfDocument — images', () => {
   it('reads the id, alt text and |N width of a stored image', () => {
-    expect(single(`![A cat|300](notacion-image://${IMAGE_A})`)).toEqual({
+    expect(single(`![A cat|300](autumn-image://${IMAGE_A})`)).toEqual({
       kind: 'images',
       images: [{ imageId: IMAGE_A, alt: 'A cat', width: 300 }]
     });
-    expect(single(`![cat|300x200](notacion-image://${IMAGE_A})`)).toEqual({
+    expect(single(`![cat|300x200](autumn-image://${IMAGE_A})`)).toEqual({
       kind: 'images',
       images: [{ imageId: IMAGE_A, alt: 'cat', width: 300 }]
     });
-    expect(single(`![](notacion-image://${IMAGE_A})`)).toEqual({
+    expect(single(`![](autumn-image://${IMAGE_A})`)).toEqual({
       kind: 'images',
       images: [{ imageId: IMAGE_A, alt: '', width: null }]
     });
@@ -488,7 +488,7 @@ describe('buildPdfDocument — images', () => {
   it('puts a line of 2+ images in one row', () => {
     expect(
       buildPdfDocument(
-        `![a|200](notacion-image://${IMAGE_A}) ![b](notacion-image://${IMAGE_B})\n![c](notacion-image://${IMAGE_A})`
+        `![a|200](autumn-image://${IMAGE_A}) ![b](autumn-image://${IMAGE_B})\n![c](autumn-image://${IMAGE_A})`
       )
     ).toEqual([
       {
@@ -507,7 +507,7 @@ describe('buildPdfDocument — images', () => {
 
   it('splits images out of text, keeping the reading order', () => {
     const blocks = buildPdfDocument(
-      `Before ![x](notacion-image://${IMAGE_A}) after\nnext line`
+      `Before ![x](autumn-image://${IMAGE_A}) after\nnext line`
     );
     expect(blocks.map(block => block.kind)).toEqual([
       'paragraph',
@@ -528,7 +528,7 @@ describe('buildPdfDocument — images', () => {
       kind: 'images',
       images: [{ imageId: null, alt: 'remote', width: null }]
     });
-    expect(single('![bad](notacion-image://not-a-uuid)')).toEqual({
+    expect(single('![bad](autumn-image://not-a-uuid)')).toEqual({
       kind: 'images',
       images: [{ imageId: null, alt: 'bad', width: null }]
     });
@@ -536,7 +536,7 @@ describe('buildPdfDocument — images', () => {
 
   it('collects each stored image id once, including nested ones', () => {
     const blocks = buildPdfDocument(
-      `![a](notacion-image://${IMAGE_A})\n\n- ![b](notacion-image://${IMAGE_B})\n\n> [!callout]\n> ![a again](notacion-image://${IMAGE_A.toUpperCase()})\n\n![x](https://example.com/x.png)`
+      `![a](autumn-image://${IMAGE_A})\n\n- ![b](autumn-image://${IMAGE_B})\n\n> [!callout]\n> ![a again](autumn-image://${IMAGE_A.toUpperCase()})\n\n![x](https://example.com/x.png)`
     );
     expect(collectPdfImageIds(blocks)).toEqual([IMAGE_A, IMAGE_B]);
   });
@@ -550,7 +550,7 @@ describe('buildPdfDocument — column layouts', () => {
     '::: {.column width="40%"}',
     '## Left head',
     '',
-    `![a](notacion-image://${'3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f'})`,
+    `![a](autumn-image://${'3f2b8c1e-9a4d-4c2b-8e1f-0a1b2c3d4e5f'})`,
     ':::',
     '::: column',
     '- item',

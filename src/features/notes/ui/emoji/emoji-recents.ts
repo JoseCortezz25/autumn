@@ -4,7 +4,7 @@
  * The list is presentation state: it never leaves the machine and it is
  * disposable, so a storage failure just means no recents section.
  */
-const STORAGE_KEY = 'notacion.callout.emoji.recents';
+const STORAGE_KEY = 'autumn.callout.emoji.recents';
 
 /** How many recents the picker keeps. */
 export const MAX_RECENTS = 16;
