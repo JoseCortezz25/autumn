@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -64,29 +64,78 @@ describe('MeetingTabs', () => {
     expect(tabs.map(tab => tab.getAttribute('tabindex'))).toEqual(['-1', '0']);
   });
 
-  it('moves and selects with the arrow keys, Home and End', () => {
-    const { host, onChange } = renderTabs('notes');
+  it('moves and selects with the arrow keys (wrapping), Home and End', () => {
+    type Section = 'agenda' | 'notes' | 'transcript';
+    const SECTIONS = [
+      { value: 'agenda', label: 'Agenda' },
+      { value: 'notes', label: 'Notes' },
+      { value: 'transcript', label: 'Transcript' }
+    ] as const;
+    // Controlled, like the block: each key changes the value it renders.
+    function ControlledTabs() {
+      const [value, setValue] = useState<Section>('agenda');
+      return (
+        <MeetingTabs<Section>
+          options={SECTIONS}
+          value={value}
+          ariaLabel="Meeting sections"
+          tabIdOf={tab => `tab-${tab}`}
+          panelIdOf={tab => `panel-${tab}`}
+          onChange={setValue}
+        />
+      );
+    }
+    const host = render(<ControlledTabs />);
     const list = host.querySelector('[role="tablist"]');
+    function press(key: string): string | null {
+      act(() => {
+        list?.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true })
+        );
+      });
+      const selected = host.querySelector('[role="tab"][aria-selected="true"]');
+      expect(document.activeElement).toBe(selected);
+      return selected?.id ?? null;
+    }
+    // From the first tab, ArrowLeft wraps to the last.
+    expect(press('ArrowLeft')).toBe('tab-transcript');
+    // From the last tab, ArrowRight wraps to the first.
+    expect(press('ArrowRight')).toBe('tab-agenda');
+    expect(press('End')).toBe('tab-transcript');
+    expect(press('Home')).toBe('tab-agenda');
+    expect(press('ArrowRight')).toBe('tab-notes');
+    // Any other key leaves the selection alone.
     act(() => {
       list?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+        new KeyboardEvent('keydown', { key: 'a', bubbles: true })
       );
     });
-    expect(onChange).toHaveBeenLastCalledWith('transcript');
-    expect(document.activeElement?.id).toBe('tab-transcript');
-    act(() => {
-      list?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'End', bubbles: true })
-      );
-    });
-    expect(onChange).toHaveBeenLastCalledWith('transcript');
-    act(() => {
-      list?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })
-      );
-    });
-    // Wraps from the first tab to the last.
-    expect(onChange).toHaveBeenLastCalledWith('transcript');
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.id).toBe(
+      'tab-notes'
+    );
+  });
+
+  it('places its underline again when a tab, not only the list, resizes', () => {
+    const observed: Element[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe(target: Element) {
+          observed.push(target);
+        }
+        disconnect() {}
+      }
+    );
+    try {
+      const { host } = renderTabs('notes');
+      const tabs = Array.from(host.querySelectorAll('[role="tab"]'));
+      expect(observed).toContain(host.querySelector('[role="tablist"]'));
+      for (const tab of tabs) {
+        expect(observed).toContain(tab);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('selects a tab on click', () => {

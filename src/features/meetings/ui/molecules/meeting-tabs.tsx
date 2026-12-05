@@ -52,11 +52,13 @@ export function MeetingTabs<TValue extends string>({
       indicator.style.transform = `translateX(${selected.offsetLeft}px) scaleX(${selected.offsetWidth})`;
     }
     place();
-    // Labels can change width when fonts load or the theme changes.
+    // A tab changes width when its font loads or its label changes, which
+    // need not resize the list; the list moves the tabs when it resizes.
     const observer = new ResizeObserver(place);
     observer.observe(list);
+    list.querySelectorAll('[role="tab"]').forEach(tab => observer.observe(tab));
     return () => observer.disconnect();
-  }, [value]);
+  }, [value, options]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const count = options.length;
