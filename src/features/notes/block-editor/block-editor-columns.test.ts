@@ -294,7 +294,10 @@ describe('column layouts round trip', () => {
         edits += 1;
       });
       expect(edits > 0 || children.length === 0).toBe(true);
-    }
+    },
+    // Opens the editor once per column child: ~1.5s alone, more than the 5s
+    // default when the whole suite runs in parallel.
+    15_000
   );
 
   it.each(CORPUS)(
