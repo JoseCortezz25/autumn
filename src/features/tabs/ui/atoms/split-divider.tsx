@@ -5,6 +5,7 @@ import './split-divider.css';
 
 export interface SplitDividerProps {
   label: string;
+  orientation?: 'horizontal' | 'vertical';
   /** Share of the container width the first pane takes (0–1). */
   ratio: number;
   /** Narrowest a pane may get, in CSS pixels. */
@@ -30,6 +31,7 @@ function clamp(value: number, min: number, max: number): number {
  */
 export function SplitDivider({
   label,
+  orientation = 'vertical',
   ratio,
   minPaneWidth,
   controls,
@@ -39,7 +41,9 @@ export function SplitDivider({
   const dragRef = useRef<{ left: number; width: number } | null>(null);
 
   function bounds(element: HTMLElement) {
-    const width = element.parentElement?.getBoundingClientRect().width ?? 0;
+    const rect = element.parentElement?.getBoundingClientRect();
+    const width =
+      (orientation === 'horizontal' ? rect?.height : rect?.width) ?? 0;
     return splitRatioBounds(width, minPaneWidth);
   }
 
@@ -52,7 +56,10 @@ export function SplitDivider({
       return;
     }
     const rect = container.getBoundingClientRect();
-    dragRef.current = { left: rect.left, width: rect.width };
+    dragRef.current =
+      orientation === 'horizontal'
+        ? { left: rect.top, width: rect.height }
+        : { left: rect.left, width: rect.width };
     event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
   }
@@ -63,7 +70,15 @@ export function SplitDivider({
       return;
     }
     const { min, max } = splitRatioBounds(drag.width, minPaneWidth);
-    onRatioChange(clamp((event.clientX - drag.left) / drag.width, min, max));
+    onRatioChange(
+      clamp(
+        ((orientation === 'horizontal' ? event.clientY : event.clientX) -
+          drag.left) /
+          drag.width,
+        min,
+        max
+      )
+    );
   }
 
   function handlePointerEnd(event: PointerEvent<HTMLDivElement>) {
@@ -77,9 +92,13 @@ export function SplitDivider({
     const { min, max } = bounds(event.currentTarget);
     const step = event.shiftKey ? KEYBOARD_LARGE_STEP : KEYBOARD_STEP;
     let next: number | null = null;
-    if (event.key === 'ArrowLeft') {
+    if (
+      event.key === (orientation === 'horizontal' ? 'ArrowUp' : 'ArrowLeft')
+    ) {
       next = ratio - step;
-    } else if (event.key === 'ArrowRight') {
+    } else if (
+      event.key === (orientation === 'horizontal' ? 'ArrowDown' : 'ArrowRight')
+    ) {
       next = ratio + step;
     } else if (event.key === 'Home') {
       next = min;
@@ -100,14 +119,18 @@ export function SplitDivider({
   return (
     <div
       role="separator"
-      aria-orientation="vertical"
+      aria-orientation={orientation}
       aria-label={label}
       aria-controls={controls}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(ratio * 100)}
       tabIndex={0}
-      className="split-divider"
+      className={
+        orientation === 'horizontal'
+          ? 'split-divider split-divider--horizontal'
+          : 'split-divider'
+      }
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}

@@ -200,6 +200,9 @@ export function AppShell({
   });
   const isSplitShown = isSplitVisible(layout);
   const isSplitPossible = canSplit(layout);
+  const [splitOrientation, setSplitOrientation] = useState<
+    'horizontal' | 'vertical'
+  >('vertical');
   const [createdNoteId, setCreatedNoteId] = useState<string | null>(null);
   /** Last note created from the sidebar/shortcut: the sidebar reveals it. */
   const [revealNoteId, setRevealNoteId] = useState<string | null>(null);
@@ -490,6 +493,7 @@ export function AppShell({
 
   const noteDrop = useNoteDrop({
     isSplit: isSplitShown,
+    isStacked: splitOrientation === 'horizontal',
     isEnabled: !isGraphOpen,
     onDropNote: handleDropNote
   });
@@ -1155,7 +1159,10 @@ export function AppShell({
               key="divider"
               label={tabMessages.divider}
               ratio={splitRatio}
-              minPaneWidth={MIN_PANE_WIDTH}
+              minPaneWidth={
+                splitOrientation === 'horizontal' ? 180 : MIN_PANE_WIDTH
+              }
+              orientation={splitOrientation}
               controls={panelIds.join(' ')}
               onRatioChange={ratio =>
                 tabs.dispatch({ type: 'setSplitRatio', ratio })
@@ -1200,7 +1207,7 @@ export function AppShell({
               idPrefix={tabsId}
               closeSplitLabel={tabMessages.closeSplit}
               reorderHint={tabMessages.reorderHint}
-              isDragRegion={isMac}
+              isDragRegion={isMac || /Linux/.test(navigator.userAgent)}
               onActivate={tabId => {
                 setMainView({ kind: 'editor' });
                 tabs.dispatch({ type: 'activateTab', tabId });
@@ -1232,6 +1239,17 @@ export function AppShell({
                   : isSplitPossible
                     ? tabMessages.splitView
                     : tabMessages.splitUnavailable,
+                orientation: splitOrientation,
+                onOrientationChange: (
+                  orientation: 'horizontal' | 'vertical'
+                ) => {
+                  if (isSplitShown && orientation === splitOrientation) {
+                    toggleSplit();
+                  } else {
+                    setSplitOrientation(orientation);
+                    if (!isSplitShown) toggleSplit();
+                  }
+                },
                 onToggle: toggleSplit
               }
             : null
@@ -1341,7 +1359,7 @@ export function AppShell({
         <div
           className={
             isSplitShown
-              ? 'app-shell__panes app-shell__panes--split'
+              ? `app-shell__panes app-shell__panes--split${splitOrientation === 'horizontal' ? ' app-shell__panes--horizontal' : ''}`
               : 'app-shell__panes'
           }
           inert={isGraphOpen}

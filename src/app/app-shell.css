@@ -179,3 +179,27 @@
     --sidebar-width: 232px;
   }
 }
+
+html[data-linux-main-window='true'] .app-shell {
+  border-radius: 8px;
+}
+
+html[data-linux-main-window='true'] .app-shell__sidebar {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  z-index: 1;
+}
+
+html[data-linux-main-window='true']
+  .app-shell:not(.app-shell--sidebar-collapsed)
+  .title-bar__panel-toggle {
+  margin-right: var(--sidebar-width);
+}
+
+.app-shell__panes--horizontal {
+  flex-direction: column;
+}
+.app-shell__panes--horizontal .app-shell__pane {
+  min-width: 0;
+  min-height: min(180px, calc(50% - 5px));
+}

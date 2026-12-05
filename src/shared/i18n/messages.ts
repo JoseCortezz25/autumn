@@ -14,6 +14,12 @@ export const sharedMessages = {
     moreActions: 'More actions'
   },
   chrome: {
+    fullscreen: 'Toggle full screen',
+    splitHorizontal: 'Split notes top and bottom',
+    splitVertical: 'Split notes side by side',
+    minimizeWindow: 'Minimize window',
+    maximizeWindow: 'Maximize or restore window',
+    closeWindow: 'Close window',
     hideSidebar: (shortcut: string) => `Hide sidebar (${shortcut})`,
     showSidebar: (shortcut: string) => `Show sidebar (${shortcut})`,
     openGraph: (shortcut: string) => `Graph view (${shortcut})`,

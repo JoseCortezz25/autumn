@@ -15,6 +15,9 @@ if (!container) {
 // The global-shortcut overlay, the floating meeting controls and the call
 // prompt are second windows of this same bundle. Each renders only its own UI, never the main shell.
 const windowRoute = new URLSearchParams(window.location.search).get('window');
+if (!windowRoute && /Linux/.test(navigator.userAgent)) {
+  document.documentElement.dataset.linuxMainWindow = 'true';
+}
 const isQuickNoteWindow = windowRoute === 'quick-note';
 const isMeetingPopupWindow = windowRoute === 'meeting-popup';
 const isCallPromptWindow = windowRoute === 'call-prompt';

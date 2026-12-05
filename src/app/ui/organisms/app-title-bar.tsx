@@ -1,6 +1,13 @@
 import type { ReactNode } from 'react';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import './app-title-bar.css';
+import {
+  closeWindow,
+  minimizeWindow,
+  toggleFullscreenWindow,
+  toggleMaximizeWindow
+} from '@/shared/ipc/window-client';
+import { sharedMessages } from '@/shared/i18n/messages';
 
 export interface TitleBarPanelToggle {
   /** `id` of the notes panel the toggle shows/hides. */
@@ -18,6 +25,8 @@ export interface TitleBarSplitToggle {
   isEnabled: boolean;
   label: string;
   onToggle: () => void;
+  orientation: 'horizontal' | 'vertical';
+  onOrientationChange: (orientation: 'horizontal' | 'vertical') => void;
 }
 
 export interface AppTitleBarProps {
@@ -47,7 +56,8 @@ export function AppTitleBar({
   tabStrip,
   splitToggle
 }: AppTitleBarProps) {
-  const dragRegion = isOverlay ? DRAG_REGION : {};
+  const isLinux = /Linux/.test(navigator.userAgent);
+  const dragRegion = isOverlay || isLinux ? DRAG_REGION : {};
   const splitClasses = ['title-bar__split'];
   if (splitToggle?.isActive) {
     splitClasses.push('title-bar__split--active');
@@ -70,7 +80,34 @@ export function AppTitleBar({
         onClick={panelToggle.onToggle}
       />
       {tabStrip ?? <div className="title-bar__spacer" {...dragRegion} />}
-      {splitToggle ? (
+      {isLinux && splitToggle ? (
+        <>
+          <IconButton
+            icon="fullscreen"
+            label={sharedMessages.chrome.fullscreen}
+            onClick={() => void toggleFullscreenWindow()}
+          />
+          {(['horizontal', 'vertical'] as const).map(orientation => (
+            <IconButton
+              key={orientation}
+              icon={
+                orientation === 'horizontal' ? 'splitHorizontal' : 'splitView'
+              }
+              label={`${orientation === 'horizontal' ? sharedMessages.chrome.splitHorizontal : sharedMessages.chrome.splitVertical}${splitToggle.isEnabled ? '' : `: ${splitToggle.label}`}`}
+              aria-pressed={
+                splitToggle.isActive && splitToggle.orientation === orientation
+              }
+              aria-disabled={!splitToggle.isEnabled || undefined}
+              title={!splitToggle.isEnabled ? splitToggle.label : undefined}
+              onClick={() => {
+                if (splitToggle.isEnabled)
+                  splitToggle.onOrientationChange(orientation);
+              }}
+            />
+          ))}
+        </>
+      ) : null}
+      {!isLinux && splitToggle ? (
         <IconButton
           icon={splitToggle.isActive ? 'unsplit' : 'splitView'}
           label={splitToggle.label}
@@ -84,6 +121,25 @@ export function AppTitleBar({
             }
           }}
         />
+      ) : null}
+      {isLinux ? (
+        <div className="title-bar__window-controls">
+          <IconButton
+            icon="minus"
+            label={sharedMessages.chrome.minimizeWindow}
+            onClick={() => void minimizeWindow()}
+          />
+          <IconButton
+            icon="maximize"
+            label={sharedMessages.chrome.maximizeWindow}
+            onClick={() => void toggleMaximizeWindow()}
+          />
+          <IconButton
+            icon="close"
+            label={sharedMessages.chrome.closeWindow}
+            onClick={() => void closeWindow()}
+          />
+        </div>
       ) : null}
     </div>
   );
