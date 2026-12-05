@@ -18,6 +18,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The webview sizes the field to its text: no script measures it. */
+.meeting-notes-field--content-sized {
+  field-sizing: content;
+}
+
 .meeting-notes-field::placeholder {
   color: var(--color-text-subtle);
 }
