@@ -38,8 +38,18 @@
     transition: none;
   }
 
+  /* No glide: an even dotted line across the whole track, which no one
+     reads as an amount done. */
+  .transcription-progress-bar--indeterminate {
+    background: repeating-linear-gradient(
+      90deg,
+      var(--color-text-muted) 0 2px,
+      transparent 2px 6px
+    );
+  }
+
   .transcription-progress-bar--indeterminate .transcription-progress-bar__fill {
     animation: none;
-    opacity: 0.6;
+    opacity: 0;
   }
 }

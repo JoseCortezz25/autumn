@@ -9,7 +9,8 @@ export interface TranscriptionProgressBarProps {
 /**
  * A thin progress line. Determinate: announced with its value, filled by a
  * transform (no layout work per update). Indeterminate: a short segment
- * glides along it (still under reduced motion).
+ * glides along it; under reduced motion the whole line turns dotted
+ * instead, so a still segment is never read as a percentage.
  */
 export function TranscriptionProgressBar({
   percent,
