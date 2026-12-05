@@ -104,6 +104,7 @@ import { tabMessages } from '@/features/tabs/messages';
 import { AppRail } from './ui/organisms/app-rail';
 import { AppTitleBar } from './ui/organisms/app-title-bar';
 import { useAppShortcuts } from './use-app-shortcuts';
+import type { VimModeSettingControl } from '@/features/theme/hooks/use-vim-mode-setting';
 import {
   SHORTCUT_IDS,
   ariaKeyShortcuts,
@@ -141,6 +142,7 @@ type GroupDialogState =
   { mode: 'create' } | { mode: 'rename'; groupId: string; name: string };
 
 export interface AppShellProps {
+  vimModeSetting: VimModeSettingControl;
   theme: ThemeControl;
   editorModeSetting: EditorModeSettingControl;
   callDetectionSetting: CallDetectionSettingControl;
@@ -154,6 +156,7 @@ function userFacingError(error: unknown): string {
 }
 
 export function AppShell({
+  vimModeSetting,
   theme,
   editorModeSetting,
   callDetectionSetting
@@ -172,6 +175,7 @@ export function AppShell({
   usePreventFileNavigation();
   useFlushPendingEdits();
 
+  const [vimFocusNoteId, setVimFocusNoteId] = useState<string | null>(null);
   const tabs = useTabLayout();
   const { layout } = tabs;
   /** Titles typed in the open note pages: tabs follow them before the save. */
@@ -780,34 +784,81 @@ export function AppShell({
     };
   }
 
-  useAppShortcuts({
-    [SHORTCUT_IDS.newNote]: handleNewNote,
-    [SHORTCUT_IDS.toggleEditorMode]: toggleSelectedEditorMode,
-    [SHORTCUT_IDS.findInNote]: openFindInNote,
-    [SHORTCUT_IDS.focusSearch]: focusNotesSearch,
-    [SHORTCUT_IDS.toggleSidebar]: sidebar.toggle,
-    [SHORTCUT_IDS.openSettings]: () => setIsSettingsOpen(true),
-    [SHORTCUT_IDS.toggleGraph]: () => toggleGraph(),
-    [SHORTCUT_IDS.goHome]: goHome,
-    [SHORTCUT_IDS.commandPalette]: togglePalette,
-    [SHORTCUT_IDS.reloadNotes]: reloadNotes,
-    [SHORTCUT_IDS.closeTab]: closeActiveTab,
-    [SHORTCUT_IDS.toggleLeaves]: () => setIsLeavesOn(isOn => !isOn),
-    [SHORTCUT_IDS.switchTab]: tabShortcutHandler(SHORTCUT_IDS.switchTab),
-    [SHORTCUT_IDS.nextTab]: tabShortcutHandler(SHORTCUT_IDS.nextTab),
-    [SHORTCUT_IDS.previousTab]: tabShortcutHandler(SHORTCUT_IDS.previousTab),
-    [SHORTCUT_IDS.reopenClosedTab]: tabShortcutHandler(
-      SHORTCUT_IDS.reopenClosedTab
-    ),
-    [SHORTCUT_IDS.focusLeftPane]: tabShortcutHandler(
-      SHORTCUT_IDS.focusLeftPane
-    ),
-    [SHORTCUT_IDS.focusRightPane]: tabShortcutHandler(
-      SHORTCUT_IDS.focusRightPane
-    ),
-    [SHORTCUT_IDS.moveTabLeft]: tabShortcutHandler(SHORTCUT_IDS.moveTabLeft),
-    [SHORTCUT_IDS.moveTabRight]: tabShortcutHandler(SHORTCUT_IDS.moveTabRight)
-  });
+  function handleVimNavigation(action: string) {
+    const buttons = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        '.app-shell__sidebar .note-item__main'
+      )
+    ).filter(button => button.getClientRects().length > 0);
+    const current = buttons.indexOf(
+      document.activeElement as HTMLButtonElement
+    );
+    if (action === 'note-next' || action === 'note-previous') {
+      const next = action === 'note-next' ? current + 1 : current - 1;
+      buttons[Math.max(0, Math.min(buttons.length - 1, next))]?.focus();
+    } else if (action === 'note-open') {
+      const button = buttons[current];
+      const noteId =
+        button?.closest<HTMLElement>('[data-note-id]')?.dataset.noteId;
+      if (noteId) setVimFocusNoteId(noteId);
+      button?.click();
+    } else if (action === 'focus-left') {
+      if (isSplitShown && selectedNoteId === panes[1]?.noteId) {
+        runTabAction({ type: 'focusPaneSide', side: PANE_SIDES.start });
+      } else {
+        if (sidebar.isCollapsed) sidebar.toggle();
+        requestAnimationFrame(() =>
+          document
+            .querySelector<HTMLButtonElement>(
+              '.app-shell__sidebar .note-item__main[aria-current="page"], .app-shell__sidebar .note-item__main'
+            )
+            ?.focus()
+        );
+      }
+    } else if (action === 'focus-right') {
+      if (isSplitShown)
+        runTabAction({ type: 'focusPaneSide', side: PANE_SIDES.end });
+      else if (selectedNoteId)
+        workspaceHandlesRef.current.get(selectedNoteId)?.focusEditor();
+    } else if (action === 'split-vertical' && !isSplitShown) {
+      runTabAction({ type: 'toggleSplit' });
+    }
+  }
+
+  useAppShortcuts(
+    {
+      [SHORTCUT_IDS.newNote]: handleNewNote,
+      [SHORTCUT_IDS.toggleEditorMode]: toggleSelectedEditorMode,
+      [SHORTCUT_IDS.findInNote]: openFindInNote,
+      [SHORTCUT_IDS.focusSearch]: focusNotesSearch,
+      [SHORTCUT_IDS.toggleSidebar]: sidebar.toggle,
+      [SHORTCUT_IDS.openSettings]: () => setIsSettingsOpen(true),
+      [SHORTCUT_IDS.toggleGraph]: () => toggleGraph(),
+      [SHORTCUT_IDS.goHome]: goHome,
+      [SHORTCUT_IDS.commandPalette]: togglePalette,
+      [SHORTCUT_IDS.reloadNotes]: reloadNotes,
+      [SHORTCUT_IDS.closeTab]: closeActiveTab,
+      [SHORTCUT_IDS.toggleLeaves]: () => setIsLeavesOn(isOn => !isOn),
+      [SHORTCUT_IDS.switchTab]: tabShortcutHandler(SHORTCUT_IDS.switchTab),
+      [SHORTCUT_IDS.nextTab]: tabShortcutHandler(SHORTCUT_IDS.nextTab),
+      [SHORTCUT_IDS.previousTab]: tabShortcutHandler(SHORTCUT_IDS.previousTab),
+      [SHORTCUT_IDS.reopenClosedTab]: tabShortcutHandler(
+        SHORTCUT_IDS.reopenClosedTab
+      ),
+      [SHORTCUT_IDS.focusLeftPane]: tabShortcutHandler(
+        SHORTCUT_IDS.focusLeftPane
+      ),
+      [SHORTCUT_IDS.focusRightPane]: tabShortcutHandler(
+        SHORTCUT_IDS.focusRightPane
+      ),
+      [SHORTCUT_IDS.moveTabLeft]: tabShortcutHandler(SHORTCUT_IDS.moveTabLeft),
+      [SHORTCUT_IDS.moveTabRight]: tabShortcutHandler(SHORTCUT_IDS.moveTabRight)
+    },
+    {
+      enabled: vimModeSetting.setting && !isSettingsOpen && !isPaletteOpen,
+      onAction: handleVimNavigation
+    }
+  );
 
   function handleRunPaletteCommand(commandId: string) {
     if (!isPaletteCommandId(commandId)) {
@@ -1062,6 +1113,8 @@ export function AppShell({
       <NoteWorkspace
         key={noteId}
         noteId={noteId}
+        shouldFocusEditor={vimFocusNoteId === noteId}
+        onEditorFocused={() => setVimFocusNoteId(null)}
         handleRef={handle => {
           const handles = workspaceHandlesRef.current;
           if (!handle) {
@@ -1456,6 +1509,8 @@ export function AppShell({
 
       <SettingsDialog
         isOpen={isSettingsOpen}
+        isVimModeEnabled={vimModeSetting.setting}
+        onVimModeChange={vimModeSetting.changeSetting}
         editorMode={editorModeSetting.setting}
         onEditorModeChange={editorModeSetting.changeSetting}
         isCallDetectionEnabled={callDetectionSetting.isEnabled}

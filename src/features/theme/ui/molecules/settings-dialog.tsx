@@ -56,6 +56,8 @@ export interface SettingsDialogProps {
   isOpen: boolean;
   editorMode: EditorModeSetting;
   onEditorModeChange: (editorMode: EditorModeSetting) => void;
+  isVimModeEnabled: boolean;
+  onVimModeChange: (isEnabled: boolean) => void;
   isCallDetectionEnabled: boolean;
   onCallDetectionChange: (isEnabled: boolean) => void;
   isExporting: boolean;
@@ -73,6 +75,8 @@ export function SettingsDialog({
   isOpen,
   editorMode,
   onEditorModeChange,
+  isVimModeEnabled,
+  onVimModeChange,
   isCallDetectionEnabled,
   onCallDetectionChange,
   isExporting,
@@ -85,6 +89,7 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const shortcutsLabelId = useId();
   const callDetectionId = useId();
+  const vimModeId = useId();
   const tabsId = useId();
   const [section, setSection] = useState<SettingsSection>('general');
   const tabId = (value: SettingsSection) => `${tabsId}-tab-${value}`;
@@ -123,6 +128,26 @@ export function SettingsDialog({
           {editorMode === EDITOR_MODE_SETTINGS.liveOnly
             ? messages.editorModeLiveOnlyDescription
             : messages.editorModeToggleDescription}
+        </p>
+      </div>
+      <div className="settings-dialog__field">
+        <span className="settings-dialog__label">{messages.vimModeLabel}</span>
+        <label className="settings-dialog__check" htmlFor={vimModeId}>
+          <input
+            id={vimModeId}
+            type="checkbox"
+            className="settings-dialog__checkbox"
+            checked={isVimModeEnabled}
+            aria-describedby={`${vimModeId}-description`}
+            onChange={event => onVimModeChange(event.target.checked)}
+          />
+          <span>{messages.vimModeToggle}</span>
+        </label>
+        <p
+          className="settings-dialog__description"
+          id={`${vimModeId}-description`}
+        >
+          {messages.vimModeDescription}
         </p>
       </div>
       <div className="settings-dialog__field">

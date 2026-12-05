@@ -114,6 +114,8 @@ pub fn run() {
             link_previews::commands::get_link_preview,
             theme::commands::get_theme,
             theme::commands::set_theme,
+            theme::commands::get_vim_mode,
+            theme::commands::set_vim_mode,
             theme::commands::get_editor_mode,
             theme::commands::set_editor_mode,
             export::commands::export_note,

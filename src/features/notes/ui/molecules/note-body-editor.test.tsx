@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { EditorView } from '@codemirror/view';
+import { getCM, Vim } from '@replit/codemirror-vim';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canOpenInBlockEditor } from '../../block-editor/block-editor-schema';
 import { NoteBodyEditor } from './note-body-editor';
+import { VimModeProvider } from '../../editor/vim-mode-context';
 import type {
   MarkdownEditorLabels,
   MarkdownEditorProps
@@ -83,5 +86,51 @@ describe('NoteBodyEditor', () => {
     expect(canOpenInBlockEditor).toHaveBeenLastCalledWith('# Note\n\ntext\n');
     draw({ isLivePreview: false });
     expect(element.querySelector('.block-editor')).toBeNull();
+  });
+
+  it('enables Vim in Live using CodeMirror and restores the block editor when disabled', () => {
+    const { host: element, props } = render(true);
+    const currentRoot = root;
+    if (!currentRoot) throw new Error('Missing root');
+    act(() =>
+      currentRoot.render(
+        <VimModeProvider enabled>
+          <NoteBodyEditor {...props} />
+        </VimModeProvider>
+      )
+    );
+    expect(element.querySelector('.block-editor')).toBeNull();
+    expect(element.querySelector('.cm-vimMode')).not.toBeNull();
+    act(() =>
+      currentRoot.render(
+        <VimModeProvider enabled={false}>
+          <NoteBodyEditor {...props} />
+        </VimModeProvider>
+      )
+    );
+    expect(element.querySelector('.block-editor')).not.toBeNull();
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
+
+  it('executes Vim normal-mode editing commands in the source editor', () => {
+    const { host: element, props } = render(false);
+    const currentRoot = root;
+    if (!currentRoot) throw new Error('Missing root');
+    act(() =>
+      currentRoot.render(
+        <VimModeProvider enabled>
+          <NoteBodyEditor {...props} />
+        </VimModeProvider>
+      )
+    );
+    const content = element.querySelector<HTMLElement>('.cm-content');
+    if (!content) throw new Error('Missing editor');
+    const view = EditorView.findFromDOM(content);
+    if (!view) throw new Error('Missing view');
+    const cm = getCM(view);
+    if (!cm) throw new Error('Missing Vim controller');
+    act(() => Vim.handleKey(cm, 'x', 'test'));
+    expect(view.state.doc.toString()).toBe(' Note\n\ntext\n');
+    expect(props.onChange).toHaveBeenCalledWith(' Note\n\ntext\n');
   });
 });

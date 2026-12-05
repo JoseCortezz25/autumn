@@ -6,8 +6,11 @@ import type {
 } from '../../block-editor/extensions/page-link-node';
 import type { ChangeEvent, Ref } from 'react';
 import { createPortal } from 'react-dom';
-import { EditorSelection, Transaction } from '@codemirror/state';
+import { EditorSelection, StateEffect, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { drawSelection } from '@codemirror/view';
+import { vim } from '@replit/codemirror-vim';
+import { useVimMode } from '../../editor/vim-mode-context';
 import {
   createMarkdownEditorSetup,
   externalSync,
@@ -198,6 +201,7 @@ function selectionOf(view: EditorView): TextSelection {
  * document is exactly what the user typed; nothing is normalized.
  */
 export function MarkdownEditor(props: MarkdownEditorProps) {
+  const isVimEnabled = useVimMode();
   const {
     value,
     isLivePreview,
@@ -215,6 +219,11 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   const bridgeRef = useRef<MarkdownEditorBridge | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [toolbar, setToolbar] = useState<ToolbarState | null>(null);
+  const [vimStatus, setVimStatus] = useState({
+    mode: 'NORMAL',
+    line: 1,
+    column: 1
+  });
   const [findPanel, setFindPanel] = useState<FindPanelState | null>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
   /** Find was opened before its field rendered: focus it once it mounts. */
@@ -374,6 +383,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     }
     const setup = createMarkdownEditorSetup({
       doc: propsRef.current.value,
+      isVimEnabled,
       isLivePreview: propsRef.current.isLivePreview,
       linkIndex: propsRef.current.linkIndex,
       ariaLabel,
@@ -384,7 +394,45 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     syncedValueRef.current = propsRef.current.value;
     setupRef.current = setup;
     viewRef.current = new EditorView({ state: setup.state, parent: host });
+    const view = viewRef.current;
+    const updatePosition = () => {
+      const position = view.state.selection.main.head;
+      const line = view.state.doc.lineAt(position);
+      setVimStatus(current => ({
+        ...current,
+        line: line.number,
+        column: position - line.from + 1
+      }));
+    };
+    view.dispatch({
+      effects: StateEffect.appendConfig.of(
+        EditorView.updateListener.of(update => {
+          if (update.selectionSet || update.docChanged) updatePosition();
+        })
+      )
+    });
+    const observer = new MutationObserver(() => {
+      const label = host.querySelector('.cm-vim-panel > span')?.textContent;
+      if (label)
+        setVimStatus(current => ({
+          ...current,
+          mode: label.replace(/-/g, '').trim()
+        }));
+    });
+    const initialMode = host.querySelector('.cm-vim-panel > span')?.textContent;
+    if (initialMode)
+      setVimStatus(current => ({
+        ...current,
+        mode: initialMode.replace(/-/g, '').trim()
+      }));
+    observer.observe(host, {
+      subtree: true,
+      childList: true,
+      characterData: true
+    });
+    updatePosition();
     return () => {
+      observer.disconnect();
       viewRef.current?.destroy();
       viewRef.current = null;
       setupRef.current = null;
@@ -423,6 +471,18 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       });
     }
   }, [isLivePreview]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    const setup = setupRef.current;
+    if (view && setup) {
+      view.dispatch({
+        effects: setup.vimCompartment.reconfigure(
+          isVimEnabled ? [vim({ status: true }), drawSelection()] : []
+        )
+      });
+    }
+  }, [isVimEnabled]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -546,6 +606,17 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   return (
     <>
       <div ref={hostRef} className="markdown-editor" />
+      {isVimEnabled && hostRef.current?.closest('.app-shell__pane')
+        ? createPortal(
+            <div className="vim-status-bar" aria-label="Vim status">
+              <span className="vim-status-bar__mode">{vimStatus.mode}</span>
+              <span className="vim-status-bar__position">
+                Ln {vimStatus.line} · Col {vimStatus.column}
+              </span>
+            </div>,
+            hostRef.current.closest('.app-shell__pane')!
+          )
+        : null}
       <input
         ref={fileInputRef}
         type="file"

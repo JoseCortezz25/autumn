@@ -24,6 +24,9 @@ export const themeMessages = {
       'Notes open in live preview. Use the toolbar switch or the shortcut to edit the raw Markdown source.',
     editorModeLiveOnlyDescription:
       'Notes are always edited with the live preview and the Raw/Live switch is hidden.',
+    vimModeLabel: 'Vim mode',
+    vimModeToggle: 'Enable Vim keyboard navigation and editing',
+    vimModeDescription: 'Use Vim-style keyboard controls for notes and panes.',
     callDetectionLabel: 'Calls',
     callDetectionToggle: 'Detect calls and offer to record',
     callDetectionDescription:

@@ -39,3 +39,27 @@ pub async fn set_editor_mode(
     })
     .await
 }
+
+#[tauri::command]
+pub async fn get_vim_mode(
+    state: State<'_, AppState>,
+) -> Result<super::dto::VimModeDto, AppErrorDto> {
+    let store = state.preference_store();
+    run_blocking(move || {
+        service::get_vim_mode(&store).map(|enabled| super::dto::VimModeDto { enabled })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_vim_mode(
+    state: State<'_, AppState>,
+    request: super::dto::SetVimModeRequest,
+) -> Result<super::dto::VimModeDto, AppErrorDto> {
+    let store = state.preference_store();
+    run_blocking(move || {
+        service::set_vim_mode(&store, request.enabled)
+            .map(|enabled| super::dto::VimModeDto { enabled })
+    })
+    .await
+}
