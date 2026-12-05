@@ -19,6 +19,13 @@ export interface MenuItemEntry {
    */
   icon?: IconName;
   isDisabled?: boolean;
+  /**
+   * Why a disabled item is unavailable, shown under its label. With a
+   * reason the item stays focusable (`aria-disabled`, described by the
+   * reason) so keyboard and screen-reader users can read it too; choosing
+   * it does nothing.
+   */
+  disabledReason?: string;
   isChecked?: boolean;
   isDanger?: boolean;
   /** CSS color (a token) shown as a swatch before the label. */
@@ -451,6 +458,11 @@ export function MenuPopover({
   function renderItem(entry: MenuItemEntry) {
     const isSwitch = entry.isSwitchOn !== undefined;
     const isCheckable = !isSwitch && entry.isChecked !== undefined;
+    const reason =
+      entry.isDisabled === true && entry.disabledReason
+        ? entry.disabledReason
+        : null;
+    const reasonId = `${menuId}-${entry.id}-reason`;
     return (
       <button
         key={entry.id}
@@ -470,13 +482,18 @@ export function MenuPopover({
               : undefined
         }
         aria-keyshortcuts={entry.ariaKeyShortcuts}
-        disabled={entry.isDisabled}
+        disabled={reason === null ? entry.isDisabled : undefined}
+        aria-disabled={reason === null ? undefined : true}
+        aria-describedby={reason === null ? undefined : reasonId}
         className={
           entry.isDanger
             ? 'ui-menu__item ui-menu__item--danger'
             : 'ui-menu__item'
         }
         onClick={() => {
+          if (reason !== null) {
+            return;
+          }
           if (!entry.keepsOpen) {
             closeMenu(true);
           }
@@ -491,7 +508,16 @@ export function MenuPopover({
             aria-hidden="true"
           />
         ) : null}
-        <span className="ui-menu__label">{entry.label}</span>
+        {reason === null ? (
+          <span className="ui-menu__label">{entry.label}</span>
+        ) : (
+          <span className="ui-menu__text">
+            <span className="ui-menu__label">{entry.label}</span>
+            <span id={reasonId} className="ui-menu__reason">
+              {reason}
+            </span>
+          </span>
+        )}
         {entry.shortcut ? (
           <span className="ui-menu__shortcut" aria-hidden="true">
             {entry.shortcut}
@@ -523,7 +549,9 @@ export function MenuPopover({
     }
     event.preventDefault();
     menuRef.current
-      ?.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')
+      ?.querySelector<HTMLButtonElement>(
+        '[role^="menuitem"]:not(:disabled):not([aria-disabled="true"])'
+      )
       ?.click();
   }
 
