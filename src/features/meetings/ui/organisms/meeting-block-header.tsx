@@ -182,6 +182,9 @@ export function MeetingBlockHeader({
       icon: 'trash',
       isDanger: true,
       isDisabled: isLive || recording.isPending || deletion.isDeleting,
+      disabledReason: isLive
+        ? meetingMessages.block.deleteWhileLive
+        : undefined,
       onSelect: () => setIsDeleteOpen(true)
     }
   ];

@@ -183,3 +183,36 @@ describe('MeetingBlock tabs', () => {
     expect(panelOf('Notes')?.hidden).toBe(false);
   });
 });
+
+function openActions() {
+  const trigger = Array.from(
+    host.querySelectorAll<HTMLButtonElement>('button')
+  ).find(button => button.getAttribute('aria-label') === 'Meeting actions');
+  act(() => trigger?.click());
+}
+
+function menuItem(label: string): HTMLButtonElement | undefined {
+  return Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')
+  ).find(item => item.textContent?.includes(label));
+}
+
+describe('MeetingBlock actions menu', () => {
+  it('says why a live meeting cannot be deleted', async () => {
+    await renderBlock(
+      detailOf(meeting({ status: 'recording', runningSince: Date.now() }))
+    );
+    openActions();
+    const remove = menuItem('Delete meeting');
+    expect(remove?.getAttribute('aria-disabled')).toBe('true');
+    const reasonId = remove?.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(reasonId)?.textContent).toBe(
+      'Stop the recording before deleting the meeting.'
+    );
+    act(() => remove?.click());
+    expect(
+      document.querySelector('[role="alertdialog"], dialog[open]')
+    ).toBeNull();
+    expect(client.deleteMeeting).not.toHaveBeenCalled();
+  });
+});
