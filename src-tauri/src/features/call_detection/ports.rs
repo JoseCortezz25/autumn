@@ -14,6 +14,7 @@ pub struct CapturingProcess {
 pub enum InputActivity {
     /// Per-process view (macOS 14.4+): every other process capturing input.
     /// Our own process is never listed.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Processes(Vec<CapturingProcess>),
     /// Fallback view: whether the default input device is in use by anyone.
     /// It cannot tell apps apart, and it includes our own recording.

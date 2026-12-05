@@ -147,14 +147,16 @@ describe('opening notes', () => {
     expect(visiblePanes(layout)).toEqual([]);
   });
 
-  it('a single click without an active tab shows the note untabbed', () => {
+  it('shows the first note as a tab and replaces it on a single click', () => {
     const layout = run(
       { type: 'openNote', noteId: 'a' },
       { type: 'openNote', noteId: 'b' }
     );
-    expect(layout.tabs).toHaveLength(0);
+    expect(noteIdsOf(layout)).toEqual(['b']);
     expect(activeNoteId(layout)).toBe('b');
-    expect(visiblePanes(layout)).toEqual([{ noteId: 'b', tabId: null }]);
+    expect(visiblePanes(layout)).toEqual([
+      { noteId: 'b', tabId: layout.tabs[0].id }
+    ]);
   });
 
   it('a single click replaces the active tab note', () => {
@@ -292,14 +294,14 @@ describe('close and switch', () => {
     expect(activeNoteId(layout)).toBe('b');
   });
 
-  it('closing the last tab keeps its note in view untabbed', () => {
+  it('closing the last tab returns to Home', () => {
     const layout = run(
       { type: 'openNoteInNewTab', noteId: 'a' },
       { type: 'closeActiveTab' }
     );
     expect(layout.tabs).toHaveLength(0);
     expect(layout.activeTabId).toBeNull();
-    expect(visiblePanes(layout)).toEqual([{ noteId: 'a', tabId: null }]);
+    expect(visiblePanes(layout)).toEqual([]);
   });
 
   it('closing the last tab from Home stays on Home', () => {
@@ -318,8 +320,7 @@ describe('close and switch', () => {
   it('closing the active tab is a no-op when no tab is active', () => {
     const start = run(
       { type: 'openNoteInNewTab', noteId: 'a' },
-      { type: 'showHome' },
-      { type: 'openNote', noteId: 'b' }
+      { type: 'showHome' }
     );
     expect(reduceTabLayout(start, { type: 'closeActiveTab' })).toBe(start);
     expect(
@@ -628,6 +629,21 @@ describe('persistence', () => {
     ]) {
       expect(parseTabLayout(raw)).toEqual(createTabLayout());
     }
+  });
+
+  it('restores a previously untabbed note as an active tab', () => {
+    const restored = parseTabLayout(
+      JSON.stringify({
+        version: 3,
+        tabs: [],
+        activeTabId: null,
+        looseNoteId: 'a'
+      })
+    );
+    expect(restored.tabs).toHaveLength(1);
+    expect(activeNoteId(restored)).toBe('a');
+    expect(restored.activeTabId).toBe(restored.tabs[0].id);
+    expect(restored.looseNoteId).toBeNull();
   });
 
   it('drops empty tabs, duplicate ids and notes, a stale active tab and a broken split', () => {

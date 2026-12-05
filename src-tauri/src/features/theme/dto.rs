@@ -43,6 +43,18 @@ impl From<EditorMode> for EditorModeDto {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetVimModeRequest {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VimModeDto {
+    pub enabled: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

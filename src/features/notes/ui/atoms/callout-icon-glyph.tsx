@@ -35,7 +35,9 @@ export function CalloutIconGlyph({ icon, size }: CalloutIconGlyphProps) {
 
   if (isCatalogEmoji(name)) {
     if (status === 'failed') {
-      return <Icon name={isLegacyCalloutIcon(icon) ? icon : 'info'} size={size} />;
+      return (
+        <Icon name={isLegacyCalloutIcon(icon) ? icon : 'info'} size={size} />
+      );
     }
     if (status !== 'ready' || !hasEmojiArt(name)) {
       return (

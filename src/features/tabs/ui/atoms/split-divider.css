@@ -36,3 +36,14 @@
     transition: none;
   }
 }
+
+.split-divider--horizontal {
+  width: 100%;
+  height: 9px;
+  align-items: center;
+  cursor: row-resize;
+}
+.split-divider--horizontal .split-divider__line {
+  width: 100%;
+  height: 1px;
+}

@@ -405,7 +405,7 @@ function closeTab(
     return {
       ...next,
       activeTabId: null,
-      looseNoteId: keepNoteInView ? closing.noteId : null
+      looseNoteId: null
     };
   }
   const fallbackId =
@@ -461,9 +461,11 @@ function openNote(layout: TabLayout, noteId: string): TabLayout {
   }
   const active = activeTab(layout);
   if (!active) {
-    return layout.looseNoteId === noteId
-      ? layout
-      : { ...layout, looseNoteId: noteId, lastNavigation: null };
+    const inserted = insertTab(
+      { ...layout, looseNoteId: null, lastNavigation: null },
+      noteId
+    );
+    return activate(inserted.layout, inserted.tabId);
   }
   // A pane of the visible split is never replaced: the note gets its own tab.
   if (isSplitVisible(layout) && isInSplit(layout, active.id)) {
@@ -1026,7 +1028,7 @@ export function parseTabLayout(raw: string | null): TabLayout {
     }
   }
 
-  return {
+  const restored: TabLayout = {
     tabs: orderedTabs,
     activeTabId,
     looseNoteId,
@@ -1037,6 +1039,7 @@ export function parseTabLayout(raw: string | null): TabLayout {
     lastNavigation: null,
     closedNoteIds: []
   };
+  return looseNoteId === null ? restored : openNote(restored, looseNoteId);
 }
 
 export function readTabLayout(

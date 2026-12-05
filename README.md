@@ -28,6 +28,21 @@ pnpm rust:test       # Rust tests
 pnpm mcp:smoke       # MCP end-to-end over stdio
 ```
 
+### Linux builds
+
+The desktop app builds on Ubuntu/Debian, Fedora and Arch Linux. Install the
+[Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/#linux) for
+your distribution, or let the script install them (it uses `sudo` when needed):
+
+```bash
+scripts/build-linux.sh --install-deps
+```
+
+It builds the distro-native packages by default: `.deb` plus AppImage on
+Ubuntu/Debian, `.rpm` on Fedora, and an AppImage on Arch. Pass `--bundles` to
+choose targets yourself, or `--no-bundle` to only compile. GitHub Actions runs
+the same script in all three distributions on every pull request.
+
 ## Project map
 
 - `src/` — React UI (feature modules, Atomic Design).

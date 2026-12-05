@@ -1,0 +1,23 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Notacion",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 620,
+        "minHeight": 480,
+        "dragDropEnabled": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 23
+        },
+        "decorations": false,
+        "transparent": true
+      }
+    ]
+  }
+}

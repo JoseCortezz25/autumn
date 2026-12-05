@@ -108,7 +108,7 @@ enum Slot {
     Idle,
     /// Claimed before any device work, so two starts can never race.
     Starting(MeetingId),
-    Recording(ActiveRecording),
+    Recording(Box<ActiveRecording>),
 }
 
 pub struct MeetingRecorder {
@@ -179,7 +179,7 @@ impl MeetingRecorder {
         let mut slot = self.lock()?;
         match &*slot {
             Slot::Starting(reserved) if *reserved == recording.meeting_id => {
-                *slot = Slot::Recording(recording);
+                *slot = Slot::Recording(Box::new(recording));
                 Ok(())
             }
             _ => Err(AppError::internal("The recording slot was not reserved.")),
@@ -198,7 +198,7 @@ impl MeetingRecorder {
             _ => return Ok(None),
         }
         match std::mem::replace(&mut *slot, Slot::Idle) {
-            Slot::Recording(active) => Ok(Some(active)),
+            Slot::Recording(active) => Ok(Some(*active)),
             _ => Ok(None),
         }
     }

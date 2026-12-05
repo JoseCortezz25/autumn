@@ -6,3 +6,7 @@ export interface ThemeDto {
 export interface EditorModeDto {
   editorMode: string;
 }
+
+export interface VimModeDto {
+  enabled: boolean;
+}

@@ -1,0 +1,64 @@
+name: Linux Build
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Ubuntu 22.04
+            distro: ubuntu
+            image: ubuntu:22.04
+            bundles: deb,appimage
+            artifact: deb + AppImage
+          - label: Fedora
+            distro: fedora
+            image: fedora:latest
+            bundles: rpm
+            artifact: rpm
+          - label: Arch Linux
+            distro: arch
+            image: archlinux:latest
+            bundles: appimage
+            artifact: AppImage
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build inside ${{ matrix.label }}
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          docker run --rm \
+            --env CI=true \
+            --env HUSKY=0 \
+            --env APPIMAGE_EXTRACT_AND_RUN \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace \
+            "${{ matrix.image }}" \
+            bash --login scripts/build-linux.sh --install-deps --bundles "${{ matrix.bundles }}"
+
+      - name: Upload ${{ matrix.artifact }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: notacion-linux-${{ matrix.distro }}
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error

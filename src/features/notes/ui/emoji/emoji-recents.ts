@@ -30,10 +30,10 @@ export function readRecentEmoji(): ReadonlyArray<string> {
 
 /** Puts the name first, drops duplicates, and persists the trimmed list. */
 export function rememberEmoji(name: string): ReadonlyArray<string> {
-  const next = [name, ...readRecentEmoji().filter(known => known !== name)].slice(
-    0,
-    MAX_RECENTS
-  );
+  const next = [
+    name,
+    ...readRecentEmoji().filter(known => known !== name)
+  ].slice(0, MAX_RECENTS);
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
