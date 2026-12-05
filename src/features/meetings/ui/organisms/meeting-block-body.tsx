@@ -15,6 +15,7 @@ import {
   MEETING_BLOCK_PHASES,
   MEETING_BLOCK_TABS,
   hasMeetingBlockTabs,
+  openingMeetingBlockTab,
   resolveMeetingBlockTab
 } from '../../model/meeting-block-view';
 import type {
@@ -80,11 +81,20 @@ export function MeetingBlockBody({
   const notes = useMeetingNotes(stored, onMeetingChange, onRefresh);
   const transcription = useTranscription(stored.id, isEnded, onRefresh);
   const baseId = useId();
-  // The notes as the block opened: the default tab never flips while typing.
-  const [openingNotes] = useState(() => notes.text);
+  // Chosen once, at mount; the notes keep the panel once the user works in
+  // them (see `resolveMeetingBlockTab`).
+  const [openingTab] = useState(() =>
+    openingMeetingBlockTab(isEnded, notes.text)
+  );
+  const [hasUsedNotes, setHasUsedNotes] = useState(false);
   const hasTranscript = detail.segments.length > 0;
   const hasTabs = hasMeetingBlockTabs(phase, hasTranscript);
-  const tab = resolveMeetingBlockTab(pickedTab, hasTabs, openingNotes);
+  const tab = resolveMeetingBlockTab({
+    picked: pickedTab,
+    hasTabs,
+    openingTab,
+    hasUsedNotes
+  });
   const line = isEnded
     ? transcriptionLineOf(
         transcription.view,
@@ -156,7 +166,11 @@ export function MeetingBlockBody({
           label={meetingMessages.block.notesLabel}
           placeholder={meetingMessages.block.notesPlaceholder}
           describedBy={notesStatusId}
-          onChange={notes.onChange}
+          onFocus={() => setHasUsedNotes(true)}
+          onChange={text => {
+            setHasUsedNotes(true);
+            notes.onChange(text);
+          }}
           onBlur={notes.flush}
         />
         {/* A conflict needs a decision; anything else is a quiet word. */}

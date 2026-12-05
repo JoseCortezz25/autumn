@@ -1,0 +1,185 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  MeetingChangedPayload,
+  MeetingDetailDto,
+  MeetingDto,
+  MeetingSegmentDto
+} from '../../api/meeting.contracts';
+import * as client from '../../api/meeting-client';
+import * as transcriptionClient from '../../api/transcription-client';
+import { MeetingBlock } from './meeting-block';
+
+vi.mock('../../api/meeting-client', () => ({
+  getMeetingDetail: vi.fn(),
+  onMeetingChanged: vi.fn(),
+  renameMeeting: vi.fn(),
+  updateMeetingNotes: vi.fn(),
+  deleteMeeting: vi.fn(),
+  getMeetingRecordingLevel: vi.fn(),
+  startMeetingRecording: vi.fn(),
+  pauseMeetingRecording: vi.fn(),
+  resumeMeetingRecording: vi.fn(),
+  toggleMeetingMute: vi.fn(),
+  stopMeetingRecording: vi.fn()
+}));
+
+vi.mock('../../api/transcription-client', () => ({
+  getTranscriptionStatus: vi.fn(),
+  startTranscription: vi.fn(),
+  cancelTranscription: vi.fn()
+}));
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const getDetail = vi.mocked(client.getMeetingDetail);
+
+/** Each test uses its own meeting: view state and drafts last the session. */
+let meetingId = 'block-0';
+let nextMeeting = 0;
+let emitChange: (payload: MeetingChangedPayload) => void = () => undefined;
+let host: HTMLDivElement;
+let root: Root | null = null;
+
+function meeting(overrides: Partial<MeetingDto> = {}): MeetingDto {
+  return {
+    id: meetingId,
+    title: 'Weekly sync',
+    status: 'draft',
+    kind: 'inPerson',
+    startedAt: null,
+    endedAt: null,
+    noteId: 'note-1',
+    notes: '',
+    notesVersion: 1,
+    recordingFile: null,
+    systemRecordingFile: null,
+    activeMs: 0,
+    runningSince: null,
+    isMicrophoneMuted: false,
+    isSystemMuted: false,
+    createdAt: 0,
+    updatedAt: 0,
+    version: 1,
+    ...overrides
+  };
+}
+
+function ended(overrides: Partial<MeetingDto> = {}): MeetingDto {
+  return meeting({
+    status: 'ended',
+    startedAt: Date.UTC(2026, 11, 4, 14),
+    endedAt: Date.UTC(2026, 11, 4, 15),
+    activeMs: 42 * 60_000,
+    recordingFile: 'a.wav',
+    ...overrides
+  });
+}
+
+const SEGMENT: MeetingSegmentDto = {
+  position: 0,
+  startMs: 1000,
+  endMs: 3000,
+  speaker: null,
+  source: 'microphone',
+  text: 'Hello everyone.'
+};
+
+function detailOf(
+  stored: MeetingDto,
+  segments: MeetingSegmentDto[] = []
+): MeetingDetailDto {
+  return { meeting: stored, segments };
+}
+
+async function flush() {
+  await act(async () => {
+    for (let round = 0; round < 5; round += 1) {
+      await Promise.resolve();
+    }
+  });
+}
+
+async function renderBlock(detail: MeetingDetailDto) {
+  getDetail.mockResolvedValue(detail);
+  act(() => {
+    root = createRoot(host);
+    root.render(<MeetingBlock meetingId={meetingId} />);
+  });
+  await flush();
+}
+
+/** Another window changed the meeting: the block reads `next` again. */
+async function changeTo(next: MeetingDetailDto) {
+  getDetail.mockResolvedValue(next);
+  act(() => emitChange({ meetingId }));
+  await flush();
+}
+
+function query<T extends Element = HTMLElement>(selector: string): T | null {
+  return host.querySelector<T>(selector);
+}
+
+function panelOf(tabName: string): HTMLElement | null {
+  const tab = Array.from(host.querySelectorAll('[role="tab"]')).find(
+    element => element.textContent === tabName
+  );
+  const panelId = tab?.getAttribute('aria-controls');
+  return panelId ? document.getElementById(panelId) : null;
+}
+
+beforeEach(() => {
+  nextMeeting += 1;
+  meetingId = `block-${nextMeeting}`;
+  vi.clearAllMocks();
+  vi.mocked(client.onMeetingChanged).mockImplementation(handler => {
+    emitChange = handler;
+    return Promise.resolve(() => undefined);
+  });
+  vi.mocked(client.getMeetingRecordingLevel).mockResolvedValue({
+    microphone: 0,
+    system: null,
+    isSystemAudioSilent: false
+  });
+  vi.mocked(transcriptionClient.getTranscriptionStatus).mockResolvedValue(null);
+  host = document.createElement('div');
+  document.body.append(host);
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = '';
+});
+
+describe('MeetingBlock tabs', () => {
+  it('opens an ended meeting without notes on its transcript', async () => {
+    await renderBlock(detailOf(ended(), [SEGMENT]));
+    expect(panelOf('Transcript')?.hidden).toBe(false);
+    expect(panelOf('Notes')?.hidden).toBe(true);
+  });
+
+  it('keeps the notes open when a transcript arrives after the user focused them', async () => {
+    await renderBlock(detailOf(ended()));
+    const notes = query<HTMLTextAreaElement>('textarea');
+    act(() => notes?.focus());
+    await changeTo(detailOf(ended(), [SEGMENT]));
+    expect(query('[role="tablist"]')).not.toBeNull();
+    expect(panelOf('Notes')?.hidden).toBe(false);
+    expect(document.activeElement).toBe(notes);
+  });
+
+  it('opens a meeting that ends while shown on its notes', async () => {
+    await renderBlock(
+      detailOf(meeting({ status: 'recording', runningSince: Date.now() }))
+    );
+    await changeTo(detailOf(ended(), [SEGMENT]));
+    expect(panelOf('Notes')?.hidden).toBe(false);
+  });
+});

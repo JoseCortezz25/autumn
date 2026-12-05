@@ -83,22 +83,46 @@ export function hasMeetingBlockTabs(
 }
 
 /**
- * The tab the block shows: the one picked this session, or else the one
- * that has content (notes the user wrote win; otherwise the transcript).
- * Without tabs it is always the notes.
+ * The tab a block opens on when it mounts. An ended meeting opens on the
+ * notes the user wrote, else on its transcript; a meeting not ended yet
+ * opens on its notes (its transcript does not exist yet).
  */
-export function resolveMeetingBlockTab(
-  picked: MeetingBlockTab | null,
-  hasTabs: boolean,
-  notes: string
+export function openingMeetingBlockTab(
+  isEndedAtMount: boolean,
+  notesAtMount: string
 ): MeetingBlockTab {
+  return isEndedAtMount && notesAtMount.trim() === ''
+    ? MEETING_BLOCK_TABS.transcript
+    : MEETING_BLOCK_TABS.notes;
+}
+
+export interface MeetingBlockTabInputs {
+  /** The tab picked this session, or `null`. */
+  picked: MeetingBlockTab | null;
+  hasTabs: boolean;
+  /** `openingMeetingBlockTab` at mount. */
+  openingTab: MeetingBlockTab;
+  /** The notes were focused or edited since the block mounted. */
+  hasUsedNotes: boolean;
+}
+
+/**
+ * The tab the block shows. Without tabs it is the notes. A picked tab wins.
+ * Once the user worked in the notes, they stay: a transcript arriving
+ * later never takes the panel away under the caret. Otherwise the tab the
+ * block opened on.
+ */
+export function resolveMeetingBlockTab({
+  picked,
+  hasTabs,
+  openingTab,
+  hasUsedNotes
+}: MeetingBlockTabInputs): MeetingBlockTab {
   if (!hasTabs) {
     return MEETING_BLOCK_TABS.notes;
   }
   if (picked !== null) {
     return picked;
   }
-  return notes.trim() === ''
-    ? MEETING_BLOCK_TABS.transcript
-    : MEETING_BLOCK_TABS.notes;
+  return hasUsedNotes ? MEETING_BLOCK_TABS.notes : openingTab;
 }

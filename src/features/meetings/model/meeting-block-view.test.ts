@@ -6,6 +6,7 @@ import {
   hasMeetingBlockTabs,
   meetingBlockPhaseOf,
   meetingBlockViewOf,
+  openingMeetingBlockTab,
   rememberMeetingBlockView,
   resolveMeetingBlockTab
 } from './meeting-block-view';
@@ -53,27 +54,58 @@ describe('hasMeetingBlockTabs', () => {
   });
 });
 
+describe('openingMeetingBlockTab', () => {
+  it('opens an ended meeting on the notes the user wrote, else the transcript', () => {
+    expect(openingMeetingBlockTab(true, 'Agenda')).toBe(
+      MEETING_BLOCK_TABS.notes
+    );
+    expect(openingMeetingBlockTab(true, '  \n')).toBe(
+      MEETING_BLOCK_TABS.transcript
+    );
+  });
+
+  it('opens a meeting not ended yet on the notes', () => {
+    expect(openingMeetingBlockTab(false, '')).toBe(MEETING_BLOCK_TABS.notes);
+  });
+});
+
 describe('resolveMeetingBlockTab', () => {
+  const base = {
+    picked: null,
+    hasTabs: true,
+    openingTab: MEETING_BLOCK_TABS.transcript,
+    hasUsedNotes: false
+  };
+
   it('is always the notes without tabs, even if the transcript was picked', () => {
     expect(
-      resolveMeetingBlockTab(MEETING_BLOCK_TABS.transcript, false, '')
+      resolveMeetingBlockTab({
+        ...base,
+        picked: MEETING_BLOCK_TABS.transcript,
+        hasTabs: false
+      })
     ).toBe(MEETING_BLOCK_TABS.notes);
   });
 
   it('keeps the tab picked this session', () => {
-    expect(resolveMeetingBlockTab(MEETING_BLOCK_TABS.notes, true, '')).toBe(
-      MEETING_BLOCK_TABS.notes
-    );
     expect(
-      resolveMeetingBlockTab(MEETING_BLOCK_TABS.transcript, true, 'Agenda')
+      resolveMeetingBlockTab({ ...base, picked: MEETING_BLOCK_TABS.notes })
+    ).toBe(MEETING_BLOCK_TABS.notes);
+    expect(
+      resolveMeetingBlockTab({
+        ...base,
+        picked: MEETING_BLOCK_TABS.transcript,
+        hasUsedNotes: true
+      })
     ).toBe(MEETING_BLOCK_TABS.transcript);
   });
 
-  it('opens on the tab that has content when none was picked', () => {
-    expect(resolveMeetingBlockTab(null, true, '  \n')).toBe(
-      MEETING_BLOCK_TABS.transcript
-    );
-    expect(resolveMeetingBlockTab(null, true, 'Agenda')).toBe(
+  it('opens on the tab chosen at mount while nothing was picked or used', () => {
+    expect(resolveMeetingBlockTab(base)).toBe(MEETING_BLOCK_TABS.transcript);
+  });
+
+  it('stays on the notes once the user worked in them, when tabs appear later', () => {
+    expect(resolveMeetingBlockTab({ ...base, hasUsedNotes: true })).toBe(
       MEETING_BLOCK_TABS.notes
     );
   });

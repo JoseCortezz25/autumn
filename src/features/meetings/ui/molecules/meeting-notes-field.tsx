@@ -16,6 +16,7 @@ export interface MeetingNotesFieldProps {
   placeholder: string;
   /** Id of the line that tells how the notes are saved (`aria-describedby`). */
   describedBy?: string;
+  onFocus?: () => void;
   onChange: (value: string) => void;
   onBlur: () => void;
 }
@@ -30,6 +31,7 @@ export function MeetingNotesField({
   label,
   placeholder,
   describedBy,
+  onFocus,
   onChange,
   onBlur
 }: MeetingNotesFieldProps) {
@@ -70,6 +72,7 @@ export function MeetingNotesField({
       aria-describedby={describedBy}
       placeholder={placeholder}
       rows={1}
+      onFocus={onFocus}
       onChange={event => onChange(event.target.value)}
       onBlur={onBlur}
     />
