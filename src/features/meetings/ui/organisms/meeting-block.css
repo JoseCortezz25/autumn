@@ -281,7 +281,10 @@
    (the names stay as accessible names and tooltips), the body uses the
    full width. */
 @container meeting-block (max-width: 380px) {
-  .meeting-block {
+  /* A container query styles only descendants of the container, so the
+     indent is reset on the elements that use it, not on .meeting-block. */
+  .meeting-block__body,
+  .meeting-block__notice {
     --meeting-indent: 14px;
   }
 
