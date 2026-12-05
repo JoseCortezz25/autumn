@@ -151,10 +151,17 @@
 }
 
 /* Quiet at rest: the overflow menu shows while the block is pointed at or
-   holds focus (and while its menu is open); it stays in the tab order. */
+   holds focus (and while its menu is open); it stays in the tab order. A
+   touch screen cannot point: there it stays visible, at low emphasis. */
 .meeting-block__menu-trigger {
   opacity: 0;
   transition: opacity 120ms ease-out;
+}
+
+@media (hover: none) {
+  .meeting-block__menu-trigger {
+    opacity: 0.6;
+  }
 }
 
 .meeting-block:hover .meeting-block__menu-trigger,
