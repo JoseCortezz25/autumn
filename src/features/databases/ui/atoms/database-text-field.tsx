@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 
 export type DatabaseTextFieldType = 'text' | 'number' | 'url' | 'email' | 'tel';
 
@@ -10,8 +10,18 @@ export interface DatabaseTextFieldProps {
   maxLength?: number;
   className?: string;
   placeholder?: string;
+  /**
+   * When true, a blank draft is never committed: the field goes back to
+   * `value` instead (a row title cannot be cleared).
+   */
+  isBlankReverted?: boolean;
   /** Called with the typed text when it changed and the field loses focus or Enter is pressed. */
   onCommit: (text: string) => void;
+  /**
+   * Double click: the field commits its draft first, then this runs. While
+   * it is set, a double click does not select a word.
+   */
+  onDoubleClick?: () => void;
 }
 
 /** Text-like input that commits on blur or Enter; Escape reverts. */
@@ -22,7 +32,9 @@ export function DatabaseTextField({
   maxLength,
   className,
   placeholder,
-  onCommit
+  isBlankReverted = false,
+  onCommit,
+  onDoubleClick
 }: DatabaseTextFieldProps) {
   const [draft, setDraft] = useState(value);
   const [syncedValue, setSyncedValue] = useState(value);
@@ -35,6 +47,10 @@ export function DatabaseTextField({
   function handleBlur() {
     if (isCancelledRef.current) {
       isCancelledRef.current = false;
+      return;
+    }
+    if (isBlankReverted && draft.trim() === '') {
+      setDraft(value);
       return;
     }
     if (draft !== value) {
@@ -52,6 +68,23 @@ export function DatabaseTextField({
     }
   }
 
+  function handleMouseDown(event: MouseEvent<HTMLInputElement>) {
+    // The second press of a double click would select a word; the double
+    // click opens instead, so keep the caret where it is.
+    if (onDoubleClick && event.detail > 1) {
+      event.preventDefault();
+    }
+  }
+
+  function handleDoubleClick(event: MouseEvent<HTMLInputElement>) {
+    if (!onDoubleClick) {
+      return;
+    }
+    event.preventDefault();
+    event.currentTarget.blur();
+    onDoubleClick();
+  }
+
   return (
     <input
       className={className ? `database-field ${className}` : 'database-field'}
@@ -63,6 +96,8 @@ export function DatabaseTextField({
       onChange={event => setDraft(event.target.value)}
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}
+      onMouseDown={onDoubleClick ? handleMouseDown : undefined}
+      onDoubleClick={onDoubleClick ? handleDoubleClick : undefined}
     />
   );
 }
