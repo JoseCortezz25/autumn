@@ -17,12 +17,13 @@ import type { CalloutMarker } from '../model/callout';
 import { findDatabaseBlocks, parseDatabaseFence } from '@/features/databases';
 import { parseMeetingMarkerLine } from '@/features/meetings';
 import {
+  COLOR_SPAN_KINDS,
   HIGHLIGHT_NODES,
-  highlightColorNode,
-  highlightColorOf,
-  highlightMarks
+  colorSpanStyleOf,
+  highlightMarks,
+  highlightTagNode
 } from './highlight-syntax';
-import type { HighlightColor } from './highlight-syntax';
+import type { ColorSpanStyle, HighlightColor } from './highlight-syntax';
 import { UNDERLINE_NODES } from './underline-syntax';
 
 /**
@@ -68,6 +69,7 @@ export const LIVE_PREVIEW_CLASSES = {
   tableSource: 'cm-lp-table-source',
   tocSource: 'cm-lp-toc-source',
   highlight: 'cm-lp-highlight',
+  textColor: 'cm-lp-text-color',
   callout: 'cm-lp-callout',
   calloutFirst: 'cm-lp-callout--first',
   calloutLast: 'cm-lp-callout--last',
@@ -88,21 +90,37 @@ export function highlightClassName(color: HighlightColor): string {
   return `${LIVE_PREVIEW_CLASSES.highlight} ${LIVE_PREVIEW_CLASSES.highlight}--${color}`;
 }
 
+/** Class of colored text: `cm-lp-text-color cm-lp-text-color--red`. */
+export function textColorClassName(color: HighlightColor): string {
+  return `${LIVE_PREVIEW_CLASSES.textColor} ${LIVE_PREVIEW_CLASSES.textColor}--${color}`;
+}
+
 /**
- * Highlighted text of a `Highlight` node: the span between the opening
- * marks (`==` plus any color tag) and the closing `==`, with its color.
+ * Class of a `==` span's content for its style, or `null` when nothing is
+ * painted (a text color tag that names no palette color).
+ */
+export function colorSpanClassName(style: ColorSpanStyle): string | null {
+  if (style.kind === COLOR_SPAN_KINDS.highlight) {
+    return highlightClassName(style.color);
+  }
+  return style.color === null ? null : textColorClassName(style.color);
+}
+
+/**
+ * Content of a `Highlight` node: the span between the opening marks (`==`
+ * plus any color or text color tag) and the closing `==`, with its style.
  * The marks stay outside the colored background.
  */
 export function highlightContent(
   node: SyntaxNode,
   slice: (from: number, to: number) => string
-): { from: number; to: number; color: HighlightColor } | null {
+): { from: number; to: number; style: ColorSpanStyle } | null {
   const marks = highlightMarks(node);
   if (!marks) {
     return null;
   }
-  const from = highlightColorNode(node)?.to ?? marks.open.to;
-  return { from, to: marks.close.from, color: highlightColorOf(node, slice) };
+  const from = highlightTagNode(node)?.to ?? marks.open.to;
+  return { from, to: marks.close.from, style: colorSpanStyleOf(node, slice) };
 }
 
 /** Resolves a link target; injected so the plan stays pure. */
@@ -408,22 +426,26 @@ export function planLivePreview(
     }
   }
 
-  /** `==text==` / `=={color}text==`: same reveal rules as bold/italic. */
+  /**
+   * `==text==` / `=={color}text==` / `=={color:text}text==`: same reveal
+   * rules as bold/italic.
+   */
   function planHighlight(node: SyntaxNode) {
     const content = highlightContent(node, slice);
     if (!content) {
       return;
     }
-    if (content.to > content.from) {
+    const className = colorSpanClassName(content.style);
+    if (className && content.to > content.from) {
       items.push({
         kind: 'mark',
         from: content.from,
         to: content.to,
-        className: highlightClassName(content.color)
+        className
       });
     }
     const isRevealed = isLineRevealed(node.from, node.to);
-    const tag = highlightColorNode(node);
+    const tag = highlightTagNode(node);
     for (const mark of [...childrenOf(node, HIGHLIGHT_NODES.mark), tag]) {
       if (mark) {
         hideOrMute(mark, isRevealed);
@@ -1143,8 +1165,9 @@ export function planLivePreview(
 }
 
 /**
- * Raw mode: the colored background of every highlight (its `==` and color
- * tag stay visible, muted by the token highlighter). Code never holds one.
+ * Raw mode: the colored background of every highlight and the color of
+ * colored text (its `==` and tag stay visible, muted by the token
+ * highlighter). Code never holds one.
  */
 export function planRawHighlights(state: EditorState): LivePreviewItem[] {
   const items: LivePreviewItem[] = [];
@@ -1161,12 +1184,13 @@ export function planRawHighlights(state: EditorState): LivePreviewItem[] {
         return undefined;
       }
       const content = highlightContent(ref.node, slice);
-      if (content && content.to > content.from) {
+      const className = content ? colorSpanClassName(content.style) : null;
+      if (content && className && content.to > content.from) {
         items.push({
           kind: 'mark',
           from: content.from,
           to: content.to,
-          className: highlightClassName(content.color)
+          className
         });
       }
       return undefined;
@@ -1194,6 +1218,7 @@ const HEADING_SYNTAX_NODES: ReadonlySet<string> = new Set([
   'StrikethroughMark',
   'HighlightMark',
   'HighlightColor',
+  'TextColor',
   'UnderlineMark',
   'LinkMark',
   'URL',

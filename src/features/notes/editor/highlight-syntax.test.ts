@@ -4,11 +4,15 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree } from '@codemirror/language';
 import {
   HIGHLIGHT_COLOR_ORDER,
+  colorSpanStyleOf,
+  colorSpanTag,
   highlightColorOf,
   highlightSyntax,
   highlightTag,
-  isHighlightColor
+  isHighlightColor,
+  textColorTag
 } from './highlight-syntax';
+import type { ColorSpanStyle } from './highlight-syntax';
 
 function stateOf(doc: string): EditorState {
   return EditorState.create({
@@ -22,6 +26,7 @@ function stateOf(doc: string): EditorState {
 interface ParsedHighlight {
   text: string;
   color: string;
+  style: ColorSpanStyle;
   children: string[];
 }
 
@@ -42,6 +47,7 @@ function highlightsOf(doc: string): ParsedHighlight[] {
       found.push({
         text: state.sliceDoc(node.from, node.to),
         color: highlightColorOf(node, (from, to) => state.sliceDoc(from, to)),
+        style: colorSpanStyleOf(node, (from, to) => state.sliceDoc(from, to)),
         children
       });
       return undefined;
@@ -52,7 +58,7 @@ function highlightsOf(doc: string): ParsedHighlight[] {
 
 describe('highlightSyntax', () => {
   it('parses a default highlight with its marks', () => {
-    expect(highlightsOf('a ==marked== b')).toEqual([
+    expect(highlightsOf('a ==marked== b')).toMatchObject([
       {
         text: '==marked==',
         color: 'yellow',
@@ -62,7 +68,7 @@ describe('highlightSyntax', () => {
   });
 
   it('parses a known color tag as its own node', () => {
-    expect(highlightsOf('=={green}go== and =={purple}x==')).toEqual([
+    expect(highlightsOf('=={green}go== and =={purple}x==')).toMatchObject([
       {
         text: '=={green}go==',
         color: 'green',
@@ -85,7 +91,7 @@ describe('highlightSyntax', () => {
   });
 
   it('keeps an unknown color name as highlighted text in the default color', () => {
-    expect(highlightsOf('=={magenta}text==')).toEqual([
+    expect(highlightsOf('=={magenta}text==')).toMatchObject([
       {
         text: '=={magenta}text==',
         color: 'yellow',
@@ -133,5 +139,79 @@ describe('highlightSyntax', () => {
     for (const color of HIGHLIGHT_COLOR_ORDER) {
       expect(highlightsOf(`=={${color}}x==`)[0]?.color).toBe(color);
     }
+  });
+});
+
+describe('text color syntax', () => {
+  it('parses a `{color:text}` tag as a TextColor node', () => {
+    expect(highlightsOf('a =={red:text}budget line== b')).toEqual([
+      {
+        text: '=={red:text}budget line==',
+        color: 'yellow',
+        style: { kind: 'text', color: 'red' },
+        children: [
+          'HighlightMark:==',
+          'TextColor:{red:text}',
+          'HighlightMark:=='
+        ]
+      }
+    ]);
+  });
+
+  it('reads a background tag as a highlight style', () => {
+    expect(highlightsOf('=={green}g== ==y==').map(h => h.style)).toEqual([
+      { kind: 'highlight', color: 'green' },
+      { kind: 'highlight', color: 'yellow' }
+    ]);
+  });
+
+  it('keeps an unknown text color as a tag of uncolored text', () => {
+    expect(highlightsOf('=={magenta:text}x==')).toMatchObject([
+      {
+        style: { kind: 'text', color: null },
+        children: [
+          'HighlightMark:==',
+          'TextColor:{magenta:text}',
+          'HighlightMark:=='
+        ]
+      }
+    ]);
+  });
+
+  it('does not take uppercase, long or malformed names as a tag', () => {
+    for (const doc of [
+      '=={Red:text}x==',
+      '=={averyveryverylongname:text}x==',
+      '=={red:txt}x==',
+      '=={red:text x==y=='
+    ]) {
+      expect(
+        highlightsOf(doc).every(h => h.style.kind === 'highlight'),
+        doc
+      ).toBe(true);
+    }
+  });
+
+  it('keeps the delimiters literal in code', () => {
+    expect(highlightsOf('`=={red:text}x==`')).toEqual([]);
+    expect(highlightsOf('```\n=={red:text}x==\n```')).toEqual([]);
+  });
+
+  it('parses every palette color as a text color', () => {
+    for (const color of HIGHLIGHT_COLOR_ORDER) {
+      expect(highlightsOf(`=={${color}:text}x==`)[0]?.style).toEqual({
+        kind: 'text',
+        color
+      });
+    }
+  });
+
+  it('writes tags for each style', () => {
+    expect(textColorTag('red')).toBe('{red:text}');
+    expect(colorSpanTag({ kind: 'text', color: 'yellow' })).toBe(
+      '{yellow:text}'
+    );
+    expect(colorSpanTag({ kind: 'highlight', color: 'yellow' })).toBe('');
+    expect(colorSpanTag({ kind: 'highlight', color: 'blue' })).toBe('{blue}');
   });
 });

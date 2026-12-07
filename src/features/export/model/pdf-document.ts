@@ -21,6 +21,8 @@ export interface PdfTextStyle {
   isUnderline: boolean;
   /** `==text==` / `=={color}text==` background, or `null`. */
   highlight: HighlightColor | null;
+  /** `=={color:text}text==` text color, or `null`. */
+  textColor: HighlightColor | null;
   /** Target of a clickable external link, or `null`. */
   href: string | null;
   /** `[[Note title]]` (styled, not clickable: the target is another note). */
@@ -34,6 +36,7 @@ export const PLAIN_TEXT_STYLE: PdfTextStyle = {
   isStrike: false,
   isUnderline: false,
   highlight: null,
+  textColor: null,
   href: null,
   isWikilink: false
 };

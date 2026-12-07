@@ -1,6 +1,7 @@
 import { GFM, parser } from '@lezer/markdown';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import {
+  COLOR_SPAN_KINDS,
   HIGHLIGHT_NODES,
   TABLE_METADATA_KINDS,
   cellTint,
@@ -315,10 +316,15 @@ function emitInlineNode(
         emitSource(out, node.from, node.to, style);
         return;
       }
-      walkInline(out, node, content.from, content.to, {
-        ...style,
-        highlight: content.color
-      });
+      walkInline(
+        out,
+        node,
+        content.from,
+        content.to,
+        content.style.kind === COLOR_SPAN_KINDS.highlight
+          ? { ...style, highlight: content.style.color, textColor: null }
+          : { ...style, highlight: null, textColor: content.style.color }
+      );
       return;
     }
     case 'InlineCode':
@@ -381,6 +387,7 @@ function hasSameStyle(a: PdfTextStyle, b: PdfTextStyle): boolean {
     a.isStrike === b.isStrike &&
     a.isUnderline === b.isUnderline &&
     a.highlight === b.highlight &&
+    a.textColor === b.textColor &&
     a.href === b.href &&
     a.isWikilink === b.isWikilink
   );
