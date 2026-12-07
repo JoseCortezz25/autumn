@@ -13,6 +13,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.{ts,tsx}'],
+    // Theme tokens are read as text by `tokens-contrast.test.ts`.
+    css: { include: [/\/tokens\.css/] },
     passWithNoTests: true
   }
 });
