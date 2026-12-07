@@ -49,6 +49,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # Already in the tree through Tauri (same version): shows the meeting popup
 # without activating it (ShowWindow + SW_SHOWNOACTIVATE).
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+# Native window backdrop (Mica on Windows 11, acrylic fallback) so the
+# translucent app shell has a blurred wallpaper behind it.
+window-vibrancy = "0.8"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

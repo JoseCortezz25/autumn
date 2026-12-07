@@ -12,6 +12,10 @@ pub enum PreferenceKey {
     MeetingPopupPosition,
     /// Whether the app watches for calls and offers to record them (`on`/`off`).
     CallDetection,
+    /// Whether surfaces let the window backdrop through (`on`/`off`).
+    Transparency,
+    /// `subtle`, `balanced` or `strong`.
+    TransparencyIntensity,
 }
 
 impl PreferenceKey {
@@ -22,6 +26,8 @@ impl PreferenceKey {
             Self::VimMode => "vim_mode",
             Self::MeetingPopupPosition => "meeting_popup_position",
             Self::CallDetection => "call_detection",
+            Self::Transparency => "transparency",
+            Self::TransparencyIntensity => "transparency_intensity",
         }
     }
 }

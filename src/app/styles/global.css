@@ -12,7 +12,9 @@ body,
 
 body {
   margin: 0;
-  background: var(--color-bg);
+  /* Transparent so the native window backdrop (Mica/acrylic) shows through;
+     the app shell paints the tint on top. */
+  background: transparent;
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: 14px;

@@ -3,7 +3,17 @@ import { DEFAULT_THEME_MODE, isThemeMode } from '../model/theme-mode';
 import type { ThemeMode } from '../model/theme-mode';
 import { parseEditorModeSetting } from '../model/editor-mode-setting';
 import type { EditorModeSetting } from '../model/editor-mode-setting';
-import type { EditorModeDto, ThemeDto, VimModeDto } from './theme.contracts';
+import {
+  DEFAULT_TRANSPARENCY_SETTING,
+  isTransparencyIntensity
+} from '../model/transparency';
+import type { TransparencySetting } from '../model/transparency';
+import type {
+  EditorModeDto,
+  ThemeDto,
+  TransparencyDto,
+  VimModeDto
+} from './theme.contracts';
 
 function toThemeMode(dto: ThemeDto): ThemeMode {
   return isThemeMode(dto.theme) ? dto.theme : DEFAULT_THEME_MODE;
@@ -43,4 +53,28 @@ export async function setVimModeSetting(enabled: boolean): Promise<boolean> {
     request: { enabled }
   });
   return dto.enabled === true;
+}
+
+function toTransparencySetting(dto: TransparencyDto): TransparencySetting {
+  return {
+    enabled: dto.enabled === true,
+    intensity: isTransparencyIntensity(dto.intensity)
+      ? dto.intensity
+      : DEFAULT_TRANSPARENCY_SETTING.intensity
+  };
+}
+
+export async function getTransparencySetting(): Promise<TransparencySetting> {
+  return toTransparencySetting(
+    await ipcInvoke<TransparencyDto>('get_transparency')
+  );
+}
+
+export async function setTransparencySetting(
+  setting: TransparencySetting
+): Promise<TransparencySetting> {
+  const dto = await ipcInvoke<TransparencyDto>('set_transparency', {
+    request: { enabled: setting.enabled, intensity: setting.intensity }
+  });
+  return toTransparencySetting(dto);
 }

@@ -27,6 +27,18 @@ export const themeMessages = {
     vimModeLabel: 'Vim mode',
     vimModeToggle: 'Enable Vim keyboard navigation and editing',
     vimModeDescription: 'Use Vim-style keyboard controls for notes and panes.',
+    transparencyLabel: 'Transparency',
+    transparencyToggle: 'Let the window backdrop through',
+    transparencyDescription:
+      'Panels, menus and dialogs turn translucent over the blurred desktop. Turn it off for solid, high-contrast surfaces.',
+    transparencyIntensityLabel: 'Transparency level',
+    transparencyIntensities: {
+      subtle: 'Subtle',
+      balanced: 'Balanced',
+      strong: 'Strong'
+    },
+    transparencyIntensityHint:
+      'Subtle keeps text crisp; strong lets more of the wallpaper through.',
     callDetectionLabel: 'Calls',
     callDetectionToggle: 'Detect calls and offer to record',
     callDetectionDescription:

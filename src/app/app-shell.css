@@ -11,8 +11,17 @@
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-  background: var(--color-bg);
+  background: transparent;
   transition: grid-template-columns 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/*
+ * Transparency off: the tinted areas already fall back to solid colours, but
+ * the rail column and the panel insets are transparent by design, so the
+ * native window backdrop would still leak through. Paint the shell solid.
+ */
+:root[data-transparency='off'] .app-shell {
+  background: var(--color-bg);
 }
 
 .app-shell--sidebar-collapsed {
@@ -62,7 +71,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--color-bg);
+  background: var(--glass-shell);
 }
 
 /* The panes row: one pane, or two with the divider between them. */
@@ -111,7 +120,7 @@
   position: absolute;
   inset: 0;
   z-index: 5;
-  background: var(--color-bg);
+  background: var(--glass-shell-overlay);
 }
 
 .app-shell__toast {

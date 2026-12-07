@@ -105,6 +105,7 @@ import { AppRail } from './ui/organisms/app-rail';
 import { AppTitleBar } from './ui/organisms/app-title-bar';
 import { useAppShortcuts } from './use-app-shortcuts';
 import type { VimModeSettingControl } from '@/features/theme/hooks/use-vim-mode-setting';
+import type { TransparencyControl } from '@/features/theme/hooks/use-transparency-setting';
 import {
   SHORTCUT_IDS,
   ariaKeyShortcuts,
@@ -146,6 +147,7 @@ export interface AppShellProps {
   theme: ThemeControl;
   editorModeSetting: EditorModeSettingControl;
   callDetectionSetting: CallDetectionSettingControl;
+  transparencySetting: TransparencyControl;
 }
 
 function userFacingError(error: unknown): string {
@@ -159,7 +161,8 @@ export function AppShell({
   vimModeSetting,
   theme,
   editorModeSetting,
-  callDetectionSetting
+  callDetectionSetting,
+  transparencySetting
 }: AppShellProps) {
   const noteList = useNoteList();
   const groupList = useGroupList();
@@ -1515,6 +1518,20 @@ export function AppShell({
         onEditorModeChange={editorModeSetting.changeSetting}
         isCallDetectionEnabled={callDetectionSetting.isEnabled}
         onCallDetectionChange={callDetectionSetting.changeEnabled}
+        isTransparencyEnabled={transparencySetting.setting.enabled}
+        onTransparencyChange={enabled =>
+          transparencySetting.changeSetting({
+            ...transparencySetting.setting,
+            enabled
+          })
+        }
+        transparencyIntensity={transparencySetting.setting.intensity}
+        onTransparencyIntensityChange={intensity =>
+          transparencySetting.changeSetting({
+            ...transparencySetting.setting,
+            intensity
+          })
+        }
         isExporting={notesExport.isExporting}
         onExportAll={notesExport.exportAll}
         onExportAllPdf={notesExport.exportAllPdf}

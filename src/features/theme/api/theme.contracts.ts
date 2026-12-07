@@ -10,3 +10,8 @@ export interface EditorModeDto {
 export interface VimModeDto {
   enabled: boolean;
 }
+
+export interface TransparencyDto {
+  enabled: boolean;
+  intensity: string;
+}

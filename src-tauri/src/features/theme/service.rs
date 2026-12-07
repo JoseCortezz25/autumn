@@ -1,6 +1,6 @@
 //! Theme and editor-mode preference use cases.
 
-use super::domain::{EditorMode, ThemeMode};
+use super::domain::{EditorMode, ThemeMode, TransparencyIntensity};
 use super::ports::{PreferenceKey, PreferenceStore};
 use crate::ipc::error::AppError;
 
@@ -16,6 +16,32 @@ pub fn set_theme(store: &dyn PreferenceStore, raw: &str) -> Result<ThemeMode, Ap
     let mode = ThemeMode::parse(raw)?;
     store.save(PreferenceKey::Theme, mode.as_str())?;
     Ok(mode)
+}
+
+/// Transparency is on by default; intensity falls back to `subtle`.
+pub fn get_transparency(
+    store: &dyn PreferenceStore,
+) -> Result<(bool, TransparencyIntensity), AppError> {
+    let enabled = store.load(PreferenceKey::Transparency)?.as_deref() != Some("off");
+    let intensity = store
+        .load(PreferenceKey::TransparencyIntensity)?
+        .and_then(|value| TransparencyIntensity::parse(&value).ok())
+        .unwrap_or_default();
+    Ok((enabled, intensity))
+}
+
+pub fn set_transparency(
+    store: &dyn PreferenceStore,
+    enabled: bool,
+    raw_intensity: &str,
+) -> Result<(bool, TransparencyIntensity), AppError> {
+    let intensity = TransparencyIntensity::parse(raw_intensity)?;
+    store.save(
+        PreferenceKey::Transparency,
+        if enabled { "on" } else { "off" },
+    )?;
+    store.save(PreferenceKey::TransparencyIntensity, intensity.as_str())?;
+    Ok((enabled, intensity))
 }
 
 /// Returns the stored editor mode (legacy `view_only` reads as `live_only`),

@@ -29,6 +29,8 @@ const COMMANDS: &[&str] = &[
     "set_vim_mode",
     "get_editor_mode",
     "set_editor_mode",
+    "get_transparency",
+    "set_transparency",
     "export_note",
     "export_group",
     "export_all_notes",
