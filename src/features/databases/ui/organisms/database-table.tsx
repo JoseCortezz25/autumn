@@ -22,7 +22,7 @@ import { DatabaseCell } from '../molecules/database-cell';
 import type { DatabaseSelectOptionHandlers } from '../molecules/database-select-cell';
 import { DatabaseColumnHeader } from '../molecules/database-column-header';
 import { DatabaseNotice } from '../molecules/database-notice';
-import { DatabaseOptionsForm } from '../molecules/database-options-form';
+import { DatabaseSelectOptionsPanel } from '../molecules/database-select-options-panel';
 import { DatabasePropertyNameField } from '../molecules/database-property-name-field';
 import { DatabaseRowGutter } from '../molecules/database-row-gutter';
 import { DatabaseSelectionToolbar } from '../molecules/database-selection-toolbar';
@@ -76,6 +76,7 @@ import {
   withSort
 } from '../../model/database-view';
 import type { SortDirection } from '../../model/database-view';
+import { selectOptionsOf } from '../../model/select-options';
 import type { OptionNameProblem } from '../../model/select-options';
 import {
   columnTypeLabel,
@@ -1309,13 +1310,29 @@ export function DatabaseTable({
         </div>
       </div>
       {optionsColumn && optionsColumn.type === COLUMN_TYPES.select ? (
-        <DatabaseOptionsForm
-          initialOptions={optionsColumn.options ?? []}
-          onSave={options => {
-            setOptionsColumnId(null);
-            void actions.updateOptions(database, optionsColumn, options);
-          }}
-          onCancel={() => setOptionsColumnId(null)}
+        <DatabaseSelectOptionsPanel
+          columnName={optionsColumn.name}
+          options={selectOptionsOf(optionsColumn)}
+          onCreate={(name, color) =>
+            void actions.createOption(database, optionsColumn, name, color)
+          }
+          onCreateMany={names =>
+            void actions.addOptions(database, optionsColumn, names)
+          }
+          onRename={(name, newName) =>
+            void actions.renameOption(database, optionsColumn, name, newName)
+          }
+          onRecolor={(name, color) =>
+            void actions.recolorOption(database, optionsColumn, name, color)
+          }
+          onDelete={name =>
+            void actions.deleteOption(database, optionsColumn, name)
+          }
+          onReject={reportOptionNameProblem}
+          onBulkSkipped={() =>
+            actions.reportNotice(databaseMessages.bulkOptionsSkipped)
+          }
+          onClose={() => setOptionsColumnId(null)}
         />
       ) : null}
       <MenuPopover

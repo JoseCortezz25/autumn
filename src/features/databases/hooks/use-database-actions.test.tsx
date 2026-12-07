@@ -179,6 +179,70 @@ describe('select option actions', () => {
     expect(refetch).toHaveBeenCalledTimes(3);
   });
 
+  it('appends a pasted list with rotating colors after the newest options', async () => {
+    vi.mocked(client.updateDatabaseColumnOptions).mockResolvedValue(
+      withOptions(['Todo', 'Done', 'A', 'B', 'C'], 2)
+    );
+    await act(async () => {
+      await current().addOptions(STATUS_DATABASE, STATUS, ['A', 'B', 'C']);
+    });
+    expect(client.updateDatabaseColumnOptions).toHaveBeenCalledWith({
+      databaseId: 'db',
+      expectedSchemaVersion: 1,
+      columnId: 'status',
+      options: ['Todo', 'Done', 'A', 'B', 'C'],
+      optionColors: { A: 'yellow', B: 'green', C: 'teal' }
+    });
+  });
+
+  it('gives a new select column a different color per option', async () => {
+    vi.mocked(client.addDatabaseColumn).mockResolvedValue({
+      ...DATABASE,
+      schemaVersion: 2
+    });
+    await act(async () => {
+      await current().addColumn(DATABASE, {
+        name: 'Status',
+        type: 'select',
+        options: ['Not started', 'In progress', 'Done']
+      });
+      await current().addColumn(DATABASE, { name: 'Notes', type: 'text' });
+    });
+    const requests = vi
+      .mocked(client.addDatabaseColumn)
+      .mock.calls.map(([request]) => request);
+    expect(requests[0]?.optionColors).toEqual({
+      'Not started': 'gray',
+      'In progress': 'orange',
+      Done: 'yellow'
+    });
+    expect(requests[1]?.optionColors).toBeUndefined();
+  });
+
+  it('colors only the options without a known color on a type change', async () => {
+    vi.mocked(client.changeDatabaseColumnType).mockResolvedValue({
+      ...DATABASE,
+      schemaVersion: 2
+    });
+    const formerSelect = {
+      id: 'a',
+      name: 'A',
+      type: 'text' as const,
+      options: ['Todo', 'Done'],
+      optionColors: { Done: 'red' }
+    };
+    const database = { ...DATABASE, columns: [formerSelect] };
+    await act(async () => {
+      await current().changeColumnType(database, formerSelect, 'select', [
+        'Todo',
+        'Done'
+      ]);
+    });
+    expect(
+      vi.mocked(client.changeDatabaseColumnType).mock.calls[0]?.[0].optionColors
+    ).toEqual({ Todo: 'gray' });
+  });
+
   it('renames an option through its own command', async () => {
     vi.mocked(client.renameDatabaseSelectOption).mockResolvedValue(
       withOptions(['Todo', 'Shipped'], 2)

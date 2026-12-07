@@ -194,17 +194,3 @@ export function cellText(raw: unknown): string {
 export function isChecked(raw: unknown): boolean {
   return raw === true;
 }
-
-/** Parses an options field typed as comma-separated text. */
-export function parseOptionList(text: string): string[] {
-  const seen = new Set<string>();
-  const options: string[] = [];
-  for (const part of text.split(',')) {
-    const option = part.trim();
-    if (option !== '' && !seen.has(option)) {
-      seen.add(option);
-      options.push(option);
-    }
-  }
-  return options;
-}

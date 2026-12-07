@@ -1,0 +1,107 @@
+/* "Edit property" of a select column: its options as a list. */
+.database-options-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 360px;
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: 13px;
+}
+
+.database-options-panel__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 2px 4px;
+}
+
+.database-options-panel__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.database-options-panel__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 320px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.database-options-panel__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.database-options-panel__row,
+.database-options-panel__add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 4px;
+  border-radius: calc(var(--radius-md) - 3px);
+}
+
+.database-options-panel__row:hover,
+.database-options-panel__row:focus-within {
+  background: var(--color-hover);
+}
+
+/* The option color (a palette swatch, as in the option menu). */
+.database-options-panel__swatch {
+  padding: 0;
+  cursor: pointer;
+}
+
+.database-options-panel__swatch:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.database-options-panel__swatch--preview {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.database-options-panel__name {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-md) - 3px);
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+}
+
+.database-options-panel__name:focus {
+  border-color: var(--color-focus);
+  background: var(--color-bg);
+}
+
+.database-options-panel__name:disabled {
+  color: var(--color-text-muted);
+}
+
+.database-options-panel__empty {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--color-text-muted);
+}
+
+.database-options-panel .select-option-menu--inline {
+  margin: 0 0 4px 26px;
+}

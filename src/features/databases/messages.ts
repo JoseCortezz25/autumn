@@ -66,8 +66,21 @@ export const databaseMessages = {
       `An option name can have at most ${max} characters.`,
     limit: (max: number) => `A select property can have at most ${max} options.`
   },
-  optionsLabel: 'Options (comma separated)',
-  optionsSave: 'Save options',
+  bulkOptionsSkipped:
+    'Some options were skipped: they were too long, repeated or over the limit.',
+  /** "Edit property" of a select column: its options as a list. */
+  optionsPanel: {
+    dialog: (column: string) => `Options of ${column}`,
+    listLabel: 'Options',
+    empty: 'No options yet',
+    addOption: 'Add option',
+    newOptionLabel: 'New option name',
+    newOptionPlaceholder: 'Type an option, or paste a list…',
+    limitReached: (max: number) => `Limit of ${max} options reached`,
+    optionName: (name: string) => `Name of ${name}`,
+    optionColor: (name: string, color: string) => `${name}, ${color} color`,
+    done: 'Done'
+  },
   /** The popover that picks the value of a select cell. */
   selectPicker: {
     dialog: (column: string) => `Select ${column}`,
