@@ -172,6 +172,20 @@ describe('note CRUD and optimistic concurrency', () => {
     expect(rewritten.content).toBe('two');
   });
 
+  test('creates, reads and preserves text color spans byte for byte', () => {
+    const content =
+      'a =={red:text}budget line== b =={green}g== =={magenta:text}x==\n' +
+      '| =={blue:text}cell== |\n| --- |\n';
+    const note = createNote(notes, { content });
+    expect(getNote(notes, note.id).content).toBe(content);
+    const renamed = updateNote(notes, {
+      noteId: note.id,
+      expectedVersion: 1,
+      title: 'Colors'
+    });
+    expect(renamed.content).toBe(content);
+  });
+
   test('a stale expectedVersion is a conflict and writes nothing', () => {
     const note = createNote(notes, { content: 'original' });
     updateNote(notes, { noteId: note.id, expectedVersion: 1, content: 'v2' });

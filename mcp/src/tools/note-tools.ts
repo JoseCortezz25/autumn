@@ -40,6 +40,11 @@ const IMAGE_REFERENCE_NOTE =
 
 const TIMESTAMP_NOTE = 'Timestamps are Unix epoch milliseconds.';
 
+const COLOR_NOTE =
+  'Inline colors: `==text==` highlights (yellow), `=={green}text==` picks a highlight color, and ' +
+  '`=={red:text}text==` colors the text itself (no background). Colors: yellow, orange, red, ' +
+  'pink, purple, blue, teal, green, gray. Keep these spans byte for byte when rewriting content.';
+
 const LINK_NOTE =
   'Reference other notes with `[[Note title]]` or `[[Note title|shown text]]` (not inside code). ' +
   'Links match titles case-insensitively; when several notes share a title the oldest one wins. ' +
@@ -128,6 +133,8 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       ' ' +
       IMAGE_REFERENCE_NOTE +
       ' ' +
+      COLOR_NOTE +
+      ' ' +
       TIMESTAMP_NOTE,
     inputSchema: { id: noteIdField },
     annotations: READ_ONLY,
@@ -168,7 +175,9 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       'The new note is never a database row (use create_database_row for rows). ' +
       LINK_NOTE +
       ' ' +
-      IMAGE_REFERENCE_NOTE,
+      IMAGE_REFERENCE_NOTE +
+      ' ' +
+      COLOR_NOTE,
     inputSchema: {
       title: z.string().optional().describe('Note title.'),
       content: z.string().optional().describe('Markdown body.'),
@@ -209,7 +218,9 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       '`version`). ' +
       LINK_NOTE +
       ' ' +
-      IMAGE_REFERENCE_NOTE,
+      IMAGE_REFERENCE_NOTE +
+      ' ' +
+      COLOR_NOTE,
     inputSchema: {
       id: noteIdField,
       expectedVersion: z

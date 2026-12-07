@@ -4,7 +4,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { openDatabase } from '../src/db/connection';
-import { SERVER_INSTRUCTIONS, createServer } from '../src/tools/create-server';
+import {
+  DECLARED_TOOLS,
+  SERVER_INSTRUCTIONS,
+  createServer
+} from '../src/tools/create-server';
 import type { TempDatabase } from './test-database';
 import { createTempDatabase } from './test-database';
 
@@ -401,11 +405,22 @@ describe('MCP tool surface', () => {
   });
 });
 
+describe('note tool descriptions', () => {
+  test('document the inline color syntax for reading and writing', () => {
+    for (const name of ['get_note', 'create_note', 'update_note']) {
+      const tool = DECLARED_TOOLS.find(item => item.name === name);
+      expect(tool?.description).toContain('=={red:text}text==');
+      expect(tool?.description).toContain('=={green}text==');
+    }
+  });
+});
+
 describe('server instructions', () => {
   test('document the Markdown agents can write, columns included', () => {
     expect(client.getInstructions()).toBe(SERVER_INSTRUCTIONS);
     for (const syntax of [
       '==text==',
+      '=={color:text}text==',
       '++text++',
       'autumn-image://',
       ':::: columns',
