@@ -472,13 +472,15 @@ pub fn add_database_column(
     repository: &dyn DatabaseRepository,
     database_id: &str,
     expected_schema_version: i64,
-    name: &str,
-    column_type: &str,
-    options: Option<&[String]>,
-    option_colors: Option<&BTreeMap<String, String>>,
+    column: &ColumnDefinition,
     position: Option<i64>,
 ) -> Result<Database, AppError> {
-    let new_column = NewColumn::parse(name, column_type, options, option_colors)?;
+    let new_column = NewColumn::parse(
+        &column.name,
+        &column.column_type,
+        column.options.as_deref(),
+        column.option_colors.as_ref(),
+    )?;
     let position = position
         .map(|position| {
             usize::try_from(position)
@@ -1213,10 +1215,7 @@ mod tests {
             &fixture.databases,
             &id,
             1,
-            "Priority",
-            "text",
-            None,
-            None,
+            &column("Priority", "text", None),
             None,
         )
         .expect("add");
@@ -1304,8 +1303,14 @@ mod tests {
         let stale = [
             rename_database(&fixture.databases, &id, 1, "Other").expect_err("stale"),
             delete_database_column(&fixture.databases, &id, 1, &status).expect_err("stale"),
-            add_database_column(&fixture.databases, &id, 1, "Late", "text", None, None, None)
-                .expect_err("stale"),
+            add_database_column(
+                &fixture.databases,
+                &id,
+                1,
+                &column("Late", "text", None),
+                None,
+            )
+            .expect_err("stale"),
             reorder_database_columns(&fixture.databases, &id, 1, &[]).expect_err("stale"),
         ];
         for error in stale {
@@ -1356,10 +1361,7 @@ mod tests {
                 &fixture.databases,
                 &id,
                 1,
-                "  ",
-                "text",
-                None,
-                None,
+                &column("  ", "text", None),
                 None
             )),
             ErrorCode::ValidationFailed
@@ -1369,10 +1371,7 @@ mod tests {
                 &fixture.databases,
                 &id,
                 1,
-                "Bad",
-                "formula",
-                None,
-                None,
+                &column("Bad", "formula", None),
                 None
             )),
             ErrorCode::ValidationFailed
@@ -1383,10 +1382,7 @@ mod tests {
                     &fixture.databases,
                     &id,
                     1,
-                    "Out of range",
-                    "text",
-                    None,
-                    None,
+                    &column("Out of range", "text", None),
                     Some(bad_position)
                 )),
                 ErrorCode::ValidationFailed
@@ -1470,10 +1466,7 @@ mod tests {
                 &fixture.databases,
                 &id,
                 version,
-                &format!("c{index}"),
-                "text",
-                None,
-                None,
+                &column(&format!("c{index}"), "text", None),
                 None,
             )
             .expect("add");
@@ -1484,10 +1477,7 @@ mod tests {
             &fixture.databases,
             &id,
             version,
-            "Extra",
-            "text",
-            None,
-            None,
+            &column("Extra", "text", None),
             None,
         );
         assert_eq!(over.expect_err("limit").code, ErrorCode::ValidationFailed);
@@ -1767,10 +1757,14 @@ mod tests {
             &fixture.databases,
             &id,
             1,
-            "Priority",
-            "select",
-            Some(&["Low".into(), "High".into()]),
-            Some(&colors),
+            &ColumnDefinition {
+                option_colors: Some(colors.clone()),
+                ..column(
+                    "Priority",
+                    "select",
+                    Some(vec!["Low".into(), "High".into()]),
+                )
+            },
             None,
         )
         .expect("add");
@@ -1799,10 +1793,10 @@ mod tests {
             &fixture.databases,
             &id,
             3,
-            "Plain",
-            "text",
-            None,
-            Some(&colors),
+            &ColumnDefinition {
+                option_colors: Some(colors.clone()),
+                ..column("Plain", "text", None)
+            },
             None,
         );
         assert_eq!(code(refused).as_str(), "validation_failed");
@@ -2055,10 +2049,7 @@ mod tests {
             &fixture.databases,
             &id,
             1,
-            "Link",
-            "url",
-            None,
-            None,
+            &column("Link", "url", None),
             Some(0),
         )
         .expect("insert first");
@@ -2067,10 +2058,7 @@ mod tests {
             &fixture.databases,
             &id,
             2,
-            "Mail",
-            "email",
-            None,
-            None,
+            &column("Mail", "email", None),
             Some(3),
         )
         .expect("insert in the middle");
@@ -2079,10 +2067,7 @@ mod tests {
             &fixture.databases,
             &id,
             3,
-            "Tel",
-            "phone",
-            None,
-            None,
+            &column("Tel", "phone", None),
             Some(7),
         )
         .expect("insert at the end");
@@ -2185,10 +2170,7 @@ mod tests {
             &fixture.databases,
             &id,
             2,
-            "Edited",
-            "last_edited_time",
-            None,
-            None,
+            &column("Edited", "last_edited_time", None),
             None,
         )
         .expect("add last edited time");
