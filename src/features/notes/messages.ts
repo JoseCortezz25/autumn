@@ -266,6 +266,22 @@ export const noteMessages = {
       remove: 'Remove highlight',
       back: 'Back to formatting'
     },
+    textColors: {
+      label: 'Text color',
+      colors: {
+        yellow: 'Yellow text',
+        orange: 'Orange text',
+        red: 'Red text',
+        pink: 'Pink text',
+        purple: 'Purple text',
+        blue: 'Blue text',
+        teal: 'Teal text',
+        green: 'Green text',
+        gray: 'Gray text'
+      },
+      remove: 'Remove text color',
+      back: 'Back to formatting'
+    },
     tableHeader: (column: number) => `Column ${column}`,
     linkUrlPlaceholder: 'url',
     /** The block handle at the left of a block and its menu (block editor). */

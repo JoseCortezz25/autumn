@@ -3,10 +3,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { history, undo } from '@codemirror/commands';
 import {
   highlightCommand,
-  shortcutHighlightColor
+  removeTextColorCommand,
+  shortcutHighlightColor,
+  textColorCommand
 } from './formatting-commands';
+import { getLastTextColor } from './last-text-color';
 import { toggleHighlight } from './formatting-transforms';
 import { DEFAULT_HIGHLIGHT_COLOR, highlightSyntax } from './highlight-syntax';
 import { setLastHighlightColor } from './last-highlight-color';
@@ -56,5 +60,37 @@ describe('highlight shortcut color', () => {
     highlightCommand('green')(view);
     expect(view.state.doc.toString()).toBe('=={green}a== b');
     expect(pressShortcut(stateOf('a b', 2, 3))).toBe('a =={green}b==');
+  });
+});
+
+describe('text color commands', () => {
+  function viewOf(doc: string, from: number, to: number): EditorView {
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        selection: EditorSelection.single(from, to),
+        extensions: [
+          history(),
+          markdown({ base: markdownLanguage, extensions: [highlightSyntax] })
+        ]
+      })
+    });
+    views.push(view);
+    return view;
+  }
+
+  it('colors the selection in one undo step and remembers the color', () => {
+    const view = viewOf('a word b', 2, 6);
+    textColorCommand('purple')(view);
+    expect(view.state.doc.toString()).toBe('a =={purple:text}word== b');
+    expect(getLastTextColor()).toBe('purple');
+    undo(view);
+    expect(view.state.doc.toString()).toBe('a word b');
+  });
+
+  it('removes the text color around the caret', () => {
+    const view = viewOf('=={red:text}word==', 14, 14);
+    removeTextColorCommand(view);
+    expect(view.state.doc.toString()).toBe('word');
   });
 });

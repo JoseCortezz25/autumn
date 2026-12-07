@@ -34,6 +34,8 @@ export interface SelectionToolbarButton {
   isActive: boolean;
   /** With a menu, clicking opens its choices instead of acting directly. */
   menu?: SelectionToolbarMenu;
+  /** Swatch tone of a bar under the glyph (the color picked last). */
+  accent?: string;
 }
 
 export interface SelectionToolbarProps {
@@ -273,6 +275,12 @@ export function SelectionToolbar({
                 }
               >
                 <Icon name={button.icon} size={16} />
+                {button.accent ? (
+                  <span
+                    className={`selection-toolbar__accent selection-toolbar__swatch--${button.accent}`}
+                    aria-hidden="true"
+                  />
+                ) : null}
               </button>
             );
           })}

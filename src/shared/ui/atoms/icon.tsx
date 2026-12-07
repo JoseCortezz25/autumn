@@ -48,6 +48,7 @@ const ICON_PATHS = {
   underline: 'M7 4v7a5 5 0 0 0 10 0V4M5 20h14',
   highlighter:
     'M15.5 4.5l4 4L12 16l-4-4zM8 12l-2 2v2.5L9.5 13M12 16l-1.5 1.5H8M4 20.5h7M14 20.5h6',
+  textColor: 'M6.5 16L12 4l5.5 12M8.5 11.5h7M4 20.5h16',
   link: 'M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1.2 1.2M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1.2-1.2',
   heading1: 'M4 6v12M12 6v12M4 12h8M17 10.5l2.5-1.5V18',
   heading2:
