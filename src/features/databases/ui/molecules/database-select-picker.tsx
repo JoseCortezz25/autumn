@@ -6,19 +6,25 @@ import { placeSubmenu } from '@/shared/ui/molecules/menu-placement';
 import type { MenuPosition } from '@/shared/ui/molecules/menu-placement';
 import { SelectOptionPill } from '../atoms/select-option-pill';
 import {
-  OPTION_COLOR_ORDER,
+  MAX_OPTION_NAME_CHARS,
+  checkOptionName,
   creatableOptionName,
   filterSelectOptions
 } from '../../model/select-options';
-import type { OptionColor, SelectOptionView } from '../../model/select-options';
+import type {
+  OptionColor,
+  OptionNameProblem,
+  SelectOptionView
+} from '../../model/select-options';
 import { databaseMessages } from '../../messages';
+import { SelectOptionMenu, focusSelectOptionMenu } from './select-option-menu';
 import './database-select-picker.css';
 
 export interface DatabaseSelectPickerProps {
   /** Current value of the cell (`null`: empty). */
   value: string | null;
   options: ReadonlyArray<SelectOptionView>;
-  /** Color a created option gets. */
+  /** Color a created option gets unless one is picked on the "Create" row. */
   newOptionColor: OptionColor;
   /** An option was chosen (the parent closes the picker). */
   onSelect: (name: string) => void;
@@ -29,15 +35,18 @@ export interface DatabaseSelectPickerProps {
   onRename: (name: string, newName: string) => void;
   onRecolor: (name: string, color: OptionColor) => void;
   onDelete: (name: string) => void;
+  /** A typed name was refused (empty, duplicate, too long, over the limit). */
+  onReject: (problem: OptionNameProblem) => void;
   /** "Edit property" in the footer. */
   onEditProperty: () => void;
 }
 
+/** Key of the "Create" row in the menu state (option names are never empty). */
+const CREATE_MENU = '';
+
 type PickerRow =
   | { kind: 'option'; option: SelectOptionView }
   | { kind: 'create'; name: string };
-
-const MAX_OPTION_NAME_CHARS = 80;
 
 /**
  * Notion-like picker of a select cell: a field with the current value as a
@@ -55,12 +64,18 @@ export function DatabaseSelectPicker({
   onRename,
   onRecolor,
   onDelete,
+  onReject,
   onEditProperty
 }: DatabaseSelectPickerProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  /** Option whose "⋯" menu is open (follows a rename). */
+  /**
+   * Option whose "⋯" menu is open (follows a rename); `CREATE_MENU` is the
+   * color menu of the "Create" row.
+   */
   const [menuOptionName, setMenuOptionName] = useState<string | null>(null);
+  /** Color picked on the "Create" row before creating. */
+  const [createColor, setCreateColor] = useState<OptionColor | null>(null);
   const [menuPosition, setMenuPosition] = useState<MenuPosition | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -82,6 +97,9 @@ export function DatabaseSelectPicker({
     rows.length === 0 ? -1 : Math.min(activeIndex, rows.length - 1);
   const currentOption = options.find(option => option.name === value);
   const menuOption = options.find(option => option.name === menuOptionName);
+  const pendingColor = createColor ?? newOptionColor;
+  const isCreateMenuOpen =
+    menuOptionName === CREATE_MENU && createName !== null;
 
   useLayoutEffect(() => {
     if (menuOptionName === null || !menuRef.current) {
@@ -102,10 +120,11 @@ export function DatabaseSelectPicker({
     );
   }, [menuOptionName]);
 
-  // The option menu takes focus (its name field) once it is placed and visible.
+  // The option menu takes focus (its name field, else its color) once it is
+  // placed and visible.
   useLayoutEffect(() => {
     if (menuPosition !== null) {
-      menuRef.current?.querySelector('input')?.focus();
+      focusSelectOptionMenu(menuRef.current);
     }
   }, [menuPosition]);
 
@@ -131,8 +150,14 @@ export function DatabaseSelectPicker({
       return;
     }
     if (row.kind === 'create') {
+      const check = checkOptionName(options, row.name);
+      if (!check.ok) {
+        onReject(check.problem);
+        return;
+      }
       setQuery('');
-      onCreate(row.name, newOptionColor);
+      setCreateColor(null);
+      onCreate(check.name, pendingColor);
     } else {
       onSelect(row.option.name);
     }
@@ -165,24 +190,17 @@ export function DatabaseSelectPicker({
     }
   }
 
-  function handleMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu(true);
-    }
-  }
-
   function commitRename(option: SelectOptionView, text: string) {
-    const newName = text.trim();
-    if (newName === '' || newName === option.name) {
+    if (text.trim() === option.name) {
       return;
     }
-    if (options.some(other => other.name === newName)) {
+    const check = checkOptionName(options, text, option.name);
+    if (!check.ok) {
+      onReject(check.problem);
       return;
     }
-    setMenuOptionName(newName);
-    onRename(option.name, newName);
+    setMenuOptionName(check.name);
+    onRename(option.name, check.name);
   }
 
   function renderRow(row: PickerRow, index: number) {
@@ -194,18 +212,45 @@ export function DatabaseSelectPicker({
       return (
         <div
           key="create"
+          ref={element => {
+            if (element) {
+              rowRefs.current.set(CREATE_MENU, element);
+            } else {
+              rowRefs.current.delete(CREATE_MENU);
+            }
+          }}
           id={rowId(index)}
           role="option"
           aria-selected={isActive}
           aria-label={databaseMessages.selectPicker.createLabel(row.name)}
-          className={className}
+          className={
+            isCreateMenuOpen
+              ? `${className} select-picker__row--menu-open`
+              : className
+          }
           onMouseEnter={() => setActiveIndex(index)}
           onClick={() => activate(row)}
         >
           <span className="select-picker__create-label">
             {databaseMessages.selectPicker.create}
           </span>
-          <SelectOptionPill name={row.name} color={newOptionColor} />
+          <SelectOptionPill name={row.name} color={pendingColor} />
+          <IconButton
+            icon="more"
+            size="sm"
+            label={databaseMessages.selectPicker.createColorMenu(row.name)}
+            className="select-picker__row-menu"
+            aria-haspopup="menu"
+            aria-expanded={isCreateMenuOpen}
+            onClick={event => {
+              event.stopPropagation();
+              if (isCreateMenuOpen) {
+                closeMenu();
+              } else {
+                openMenu(CREATE_MENU);
+              }
+            }}
+          />
         </div>
       );
     }
@@ -251,76 +296,47 @@ export function DatabaseSelectPicker({
     );
   }
 
+  function menuStyle() {
+    return {
+      top: menuPosition?.top ?? 0,
+      left: menuPosition?.left ?? 0,
+      visibility: menuPosition ? ('visible' as const) : ('hidden' as const)
+    };
+  }
+
   function renderOptionMenu(option: SelectOptionView) {
     return (
-      <div
+      <SelectOptionMenu
         ref={menuRef}
-        role="menu"
-        aria-label={databaseMessages.selectPicker.optionMenu(option.name)}
-        className="select-option-menu"
-        style={{
-          top: menuPosition?.top ?? 0,
-          left: menuPosition?.left ?? 0,
-          visibility: menuPosition ? 'visible' : 'hidden'
+        option={option}
+        label={databaseMessages.selectPicker.optionMenu(option.name)}
+        className="select-option-menu--floating"
+        style={menuStyle()}
+        onRename={text => commitRename(option, text)}
+        onRecolor={color => onRecolor(option.name, color)}
+        onDelete={() => {
+          closeMenu(true);
+          onDelete(option.name);
         }}
-        onKeyDown={handleMenuKeyDown}
-      >
-        <input
-          key={option.name}
-          type="text"
-          className="select-option-menu__name"
-          aria-label={databaseMessages.selectPicker.optionName}
-          defaultValue={option.name}
-          maxLength={MAX_OPTION_NAME_CHARS}
-          autoComplete="off"
-          spellCheck={false}
-          onKeyDown={event => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              commitRename(option, event.currentTarget.value);
-            }
-          }}
-          onBlur={event => commitRename(option, event.currentTarget.value)}
-        />
-        <div role="presentation" className="select-option-menu__heading">
-          {databaseMessages.selectPicker.colors}
-        </div>
-        {OPTION_COLOR_ORDER.map(color => {
-          const label = databaseMessages.optionColors[color];
-          return (
-            <button
-              key={color}
-              type="button"
-              role="menuitemradio"
-              aria-checked={option.color === color}
-              className="select-option-menu__item"
-              onClick={() => onRecolor(option.name, color)}
-            >
-              <span
-                className={`select-option-swatch select-option-pill--${color}`}
-                aria-hidden="true"
-              />
-              <span className="select-option-menu__label">{label}</span>
-              {option.color === color ? <Icon name="check" size={13} /> : null}
-            </button>
-          );
-        })}
-        <div role="separator" className="select-option-menu__separator" />
-        <button
-          type="button"
-          role="menuitem"
-          className="select-option-menu__item select-option-menu__item--danger"
-          onClick={() => {
-            closeMenu(true);
-            onDelete(option.name);
-          }}
-        >
-          <Icon name="trash" size={14} />
-          <span className="select-option-menu__label">
-            {databaseMessages.selectPicker.deleteOption}
-          </span>
-        </button>
-      </div>
+        onClose={() => closeMenu(true)}
+      />
+    );
+  }
+
+  function renderCreateMenu(name: string) {
+    return (
+      <SelectOptionMenu
+        ref={menuRef}
+        option={{ name, color: pendingColor }}
+        label={databaseMessages.selectPicker.createColorMenu(name)}
+        className="select-option-menu--floating"
+        style={menuStyle()}
+        onRecolor={color => {
+          setCreateColor(color);
+          closeMenu(true);
+        }}
+        onClose={() => closeMenu(true)}
+      />
     );
   }
 
@@ -385,6 +401,9 @@ export function DatabaseSelectPicker({
         <span>{databaseMessages.selectPicker.editProperty}</span>
       </button>
       {menuOption ? renderOptionMenu(menuOption) : null}
+      {isCreateMenuOpen && createName !== null
+        ? renderCreateMenu(createName)
+        : null}
     </div>
   );
 }

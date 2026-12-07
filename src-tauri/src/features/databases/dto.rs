@@ -16,6 +16,10 @@ pub struct NewColumnRequest {
     #[serde(rename = "type")]
     pub column_type: String,
     pub options: Option<Vec<String>>,
+    /// Option name -> color for the options above (select only); an option it
+    /// does not name is `default` (or keeps its color on a type change).
+    #[serde(default)]
+    pub option_colors: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -135,6 +139,10 @@ pub struct AddDatabaseColumnRequest {
     #[serde(rename = "type")]
     pub column_type: String,
     pub options: Option<Vec<String>>,
+    /// Option name -> color for the options above (select only); an option it
+    /// does not name is `default` (or keeps its color on a type change).
+    #[serde(default)]
+    pub option_colors: Option<BTreeMap<String, String>>,
     /// Index of the new column (0 = first); omitted or `null` appends it.
     pub position: Option<i64>,
 }
@@ -157,6 +165,10 @@ pub struct ChangeDatabaseColumnTypeRequest {
     #[serde(rename = "type")]
     pub column_type: String,
     pub options: Option<Vec<String>>,
+    /// Option name -> color for the options above (select only); an option it
+    /// does not name is `default` (or keeps its color on a type change).
+    #[serde(default)]
+    pub option_colors: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -543,6 +555,47 @@ mod tests {
         let value = serde_json::to_value(ColumnDto::from(text)).expect("json");
         assert!(value.get("options").is_none());
         assert!(value.get("optionColors").is_none());
+    }
+
+    #[test]
+    fn column_requests_accept_optional_option_colors() {
+        let added: AddDatabaseColumnRequest = serde_json::from_value(json!({
+            "databaseId": "d",
+            "expectedSchemaVersion": 1,
+            "name": "Status",
+            "type": "select",
+            "options": ["Todo", "Done"],
+            "optionColors": { "Todo": "gray", "Done": "green" }
+        }))
+        .expect("add request");
+        let colors = added.option_colors.expect("colors");
+        assert_eq!(colors.get("Done"), Some(&"green".to_owned()));
+        let changed: ChangeDatabaseColumnTypeRequest = serde_json::from_value(json!({
+            "databaseId": "d",
+            "expectedSchemaVersion": 1,
+            "columnId": "c",
+            "type": "select",
+            "options": ["Todo"],
+            "optionColors": { "Todo": "red" }
+        }))
+        .expect("change request");
+        assert!(changed.option_colors.is_some());
+        let created: CreateDatabaseRequest = serde_json::from_value(json!({
+            "hostNoteId": "n",
+            "name": "Tasks",
+            "columns": [
+                { "name": "Status", "type": "select", "options": ["Todo"] },
+                {
+                    "name": "Stage",
+                    "type": "select",
+                    "options": ["Todo"],
+                    "optionColors": { "Todo": "blue" }
+                }
+            ]
+        }))
+        .expect("create request");
+        assert!(created.columns[0].option_colors.is_none());
+        assert!(created.columns[1].option_colors.is_some());
     }
 
     #[test]

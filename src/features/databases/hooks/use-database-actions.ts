@@ -29,6 +29,7 @@ import type {
 import { MAX_ROWS_PER_ACTION } from '../api/database.contracts';
 import type { ColumnType } from '../model/column-value';
 import type { OptionColor } from '../model/select-options';
+import { rotatingOptionColors } from '../model/select-options';
 import { newestDatabase } from '../model/database-view';
 import { databaseMessages } from '../messages';
 import type { NoteDto } from '@/features/notes/api/note.contracts';
@@ -118,10 +119,14 @@ export interface DatabaseActions {
     type: ColumnType,
     options?: string[]
   ) => Promise<boolean>;
-  updateOptions: (
+  /**
+   * Appends several options (a bulk paste), each with the next rotation color
+   * after the options the column already has.
+   */
+  addOptions: (
     database: DatabaseDto,
     column: ColumnDto,
-    options: string[]
+    names: ReadonlyArray<string>
   ) => Promise<boolean>;
   /** Adds an option (last, with `color`) to a select column. */
   createOption: (
@@ -284,12 +289,37 @@ export function useDatabaseActions(refetch: () => void): DatabaseActions {
     return (await schemaAction(database, action)) !== null;
   }
 
+  /** `column` as the newest known schema has it. */
+  function newestColumn(database: DatabaseDto, column: ColumnDto): ColumnDto {
+    return (
+      resolveDatabase(database).columns.find(
+        candidate => candidate.id === column.id
+      ) ?? column
+    );
+  }
+
   /** Option names of `column` in the newest known schema. */
   function optionNamesOf(database: DatabaseDto, column: ColumnDto): string[] {
-    const newest = resolveDatabase(database).columns.find(
-      candidate => candidate.id === column.id
-    );
-    return [...((newest ?? column).options ?? [])];
+    return [...(newestColumn(database, column).options ?? [])];
+  }
+
+  /**
+   * Colors for the options a column gets on a type change: a rotation color
+   * for every name that had none under the same name (the core keeps those).
+   */
+  function colorsForRetypedOptions(
+    database: DatabaseDto,
+    column: ColumnDto,
+    options: ReadonlyArray<string>
+  ): Record<string, OptionColor> {
+    const known = newestColumn(database, column).optionColors ?? {};
+    const colors = rotatingOptionColors(options);
+    for (const name of Object.keys(colors)) {
+      if (Object.prototype.hasOwnProperty.call(known, name)) {
+        delete colors[name];
+      }
+    }
+    return colors;
   }
 
   /** Replaces the options with `change(newest names)` (plus any colors). */
@@ -402,6 +432,10 @@ export function useDatabaseActions(refetch: () => void): DatabaseActions {
           name: column.name,
           type: column.type,
           options: column.options,
+          optionColors:
+            column.options === undefined
+              ? undefined
+              : rotatingOptionColors(column.options),
           position
         })
       ),
@@ -421,18 +455,18 @@ export function useDatabaseActions(refetch: () => void): DatabaseActions {
           expectedSchemaVersion,
           columnId: column.id,
           type,
-          options
+          options,
+          optionColors:
+            options === undefined
+              ? undefined
+              : colorsForRetypedOptions(database, column, options)
         })
       ),
-    updateOptions: (database, column, options) =>
-      schemaSucceeded(database, expectedSchemaVersion =>
-        updateDatabaseColumnOptions({
-          databaseId: database.id,
-          expectedSchemaVersion,
-          columnId: column.id,
-          options
-        })
-      ),
+    addOptions: (database, column, names) =>
+      optionsSucceeded(database, column, current => ({
+        options: [...current, ...names],
+        optionColors: rotatingOptionColors(names, current.length)
+      })),
     createOption: (database, column, name, color) =>
       optionsSucceeded(database, column, names => ({
         options: [...names, name],

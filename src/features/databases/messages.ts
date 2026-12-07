@@ -1,4 +1,10 @@
 import { COLUMN_TYPES } from './model/column-value';
+import {
+  MAX_OPTION_NAME_CHARS,
+  MAX_SELECT_OPTIONS,
+  OPTION_NAME_PROBLEMS
+} from './model/select-options';
+import type { OptionNameProblem } from './model/select-options';
 
 export const databaseMessages = {
   defaultName: 'Database',
@@ -53,8 +59,29 @@ export const databaseMessages = {
     `Resize ${name}. Drag or use the arrow keys; double-click to reset.`,
   sortedAscending: (name: string) => `${name}, sorted ascending`,
   sortedDescending: (name: string) => `${name}, sorted descending`,
-  optionsLabel: 'Options (comma separated)',
-  optionsSave: 'Save options',
+  /** Why a typed option name was refused (shown as a notice). */
+  optionNameProblems: {
+    empty: 'An option needs a name.',
+    duplicate: 'An option with that name already exists.',
+    tooLong: (max: number) =>
+      `An option name can have at most ${max} characters.`,
+    limit: (max: number) => `A select property can have at most ${max} options.`
+  },
+  bulkOptionsSkipped:
+    'Some options were skipped: they were too long, repeated or over the limit.',
+  /** "Edit property" of a select column: its options as a list. */
+  optionsPanel: {
+    dialog: (column: string) => `Options of ${column}`,
+    listLabel: 'Options',
+    empty: 'No options yet',
+    addOption: 'Add option',
+    newOptionLabel: 'New option name',
+    newOptionPlaceholder: 'Type an option, or paste a list…',
+    limitReached: (max: number) => `Limit of ${max} options reached`,
+    optionName: (name: string) => `Name of ${name}`,
+    optionColor: (name: string, color: string) => `${name}, ${color} color`,
+    done: 'Done'
+  },
   /** The popover that picks the value of a select cell. */
   selectPicker: {
     dialog: (column: string) => `Select ${column}`,
@@ -66,6 +93,7 @@ export const databaseMessages = {
     createLabel: (name: string) => `Create option ${name}`,
     clear: (name: string) => `Remove ${name}`,
     optionMenu: (name: string) => `Edit option ${name}`,
+    createColorMenu: (name: string) => `Choose a color for ${name}`,
     optionName: 'Option name',
     colors: 'Colors',
     colorLabel: (color: string) => `${color} color`,
@@ -229,4 +257,19 @@ export function columnTypeLabel(type: string): string {
   }
   const labelKey: ColumnTypeLabelKey = key;
   return databaseMessages.typeLabels[labelKey];
+}
+
+/** Notice for a refused option name. */
+export function optionNameProblemMessage(problem: OptionNameProblem): string {
+  const problems = databaseMessages.optionNameProblems;
+  switch (problem) {
+    case OPTION_NAME_PROBLEMS.empty:
+      return problems.empty;
+    case OPTION_NAME_PROBLEMS.duplicate:
+      return problems.duplicate;
+    case OPTION_NAME_PROBLEMS.tooLong:
+      return problems.tooLong(MAX_OPTION_NAME_CHARS);
+    case OPTION_NAME_PROBLEMS.limit:
+      return problems.limit(MAX_SELECT_OPTIONS);
+  }
 }

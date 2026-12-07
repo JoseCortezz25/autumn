@@ -97,7 +97,7 @@ function fakeActions(
     addColumn: vi.fn(async () => null),
     renameColumn: vi.fn(async () => true),
     changeColumnType: vi.fn(async () => true),
-    updateOptions: vi.fn(async () => true),
+    addOptions: vi.fn(async () => true),
     createOption: vi.fn(async () => true),
     renameOption: vi.fn(async () => true),
     recolorOption: vi.fn(async () => true),
@@ -609,7 +609,51 @@ describe('property menu', () => {
     render({ database: database([STATUS]), rows: [] }, fakeActions());
     click(byLabel(messages.propertyMenu('Status')));
     click(buttonByText(messages.propertyActions.edit));
-    expect(byLabel(messages.optionsLabel)).toBeTruthy();
+    expect(byLabel(messages.optionsPanel.dialog('Status'))).toBeTruthy();
+  });
+
+  it('wires the option list of "Edit property" to the option actions', () => {
+    const colored: ColumnDto = { ...STATUS, optionColors: { Done: 'green' } };
+    const current = database([colored]);
+    const actions = fakeActions();
+    render({ database: current, rows: [] }, actions);
+    click(byLabel(messages.propertyMenu('Status')));
+    click(buttonByText(messages.propertyActions.edit));
+    const doneColor = byLabel(
+      messages.optionsPanel.optionColor('Done', messages.optionColors.green)
+    );
+    expect(doneColor.getAttribute('data-color')).toBe('green');
+
+    const add = byLabel<HTMLInputElement>(messages.optionsPanel.newOptionLabel);
+    typeInto(add, 'Blocked');
+    click(buttonByText(messages.optionsPanel.addOption));
+    expect(actions.createOption).toHaveBeenCalledWith(
+      current,
+      colored,
+      'Blocked',
+      'yellow'
+    );
+
+    typeInto(add, 'done');
+    click(buttonByText(messages.optionsPanel.addOption));
+    expect(actions.createOption).toHaveBeenCalledTimes(1);
+    expect(actions.reportNotice).toHaveBeenCalledWith(
+      messages.optionNameProblems.duplicate
+    );
+
+    click(doneColor);
+    click(buttonByText(messages.optionColors.purple));
+    expect(actions.recolorOption).toHaveBeenCalledWith(
+      current,
+      colored,
+      'Done',
+      'purple'
+    );
+    click(buttonByText(messages.selectPicker.deleteOption));
+    expect(actions.deleteOption).toHaveBeenCalledWith(current, colored, 'Done');
+
+    click(buttonByText(messages.optionsPanel.done));
+    expect(() => byLabel(messages.optionsPanel.dialog('Status'))).toThrow();
   });
 });
 
@@ -952,7 +996,7 @@ describe('select cells', () => {
     click(buttonByText(messages.selectPicker.deleteOption));
     expect(actions.deleteOption).toHaveBeenCalledWith(current, STATUS, 'Todo');
     click(buttonByText(messages.selectPicker.editProperty));
-    expect(byLabel(messages.optionsLabel)).toBeTruthy();
+    expect(byLabel(messages.optionsPanel.dialog('Status'))).toBeTruthy();
   });
 });
 
