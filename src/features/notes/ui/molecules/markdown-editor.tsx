@@ -36,13 +36,17 @@ import { readStyleNonce } from '../../editor/style-nonce';
 import {
   formattingCommand,
   highlightCommand,
-  removeHighlightCommand
+  removeHighlightCommand,
+  removeTextColorCommand,
+  textColorCommand
 } from '../../editor/formatting-commands';
 import { isApplePlatform } from '../../editor/formatting-shortcuts';
 import type { FormatState } from '../../editor/formatting-transforms';
 import {
   HIGHLIGHT_REMOVE_ID,
+  TEXT_COLOR_REMOVE_ID,
   highlightColorOfAction,
+  textColorOfAction,
   isToolbarAction,
   selectionToolbarGroups
 } from '../selection-toolbar-layout';
@@ -568,14 +572,19 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       return;
     }
     const color = highlightColorOfAction(id);
+    const textColor = textColorOfAction(id);
     const command =
       color !== null
         ? highlightCommand(color)
-        : id === HIGHLIGHT_REMOVE_ID
-          ? removeHighlightCommand
-          : isToolbarAction(id)
-            ? formattingCommand(id, bridge)
-            : null;
+        : textColor !== null
+          ? textColorCommand(textColor)
+          : id === HIGHLIGHT_REMOVE_ID
+            ? removeHighlightCommand
+            : id === TEXT_COLOR_REMOVE_ID
+              ? removeTextColorCommand
+              : isToolbarAction(id)
+                ? formattingCommand(id, bridge)
+                : null;
     if (!command) {
       return;
     }

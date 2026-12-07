@@ -400,7 +400,7 @@ A database is hosted by a note and its rows are child notes of that host.
 | Column `type`      | Closed set for writers: `text`, `number`, `select`, `checkbox`, `date`, `url`, `email`, `phone`, `created_time`, `last_edited_time`. |
 | Unknown stored type | A `type` outside that set (written by a newer build) is read as an **unsupported** column, never an error: it is listed with its stored type name, its cells are read-only (writes are `validation_failed`), its values are never reported in `invalidColumnIds`, and any schema change writes its type name and options back unchanged. A writer can still change it to a known type. |
 | Select `options`   | At most 50 per column; each trimmed, non-empty, at most 80 characters, unique within the column. Only `select` columns carry options. |
-| Option colors      | Every select option has a color from the closed set `default`, `gray`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`, `red` (any other caller value is `validation_failed`). Stored as `optionColors` (option name to color) beside the plain `options` name list in the column; an option without an entry, or with a color this build does not know, reads as `default`. Readers return the color of every option as `optionColors`. Replacing the options keeps the color of every option whose name is still listed unless the caller sends a new one; a new option without a color is `default`. |
+| Option colors      | Every select option has a color from the closed set `default`, `gray`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`, `red` (any other caller value is `validation_failed`). Stored as `optionColors` (option name to color) beside the plain `options` name list in the column; an option without an entry, or with a color this build does not know, reads as `default`. Readers return the color of every option as `optionColors`. Replacing the options keeps the color of every option whose name is still listed unless the caller sends a new one; a new option without a color is `default`. Creating a select column (with a new database, or added later) and changing a column to `select` take the same optional `optionColors` beside `options`; every key must name one of those options, and colors without select options are `validation_failed`. The app UI sends a color for every option it creates (a rotation over every color but `default`); MCP callers may omit them. |
 | Renaming an option | `rename_database_select_option` renames one option (keeping its color and position) and, in the same transaction, sets every row of the database whose value is the old name to the new name (bumping each such row's `version`). The new name follows the option rules above and must not be another option's name; an unknown old name is `not_found`. |
 | `schema` (storage) | JSON array of columns in `databases.schema`. The table view is **not** part of it (§10.5). |
 | Column identity    | The stable column `id`. Renaming a column never touches its values.                   |
@@ -853,3 +853,38 @@ recording controls, its own notes and its transcript.
 - **Known gap.** A note deleted through MCP leaves its meetings' WAV files in
   the recordings folder until the app's next start, which moves them to the
   Trash (recordings sweep, §14.2).
+
+## 15. Inline colors (note Markdown)
+
+A span of text can carry a highlight or a text color, written as plain
+Markdown (never raw HTML). Like §11–§13 this is a rendering convention of
+`content`, not a write rule: writers store any Markdown, and every writer
+must keep these spans byte for byte when it rewrites other parts of a note.
+
+```
+==default highlight== =={green}green highlight== =={red:text}red text==
+```
+
+- **Colors.** `yellow`, `orange`, `red`, `pink`, `purple`, `blue`, `teal`,
+  `green`, `gray` (the same names as table tints, §12.2).
+- **Highlight.** `==text==` paints a yellow background; `=={color}text==`
+  picks another color. Only a known name forms a tag: `=={magenta}x==` is a
+  yellow highlight whose text starts with `{magenta}`.
+- **Text color.** `=={color:text}text==` colors the text itself and paints no
+  background. Any lowercase name of 1 to 16 letters followed by `:text` forms
+  the tag; a name that is not a color (`=={magenta:text}x==`) shows uncolored
+  text, and the source is never rewritten.
+- **One style per span.** A span is either highlighted or colored, never
+  both. The app's toolbar replaces one with the other instead of nesting
+  `==` (a run of three or more `=` never delimits).
+- **Delimiters.** Same flanking rules as GFM strikethrough: `==` opens before
+  non-space text and closes after it, so `a == b` stays text. Spans may hold
+  other inline syntax (`=={blue:text}**bold**==`) and may appear in
+  paragraphs, headings, lists, quotes, callouts, columns and table cells.
+  Code spans and fenced code keep `==` literal.
+- **Consumers.** The Live and block editors render the color and hide the
+  delimiters away from the caret; Raw shows them muted. Text colors reuse the
+  `--color-highlight-<color>-text` theme tokens (WCAG AA on the note
+  background in light and dark mode). `.md` export writes the content as
+  stored; PDF export keeps the colors. The MCP server stores and returns the
+  spans as written.

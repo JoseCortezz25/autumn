@@ -1,6 +1,11 @@
 import type { JSONContent } from '@tiptap/core';
 import type { SyntaxNode } from '@lezer/common';
-import { isHighlightColor } from '../../editor/highlight-syntax';
+import {
+  HIGHLIGHT_NODES,
+  colorSpanStyleOf,
+  highlightTagNode,
+  isHighlightColor
+} from '../../editor/highlight-syntax';
 import { parseCalloutMarker } from '../../model/callout';
 import { chipTargetOf } from '../../model/link-chip';
 import { parseMarkdownTable } from '../../model/markdown-table';
@@ -474,8 +479,20 @@ function parseInlineNode(
       if (!open || !close || open === close) {
         unsupported();
       }
-      const tag =
-        open.nextSibling?.name === 'HighlightColor' ? open.nextSibling : null;
+      const tag = highlightTagNode(node);
+      if (tag?.name === HIGHLIGHT_NODES.textColor) {
+        const style = colorSpanStyleOf(node, (from, to) =>
+          source.slice(from, to)
+        );
+        if (style.color === null) {
+          unsupported();
+        }
+        parseInlineRange(context, node, tag.to, close.from, [
+          ...marks,
+          { type: BLOCK_MARKS.textColor, attrs: { color: style.color } }
+        ]);
+        return;
+      }
       const name = tag ? source.slice(tag.from + 1, tag.to - 1) : null;
       const color = name !== null && isHighlightColor(name) ? name : null;
       if (tag && color === null) {

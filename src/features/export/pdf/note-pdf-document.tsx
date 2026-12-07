@@ -275,6 +275,7 @@ function decorationOf(style: PdfTextStyle): PdfStyle['textDecoration'] {
  */
 function runStyle(style: PdfTextStyle, fontSize: number): PdfStyle {
   const highlight = style.highlight ? HIGHLIGHTS[style.highlight] : null;
+  const textColor = style.textColor ? HIGHLIGHTS[style.textColor].text : null;
   const decoration = decorationOf(style);
   return {
     ...(style.isBold ? { fontWeight: 'bold' } : {}),
@@ -289,6 +290,7 @@ function runStyle(style: PdfTextStyle, fontSize: number): PdfStyle {
       : {}),
     ...(style.isWikilink ? { color: COLORS.accent } : {}),
     ...(style.href ? { color: COLORS.link } : {}),
+    ...(textColor ? { color: textColor } : {}),
     ...(highlight
       ? { backgroundColor: highlight.background, color: highlight.text }
       : {})

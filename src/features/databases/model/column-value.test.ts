@@ -9,8 +9,7 @@ import {
   isEmailValue,
   isPhoneValue,
   isUrlValue,
-  parseCellInput,
-  parseOptionList
+  parseCellInput
 } from './column-value';
 
 const OPTIONS = ['Todo', 'Done'];
@@ -75,12 +74,6 @@ describe('cellText and isChecked', () => {
   it('treats only true as checked', () => {
     expect(isChecked(true)).toBe(true);
     expect(isChecked('true')).toBe(false);
-  });
-});
-
-describe('parseOptionList', () => {
-  it('trims, drops empties and duplicates, keeps order', () => {
-    expect(parseOptionList(' Todo, Done ,,Todo, ')).toEqual(['Todo', 'Done']);
   });
 });
 

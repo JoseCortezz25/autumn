@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAX_SELECT_OPTIONS } from '../../model/select-options';
 import type { SelectOptionView } from '../../model/select-options';
 import { databaseMessages } from '../../messages';
 import { DatabaseSelectPicker } from './database-select-picker';
@@ -49,6 +50,7 @@ function renderPicker(overrides: Partial<DatabaseSelectPickerProps> = {}) {
     onRename: vi.fn(),
     onRecolor: vi.fn(),
     onDelete: vi.fn(),
+    onReject: vi.fn(),
     onEditProperty: vi.fn(),
     ...overrides
   };
@@ -201,7 +203,7 @@ describe('DatabaseSelectPicker', () => {
     expect(props.onRename).toHaveBeenCalledWith('Done', 'Shipped');
   });
 
-  it('ignores a rename to a blank or existing name', () => {
+  it('refuses a rename to a blank or existing name with a notice', () => {
     const props = renderPicker();
     const name =
       openOptionMenu('Done').querySelector<HTMLInputElement>('input');
@@ -210,9 +212,55 @@ describe('DatabaseSelectPicker', () => {
     }
     typeInto(name, 'Todo');
     press(name, 'Enter');
+    typeInto(name, 'IN PROGRESS');
+    press(name, 'Enter');
     typeInto(name, '   ');
     press(name, 'Enter');
     expect(props.onRename).not.toHaveBeenCalled();
+    expect(vi.mocked(props.onReject).mock.calls).toEqual([
+      ['duplicate'],
+      ['duplicate'],
+      ['empty']
+    ]);
+  });
+
+  it('creates an option with a color picked on the Create row', () => {
+    const props = renderPicker();
+    typeInto(field(), 'Blocked');
+    click(
+      document.querySelector(
+        `[aria-label="${databaseMessages.selectPicker.createColorMenu('Blocked')}"]`
+      )
+    );
+    const menu = document.querySelector('[role="menu"]');
+    expect(menu?.querySelector('input')).toBeNull();
+    expect(menu?.querySelector('[role="menuitem"]')).toBeNull();
+    click(
+      Array.from(
+        menu?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []
+      ).find(color => color.textContent === databaseMessages.optionColors.teal)
+    );
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(
+      document
+        .querySelector('[role="option"] .select-option-pill')
+        ?.getAttribute('data-color')
+    ).toBe('teal');
+    expect(props.onCreate).not.toHaveBeenCalled();
+    press(field(), 'Enter');
+    expect(props.onCreate).toHaveBeenCalledWith('Blocked', 'teal');
+  });
+
+  it('refuses to create an option past the limit', () => {
+    const options = Array.from({ length: MAX_SELECT_OPTIONS }, (_, index) => ({
+      name: `Option ${index}`,
+      color: 'gray' as const
+    }));
+    const props = renderPicker({ options });
+    typeInto(field(), 'One more');
+    press(field(), 'Enter');
+    expect(props.onCreate).not.toHaveBeenCalled();
+    expect(props.onReject).toHaveBeenCalledWith('limit');
   });
 
   it('recolors an option, checking its current color, and deletes it', () => {
@@ -284,6 +332,7 @@ describe('DatabaseSelectCell', () => {
       onRenameOption: vi.fn(),
       onRecolorOption: vi.fn(),
       onDeleteOption: vi.fn(),
+      onRejectOptionName: vi.fn(),
       onEditProperty: vi.fn()
     };
     mount(

@@ -551,6 +551,7 @@ describe('BlockEditor selection toolbar', () => {
       'Underline',
       'Inline code',
       'Highlight',
+      'Text color',
       'Link',
       'Heading 1',
       'Heading 2',
@@ -657,6 +658,7 @@ describe('BlockEditor selection toolbar', () => {
       'Underline',
       'Inline code',
       'Highlight',
+      'Text color',
       'Link'
     ]);
     act(() =>

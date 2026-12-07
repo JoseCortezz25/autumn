@@ -156,10 +156,8 @@
   color: var(--color-text);
 }
 
-/* The "⋯" menu of one option: a panel beside the picker, placed by script. */
+/* The menu of one option (name, colors, delete). */
 .select-option-menu {
-  position: fixed;
-  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -174,6 +172,19 @@
   backdrop-filter: var(--glass-filter);
   box-shadow: var(--glass-shadow), var(--glass-edge);
   font-size: 13px;
+}
+
+/* Beside the picker, placed by script. */
+.select-option-menu--floating {
+  position: fixed;
+  z-index: 1;
+}
+
+/* Under its row in the property's option list. */
+.select-option-menu--inline {
+  width: auto;
+  max-height: none;
+  box-shadow: none;
 }
 
 .select-option-menu__name {

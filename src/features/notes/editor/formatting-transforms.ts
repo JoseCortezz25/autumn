@@ -13,14 +13,20 @@ import {
   serializeCalloutMarker
 } from '../model/callout';
 import {
+  COLOR_SPAN_KINDS,
   DEFAULT_HIGHLIGHT_COLOR,
   HIGHLIGHT_NODES,
-  highlightColorNode,
-  highlightColorOf,
+  colorSpanStyleOf,
+  colorSpanTag,
   highlightMarks,
-  highlightTag
+  highlightTagNode,
+  isSameColorSpanStyle
 } from './highlight-syntax';
-import type { HighlightColor } from './highlight-syntax';
+import type {
+  ColorSpanKind,
+  ColorSpanStyle,
+  HighlightColor
+} from './highlight-syntax';
 import { UNDERLINE_NODES } from './underline-syntax';
 
 /**
@@ -375,15 +381,21 @@ export function isInlineFormatActive(
 }
 
 /* ------------------------------------------------------------------ */
-/* Highlights                                                          */
+/* Highlights and text colors                                          */
 /* ------------------------------------------------------------------ */
+
+/*
+ * A highlight (`==x==`, `=={green}x==`) and a text color (`=={red:text}x==`)
+ * share the `==` delimiter: one span holds one style. Applying a style to a
+ * span of the other kind rewrites its tag, so text is never both.
+ */
 
 const HIGHLIGHT_NODE_SET: ReadonlySet<string> = new Set([
   HIGHLIGHT_NODES.highlight
 ]);
 
 interface HighlightMatch {
-  color: HighlightColor;
+  style: ColorSpanStyle;
   /** Opening `==` plus any color tag. */
   open: Span;
   close: Span;
@@ -402,24 +414,24 @@ function highlightAt(
     return null;
   }
   return {
-    color: highlightColorOf(node, (a, b) => state.sliceDoc(a, b)),
+    style: colorSpanStyleOf(node, (a, b) => state.sliceDoc(a, b)),
     open: {
       from: marks.open.from,
-      to: highlightColorNode(node)?.to ?? marks.open.to
+      to: highlightTagNode(node)?.to ?? marks.open.to
     },
     close: { from: marks.close.from, to: marks.close.to }
   };
 }
 
 /**
- * Change that applies `color` to an existing highlight: `null` removes it
- * (both markers and the tag), otherwise only the color tag is rewritten.
+ * Change that applies `style` to an existing span: `null` removes it (both
+ * markers and the tag), otherwise only the tag is rewritten.
  */
 function recolorChanges(
   match: HighlightMatch,
-  color: HighlightColor | null
+  style: ColorSpanStyle | null
 ): ChangeSpec[] {
-  if (color === null) {
+  if (style === null) {
     return [
       { from: match.open.from, to: match.open.to },
       { from: match.close.from, to: match.close.to }
@@ -429,7 +441,7 @@ function recolorChanges(
     {
       from: match.open.from + 2,
       to: match.open.to,
-      insert: highlightTag(color)
+      insert: colorSpanTag(style)
     }
   ];
 }
@@ -451,24 +463,27 @@ function mappedRange(
 }
 
 /**
- * Toggles a `color` highlight on every selection range. Text already
- * highlighted in `color` is unwrapped; in another color, only its tag
- * changes. Otherwise each line segment is wrapped as `==text==` (default
- * color) or `=={color}text==`. An empty range highlights the word at the
- * caret, or inserts an empty pair with the caret inside.
+ * Toggles a `style` span on every selection range. Text already in `style`
+ * is unwrapped; in another style, only its tag changes. Otherwise each line
+ * segment is wrapped as `==text==`, `=={color}text==` or
+ * `=={color:text}text==`. An empty range wraps the word at the caret, or
+ * inserts an empty pair with the caret inside.
  */
-export function toggleHighlight(
+function toggleColorSpan(
   state: EditorState,
-  color: HighlightColor = DEFAULT_HIGHLIGHT_COLOR
+  style: ColorSpanStyle
 ): FormattingEdit {
   const tree = treeOf(state);
-  const opener = `==${highlightTag(color)}`;
+  const opener = `==${colorSpanTag(style)}`;
   return state.changeByRange(range => {
     if (range.empty) {
       const match = highlightAt(state, tree, range.head, range.head);
       if (match) {
         const set = ChangeSet.of(
-          recolorChanges(match, match.color === color ? null : color),
+          recolorChanges(
+            match,
+            isSameColorSpanStyle(match.style, style) ? null : style
+          ),
           state.doc.length
         );
         return { changes: set, range: mappedRange(set, range, true) };
@@ -493,17 +508,20 @@ export function toggleHighlight(
     );
     const isActive =
       segments.length > 0 && matches.every(match => match !== null);
-    const isSameColor =
-      isActive && matches.every(match => match?.color === color);
+    const isSameStyle =
+      isActive &&
+      matches.every(
+        match => match !== null && isSameColorSpanStyle(match.style, style)
+      );
     const changes: ChangeSpec[] = isActive
       ? dedupeChanges(
           matches.flatMap(match =>
-            match ? recolorChanges(match, isSameColor ? null : color) : []
+            match ? recolorChanges(match, isSameStyle ? null : style) : []
           )
         )
       : segments.flatMap((segment, index) =>
           matches[index]
-            ? recolorChanges(matches[index], color)
+            ? recolorChanges(matches[index], style)
             : [
                 { from: segment.from, insert: opener },
                 { from: segment.to, insert: '==' }
@@ -517,8 +535,33 @@ export function toggleHighlight(
   });
 }
 
-/** Removes the highlight around every selection range (if any). */
-export function removeHighlight(state: EditorState): FormattingEdit | null {
+/**
+ * Toggles a `color` highlight on every selection range (see
+ * `toggleColorSpan`); colored text becomes highlighted text.
+ */
+export function toggleHighlight(
+  state: EditorState,
+  color: HighlightColor = DEFAULT_HIGHLIGHT_COLOR
+): FormattingEdit {
+  return toggleColorSpan(state, { kind: COLOR_SPAN_KINDS.highlight, color });
+}
+
+/**
+ * Toggles a `color` text color on every selection range (see
+ * `toggleColorSpan`); highlighted text becomes colored text.
+ */
+export function toggleTextColor(
+  state: EditorState,
+  color: HighlightColor
+): FormattingEdit {
+  return toggleColorSpan(state, { kind: COLOR_SPAN_KINDS.text, color });
+}
+
+/** Removes the `kind` spans around every selection range (if any). */
+function removeColorSpan(
+  state: EditorState,
+  kind: ColorSpanKind
+): FormattingEdit | null {
   const tree = treeOf(state);
   let hasChange = false;
   const edit = state.changeByRange(range => {
@@ -528,7 +571,7 @@ export function removeHighlight(state: EditorState): FormattingEdit | null {
     const changes = dedupeChanges(
       segments.flatMap(segment => {
         const match = highlightAt(state, tree, segment.from, segment.to);
-        return match ? recolorChanges(match, null) : [];
+        return match?.style.kind === kind ? recolorChanges(match, null) : [];
       })
     );
     hasChange ||= changes.length > 0;
@@ -541,21 +584,47 @@ export function removeHighlight(state: EditorState): FormattingEdit | null {
   return hasChange ? edit : null;
 }
 
+/** Removes the highlight around every selection range (if any). */
+export function removeHighlight(state: EditorState): FormattingEdit | null {
+  return removeColorSpan(state, COLOR_SPAN_KINDS.highlight);
+}
+
+/** Removes the text color around every selection range (if any). */
+export function removeTextColor(state: EditorState): FormattingEdit | null {
+  return removeColorSpan(state, COLOR_SPAN_KINDS.text);
+}
+
+/** Color of the `kind` spans covering the main selection, or `null`. */
+function activeSpanColor(
+  state: EditorState,
+  kind: ColorSpanKind
+): HighlightColor | null {
+  const { main } = state.selection;
+  const tree = treeOf(state);
+  const colorAt = (from: number, to: number) => {
+    const match = highlightAt(state, tree, from, to);
+    return match?.style.kind === kind ? match.style.color : null;
+  };
+  if (main.empty) {
+    return colorAt(main.head, main.head);
+  }
+  const colors = lineSegments(state, main.from, main.to).map(segment =>
+    colorAt(segment.from, segment.to)
+  );
+  const [first] = colors;
+  return first && colors.every(color => color === first) ? first : null;
+}
+
 /** Color of the highlight at the main selection, or `null`. */
 export function activeHighlightColor(
   state: EditorState
 ): HighlightColor | null {
-  const { main } = state.selection;
-  const tree = treeOf(state);
-  if (main.empty) {
-    return highlightAt(state, tree, main.head, main.head)?.color ?? null;
-  }
-  const segments = lineSegments(state, main.from, main.to);
-  const colors = segments.map(
-    segment => highlightAt(state, tree, segment.from, segment.to)?.color
-  );
-  const [first] = colors;
-  return first && colors.every(color => color === first) ? first : null;
+  return activeSpanColor(state, COLOR_SPAN_KINDS.highlight);
+}
+
+/** Text color at the main selection, or `null`. */
+export function activeTextColor(state: EditorState): HighlightColor | null {
+  return activeSpanColor(state, COLOR_SPAN_KINDS.text);
 }
 
 /** Drops repeated changes (two segments inside the same highlight). */
@@ -1297,6 +1366,8 @@ export interface FormatState {
   task: boolean;
   /** Color of the highlight at the selection (`null`: not highlighted). */
   highlight: HighlightColor | null;
+  /** Text color at the selection (`null`: not colored). */
+  textColor: HighlightColor | null;
 }
 
 /** Formatting that applies at the main selection. */
@@ -1316,7 +1387,8 @@ export function activeFormats(state: EditorState): FormatState {
     bullet: anatomy.list?.kind === LIST_KINDS.bullet,
     ordered: anatomy.list?.kind === LIST_KINDS.ordered,
     task: anatomy.list?.kind === LIST_KINDS.task,
-    highlight: activeHighlightColor(state)
+    highlight: activeHighlightColor(state),
+    textColor: activeTextColor(state)
   };
 }
 

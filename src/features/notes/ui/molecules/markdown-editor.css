@@ -381,6 +381,44 @@
   background: var(--color-highlight-gray-bg);
 }
 
+/* Text color (`=={red:text}text==`), both modes: foreground only. */
+
+.markdown-editor .cm-lp-text-color--yellow {
+  color: var(--color-highlight-yellow-text);
+}
+
+.markdown-editor .cm-lp-text-color--orange {
+  color: var(--color-highlight-orange-text);
+}
+
+.markdown-editor .cm-lp-text-color--red {
+  color: var(--color-highlight-red-text);
+}
+
+.markdown-editor .cm-lp-text-color--pink {
+  color: var(--color-highlight-pink-text);
+}
+
+.markdown-editor .cm-lp-text-color--purple {
+  color: var(--color-highlight-purple-text);
+}
+
+.markdown-editor .cm-lp-text-color--blue {
+  color: var(--color-highlight-blue-text);
+}
+
+.markdown-editor .cm-lp-text-color--teal {
+  color: var(--color-highlight-teal-text);
+}
+
+.markdown-editor .cm-lp-text-color--green {
+  color: var(--color-highlight-green-text);
+}
+
+.markdown-editor .cm-lp-text-color--gray {
+  color: var(--color-highlight-gray-text);
+}
+
 .markdown-editor .cm-mode-live .cm-lp-inline-code {
   padding: 0.08em 0.32em;
   border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);

@@ -854,6 +854,59 @@ describe('planLivePreview: highlights', () => {
     ]);
   });
 
+  function textColorMarks(state: EditorState, items: LivePreviewItem[]) {
+    return items.flatMap(item =>
+      item.kind === 'mark' && item.className.startsWith('cm-lp-text-color')
+        ? [
+            {
+              text: state.sliceDoc(item.from, item.to),
+              className: item.className
+            }
+          ]
+        : []
+    );
+  }
+
+  it('colors the text of a text color span and hides its tag', () => {
+    const { state, items } = plan('a =={red:text}budget line== b');
+    expect(hiddenInOrder(state, items)).toEqual(['==', '{red:text}', '==']);
+    expect(textColorMarks(state, items)).toEqual([
+      {
+        text: 'budget line',
+        className: 'cm-lp-text-color cm-lp-text-color--red'
+      }
+    ]);
+    expect(highlightMarks(state, items)).toEqual([]);
+  });
+
+  it('mutes the text color tag while the selection touches the line', () => {
+    const { state, items } = plan('=={blue:text}sky==', [{ from: 14, to: 14 }]);
+    const muted = items.flatMap(item =>
+      item.kind === 'mark' && item.className === 'cm-lp-syntax'
+        ? [state.sliceDoc(item.from, item.to)]
+        : []
+    );
+    expect(muted).toEqual(['==', '==', '{blue:text}']);
+  });
+
+  it('leaves an unknown text color uncolored', () => {
+    const { state, items } = plan('=={magenta:text}x==');
+    expect(textColorMarks(state, items)).toEqual([]);
+    expect(highlightMarks(state, items)).toEqual([]);
+  });
+
+  it('colors text in raw mode and keeps code literal', () => {
+    const state = stateOf('x =={teal:text}y== `=={red:text}z==`');
+    expect(planRawHighlights(state)).toEqual([
+      {
+        kind: 'mark',
+        from: 15,
+        to: 16,
+        className: 'cm-lp-text-color cm-lp-text-color--teal'
+      }
+    ]);
+  });
+
   it('leaves highlight syntax out of TOC heading text', () => {
     const state = stateOf('# A =={green}key== idea');
     expect(collectTocHeadings(state).map(heading => heading.text)).toEqual([

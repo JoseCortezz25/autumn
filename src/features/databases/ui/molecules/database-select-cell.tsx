@@ -2,7 +2,11 @@ import { useRef, useState } from 'react';
 import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
 import { SelectOptionPill } from '../atoms/select-option-pill';
-import type { OptionColor, SelectOptionView } from '../../model/select-options';
+import type {
+  OptionColor,
+  OptionNameProblem,
+  SelectOptionView
+} from '../../model/select-options';
 import { databaseMessages } from '../../messages';
 import { DatabaseSelectPicker } from './database-select-picker';
 
@@ -13,6 +17,8 @@ export interface DatabaseSelectOptionHandlers {
   onRenameOption: (name: string, newName: string) => void;
   onRecolorOption: (name: string, color: OptionColor) => void;
   onDeleteOption: (name: string) => void;
+  /** A typed option name was refused. */
+  onRejectOptionName: (problem: OptionNameProblem) => void;
   /** Opens the property editor of the column. */
   onEditProperty: () => void;
 }
@@ -65,6 +71,7 @@ export function DatabaseSelectCell({
           onRename={handlers.onRenameOption}
           onRecolor={handlers.onRecolorOption}
           onDelete={handlers.onDeleteOption}
+          onReject={handlers.onRejectOptionName}
           onEditProperty={() => {
             close();
             handlers.onEditProperty();

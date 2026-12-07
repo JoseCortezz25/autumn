@@ -23,10 +23,12 @@ import {
   insertTable,
   insertWikilink,
   removeHighlight,
+  removeTextColor,
   toggleBlockquote,
   toggleCodeBlock,
   toggleHeading,
   toggleHighlight,
+  toggleTextColor,
   toggleInlineFormat,
   toggleList
 } from './formatting-transforms';
@@ -41,6 +43,7 @@ import {
   getLastHighlightColor,
   setLastHighlightColor
 } from './last-highlight-color';
+import { setLastTextColor } from './last-text-color';
 import { taskToggleChange } from './live-preview-plan';
 import type { TextChange } from './live-preview-plan';
 import {
@@ -244,6 +247,21 @@ export function highlightCommand(color: HighlightColor): Command {
 /** Removes the highlight around the selection. */
 export const removeHighlightCommand: Command = view =>
   dispatchEdit(view, removeHighlight(view.state));
+
+/**
+ * The toolbar's text color swatch: colors the selection's text in `color`
+ * (toggles it off when it matches) and remembers `color`.
+ */
+export function textColorCommand(color: HighlightColor): Command {
+  return view => {
+    setLastTextColor(color);
+    return dispatchEdit(view, toggleTextColor(view.state, color));
+  };
+}
+
+/** Removes the text color around the selection. */
+export const removeTextColorCommand: Command = view =>
+  dispatchEdit(view, removeTextColor(view.state));
 
 const SHORTCUT_ACTIONS: Partial<
   Record<FormattingShortcutId, FormattingAction>

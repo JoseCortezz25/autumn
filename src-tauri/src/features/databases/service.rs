@@ -31,6 +31,8 @@ pub struct ColumnDefinition {
     pub name: String,
     pub column_type: String,
     pub options: Option<Vec<String>>,
+    /// Option name -> color for the options above (select only).
+    pub option_colors: Option<BTreeMap<String, String>>,
 }
 
 fn note_not_found() -> AppError {
@@ -84,7 +86,12 @@ pub fn create_database(
     let columns = columns
         .iter()
         .map(|column| {
-            NewColumn::parse(&column.name, &column.column_type, column.options.as_deref())
+            NewColumn::parse(
+                &column.name,
+                &column.column_type,
+                column.options.as_deref(),
+                column.option_colors.as_ref(),
+            )
         })
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
@@ -465,12 +472,15 @@ pub fn add_database_column(
     repository: &dyn DatabaseRepository,
     database_id: &str,
     expected_schema_version: i64,
-    name: &str,
-    column_type: &str,
-    options: Option<&[String]>,
+    column: &ColumnDefinition,
     position: Option<i64>,
 ) -> Result<Database, AppError> {
-    let new_column = NewColumn::parse(name, column_type, options)?;
+    let new_column = NewColumn::parse(
+        &column.name,
+        &column.column_type,
+        column.options.as_deref(),
+        column.option_colors.as_ref(),
+    )?;
     let position = position
         .map(|position| {
             usize::try_from(position)
@@ -511,8 +521,9 @@ pub fn change_database_column_type(
     column_id: &str,
     column_type: &str,
     options: Option<&[String]>,
+    option_colors: Option<&BTreeMap<String, String>>,
 ) -> Result<Database, AppError> {
-    let (column_type, options) = parse_type_and_options(column_type, options)?;
+    let (column_type, options) = parse_type_and_options(column_type, options, option_colors)?;
     let change = SchemaChange::ChangeColumnType {
         column_id: ColumnId::parse(column_id)?,
         column_type,
@@ -721,6 +732,7 @@ mod tests {
             name: name.into(),
             column_type: column_type.into(),
             options,
+            option_colors: None,
         }
     }
 
@@ -1199,8 +1211,14 @@ mod tests {
         let status = column_id(&database, "Status");
         let due = column_id(&database, "Due");
 
-        let added = add_database_column(&fixture.databases, &id, 1, "Priority", "text", None, None)
-            .expect("add");
+        let added = add_database_column(
+            &fixture.databases,
+            &id,
+            1,
+            &column("Priority", "text", None),
+            None,
+        )
+        .expect("add");
         assert_eq!((added.schema_version, added.columns.len()), (2, 6));
         assert_eq!(
             added.columns.last().expect("last").name.as_str(),
@@ -1216,7 +1234,7 @@ mod tests {
         );
 
         let retyped =
-            change_database_column_type(&fixture.databases, &id, 3, &notes, "number", None)
+            change_database_column_type(&fixture.databases, &id, 3, &notes, "number", None, None)
                 .expect("type");
         assert_eq!(retyped.schema_version, 4);
         assert_eq!(
@@ -1285,8 +1303,14 @@ mod tests {
         let stale = [
             rename_database(&fixture.databases, &id, 1, "Other").expect_err("stale"),
             delete_database_column(&fixture.databases, &id, 1, &status).expect_err("stale"),
-            add_database_column(&fixture.databases, &id, 1, "Late", "text", None, None)
-                .expect_err("stale"),
+            add_database_column(
+                &fixture.databases,
+                &id,
+                1,
+                &column("Late", "text", None),
+                None,
+            )
+            .expect_err("stale"),
             reorder_database_columns(&fixture.databases, &id, 1, &[]).expect_err("stale"),
         ];
         for error in stale {
@@ -1337,9 +1361,7 @@ mod tests {
                 &fixture.databases,
                 &id,
                 1,
-                "  ",
-                "text",
-                None,
+                &column("  ", "text", None),
                 None
             )),
             ErrorCode::ValidationFailed
@@ -1349,9 +1371,7 @@ mod tests {
                 &fixture.databases,
                 &id,
                 1,
-                "Bad",
-                "formula",
-                None,
+                &column("Bad", "formula", None),
                 None
             )),
             ErrorCode::ValidationFailed
@@ -1362,9 +1382,7 @@ mod tests {
                     &fixture.databases,
                     &id,
                     1,
-                    "Out of range",
-                    "text",
-                    None,
+                    &column("Out of range", "text", None),
                     Some(bad_position)
                 )),
                 ErrorCode::ValidationFailed
@@ -1423,7 +1441,8 @@ mod tests {
                 1,
                 &estimate,
                 "text",
-                Some(&["x".into()])
+                Some(&["x".into()]),
+                None
             )),
             ErrorCode::ValidationFailed
         );
@@ -1447,9 +1466,7 @@ mod tests {
                 &fixture.databases,
                 &id,
                 version,
-                &format!("c{index}"),
-                "text",
-                None,
+                &column(&format!("c{index}"), "text", None),
                 None,
             )
             .expect("add");
@@ -1460,9 +1477,7 @@ mod tests {
             &fixture.databases,
             &id,
             version,
-            "Extra",
-            "text",
-            None,
+            &column("Extra", "text", None),
             None,
         );
         assert_eq!(over.expect_err("limit").code, ErrorCode::ValidationFailed);
@@ -1531,7 +1546,7 @@ mod tests {
         );
 
         let to_number =
-            change_database_column_type(&fixture.databases, &id, 1, &notes, "number", None)
+            change_database_column_type(&fixture.databases, &id, 1, &notes, "number", None, None)
                 .expect("type change is never refused");
         assert_eq!(
             invalid_ids_of(&fixture, &to_number, &row),
@@ -1542,8 +1557,9 @@ mod tests {
             Some(&json!("hello"))
         );
 
-        let back = change_database_column_type(&fixture.databases, &id, 2, &notes, "text", None)
-            .expect("back to text");
+        let back =
+            change_database_column_type(&fixture.databases, &id, 2, &notes, "text", None, None)
+                .expect("back to text");
         assert!(invalid_ids_of(&fixture, &back, &row).is_empty());
         assert_eq!(
             raw_properties(&fixture, &row).get(&notes),
@@ -1568,6 +1584,7 @@ mod tests {
             &notes,
             "select",
             Some(&["A".into()]),
+            None,
         )
         .expect("never refused");
         assert_eq!(
@@ -1724,6 +1741,65 @@ mod tests {
             .iter()
             .map(|option| (option.name.clone(), option.color.as_str()))
             .collect()
+    }
+
+    #[test]
+    fn new_select_columns_store_the_option_colors_sent() {
+        let fixture = Fixture::new();
+        let host = fixture.note("Host");
+        let database = standard_database(&fixture, &host);
+        let id = database.id.as_str().to_owned();
+        let colors = BTreeMap::from([
+            ("Low".to_owned(), "gray".to_owned()),
+            ("High".to_owned(), "orange".to_owned()),
+        ]);
+        let added = add_database_column(
+            &fixture.databases,
+            &id,
+            1,
+            &ColumnDefinition {
+                option_colors: Some(colors.clone()),
+                ..column(
+                    "Priority",
+                    "select",
+                    Some(vec!["Low".into(), "High".into()]),
+                )
+            },
+            None,
+        )
+        .expect("add");
+        let priority = column_id(&added, "Priority");
+        assert_eq!(
+            colors_of(&added, &priority),
+            vec![("Low".into(), "gray"), ("High".into(), "orange")]
+        );
+        let notes = column_id(&added, "Notes");
+        let retyped = BTreeMap::from([("Open".to_owned(), "blue".to_owned())]);
+        let changed = change_database_column_type(
+            &fixture.databases,
+            &id,
+            2,
+            &notes,
+            "select",
+            Some(&["Open".into(), "Closed".into()]),
+            Some(&retyped),
+        )
+        .expect("change");
+        assert_eq!(
+            colors_of(&changed, &notes),
+            vec![("Open".into(), "blue"), ("Closed".into(), "default")]
+        );
+        let refused = add_database_column(
+            &fixture.databases,
+            &id,
+            3,
+            &ColumnDefinition {
+                option_colors: Some(colors.clone()),
+                ..column("Plain", "text", None)
+            },
+            None,
+        );
+        assert_eq!(code(refused).as_str(), "validation_failed");
     }
 
     #[test]
@@ -1969,15 +2045,32 @@ mod tests {
         let host = fixture.note("Host");
         let database = standard_database(&fixture, &host);
         let id = database.id.as_str().to_owned();
-        let first = add_database_column(&fixture.databases, &id, 1, "Link", "url", None, Some(0))
-            .expect("insert first");
+        let first = add_database_column(
+            &fixture.databases,
+            &id,
+            1,
+            &column("Link", "url", None),
+            Some(0),
+        )
+        .expect("insert first");
         assert_eq!(first.columns[0].name.as_str(), "Link");
-        let middle =
-            add_database_column(&fixture.databases, &id, 2, "Mail", "email", None, Some(3))
-                .expect("insert in the middle");
+        let middle = add_database_column(
+            &fixture.databases,
+            &id,
+            2,
+            &column("Mail", "email", None),
+            Some(3),
+        )
+        .expect("insert in the middle");
         assert_eq!(middle.columns[3].name.as_str(), "Mail");
-        let last = add_database_column(&fixture.databases, &id, 3, "Tel", "phone", None, Some(7))
-            .expect("insert at the end");
+        let last = add_database_column(
+            &fixture.databases,
+            &id,
+            3,
+            &column("Tel", "phone", None),
+            Some(7),
+        )
+        .expect("insert at the end");
         assert_eq!(last.columns.last().expect("last").name.as_str(), "Tel");
         assert_eq!((last.columns.len(), last.schema_version), (8, 4));
     }
@@ -2022,13 +2115,15 @@ mod tests {
         .expect("valid values");
         let row = fixture.stored(&row);
 
-        let as_text = change_database_column_type(&fixture.databases, &id, 1, &link, "text", None)
-            .expect("url to text");
+        let as_text =
+            change_database_column_type(&fixture.databases, &id, 1, &link, "text", None, None)
+                .expect("url to text");
         assert!(invalid_ids_of(&fixture, &as_text, &row).is_empty());
         set_property(&fixture, &row, json!({ link.clone(): "plain words" })).expect("text value");
         let row = fixture.stored(&row);
-        let back = change_database_column_type(&fixture.databases, &id, 2, &link, "url", None)
-            .expect("text to url");
+        let back =
+            change_database_column_type(&fixture.databases, &id, 2, &link, "url", None, None)
+                .expect("text to url");
         assert_eq!(invalid_ids_of(&fixture, &back, &row), vec![link.clone()]);
         assert_eq!(
             raw_properties(&fixture, &row).get(&link),
@@ -2047,9 +2142,16 @@ mod tests {
         set_property(&fixture, &row, json!({ notes.clone(): "kept" })).expect("set");
         let row = fixture.stored(&row);
 
-        let created =
-            change_database_column_type(&fixture.databases, &id, 1, &notes, "created_time", None)
-                .expect("to created time");
+        let created = change_database_column_type(
+            &fixture.databases,
+            &id,
+            1,
+            &notes,
+            "created_time",
+            None,
+            None,
+        )
+        .expect("to created time");
         assert!(
             invalid_ids_of(&fixture, &created, &row).is_empty(),
             "a leftover value is ignored, not reported"
@@ -2068,9 +2170,7 @@ mod tests {
             &fixture.databases,
             &id,
             2,
-            "Edited",
-            "last_edited_time",
-            None,
+            &column("Edited", "last_edited_time", None),
             None,
         )
         .expect("add last edited time");

@@ -392,10 +392,17 @@ pub struct NewColumn {
 pub fn parse_type_and_options(
     column_type: &str,
     options: Option<&[String]>,
+    colors: Option<&BTreeMap<String, String>>,
 ) -> Result<(ColumnType, Vec<SelectOptionSpec>), AppError> {
     let column_type = ColumnType::parse(column_type)?;
+    let has_colors = colors.is_some_and(|colors| !colors.is_empty());
+    if has_colors && (column_type != ColumnType::Select || options.is_none()) {
+        return Err(AppError::validation(
+            "Option colors need the options of a select column.",
+        ));
+    }
     let options = match options {
-        Some(raw) if column_type == ColumnType::Select => parse_select_options(raw, None)?,
+        Some(raw) if column_type == ColumnType::Select => parse_select_options(raw, colors)?,
         Some(raw) if !raw.is_empty() => {
             return Err(AppError::validation(
                 "Only select columns can have options.",
@@ -411,9 +418,10 @@ impl NewColumn {
         name: &str,
         column_type: &str,
         options: Option<&[String]>,
+        colors: Option<&BTreeMap<String, String>>,
     ) -> Result<Self, AppError> {
         let name = parse_column_name(name)?;
-        let (column_type, options) = parse_type_and_options(column_type, options)?;
+        let (column_type, options) = parse_type_and_options(column_type, options, colors)?;
         Ok(Self {
             name,
             column_type,
@@ -1273,7 +1281,7 @@ mod tests {
         };
         let new = |position| SchemaChange::AddColumn {
             id: ColumnId::generate(),
-            column: NewColumn::parse("New", "url", None).expect("column"),
+            column: NewColumn::parse("New", "url", None, None).expect("column"),
             position,
         };
         apply_schema_change(&mut database, new(Some(0))).expect("first");
@@ -1481,14 +1489,47 @@ mod tests {
     }
 
     #[test]
+    fn new_select_columns_take_the_option_colors_sent() {
+        let options = vec!["Todo".to_owned(), "Done".to_owned()];
+        let colors = BTreeMap::from([
+            ("Todo".to_owned(), "gray".to_owned()),
+            ("Done".to_owned(), "green".to_owned()),
+        ]);
+        let column =
+            NewColumn::parse("Status", "select", Some(&options), Some(&colors)).expect("column");
+        let stored: Vec<OptionColor> = column.options.iter().map(|o| o.color).collect();
+        assert_eq!(stored, vec![OptionColor::Gray, OptionColor::Green]);
+        let partial = BTreeMap::from([("Done".to_owned(), "red".to_owned())]);
+        let column =
+            NewColumn::parse("Status", "select", Some(&options), Some(&partial)).expect("column");
+        assert_eq!(column.options[0].color, OptionColor::Default);
+        assert_eq!(column.options[1].color, OptionColor::Red);
+    }
+
+    #[test]
+    fn option_colors_are_refused_without_select_options() {
+        let options = vec!["Todo".to_owned()];
+        let colors = BTreeMap::from([("Todo".to_owned(), "red".to_owned())]);
+        assert!(NewColumn::parse("Status", "text", Some(&options), Some(&colors)).is_err());
+        assert!(NewColumn::parse("Status", "text", None, Some(&colors)).is_err());
+        assert!(NewColumn::parse("Status", "select", None, Some(&colors)).is_err());
+        let stranger = BTreeMap::from([("Later".to_owned(), "red".to_owned())]);
+        assert!(NewColumn::parse("Status", "select", Some(&options), Some(&stranger)).is_err());
+        let unknown = BTreeMap::from([("Todo".to_owned(), "brown".to_owned())]);
+        assert!(NewColumn::parse("Status", "select", Some(&options), Some(&unknown)).is_err());
+        let empty = BTreeMap::new();
+        assert!(NewColumn::parse("Status", "text", None, Some(&empty)).is_ok());
+    }
+
+    #[test]
     fn options_are_only_allowed_on_select_columns() {
         let options = vec!["a".to_owned()];
-        assert!(NewColumn::parse("Status", "select", Some(&options)).is_ok());
-        assert!(NewColumn::parse("Status", "text", Some(&options)).is_err());
-        assert!(NewColumn::parse("Status", "text", Some(&[])).is_ok());
-        assert!(NewColumn::parse("Status", "text", None).is_ok());
-        assert!(NewColumn::parse("", "text", None).is_err());
-        assert!(NewColumn::parse("Status", "formula", None).is_err());
+        assert!(NewColumn::parse("Status", "select", Some(&options), None).is_ok());
+        assert!(NewColumn::parse("Status", "text", Some(&options), None).is_err());
+        assert!(NewColumn::parse("Status", "text", Some(&[]), None).is_ok());
+        assert!(NewColumn::parse("Status", "text", None, None).is_ok());
+        assert!(NewColumn::parse("", "text", None, None).is_err());
+        assert!(NewColumn::parse("Status", "formula", None, None).is_err());
     }
 
     #[test]

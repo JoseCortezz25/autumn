@@ -142,6 +142,54 @@
   background: var(--color-highlight-gray-bg);
 }
 
+/* Bar under the text color glyph: the color picked last. */
+.selection-toolbar__accent {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  left: 8px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+/* Text color swatch: the text color itself, no background tint. */
+
+.selection-toolbar__swatch--text-yellow {
+  background: var(--color-highlight-yellow-text);
+}
+
+.selection-toolbar__swatch--text-orange {
+  background: var(--color-highlight-orange-text);
+}
+
+.selection-toolbar__swatch--text-red {
+  background: var(--color-highlight-red-text);
+}
+
+.selection-toolbar__swatch--text-pink {
+  background: var(--color-highlight-pink-text);
+}
+
+.selection-toolbar__swatch--text-purple {
+  background: var(--color-highlight-purple-text);
+}
+
+.selection-toolbar__swatch--text-blue {
+  background: var(--color-highlight-blue-text);
+}
+
+.selection-toolbar__swatch--text-teal {
+  background: var(--color-highlight-teal-text);
+}
+
+.selection-toolbar__swatch--text-green {
+  background: var(--color-highlight-green-text);
+}
+
+.selection-toolbar__swatch--text-gray {
+  background: var(--color-highlight-gray-text);
+}
+
 .selection-toolbar__button[aria-pressed='true'] .selection-toolbar__swatch {
   box-shadow:
     0 0 0 2px var(--color-surface),

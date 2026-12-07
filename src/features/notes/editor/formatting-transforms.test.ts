@@ -17,12 +17,14 @@ import {
   insertWikilink,
   parseLine,
   removeHighlight,
+  removeTextColor,
   toggleBlockquote,
   toggleCodeBlock,
   toggleHeading,
   toggleHighlight,
   toggleInlineFormat,
-  toggleList
+  toggleList,
+  toggleTextColor
 } from './formatting-transforms';
 import type { FormattingEdit } from './formatting-transforms';
 import { highlightSyntax } from './highlight-syntax';
@@ -435,6 +437,72 @@ describe('toggleHighlight', () => {
     expect(activeFormats(stateOf('=={blue}«x»==')).highlight).toBe('blue');
     expect(activeFormats(stateOf('==a|b==')).highlight).toBe('yellow');
     expect(activeFormats(stateOf('«plain»')).highlight).toBeNull();
+  });
+});
+
+describe('toggleTextColor', () => {
+  const textColor =
+    (color: HighlightColor) =>
+    (state: EditorState): FormattingEdit =>
+      toggleTextColor(state, color);
+
+  it('wraps only the selection; the rest stays byte for byte', () => {
+    expect(apply('*a*  «budget line» ++u++', textColor('red'))).toBe(
+      '*a*  =={red:text}«budget line»== ++u++'
+    );
+  });
+
+  it('recolors with another color and unwraps with the same one', () => {
+    expect(apply('=={red:text}«x»==', textColor('blue'))).toBe(
+      '=={blue:text}«x»=='
+    );
+    expect(apply('=={red:text}«x»==', textColor('red'))).toBe('«x»');
+    expect(apply('=={red:text}w|ord==', textColor('red'))).toBe('w|ord');
+  });
+
+  it('colors the word at the caret or inserts an empty pair', () => {
+    expect(apply('a wo|rd b', textColor('teal'))).toBe(
+      'a =={teal:text}wo|rd== b'
+    );
+    expect(apply('a | b', textColor('teal'))).toBe('a =={teal:text}|== b');
+  });
+
+  it('replaces a highlight, and a highlight replaces it', () => {
+    expect(apply('=={green}«x»==', textColor('red'))).toBe('=={red:text}«x»==');
+    expect(apply('==«x»==', textColor('yellow'))).toBe('=={yellow:text}«x»==');
+    expect(
+      apply('=={red:text}«x»==', state => toggleHighlight(state, 'green'))
+    ).toBe('=={green}«x»==');
+  });
+
+  it('recolors an unknown text color tag in place', () => {
+    expect(apply('=={magenta:text}«x»==', textColor('red'))).toBe(
+      '=={red:text}«x»=='
+    );
+  });
+
+  it('wraps each line of a multi-line selection', () => {
+    expect(apply('«one\n- two»', textColor('pink'))).toBe(
+      '«=={pink:text}one==\n- =={pink:text}two==»'
+    );
+  });
+
+  it('removes only the matching kind', () => {
+    expect(apply('a =={red:text}wo|rd== b', removeTextColor)).toBe('a wo|rd b');
+    expect(apply('a =={green}wo|rd== b', removeTextColor)).toBe(
+      'a =={green}wo|rd== b'
+    );
+    expect(apply('a =={red:text}wo|rd== b', removeHighlight)).toBe(
+      'a =={red:text}wo|rd== b'
+    );
+  });
+
+  it('reports the text color at the selection', () => {
+    const colored = activeFormats(stateOf('=={blue:text}«x»=='));
+    expect(colored.textColor).toBe('blue');
+    expect(colored.highlight).toBeNull();
+    expect(activeFormats(stateOf('=={green}«x»==')).textColor).toBeNull();
+    expect(activeFormats(stateOf('=={nope:text}«x»==')).textColor).toBeNull();
   });
 });
 

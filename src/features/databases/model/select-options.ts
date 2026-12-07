@@ -16,6 +16,12 @@ export const OPTION_COLORS = {
 
 export type OptionColor = (typeof OPTION_COLORS)[keyof typeof OPTION_COLORS];
 
+/** Options one select column may hold (enforced by the core, contract §10.2). */
+export const MAX_SELECT_OPTIONS = 50;
+
+/** Characters one option name may hold (enforced by the core). */
+export const MAX_OPTION_NAME_CHARS = 80;
+
 export const OPTION_COLOR_ORDER: ReadonlyArray<OptionColor> =
   Object.values(OPTION_COLORS);
 
@@ -54,6 +60,101 @@ export function selectOptionsOf(column: ColumnDto): SelectOptionView[] {
 /** Color of a new option: the next color after the ones already used. */
 export function nextOptionColor(optionCount: number): OptionColor {
   return NEW_OPTION_COLORS[optionCount % NEW_OPTION_COLORS.length];
+}
+
+/**
+ * Colors for `names` appended after `existingCount` options: the rotation of
+ * `nextOptionColor`, so a bulk entry gets different colors, never `default`.
+ */
+export function rotatingOptionColors(
+  names: ReadonlyArray<string>,
+  existingCount = 0
+): Record<string, OptionColor> {
+  const colors: Record<string, OptionColor> = {};
+  names.forEach((name, index) => {
+    colors[name] = nextOptionColor(existingCount + index);
+  });
+  return colors;
+}
+
+/** Why a typed option name cannot be used. */
+export const OPTION_NAME_PROBLEMS = {
+  empty: 'empty',
+  duplicate: 'duplicate',
+  tooLong: 'tooLong',
+  limit: 'limit'
+} as const;
+
+export type OptionNameProblem =
+  (typeof OPTION_NAME_PROBLEMS)[keyof typeof OPTION_NAME_PROBLEMS];
+
+export type OptionNameCheck =
+  { ok: true; name: string } | { ok: false; problem: OptionNameProblem };
+
+/**
+ * Checks a name typed for a new option, or for renaming `renaming`: trimmed,
+ * non-empty, at most `MAX_OPTION_NAME_CHARS`, not another option's name
+ * (ignoring case and diacritics) and, for a new option, under the limit.
+ */
+export function checkOptionName(
+  options: ReadonlyArray<SelectOptionView>,
+  raw: string,
+  renaming?: string
+): OptionNameCheck {
+  const name = raw.trim();
+  if (name === '') {
+    return { ok: false, problem: OPTION_NAME_PROBLEMS.empty };
+  }
+  if ([...name].length > MAX_OPTION_NAME_CHARS) {
+    return { ok: false, problem: OPTION_NAME_PROBLEMS.tooLong };
+  }
+  const needle = searchable(name);
+  const isTaken = options.some(
+    option => option.name !== renaming && searchable(option.name) === needle
+  );
+  if (isTaken) {
+    return { ok: false, problem: OPTION_NAME_PROBLEMS.duplicate };
+  }
+  if (renaming === undefined && options.length >= MAX_SELECT_OPTIONS) {
+    return { ok: false, problem: OPTION_NAME_PROBLEMS.limit };
+  }
+  return { ok: true, name };
+}
+
+/** Result of a bulk entry: the names to add and whether any part was refused. */
+export interface BulkOptionNames {
+  names: string[];
+  hasRefused: boolean;
+}
+
+/**
+ * Splits a pasted list (`A, B, C`, or one per line) into new option names, in
+ * order. Parts that are blank, too long, already options (ignoring case and
+ * diacritics), repeated, or past `MAX_SELECT_OPTIONS` are refused.
+ */
+export function bulkOptionNames(
+  options: ReadonlyArray<SelectOptionView>,
+  text: string
+): BulkOptionNames {
+  const names: string[] = [];
+  let hasRefused = false;
+  const parts = text.split(/[,\n]/).map(part => part.trim());
+  for (const part of parts) {
+    if (part === '') {
+      continue;
+    }
+    const taken = [
+      ...options,
+      ...names.map(name => ({ name, color: OPTION_COLORS.default }))
+    ];
+    const check = checkOptionName(taken, part);
+    if (check.ok) {
+      names.push(check.name);
+    } else {
+      hasRefused = true;
+    }
+  }
+  return { names, hasRefused };
 }
 
 /** Lower-cased, without diacritics: how the picker compares names. */

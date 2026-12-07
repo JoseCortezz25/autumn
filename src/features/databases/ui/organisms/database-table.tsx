@@ -22,7 +22,7 @@ import { DatabaseCell } from '../molecules/database-cell';
 import type { DatabaseSelectOptionHandlers } from '../molecules/database-select-cell';
 import { DatabaseColumnHeader } from '../molecules/database-column-header';
 import { DatabaseNotice } from '../molecules/database-notice';
-import { DatabaseOptionsForm } from '../molecules/database-options-form';
+import { DatabaseSelectOptionsPanel } from '../molecules/database-select-options-panel';
 import { DatabasePropertyNameField } from '../molecules/database-property-name-field';
 import { DatabaseRowGutter } from '../molecules/database-row-gutter';
 import { DatabaseSelectionToolbar } from '../molecules/database-selection-toolbar';
@@ -76,7 +76,13 @@ import {
   withSort
 } from '../../model/database-view';
 import type { SortDirection } from '../../model/database-view';
-import { columnTypeLabel, databaseMessages } from '../../messages';
+import { selectOptionsOf } from '../../model/select-options';
+import type { OptionNameProblem } from '../../model/select-options';
+import {
+  columnTypeLabel,
+  databaseMessages,
+  optionNameProblemMessage
+} from '../../messages';
 
 export interface MoveTarget {
   id: string;
@@ -166,7 +172,10 @@ export function DatabaseTable({
   >(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAddPropertyOpen, setIsAddPropertyOpen] = useState(false);
-  /** A new row whose title is being typed. */
+  /**
+   * A new row whose title is being typed. Other rows edit their title in
+   * place through an always-on field.
+   */
   const [editingTitleRowId, setEditingTitleRowId] = useState<string | null>(
     null
   );
@@ -365,6 +374,10 @@ export function DatabaseTable({
     }
   }
 
+  function reportOptionNameProblem(problem: OptionNameProblem) {
+    actions.reportNotice(optionNameProblemMessage(problem));
+  }
+
   /** Option management of a select cell; creating an option also picks it. */
   function selectHandlersFor(
     row: DatabaseRowDto,
@@ -381,6 +394,7 @@ export function DatabaseTable({
       onRecolorOption: (name, color) =>
         void actions.recolorOption(database, column, name, color),
       onDeleteOption: name => void actions.deleteOption(database, column, name),
+      onRejectOptionName: reportOptionNameProblem,
       onEditProperty: () => setOptionsColumnId(column.id)
     };
   }
@@ -562,6 +576,28 @@ export function DatabaseTable({
       onSelect: () => runOnSelection(selected => actions.unlinkRows(selected))
     }
   ];
+
+  /**
+   * Tab from a text field (title or text-like cell) moves to the next
+   * editable cell, wrapping to the next row, instead of stopping on the
+   * row's own buttons. At the table's edges the browser takes over.
+   */
+  function handleBodyKeyDown(event: KeyboardEvent<HTMLTableSectionElement>) {
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    const target = event.target;
+    if (
+      !(target instanceof HTMLInputElement) ||
+      !target.classList.contains(TEXT_FIELD_CLASS) ||
+      !event.currentTarget.contains(target)
+    ) {
+      return;
+    }
+    if (focusAdjacentCell(target, event.shiftKey)) {
+      event.preventDefault();
+    }
+  }
 
   function handleRowTitleCommit(row: DatabaseRowDto, text: string) {
     setEditingTitleRowId(null);
@@ -1166,7 +1202,7 @@ export function DatabaseTable({
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody onKeyDown={handleBodyKeyDown}>
               {rows.map(row => {
                 const title = row.title || databaseMessages.untitledRow;
                 return (
@@ -1238,13 +1274,18 @@ export function DatabaseTable({
                           />
                         ) : (
                           <>
-                            <button
-                              type="button"
+                            <DatabaseTextField
                               className="database-row-title"
-                              onClick={() => onOpenNote(row.id)}
-                            >
-                              {title}
-                            </button>
+                              value={row.title}
+                              ariaLabel={databaseMessages.rowTitleFieldLabel(
+                                title
+                              )}
+                              placeholder={databaseMessages.untitledRow}
+                              maxLength={MAX_ROW_TITLE_CHARS}
+                              isBlankReverted
+                              onCommit={text => handleRowTitleCommit(row, text)}
+                              onDoubleClick={() => onOpenNote(row.id)}
+                            />
                             <span className="database-table__open-slot">
                               <DatabaseOpenPill
                                 text={databaseMessages.openPill}
@@ -1299,13 +1340,29 @@ export function DatabaseTable({
         </div>
       </div>
       {optionsColumn && optionsColumn.type === COLUMN_TYPES.select ? (
-        <DatabaseOptionsForm
-          initialOptions={optionsColumn.options ?? []}
-          onSave={options => {
-            setOptionsColumnId(null);
-            void actions.updateOptions(database, optionsColumn, options);
-          }}
-          onCancel={() => setOptionsColumnId(null)}
+        <DatabaseSelectOptionsPanel
+          columnName={optionsColumn.name}
+          options={selectOptionsOf(optionsColumn)}
+          onCreate={(name, color) =>
+            void actions.createOption(database, optionsColumn, name, color)
+          }
+          onCreateMany={names =>
+            void actions.addOptions(database, optionsColumn, names)
+          }
+          onRename={(name, newName) =>
+            void actions.renameOption(database, optionsColumn, name, newName)
+          }
+          onRecolor={(name, color) =>
+            void actions.recolorOption(database, optionsColumn, name, color)
+          }
+          onDelete={name =>
+            void actions.deleteOption(database, optionsColumn, name)
+          }
+          onReject={reportOptionNameProblem}
+          onBulkSkipped={() =>
+            actions.reportNotice(databaseMessages.bulkOptionsSkipped)
+          }
+          onClose={() => setOptionsColumnId(null)}
         />
       ) : null}
       <MenuPopover
@@ -1361,4 +1418,39 @@ export function DatabaseTable({
       />
     </div>
   );
+}
+
+/** Class of the text inputs (titles and text-like cells) Tab moves between. */
+const TEXT_FIELD_CLASS = 'database-field';
+
+/** What takes focus in a cell: its title field or its editor. */
+const CELL_FOCUS_TARGET =
+  '.database-row-title, .database-title-input, .database-cell input, .database-cell button';
+
+/**
+ * Focuses the first editable cell after (or before) the one holding `field`,
+ * across rows. Read-only cells are skipped. False when there is none.
+ */
+function focusAdjacentCell(field: HTMLElement, isBackward: boolean): boolean {
+  const cell = field.closest('td');
+  const body = cell?.closest('tbody');
+  if (!cell || !body) {
+    return false;
+  }
+  const cells = Array.from(
+    body.querySelectorAll<HTMLTableCellElement>(`tr[${ROW_ID_ATTRIBUTE}] > td`)
+  );
+  const step = isBackward ? -1 : 1;
+  for (
+    let index = cells.indexOf(cell) + step;
+    index >= 0 && index < cells.length;
+    index += step
+  ) {
+    const target = cells[index]?.querySelector<HTMLElement>(CELL_FOCUS_TARGET);
+    if (target) {
+      target.focus();
+      return true;
+    }
+  }
+  return false;
 }
