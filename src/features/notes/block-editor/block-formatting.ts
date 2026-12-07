@@ -941,7 +941,8 @@ const NO_FORMATS: FormatState = {
   bullet: false,
   ordered: false,
   task: false,
-  highlight: null
+  highlight: null,
+  textColor: null
 };
 
 /** Formatting at the selection, for the toolbar's pressed buttons. */
