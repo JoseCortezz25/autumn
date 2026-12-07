@@ -35,6 +35,7 @@ describe('native blocks render back to their exact source', () => {
     ['bold / italic', '**b** __b__ *i* _i_ ***both***'],
     ['strike, underline, code', '~~s~~ ++u++ `c` ``a ` b``'],
     ['highlights', '==y== =={green}g== =={yellow}tagged=='],
+    ['text colors', '=={red:text}r== =={blue:text}**b**== =={gray:text}g=='],
     [
       'links',
       '[t](https://a.b) [t](https://a.b "Title") <https://c.d> www.e.f'
@@ -167,7 +168,8 @@ describe('blocks that stay Markdown source', () => {
     ['reference definition', '[ref]: https://a.b'],
     ['toc inside a paragraph', 'a\n[TOC]\nb'],
     ['mixed ordered task list', '1. [ ] a\n2. b'],
-    ['tab-indented code', '\tcode']
+    ['tab-indented code', '\tcode'],
+    ['unknown text color', '=={magenta:text}x==']
   ])('%s is never native', (_, source) => {
     expect(parse(source)).toBeNull();
   });
@@ -192,6 +194,13 @@ describe('parsed structure', () => {
     expect(json?.content?.[2].marks?.[0].attrs).toEqual({ color: 'teal' });
   });
 
+  it('reads text colors as a textColor mark', () => {
+    const json = parse('=={red:text}a== b');
+    expect(json?.content?.[0].marks).toEqual([
+      { type: 'textColor', attrs: { color: 'red' } }
+    ]);
+  });
+
   it('turns soft and hard breaks into break nodes with their marker', () => {
     const json = parse('a\nb  \nc');
     expect(json?.content?.map(child => child.type)).toEqual([
@@ -213,7 +222,7 @@ describe('parsed structure', () => {
 
   it('records a non-default mark nesting on the textblock', () => {
     expect(parse('++*a*++')?.attrs?.markOrder).toBe(
-      'link,bold,strike,underline,italic,highlight,code'
+      'link,bold,strike,underline,italic,highlight,textColor,code'
     );
     expect(parse('*++a++*')?.attrs?.markOrder).toBeNull();
   });

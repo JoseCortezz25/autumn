@@ -60,6 +60,7 @@ export const BLOCK_MARKS = {
   strike: 'strike',
   underline: 'underline',
   highlight: 'highlight',
+  textColor: 'textColor',
   code: 'code'
 } as const;
 
@@ -78,6 +79,7 @@ export const DEFAULT_MARK_NESTING: ReadonlyArray<BlockMarkName> = [
   BLOCK_MARKS.strike,
   BLOCK_MARKS.underline,
   BLOCK_MARKS.highlight,
+  BLOCK_MARKS.textColor,
   BLOCK_MARKS.code
 ];
 

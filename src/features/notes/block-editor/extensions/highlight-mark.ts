@@ -29,6 +29,9 @@ const INPUT_PATTERN = /(?:^|[^=])(==(?!\s)([^=]+?)(?<!\s)==)$/;
 export const HighlightMark = Mark.create({
   name: BLOCK_MARKS.highlight,
 
+  /** One `==` span holds one style: a highlight replaces a text color. */
+  excludes: `${BLOCK_MARKS.highlight} ${BLOCK_MARKS.textColor}`,
+
   addAttributes() {
     return {
       color: {

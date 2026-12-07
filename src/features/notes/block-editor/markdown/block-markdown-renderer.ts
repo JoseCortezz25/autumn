@@ -22,6 +22,7 @@ import {
   tintEntries
 } from '../../model/table-style';
 import type { TableStyle, TableTint } from '../../model/table-style';
+import { isHighlightColor, textColorTag } from '../../editor/highlight-syntax';
 import { databaseFenceOf } from '../extensions/database-node';
 import { pageLinkMarkdownOf } from '../extensions/page-link-node';
 import { meetingMarkdownOf } from '../extensions/meeting-node';
@@ -184,6 +185,15 @@ function delimitersOf(
     case BLOCK_MARKS.highlight: {
       const color = attrs.color;
       return [typeof color === 'string' ? `=={${color}}` : '==', '=='];
+    }
+    case BLOCK_MARKS.textColor: {
+      const color = attrs.color;
+      return [
+        typeof color === 'string' && isHighlightColor(color)
+          ? `==${textColorTag(color)}`
+          : '==',
+        '=='
+      ];
     }
     case BLOCK_MARKS.link: {
       const href = stringAttr(attrs, 'href', '');

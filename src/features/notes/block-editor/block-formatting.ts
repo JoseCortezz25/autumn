@@ -9,11 +9,13 @@ import {
   activeFormats as sourceActiveFormats,
   activeHighlightColor as sourceActiveHighlightColor,
   removeHighlight as sourceRemoveHighlight,
+  removeTextColor as sourceRemoveTextColor,
   toggleBlockquote as sourceToggleBlockquote,
   toggleHeading as sourceToggleHeading,
   toggleHighlight as sourceToggleHighlight,
   toggleInlineFormat as sourceToggleInlineFormat,
-  toggleList as sourceToggleList
+  toggleList as sourceToggleList,
+  toggleTextColor as sourceToggleTextColor
 } from '../editor/formatting-transforms';
 import type {
   FormatState,
@@ -30,6 +32,7 @@ import {
   getLastHighlightColor,
   setLastHighlightColor
 } from '../editor/last-highlight-color';
+import { setLastTextColor } from '../editor/last-text-color';
 import { taskToggleChange } from '../editor/live-preview-plan';
 import { BLOCK_MARKS, BLOCK_NODES } from './extensions/block-schema';
 import type { BlockMarkName } from './extensions/block-schema';
@@ -367,16 +370,6 @@ function highlightAttrs(color: HighlightColor): { color: string | null } {
   return { color: color === DEFAULT_HIGHLIGHT_COLOR ? null : color };
 }
 
-/** Rewrites the color of the highlight over `run` (only its tag changes). */
-function recolor(
-  transaction: Transaction,
-  run: DocumentRange,
-  type: MarkType,
-  color: HighlightColor
-): void {
-  transaction.addMark(run.from, run.to, type.create(highlightAttrs(color)));
-}
-
 /**
  * The color `⌘⇧H` applies: the highlight's own color when the selection
  * (or the caret's run or stored mark) is highlighted in one color, so the
@@ -411,31 +404,48 @@ export function shortcutHighlightColor(state: EditorState): HighlightColor {
     : getLastHighlightColor();
 }
 
+/** A mark that paints a palette color: the highlight or the text color. */
+interface ColorMarkSpec {
+  name: BlockMarkName;
+  attrsOf: (color: HighlightColor) => Record<string, unknown>;
+  colorOf: (mark: Mark) => HighlightColor | null;
+}
+
+/** The color a text color mark paints (`null`: none, never parsed). */
+export function textColorOfMark(mark: Mark): HighlightColor | null {
+  const color: unknown = mark.attrs.color;
+  return typeof color === 'string' && isHighlightColor(color) ? color : null;
+}
+
+const HIGHLIGHT_MARK: ColorMarkSpec = {
+  name: BLOCK_MARKS.highlight,
+  attrsOf: highlightAttrs,
+  colorOf: highlightColorOfMark
+};
+
+const TEXT_COLOR_MARK: ColorMarkSpec = {
+  name: BLOCK_MARKS.textColor,
+  attrsOf: color => ({ color }),
+  colorOf: textColorOfMark
+};
+
 /**
- * Highlights the selection in `color`. Text already in `color` is
- * unhighlighted; in another color, only the color changes. The toolbar
- * swatches pass `color`, which is remembered for `⌘⇧H`; `⌘⇧H` passes none
- * and uses `shortcutHighlightColor`.
+ * Applies `spec` in `color` to the selection. Text already in `color` loses
+ * the mark; in another color, only the color changes. The highlight and
+ * the text color exclude each other, so adding one replaces the other.
  */
-export function toggleHighlightFormat(
+function toggleColorMark(
   editor: Editor,
-  pickedColor?: HighlightColor
+  spec: ColorMarkSpec,
+  color: HighlightColor
 ): boolean {
   const { state } = editor;
   const dispatch = dispatchOf(editor);
-  if (pickedColor) {
-    setLastHighlightColor(pickedColor);
-  }
-  const color = pickedColor ?? shortcutHighlightColor(state);
-  if (sourceContextOf(state)) {
-    return runSourceTransform(state, dispatch, source =>
-      fromSourceEdit(sourceToggleHighlight(source, color))
-    );
-  }
-  const type = state.schema.marks[BLOCK_MARKS.highlight];
+  const type = state.schema.marks[spec.name];
   if (!type) {
     return false;
   }
+  const markOf = () => type.create(spec.attrsOf(color));
   const { from, empty, $from } = state.selection;
   const transaction = state.tr;
   if (empty) {
@@ -448,24 +458,20 @@ export function toggleHighlightFormat(
       : markRunAtCaret(state.doc, from, type);
     const runMark = run ? markOfRun(state.doc, run, type) : null;
     const word = wordRangeAt(state.doc, from);
-    if (stored && highlightColorOfMark(stored) === color) {
+    if (stored && spec.colorOf(stored) === color) {
       transaction.removeStoredMark(type);
     } else if (state.storedMarks) {
-      transaction.addStoredMark(type.create(highlightAttrs(color)));
+      transaction.addStoredMark(markOf());
     } else if (run && runMark) {
-      if (highlightColorOfMark(runMark) === color) {
+      if (spec.colorOf(runMark) === color) {
         transaction.removeMark(run.from, run.to, type);
       } else {
-        recolor(transaction, run, type, color);
+        transaction.addMark(run.from, run.to, markOf());
       }
     } else if (word) {
-      transaction.addMark(
-        word.from,
-        word.to,
-        type.create(highlightAttrs(color))
-      );
+      transaction.addMark(word.from, word.to, markOf());
     } else {
-      transaction.addStoredMark(type.create(highlightAttrs(color)));
+      transaction.addStoredMark(markOf());
     }
     dispatch?.(transaction);
     return true;
@@ -476,38 +482,29 @@ export function toggleHighlightFormat(
   }
   const marks = marksCovering(state.doc, segments, type);
   const isSameColor =
-    marks !== null && marks.every(mark => highlightColorOfMark(mark) === color);
+    marks !== null && marks.every(mark => spec.colorOf(mark) === color);
   if (marks) {
     for (const run of markRunsTouching(state.doc, segments, type)) {
       if (isSameColor) {
         transaction.removeMark(run.from, run.to, type);
       } else {
-        recolor(transaction, run, type, color);
+        transaction.addMark(run.from, run.to, markOf());
       }
     }
   } else {
     for (const segment of segments) {
-      transaction.addMark(
-        segment.from,
-        segment.to,
-        type.create(highlightAttrs(color))
-      );
+      transaction.addMark(segment.from, segment.to, markOf());
     }
   }
   dispatch?.(transaction);
   return true;
 }
 
-/** Removes the highlight under the selection ("Remove highlight"). */
-export function removeHighlightFormat(editor: Editor): boolean {
+/** Removes the `spec` mark under the selection. */
+function removeColorMark(editor: Editor, spec: ColorMarkSpec): boolean {
   const { state } = editor;
   const dispatch = dispatchOf(editor);
-  if (sourceContextOf(state)) {
-    return runSourceTransform(state, dispatch, source =>
-      fromSourceEdit(sourceRemoveHighlight(source))
-    );
-  }
-  const type = state.schema.marks[BLOCK_MARKS.highlight];
+  const type = state.schema.marks[spec.name];
   if (!type) {
     return false;
   }
@@ -527,6 +524,66 @@ export function removeHighlightFormat(editor: Editor): boolean {
   }
   dispatch?.(transaction);
   return true;
+}
+
+/**
+ * Highlights the selection in `color`. Text already in `color` is
+ * unhighlighted; in another color, only the color changes. The toolbar
+ * swatches pass `color`, which is remembered for `⌘⇧H`; `⌘⇧H` passes none
+ * and uses `shortcutHighlightColor`.
+ */
+export function toggleHighlightFormat(
+  editor: Editor,
+  pickedColor?: HighlightColor
+): boolean {
+  if (pickedColor) {
+    setLastHighlightColor(pickedColor);
+  }
+  const color = pickedColor ?? shortcutHighlightColor(editor.state);
+  if (sourceContextOf(editor.state)) {
+    return runSourceTransform(editor.state, dispatchOf(editor), source =>
+      fromSourceEdit(sourceToggleHighlight(source, color))
+    );
+  }
+  return toggleColorMark(editor, HIGHLIGHT_MARK, color);
+}
+
+/** Removes the highlight under the selection ("Remove highlight"). */
+export function removeHighlightFormat(editor: Editor): boolean {
+  if (sourceContextOf(editor.state)) {
+    return runSourceTransform(editor.state, dispatchOf(editor), source =>
+      fromSourceEdit(sourceRemoveHighlight(source))
+    );
+  }
+  return removeColorMark(editor, HIGHLIGHT_MARK);
+}
+
+/**
+ * Colors the selection's text in `color` (a text color swatch). Text
+ * already in `color` loses it; highlighted text becomes colored text.
+ * `color` is remembered for the toolbar button.
+ */
+export function toggleTextColorFormat(
+  editor: Editor,
+  color: HighlightColor
+): boolean {
+  setLastTextColor(color);
+  if (sourceContextOf(editor.state)) {
+    return runSourceTransform(editor.state, dispatchOf(editor), source =>
+      fromSourceEdit(sourceToggleTextColor(source, color))
+    );
+  }
+  return toggleColorMark(editor, TEXT_COLOR_MARK, color);
+}
+
+/** Removes the text color under the selection ("Remove text color"). */
+export function removeTextColorFormat(editor: Editor): boolean {
+  if (sourceContextOf(editor.state)) {
+    return runSourceTransform(editor.state, dispatchOf(editor), source =>
+      fromSourceEdit(sourceRemoveTextColor(source))
+    );
+  }
+  return removeColorMark(editor, TEXT_COLOR_MARK);
 }
 
 /* ------------------------------------------------------------------ */
@@ -963,17 +1020,19 @@ export function activeBlockFormats(state: EditorState): FormatState {
     }
     return marksCovering(state.doc, segments, type)?.[0] ?? null;
   };
-  const highlightType = state.schema.marks[BLOCK_MARKS.highlight];
-  const highlights =
-    highlightType && !empty
-      ? marksCovering(state.doc, segments, highlightType)
-      : null;
-  const highlightColors = empty
-    ? [isActive(BLOCK_MARKS.highlight)]
-        .filter((mark): mark is Mark => mark !== null)
-        .map(highlightColorOfMark)
-    : (highlights ?? []).map(highlightColorOfMark);
-  const [firstColor] = highlightColors;
+  /** The one color `spec` paints over the whole selection, or `null`. */
+  const activeColor = (spec: ColorMarkSpec): HighlightColor | null => {
+    const type = state.schema.marks[spec.name];
+    const covering =
+      type && !empty ? marksCovering(state.doc, segments, type) : null;
+    const colors = (
+      empty
+        ? [isActive(spec.name)].filter((mark): mark is Mark => mark !== null)
+        : (covering ?? [])
+    ).map(spec.colorOf);
+    const [first] = colors;
+    return first && colors.every(color => color === first) ? first : null;
+  };
   const block = $from.parent;
   const item = $from.parent.isTextblock
     ? itemOf(state.doc, $from.before())
@@ -1003,9 +1062,7 @@ export function activeBlockFormats(state: EditorState): FormatState {
     bullet: listKind === LIST_KINDS.bullet,
     ordered: listKind === LIST_KINDS.ordered,
     task: listKind === LIST_KINDS.task,
-    highlight:
-      firstColor && highlightColors.every(color => color === firstColor)
-        ? firstColor
-        : null
+    highlight: activeColor(HIGHLIGHT_MARK),
+    textColor: activeColor(TEXT_COLOR_MARK)
   };
 }

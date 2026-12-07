@@ -5,9 +5,12 @@ import { sliceMarkdown } from './block-editor-commands';
 import {
   activeBlockFormats,
   removeHighlightFormat,
-  toggleHighlightFormat
+  removeTextColorFormat,
+  toggleHighlightFormat,
+  toggleTextColorFormat
 } from './block-formatting';
 import {
+  backspace,
   caretAtEnd,
   caretIn,
   destroyTestEditors,
@@ -21,6 +24,7 @@ import {
 import { commitLinkEdit, linkFieldStateOf } from './extensions/link-field';
 import { DEFAULT_HIGHLIGHT_COLOR } from '../editor/highlight-syntax';
 import { setLastHighlightColor } from '../editor/last-highlight-color';
+import { getLastTextColor } from '../editor/last-text-color';
 
 /**
  * Formatting in the block editor with the Live editor's semantics
@@ -33,6 +37,71 @@ import { setLastHighlightColor } from '../editor/last-highlight-color';
 afterEach(() => {
   destroyTestEditors();
   setLastHighlightColor(DEFAULT_HIGHLIGHT_COLOR);
+});
+
+describe('text colors', () => {
+  it('colors only the selected range and keeps the rest byte for byte', () => {
+    const editor = openTestEditor('*a*  budget line ++u++\n');
+    selectText(editor, 'budget line');
+    toggleTextColorFormat(editor, 'red');
+    expect(markdownOf(editor)).toBe('*a*  =={red:text}budget line== ++u++\n');
+    expect(activeBlockFormats(editor.state).textColor).toBe('red');
+    expect(activeBlockFormats(editor.state).highlight).toBeNull();
+    expect(getLastTextColor()).toBe('red');
+  });
+
+  it('recolors, toggles off with the same color, and Remove clears', () => {
+    const editor = openTestEditor('a b\n');
+    selectText(editor, 'a');
+    toggleTextColorFormat(editor, 'green');
+    toggleTextColorFormat(editor, 'blue');
+    expect(markdownOf(editor)).toBe('=={blue:text}a== b\n');
+    toggleTextColorFormat(editor, 'blue');
+    expect(markdownOf(editor)).toBe('a b\n');
+    selectText(editor, 'b');
+    toggleTextColorFormat(editor, 'teal');
+    removeTextColorFormat(editor);
+    expect(markdownOf(editor)).toBe('a b\n');
+  });
+
+  it('replaces a highlight, and a highlight replaces it', () => {
+    const editor = openTestEditor('=={green}word== x\n');
+    selectText(editor, 'word');
+    toggleTextColorFormat(editor, 'red');
+    expect(markdownOf(editor)).toBe('=={red:text}word== x\n');
+    toggleHighlightFormat(editor, 'yellow');
+    expect(markdownOf(editor)).toBe('==word== x\n');
+  });
+
+  it('Remove highlight leaves a text color alone', () => {
+    const editor = openTestEditor('=={red:text}word==\n');
+    selectText(editor, 'word');
+    expect(removeHighlightFormat(editor)).toBe(false);
+    expect(markdownOf(editor)).toBe('=={red:text}word==\n');
+  });
+
+  it('typing inside colored text keeps the color, one undo step', () => {
+    const editor = openTestEditor('=={red:text}word==\n');
+    caretIn(editor, 'word', 2);
+    type(editor, 'x');
+    expect(markdownOf(editor)).toBe('=={red:text}woxrd==\n');
+    press(editor, 'z', { isMod: true });
+    expect(markdownOf(editor)).toBe('=={red:text}word==\n');
+  });
+
+  it('deleting inside colored text keeps the color, one undo step', () => {
+    const editor = openTestEditor('=={red:text}word==\n');
+    caretIn(editor, 'word', 2);
+    backspace(editor);
+    expect(markdownOf(editor)).toBe('=={red:text}wrd==\n');
+    press(editor, 'z', { isMod: true });
+    expect(markdownOf(editor)).toBe('=={red:text}word==\n');
+  });
+
+  it('keeps an unknown text color as written', () => {
+    const editor = openTestEditor('=={magenta:text}x== y\n');
+    expect(markdownOf(editor)).toBe('=={magenta:text}x== y\n');
+  });
 });
 
 describe('inline formats at a caret (P-FMT-01/02/06)', () => {

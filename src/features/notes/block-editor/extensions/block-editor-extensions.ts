@@ -41,6 +41,7 @@ import { EMPTY_LINK_TITLE_INDEX } from '../../model/link-resolution';
 import type { LinkTitleIndex } from '../../model/link-resolution';
 import { HighlightMark } from './highlight-mark';
 import { InlineCodeMark } from './inline-code-mark';
+import { TextColorMark } from './text-color-mark';
 import { MarkdownSourceNode } from './markdown-source-node';
 import { MarkdownStyleAttributes } from './markdown-style-attributes';
 import { MarkdownSync } from './markdown-sync';
@@ -127,6 +128,7 @@ export function createBlockEditorExtensions(
     }),
     InlineCodeMark,
     HighlightMark,
+    TextColorMark,
     WikilinkNode.configure({
       runtime,
       linkIndex: options.linkIndex ?? EMPTY_LINK_TITLE_INDEX
