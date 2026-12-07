@@ -278,7 +278,7 @@ describe('new row with an inline title', () => {
     press(input, 'Enter');
     expect(actions.renameRow).toHaveBeenCalledTimes(1);
     expect(vi.mocked(actions.renameRow).mock.calls[0]?.[1]).toBe('Plan launch');
-    expect(buttonByText('Untitled')).toBeTruthy();
+    expect(byLabel(messages.rowTitleFieldLabel('Untitled'))).toBeTruthy();
   });
 
   it('saves the typed name on blur', async () => {
@@ -298,7 +298,7 @@ describe('new row with an inline title', () => {
     expect(
       document.querySelector(`[aria-label="${messages.rowTitleLabel}"]`)
     ).toBeNull();
-    expect(buttonByText('Untitled')).toBeTruthy();
+    expect(byLabel(messages.rowTitleFieldLabel('Untitled'))).toBeTruthy();
   });
 
   it('the header "New" button does the same', async () => {
@@ -307,6 +307,152 @@ describe('new row with an inline title', () => {
     click(byLabel(messages.newRowLabel));
     await flush();
     expect(actions.addRow).toHaveBeenCalledWith('db');
+  });
+});
+
+describe('row title edited in place', () => {
+  const NOTES: ColumnDto = { id: 'notes', name: 'Notes', type: 'text' };
+
+  function renderRows(
+    actions = fakeActions(),
+    onOpenNote: (noteId: string) => void = vi.fn()
+  ) {
+    render(
+      {
+        database: database([NOTES, CREATED, STATUS]),
+        rows: [row('a', 'Alpha', { notes: 'first' }), row('b', 'Beta')]
+      },
+      actions,
+      { onOpenNote }
+    );
+    return actions;
+  }
+
+  function titleField(title: string) {
+    return byLabel<HTMLInputElement>(messages.rowTitleFieldLabel(title));
+  }
+
+  it('a click on the title edits it and does not open the page', () => {
+    const onOpenNote = vi.fn();
+    renderRows(fakeActions(), onOpenNote);
+    const field = titleField('Beta');
+    expect(field.tagName).toBe('INPUT');
+    expect(field.value).toBe('Beta');
+    act(() => field.focus());
+    click(field);
+    expect(onOpenNote).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('a double click on the title opens the page', () => {
+    const onOpenNote = vi.fn();
+    renderRows(fakeActions(), onOpenNote);
+    act(() => {
+      titleField('Beta').dispatchEvent(
+        new MouseEvent('dblclick', { bubbles: true })
+      );
+    });
+    expect(onOpenNote).toHaveBeenCalledWith('b');
+  });
+
+  it('Enter renames the row through the note rename', () => {
+    const actions = renderRows();
+    const field = titleField('Beta');
+    act(() => field.focus());
+    typeInto(field, '  Beta two ');
+    press(field, 'Enter');
+    expect(actions.renameRow).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(actions.renameRow).mock.calls[0]?.[0].id).toBe('b');
+    expect(vi.mocked(actions.renameRow).mock.calls[0]?.[1]).toBe('Beta two');
+  });
+
+  it('blur renames the row', () => {
+    const actions = renderRows();
+    const field = titleField('Alpha');
+    act(() => field.focus());
+    typeInto(field, 'Alpha two');
+    act(() => field.blur());
+    expect(vi.mocked(actions.renameRow).mock.calls[0]?.[1]).toBe('Alpha two');
+  });
+
+  it('Escape reverts the title without renaming', () => {
+    const actions = renderRows();
+    const field = titleField('Beta');
+    act(() => field.focus());
+    typeInto(field, 'Discarded');
+    press(field, 'Escape');
+    expect(actions.renameRow).not.toHaveBeenCalled();
+    expect(field.value).toBe('Beta');
+  });
+
+  it('an empty title keeps the current one and does not rename', () => {
+    const actions = renderRows();
+    const field = titleField('Beta');
+    act(() => field.focus());
+    typeInto(field, '   ');
+    press(field, 'Enter');
+    expect(actions.renameRow).not.toHaveBeenCalled();
+    expect(field.value).toBe('Beta');
+  });
+
+  it('shows the Untitled placeholder for a row without a title', () => {
+    render(
+      { database: database([STATUS]), rows: [row('u', '')] },
+      fakeActions()
+    );
+    const field = titleField(messages.untitledRow);
+    expect(field.value).toBe('');
+    expect(field.placeholder).toBe(messages.untitledRow);
+  });
+
+  it('Tab moves to the next editable cell, skipping read-only ones, then to the next row', () => {
+    const actions = renderRows();
+    const title = titleField('Alpha');
+    act(() => title.focus());
+    typeInto(title, 'Alpha two');
+    press(title, 'Tab');
+    const notes = rowElement('a').querySelector<HTMLInputElement>(
+      `[aria-label="${messages.cellLabel(NOTES.name)}"]`
+    );
+    expect(document.activeElement).toBe(notes);
+    expect(vi.mocked(actions.renameRow).mock.calls[0]?.[1]).toBe('Alpha two');
+
+    if (!notes) {
+      throw new Error('No notes cell.');
+    }
+    press(notes, 'Tab');
+    // The computed "Created" cell is skipped; the select cell takes focus.
+    const status = document.activeElement as HTMLElement;
+    expect(status.closest('td')?.dataset['cellKey']).toBe(STATUS.id);
+
+    act(() => notes.focus());
+    press(notes, 'Tab', { shiftKey: true });
+    expect(document.activeElement).toBe(title);
+
+    // The last text field of a row wraps to the next row's title.
+    render(
+      {
+        database: database([NOTES]),
+        rows: [row('a', 'Alpha', { notes: 'first' }), row('b', 'Beta')]
+      },
+      actions
+    );
+    const lastNotes = rowElement('a').querySelector<HTMLInputElement>(
+      `[aria-label="${messages.cellLabel(NOTES.name)}"]`
+    );
+    if (!lastNotes) {
+      throw new Error('No notes cell.');
+    }
+    act(() => lastNotes.focus());
+    press(lastNotes, 'Tab');
+    expect(document.activeElement).toBe(titleField('Beta'));
+  });
+
+  it('the OPEN pill and the row menu "Open" still open the page', () => {
+    const onOpenNote = vi.fn();
+    renderRows(fakeActions(), onOpenNote);
+    click(byLabel(messages.openPillLabel('Alpha')));
+    expect(onOpenNote).toHaveBeenCalledWith('a');
   });
 });
 
@@ -482,8 +628,8 @@ describe('view: sort, hide and show', () => {
       fakeActions()
     );
     const titles = Array.from(
-      document.querySelectorAll('.database-row-title')
-    ).map(button => button.textContent);
+      document.querySelectorAll<HTMLInputElement>('.database-row-title')
+    ).map(field => field.value);
     expect(titles).toEqual(['Beta', 'Alpha']);
     expect(document.querySelector('th')?.getAttribute('aria-sort')).toBe(
       'descending'
@@ -499,8 +645,8 @@ describe('view: sort, hide and show', () => {
       fakeActions()
     );
     const titles = Array.from(
-      document.querySelectorAll('.database-row-title')
-    ).map(button => button.textContent);
+      document.querySelectorAll<HTMLInputElement>('.database-row-title')
+    ).map(field => field.value);
     expect(titles).toEqual(['Beta', 'Alpha']);
   });
 
