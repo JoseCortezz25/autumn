@@ -77,6 +77,8 @@ export interface NewColumnRequest {
   name: string;
   type: ColumnType;
   options?: string[];
+  /** Option name -> color for `options` (select only); unnamed ones are `default`. */
+  optionColors?: Record<string, string>;
 }
 
 export interface CreateDatabaseRequest {
@@ -160,6 +162,8 @@ export interface AddDatabaseColumnRequest {
   name: string;
   type: ColumnType;
   options?: string[];
+  /** Option name -> color for `options` (select only); unnamed ones are `default`. */
+  optionColors?: Record<string, string>;
   /** Index of the new column (0 = first); omitted appends it. */
   position?: number;
 }
@@ -192,6 +196,11 @@ export interface ChangeDatabaseColumnTypeRequest {
   columnId: string;
   type: ColumnType;
   options?: string[];
+  /**
+   * Option name -> color for `options`; an option it does not name keeps the
+   * color it had under the same name (`default` when new).
+   */
+  optionColors?: Record<string, string>;
 }
 
 export interface UpdateDatabaseColumnOptionsRequest {

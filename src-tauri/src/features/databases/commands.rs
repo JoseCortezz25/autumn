@@ -32,6 +32,7 @@ pub async fn create_database(
                 name: column.name,
                 column_type: column.column_type,
                 options: column.options,
+                option_colors: column.option_colors,
             })
             .collect();
         service::create_database(&repository, &request.host_note_id, &request.name, columns)
@@ -282,6 +283,7 @@ pub async fn add_database_column(
             &request.name,
             &request.column_type,
             request.options.as_deref(),
+            request.option_colors.as_ref(),
             request.position,
         )
         .map(DatabaseDto::from)
@@ -322,6 +324,7 @@ pub async fn change_database_column_type(
             &request.column_id,
             &request.column_type,
             request.options.as_deref(),
+            request.option_colors.as_ref(),
         )
         .map(DatabaseDto::from)
     })
