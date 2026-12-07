@@ -87,6 +87,7 @@ const SYNTAX_MARKS: ReadonlySet<string> = new Set([
   'LinkTitle',
   HIGHLIGHT_NODES.mark,
   HIGHLIGHT_NODES.color,
+  HIGHLIGHT_NODES.textColor,
   UNDERLINE_NODES.mark
 ]);
 
