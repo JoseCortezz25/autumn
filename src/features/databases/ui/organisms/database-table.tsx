@@ -76,7 +76,12 @@ import {
   withSort
 } from '../../model/database-view';
 import type { SortDirection } from '../../model/database-view';
-import { columnTypeLabel, databaseMessages } from '../../messages';
+import type { OptionNameProblem } from '../../model/select-options';
+import {
+  columnTypeLabel,
+  databaseMessages,
+  optionNameProblemMessage
+} from '../../messages';
 
 export interface MoveTarget {
   id: string;
@@ -365,6 +370,10 @@ export function DatabaseTable({
     }
   }
 
+  function reportOptionNameProblem(problem: OptionNameProblem) {
+    actions.reportNotice(optionNameProblemMessage(problem));
+  }
+
   /** Option management of a select cell; creating an option also picks it. */
   function selectHandlersFor(
     row: DatabaseRowDto,
@@ -381,6 +390,7 @@ export function DatabaseTable({
       onRecolorOption: (name, color) =>
         void actions.recolorOption(database, column, name, color),
       onDeleteOption: name => void actions.deleteOption(database, column, name),
+      onRejectOptionName: reportOptionNameProblem,
       onEditProperty: () => setOptionsColumnId(column.id)
     };
   }
