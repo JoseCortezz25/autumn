@@ -475,6 +475,44 @@
   background: var(--color-highlight-gray-bg);
 }
 
+/* Text color (`=={red:text}text==`): foreground only. */
+
+.block-editor .block-editor__text-color--yellow {
+  color: var(--color-highlight-yellow-text);
+}
+
+.block-editor .block-editor__text-color--orange {
+  color: var(--color-highlight-orange-text);
+}
+
+.block-editor .block-editor__text-color--red {
+  color: var(--color-highlight-red-text);
+}
+
+.block-editor .block-editor__text-color--pink {
+  color: var(--color-highlight-pink-text);
+}
+
+.block-editor .block-editor__text-color--purple {
+  color: var(--color-highlight-purple-text);
+}
+
+.block-editor .block-editor__text-color--blue {
+  color: var(--color-highlight-blue-text);
+}
+
+.block-editor .block-editor__text-color--teal {
+  color: var(--color-highlight-teal-text);
+}
+
+.block-editor .block-editor__text-color--green {
+  color: var(--color-highlight-green-text);
+}
+
+.block-editor .block-editor__text-color--gray {
+  color: var(--color-highlight-gray-text);
+}
+
 /* Blockquotes: accent bar, muted text, 1em inset (pinned 15.5px / 1.7). */
 .block-editor .block-editor__content blockquote {
   padding-left: 1em;

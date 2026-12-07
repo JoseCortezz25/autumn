@@ -3,10 +3,13 @@
  * dialect (parser extensions and the pure helpers that read it), used by the
  * PDF export to render notes the way the live preview shows them.
  */
-export { highlightSyntax } from './editor/highlight-syntax';
+export {
+  HIGHLIGHT_COLOR_ORDER,
+  highlightSyntax
+} from './editor/highlight-syntax';
 export type { HighlightColor } from './editor/highlight-syntax';
 export { UNDERLINE_NODES, underlineSyntax } from './editor/underline-syntax';
-export { HIGHLIGHT_NODES } from './editor/highlight-syntax';
+export { COLOR_SPAN_KINDS, HIGHLIGHT_NODES } from './editor/highlight-syntax';
 export { parseImageAlt } from './editor/image-size';
 export { codeInfoWord } from './editor/code-languages';
 export { highlightContent, tocEntriesOf } from './editor/live-preview-plan';

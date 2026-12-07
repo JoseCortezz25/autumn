@@ -40,9 +40,11 @@ import {
 import { blockEditorSchema } from '../../block-editor/block-editor-schema';
 import {
   removeHighlightFormat,
+  removeTextColorFormat,
   toggleBlockquoteFormat,
   toggleHeadingFormat,
   toggleHighlightFormat,
+  toggleTextColorFormat,
   toggleInlineFormat,
   toggleListFormat
 } from '../../block-editor/block-formatting';
@@ -163,7 +165,9 @@ import { TABLE_MENU_ACTIONS, tableMenuEntries } from '../table-menu-layout';
 import type { TableMenuAction } from '../table-menu-layout';
 import {
   HIGHLIGHT_REMOVE_ID,
+  TEXT_COLOR_REMOVE_ID,
   highlightColorOfAction,
+  textColorOfAction,
   selectionToolbarGroups
 } from '../selection-toolbar-layout';
 import { BlockHandle } from './block-handle';
@@ -889,8 +893,10 @@ export function BlockEditor(props: BlockEditorProps) {
 
   function handleToolbarAction(id: string) {
     const color = highlightColorOfAction(id);
+    const textColor = textColorOfAction(id);
     const actions: Record<string, () => unknown> = {
       [HIGHLIGHT_REMOVE_ID]: () => removeHighlightFormat(editor),
+      [TEXT_COLOR_REMOVE_ID]: () => removeTextColorFormat(editor),
       bold: () => toggleInlineFormat(editor, INLINE_FORMATS.bold),
       italic: () => toggleInlineFormat(editor, INLINE_FORMATS.italic),
       strike: () => toggleInlineFormat(editor, INLINE_FORMATS.strike),
@@ -910,7 +916,9 @@ export function BlockEditor(props: BlockEditorProps) {
     };
     const action = color
       ? () => toggleHighlightFormat(editor, color)
-      : actions[id];
+      : textColor
+        ? () => toggleTextColorFormat(editor, textColor)
+        : actions[id];
     if (!action) {
       return;
     }

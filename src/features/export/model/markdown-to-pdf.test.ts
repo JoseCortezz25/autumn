@@ -20,6 +20,7 @@ function describeInline(inline: PdfInline): string {
   if (style.isStrike) flags.push('s');
   if (style.isUnderline) flags.push('u');
   if (style.highlight) flags.push(`hl:${style.highlight}`);
+  if (style.textColor) flags.push(`fg:${style.textColor}`);
   if (style.href) flags.push(`href:${style.href}`);
   if (style.isWikilink) flags.push('wiki');
   return flags.length > 0 ? `${inline.text}{${flags.join(',')}}` : inline.text;
@@ -115,6 +116,14 @@ describe('buildPdfDocument — inline formatting', () => {
       ' ',
       '{nope}x{hl:yellow}'
     ]);
+  });
+
+  it('maps text colors, leaving unknown names uncolored', () => {
+    expect(
+      paragraphOf(
+        '=={red:text}budget line== =={nope:text}x== =={blue:text}**b**=='
+      )
+    ).toEqual(['budget line{fg:red}', ' x ', 'b{b,fg:blue}']);
   });
 
   it('styles a soft line break like the text around it', () => {

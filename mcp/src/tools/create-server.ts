@@ -26,7 +26,8 @@ export const SERVER_INSTRUCTIONS =
   'Notes are Markdown with a title and an optional group; `[[Note title]]` in content references ' +
   'another note (see get_backlinks and get_note_graph). `==text==` highlights text (yellow) and ' +
   '`=={color}text==` picks a color: yellow, orange, red, pink, purple, blue, teal, green or ' +
-  'gray. `++text++` underlines text. ' +
+  'gray. `=={color:text}text==` colors the text itself instead (no background; same color ' +
+  'names); a span is either highlighted or colored, never both. `++text++` underlines text. ' +
   '`![alt|300](autumn-image://<image-id>)` shows an image 300px wide (height follows the ' +
   'aspect ratio). Blocks can sit side by side in 2 to 5 columns (Pandoc fenced divs, top ' +
   'level only, no nesting): a line `:::: columns`, then per column a line `::: column`, its ' +
