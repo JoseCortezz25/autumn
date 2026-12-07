@@ -3,10 +3,7 @@ import { DEFAULT_THEME_MODE, isThemeMode } from '../model/theme-mode';
 import type { ThemeMode } from '../model/theme-mode';
 import { parseEditorModeSetting } from '../model/editor-mode-setting';
 import type { EditorModeSetting } from '../model/editor-mode-setting';
-import {
-  DEFAULT_TRANSPARENCY_SETTING,
-  isTransparencyIntensity
-} from '../model/transparency';
+import { parseTransparencyIntensity } from '../model/transparency';
 import type { TransparencySetting } from '../model/transparency';
 import type {
   EditorModeDto,
@@ -58,9 +55,7 @@ export async function setVimModeSetting(enabled: boolean): Promise<boolean> {
 function toTransparencySetting(dto: TransparencyDto): TransparencySetting {
   return {
     enabled: dto.enabled === true,
-    intensity: isTransparencyIntensity(dto.intensity)
-      ? dto.intensity
-      : DEFAULT_TRANSPARENCY_SETTING.intensity
+    intensity: parseTransparencyIntensity(dto.intensity)
   };
 }
 

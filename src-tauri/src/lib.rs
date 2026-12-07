@@ -22,43 +22,6 @@ fn status_response(status: StatusCode) -> Response<Vec<u8>> {
     response
 }
 
-/// Gives the main window a native backdrop so the translucent app shell has a
-/// blurred wallpaper behind it instead of the raw desktop. Windows 11 uses
-/// Mica; older builds fall back to acrylic. Without this the window would be
-/// see-through but unblurred, which reads as a bug rather than as glass.
-#[cfg(target_os = "windows")]
-fn apply_window_backdrop(app: &tauri::AppHandle) {
-    use features::theme::{domain::ThemeMode, service};
-    use window_vibrancy::{apply_acrylic, apply_mica};
-
-    let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
-        return;
-    };
-    let stored = app
-        .try_state::<AppState>()
-        .and_then(|state| service::get_theme(&state.preference_store()).ok())
-        .unwrap_or_default();
-    let dark = match stored {
-        ThemeMode::Dark => true,
-        ThemeMode::Light => false,
-        ThemeMode::System => window
-            .theme()
-            .map(|theme| theme == tauri::Theme::Dark)
-            .unwrap_or(true),
-    };
-    if apply_mica(&window, Some(dark)).is_err() {
-        let tint = if dark {
-            (24, 23, 22, 140)
-        } else {
-            (250, 249, 246, 140)
-        };
-        let _ = apply_acrylic(&window, Some(tint));
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn apply_window_backdrop(_app: &tauri::AppHandle) {}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -110,7 +73,7 @@ pub fn run() {
         })
         .setup(|app| {
             app_state::initialize(app)?;
-            apply_window_backdrop(app.handle());
+            features::theme::backdrop::sync(app.handle());
             features::meeting_popup::register(app.handle());
             features::quick_note::register_shortcut(app.handle());
             features::call_detection::start(app.handle());
@@ -119,9 +82,17 @@ pub fn run() {
         // Closing the main window finishes a running recording so its file is
         // valid; the floating controls then hide with it.
         .on_window_event(|window, event| {
-            if window.label() == MAIN_WINDOW_LABEL && matches!(event, WindowEvent::Destroyed) {
-                finalize_meeting_recording(window.app_handle());
-                features::meeting_popup::sync_meeting_popup(window.app_handle());
+            if window.label() == MAIN_WINDOW_LABEL {
+                match event {
+                    WindowEvent::Destroyed => {
+                        finalize_meeting_recording(window.app_handle());
+                        features::meeting_popup::sync_meeting_popup(window.app_handle());
+                    }
+                    WindowEvent::ThemeChanged(_) => {
+                        features::theme::backdrop::sync(window.app_handle());
+                    }
+                    _ => {}
+                }
             }
             features::meeting_popup::handle_window_event(window, event);
         })

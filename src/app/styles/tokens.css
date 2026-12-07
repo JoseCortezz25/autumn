@@ -330,7 +330,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='dark']) {
+  :root:where(:not([data-theme='light']):not([data-theme='dark'])) {
     color-scheme: dark;
     --color-bg: #1d1c1a;
     --color-sidebar: #222120;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   getTransparencySetting,
   setTransparencySetting
@@ -8,11 +8,15 @@ import {
   TRANSPARENCY_ATTRIBUTE,
   TRANSPARENCY_INTENSITY_ATTRIBUTE
 } from '../model/transparency';
-import type { TransparencySetting } from '../model/transparency';
+import type {
+  TransparencyIntensity,
+  TransparencySetting
+} from '../model/transparency';
 
 export interface TransparencyControl {
   setting: TransparencySetting;
-  changeSetting: (setting: TransparencySetting) => void;
+  setEnabled: (enabled: boolean) => void;
+  setIntensity: (intensity: TransparencyIntensity) => void;
 }
 
 /** Mirrors the persisted transparency preference onto `<html data-*>` tokens. */
@@ -21,7 +25,8 @@ export function useTransparencySetting(): TransparencyControl {
     DEFAULT_TRANSPARENCY_SETTING
   );
   const generation = useRef(0);
-  const confirmed = useRef(DEFAULT_TRANSPARENCY_SETTING);
+  const settingRef = useRef<TransparencySetting>(DEFAULT_TRANSPARENCY_SETTING);
+  const confirmed = useRef<TransparencySetting>(DEFAULT_TRANSPARENCY_SETTING);
   const pending = useRef<Promise<void>>(Promise.resolve());
   const mounted = useRef(false);
 
@@ -32,6 +37,7 @@ export function useTransparencySetting(): TransparencyControl {
       .then(stored => {
         if (mounted.current && generation.current === initialGeneration) {
           confirmed.current = stored;
+          settingRef.current = stored;
           setSetting(stored);
         }
       })
@@ -47,19 +53,36 @@ export function useTransparencySetting(): TransparencyControl {
     root.setAttribute(TRANSPARENCY_INTENSITY_ATTRIBUTE, setting.intensity);
   }, [setting]);
 
-  function changeSetting(next: TransparencySetting) {
+  const updateSetting = useCallback((patch: Partial<TransparencySetting>) => {
     const currentGeneration = ++generation.current;
+    const next: TransparencySetting = { ...settingRef.current, ...patch };
+    settingRef.current = next;
     setSetting(next);
     pending.current = pending.current.then(async () => {
       try {
         confirmed.current = await setTransparencySetting(next);
       } catch {
         if (mounted.current && generation.current === currentGeneration) {
+          settingRef.current = confirmed.current;
           setSetting(confirmed.current);
         }
       }
     });
-  }
+  }, []);
 
-  return { setting, changeSetting };
+  const setEnabled = useCallback(
+    (enabled: boolean) => {
+      updateSetting({ enabled });
+    },
+    [updateSetting]
+  );
+
+  const setIntensity = useCallback(
+    (intensity: TransparencyIntensity) => {
+      updateSetting({ intensity });
+    },
+    [updateSetting]
+  );
+
+  return { setting, setEnabled, setIntensity };
 }

@@ -35,4 +35,5 @@ impl PreferenceKey {
 pub trait PreferenceStore {
     fn load(&self, key: PreferenceKey) -> Result<Option<String>, AppError>;
     fn save(&self, key: PreferenceKey, value: &str) -> Result<(), AppError>;
+    fn save_many(&self, entries: &[(PreferenceKey, &str)]) -> Result<(), AppError>;
 }

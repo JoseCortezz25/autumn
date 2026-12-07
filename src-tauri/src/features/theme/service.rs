@@ -36,11 +36,13 @@ pub fn set_transparency(
     raw_intensity: &str,
 ) -> Result<(bool, TransparencyIntensity), AppError> {
     let intensity = TransparencyIntensity::parse(raw_intensity)?;
-    store.save(
-        PreferenceKey::Transparency,
-        if enabled { "on" } else { "off" },
-    )?;
-    store.save(PreferenceKey::TransparencyIntensity, intensity.as_str())?;
+    store.save_many(&[
+        (
+            PreferenceKey::Transparency,
+            if enabled { "on" } else { "off" },
+        ),
+        (PreferenceKey::TransparencyIntensity, intensity.as_str()),
+    ])?;
     Ok((enabled, intensity))
 }
 
@@ -156,5 +158,135 @@ mod tests {
         store.save(PreferenceKey::EditorMode, "neon").expect("save");
         assert_eq!(get_editor_mode(&store).expect("mode"), EditorMode::Toggle);
         assert_eq!(get_theme(&store).expect("theme"), ThemeMode::Dark);
+    }
+
+    #[test]
+    fn transparency_defaults_on_subtle_and_round_trips() {
+        let store = store();
+        assert_eq!(
+            get_transparency(&store).expect("default"),
+            (true, TransparencyIntensity::Subtle)
+        );
+        assert_eq!(
+            set_transparency(&store, false, "balanced").expect("disable balanced"),
+            (false, TransparencyIntensity::Balanced)
+        );
+        assert_eq!(
+            get_transparency(&store).expect("read disabled"),
+            (false, TransparencyIntensity::Balanced)
+        );
+        assert_eq!(
+            set_transparency(&store, true, "strong").expect("enable strong"),
+            (true, TransparencyIntensity::Strong)
+        );
+        assert_eq!(
+            get_transparency(&store).expect("read strong"),
+            (true, TransparencyIntensity::Strong)
+        );
+        assert_eq!(
+            set_transparency(&store, true, "subtle").expect("enable subtle"),
+            (true, TransparencyIntensity::Subtle)
+        );
+        assert_eq!(
+            get_transparency(&store).expect("read subtle"),
+            (true, TransparencyIntensity::Subtle)
+        );
+    }
+
+    #[test]
+    fn transparency_rejects_invalid_intensity_without_mutating_store() {
+        let store = store();
+        set_transparency(&store, true, "balanced").expect("seed");
+        for invalid in ["", "SUBTLE", "medium", " subtle", "off"] {
+            assert_eq!(
+                set_transparency(&store, false, invalid)
+                    .expect_err("invalid")
+                    .code,
+                ErrorCode::ValidationFailed,
+                "{invalid:?} must be rejected"
+            );
+        }
+        assert_eq!(
+            get_transparency(&store).expect("unchanged"),
+            (true, TransparencyIntensity::Balanced)
+        );
+    }
+
+    #[test]
+    fn transparency_unknown_stored_values_fall_back_cleanly() {
+        let store = store();
+        store
+            .save(PreferenceKey::Transparency, "unexpected")
+            .expect("save unknown flag");
+        store
+            .save(PreferenceKey::TransparencyIntensity, "opaque")
+            .expect("save unknown intensity");
+        assert_eq!(
+            get_transparency(&store).expect("fallback"),
+            (true, TransparencyIntensity::Subtle)
+        );
+    }
+
+    #[test]
+    fn transparency_writes_both_keys_in_one_atomic_save_many_call() {
+        use std::cell::RefCell;
+
+        struct RecordingStore {
+            batches: RefCell<Vec<Vec<(PreferenceKey, String)>>>,
+        }
+
+        impl PreferenceStore for RecordingStore {
+            fn load(&self, _key: PreferenceKey) -> Result<Option<String>, AppError> {
+                Ok(None)
+            }
+
+            fn save(&self, _key: PreferenceKey, _value: &str) -> Result<(), AppError> {
+                panic!("set_transparency must use save_many instead of save");
+            }
+
+            fn save_many(&self, entries: &[(PreferenceKey, &str)]) -> Result<(), AppError> {
+                self.batches.borrow_mut().push(
+                    entries
+                        .iter()
+                        .map(|(key, value)| (*key, (*value).to_owned()))
+                        .collect(),
+                );
+                Ok(())
+            }
+        }
+
+        let store = RecordingStore {
+            batches: RefCell::new(Vec::new()),
+        };
+        set_transparency(&store, false, "strong").expect("set transparency");
+        let batches = store.batches.borrow();
+        assert_eq!(batches.len(), 1);
+        assert_eq!(
+            batches[0],
+            vec![
+                (PreferenceKey::Transparency, "off".to_owned()),
+                (PreferenceKey::TransparencyIntensity, "strong".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn transparency_is_stored_independently_of_other_preferences() {
+        let store = store();
+        set_theme(&store, "dark").expect("theme");
+        set_editor_mode(&store, "live_only").expect("editor mode");
+        set_vim_mode(&store, true).expect("vim mode");
+        set_transparency(&store, false, "strong").expect("transparency");
+
+        assert_eq!(get_theme(&store).expect("theme"), ThemeMode::Dark);
+        assert_eq!(
+            get_editor_mode(&store).expect("editor mode"),
+            EditorMode::LiveOnly
+        );
+        assert!(get_vim_mode(&store).expect("vim mode"));
+        assert_eq!(
+            get_transparency(&store).expect("transparency"),
+            (false, TransparencyIntensity::Strong)
+        );
     }
 }

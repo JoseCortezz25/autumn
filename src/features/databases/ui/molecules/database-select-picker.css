@@ -165,12 +165,9 @@
   max-height: min(420px, calc(100vh - 16px));
   padding: 4px;
   overflow-y: auto;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--glass-surface);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  box-shadow: var(--glass-shadow), var(--glass-edge);
+  background: var(--color-surface);
   font-size: 13px;
 }
 
@@ -178,6 +175,11 @@
 .select-option-menu--floating {
   position: fixed;
   z-index: 1;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-surface);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-edge), var(--glass-shadow);
 }
 
 /* Under its row in the property's option list. */

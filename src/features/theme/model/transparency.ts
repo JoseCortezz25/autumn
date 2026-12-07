@@ -26,6 +26,14 @@ export function isTransparencyIntensity(
   );
 }
 
+export function parseTransparencyIntensity(
+  value: unknown
+): TransparencyIntensity {
+  return isTransparencyIntensity(value)
+    ? value
+    : DEFAULT_TRANSPARENCY_SETTING.intensity;
+}
+
 /** Attributes read by the CSS tokens; both live on `<html>`. */
 export const TRANSPARENCY_ATTRIBUTE = 'data-transparency';
 export const TRANSPARENCY_INTENSITY_ATTRIBUTE = 'data-transparency-intensity';

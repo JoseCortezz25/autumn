@@ -1519,19 +1519,9 @@ export function AppShell({
         isCallDetectionEnabled={callDetectionSetting.isEnabled}
         onCallDetectionChange={callDetectionSetting.changeEnabled}
         isTransparencyEnabled={transparencySetting.setting.enabled}
-        onTransparencyChange={enabled =>
-          transparencySetting.changeSetting({
-            ...transparencySetting.setting,
-            enabled
-          })
-        }
+        onTransparencyChange={transparencySetting.setEnabled}
         transparencyIntensity={transparencySetting.setting.intensity}
-        onTransparencyIntensityChange={intensity =>
-          transparencySetting.changeSetting({
-            ...transparencySetting.setting,
-            intensity
-          })
-        }
+        onTransparencyIntensityChange={transparencySetting.setIntensity}
         isExporting={notesExport.isExporting}
         onExportAll={notesExport.exportAll}
         onExportAllPdf={notesExport.exportAllPdf}

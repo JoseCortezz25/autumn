@@ -191,6 +191,11 @@
 
 html[data-linux-main-window='true'] .app-shell {
   border-radius: 8px;
+  background: var(--color-bg);
+}
+
+html[data-linux-main-window='true'] .app-shell__main {
+  background: var(--color-bg);
 }
 
 html[data-linux-main-window='true'] .app-shell__sidebar {
