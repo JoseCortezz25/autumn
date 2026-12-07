@@ -23,6 +23,7 @@ export const databaseMessages = {
   newRowLabel: 'New page',
   newPage: 'New page',
   rowTitleLabel: 'Page title',
+  rowTitleFieldLabel: (title: string) => `Page title: ${title}`,
   addProperty: 'Add property',
   newProperty: {
     dialog: 'New property',
