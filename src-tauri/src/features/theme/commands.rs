@@ -1,6 +1,10 @@
 //! Tauri input adapter for the theme and editor-mode preferences.
 
-use super::dto::{EditorModeDto, SetEditorModeRequest, SetThemeRequest, ThemeDto};
+use super::backdrop;
+use super::dto::{
+    EditorModeDto, SetEditorModeRequest, SetThemeRequest, SetTransparencyRequest, ThemeDto,
+    TransparencyDto,
+};
 use super::service;
 use crate::app_state::AppState;
 use crate::ipc::error::AppErrorDto;
@@ -15,11 +19,15 @@ pub async fn get_theme(state: State<'_, AppState>) -> Result<ThemeDto, AppErrorD
 
 #[tauri::command]
 pub async fn set_theme(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     request: SetThemeRequest,
 ) -> Result<ThemeDto, AppErrorDto> {
     let store = state.preference_store();
-    run_blocking(move || service::set_theme(&store, &request.theme).map(ThemeDto::from)).await
+    let dto = run_blocking(move || service::set_theme(&store, &request.theme).map(ThemeDto::from))
+        .await?;
+    backdrop::sync(&app);
+    Ok(dto)
 }
 
 #[tauri::command]
@@ -62,4 +70,26 @@ pub async fn set_vim_mode(
             .map(|enabled| super::dto::VimModeDto { enabled })
     })
     .await
+}
+
+#[tauri::command]
+pub async fn get_transparency(state: State<'_, AppState>) -> Result<TransparencyDto, AppErrorDto> {
+    let store = state.preference_store();
+    run_blocking(move || service::get_transparency(&store).map(TransparencyDto::from)).await
+}
+
+#[tauri::command]
+pub async fn set_transparency(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    request: SetTransparencyRequest,
+) -> Result<TransparencyDto, AppErrorDto> {
+    let store = state.preference_store();
+    let dto = run_blocking(move || {
+        service::set_transparency(&store, request.enabled, &request.intensity)
+            .map(TransparencyDto::from)
+    })
+    .await?;
+    backdrop::sync(&app);
+    Ok(dto)
 }

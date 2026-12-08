@@ -6,7 +6,7 @@
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  background: var(--color-sidebar);
+  background: var(--glass-shell-panel);
   box-shadow: var(--shadow-panel);
 }
 
@@ -166,4 +166,8 @@
 
 .sidebar__message p {
   margin: 0;
+}
+
+html[data-linux-main-window='true'] .sidebar {
+  background: var(--color-surface);
 }

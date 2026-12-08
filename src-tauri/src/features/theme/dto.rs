@@ -1,6 +1,6 @@
 //! IPC contracts for the theme and editor-mode preferences.
 
-use super::domain::{EditorMode, ThemeMode};
+use super::domain::{EditorMode, ThemeMode, TransparencyIntensity};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
@@ -55,6 +55,29 @@ pub struct VimModeDto {
     pub enabled: bool,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetTransparencyRequest {
+    pub enabled: bool,
+    pub intensity: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransparencyDto {
+    pub enabled: bool,
+    pub intensity: String,
+}
+
+impl From<(bool, TransparencyIntensity)> for TransparencyDto {
+    fn from((enabled, intensity): (bool, TransparencyIntensity)) -> Self {
+        Self {
+            enabled,
+            intensity: intensity.as_str().to_owned(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,6 +95,34 @@ mod tests {
             serde_json::from_value::<SetEditorModeRequest>(
                 serde_json::json!({ "editorMode": "toggle", "extra": true })
             )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn transparency_wire_format_is_camel_case() {
+        let json = serde_json::to_value(TransparencyDto::from((
+            true,
+            TransparencyIntensity::Balanced,
+        )))
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({ "enabled": true, "intensity": "balanced" })
+        );
+
+        let request: SetTransparencyRequest =
+            serde_json::from_value(serde_json::json!({ "enabled": false, "intensity": "strong" }))
+                .expect("parse");
+        assert!(!request.enabled);
+        assert_eq!(request.intensity, "strong");
+
+        assert!(
+            serde_json::from_value::<SetTransparencyRequest>(serde_json::json!({
+                "enabled": true,
+                "intensity": "subtle",
+                "extra": true
+            }))
             .is_err()
         );
     }

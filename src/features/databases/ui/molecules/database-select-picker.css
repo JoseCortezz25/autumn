@@ -32,6 +32,17 @@
   max-width: calc(100vw - 16px);
   max-height: min(420px, calc(100vh - 16px));
   padding: 0;
+  /*
+   * Opts out of the glass recipe from `.ui-menu`: this panel hosts the
+   * `position: fixed` row menu (`.select-option-menu`), and a backdrop-filter
+   * ancestor would become its containing block and break its viewport
+   * placement. Keep the opaque surface so that child stays correctly placed.
+   */
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--shadow-overlay);
 }
 
 .select-picker {
@@ -157,7 +168,6 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  box-shadow: var(--shadow-panel);
   font-size: 13px;
 }
 
@@ -165,6 +175,11 @@
 .select-option-menu--floating {
   position: fixed;
   z-index: 1;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-surface);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-edge), var(--glass-shadow);
 }
 
 /* Under its row in the property's option list. */

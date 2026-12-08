@@ -30,13 +30,19 @@ impl PreferenceStore for SqlitePreferenceStore {
     }
 
     fn save(&self, key: PreferenceKey, value: &str) -> Result<(), AppError> {
+        self.save_many(&[(key, value)])
+    }
+
+    fn save_many(&self, entries: &[(PreferenceKey, &str)]) -> Result<(), AppError> {
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
-            tx.execute(
-                "INSERT INTO settings (key, value) VALUES (?1, ?2) \
-                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                params![key.as_str(), value],
-            )?;
+            for (key, value) in entries {
+                tx.execute(
+                    "INSERT INTO settings (key, value) VALUES (?1, ?2) \
+                     ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                    params![key.as_str(), value],
+                )?;
+            }
             tx.commit()?;
             Ok(())
         })

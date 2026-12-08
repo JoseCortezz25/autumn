@@ -12,7 +12,7 @@
   min-width: 0;
   height: var(--title-bar-height);
   padding: 0 10px 0 12px;
-  background: var(--color-bg);
+  background: var(--glass-shell-chrome);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -57,4 +57,8 @@
   display: flex;
   flex: none;
   gap: 2px;
+}
+
+html[data-linux-main-window='true'] .title-bar {
+  background: var(--color-bg);
 }

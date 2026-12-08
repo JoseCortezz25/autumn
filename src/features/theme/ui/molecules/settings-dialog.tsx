@@ -8,6 +8,8 @@ import { SegmentedControl } from '@/shared/ui/molecules/segmented-control';
 import type { SegmentedOption } from '@/shared/ui/molecules/segmented-control';
 import { EDITOR_MODE_SETTINGS } from '../../model/editor-mode-setting';
 import type { EditorModeSetting } from '../../model/editor-mode-setting';
+import { TRANSPARENCY_INTENSITY_ORDER } from '../../model/transparency';
+import type { TransparencyIntensity } from '../../model/transparency';
 import { themeMessages } from '../../messages';
 import { sharedMessages } from '@/shared/i18n/messages';
 import './settings-dialog.css';
@@ -26,6 +28,13 @@ const EDITOR_MODE_OPTIONS: ReadonlyArray<SegmentedOption<EditorModeSetting>> = [
     icon: 'eye'
   }
 ];
+
+const TRANSPARENCY_OPTIONS: ReadonlyArray<
+  SegmentedOption<TransparencyIntensity>
+> = TRANSPARENCY_INTENSITY_ORDER.map(intensity => ({
+  value: intensity,
+  label: messages.transparencyIntensities[intensity]
+}));
 
 const SECTIONS = ['general', 'shortcuts', 'stats', 'mcp'] as const;
 type SettingsSection = (typeof SECTIONS)[number];
@@ -60,6 +69,10 @@ export interface SettingsDialogProps {
   onVimModeChange: (isEnabled: boolean) => void;
   isCallDetectionEnabled: boolean;
   onCallDetectionChange: (isEnabled: boolean) => void;
+  isTransparencyEnabled: boolean;
+  onTransparencyChange: (isEnabled: boolean) => void;
+  transparencyIntensity: TransparencyIntensity;
+  onTransparencyIntensityChange: (intensity: TransparencyIntensity) => void;
   isExporting: boolean;
   onExportAll: () => void;
   onExportAllPdf: () => void;
@@ -79,6 +92,10 @@ export function SettingsDialog({
   onVimModeChange,
   isCallDetectionEnabled,
   onCallDetectionChange,
+  isTransparencyEnabled,
+  onTransparencyChange,
+  transparencyIntensity,
+  onTransparencyIntensityChange,
   isExporting,
   onExportAll,
   onExportAllPdf,
@@ -90,6 +107,7 @@ export function SettingsDialog({
   const shortcutsLabelId = useId();
   const callDetectionId = useId();
   const vimModeId = useId();
+  const transparencyId = useId();
   const tabsId = useId();
   const [section, setSection] = useState<SettingsSection>('general');
   const tabId = (value: SettingsSection) => `${tabsId}-tab-${value}`;
@@ -148,6 +166,37 @@ export function SettingsDialog({
           id={`${vimModeId}-description`}
         >
           {messages.vimModeDescription}
+        </p>
+      </div>
+      <div className="settings-dialog__field">
+        <span className="settings-dialog__label">
+          {messages.transparencyLabel}
+        </span>
+        <label className="settings-dialog__check" htmlFor={transparencyId}>
+          <input
+            id={transparencyId}
+            type="checkbox"
+            className="settings-dialog__checkbox"
+            checked={isTransparencyEnabled}
+            aria-describedby={`${transparencyId}-description`}
+            onChange={event => onTransparencyChange(event.target.checked)}
+          />
+          <span>{messages.transparencyToggle}</span>
+        </label>
+        <SegmentedControl
+          options={TRANSPARENCY_OPTIONS}
+          value={transparencyIntensity}
+          ariaLabel={messages.transparencyIntensityLabel}
+          isDisabled={!isTransparencyEnabled}
+          onChange={onTransparencyIntensityChange}
+        />
+        <p
+          className="settings-dialog__description"
+          id={`${transparencyId}-description`}
+        >
+          {isTransparencyEnabled
+            ? `${messages.transparencyDescription} ${messages.transparencyIntensityHint}`
+            : messages.transparencyDescription}
         </p>
       </div>
       <div className="settings-dialog__field">

@@ -50,7 +50,10 @@ function contrast(a: string, b: string): number {
 const THEMES: ReadonlyArray<[string, string]> = [
   ['light', ':root {'],
   ['dark', ":root[data-theme='dark']"],
-  ['system dark', ":root:not([data-theme='light']):not([data-theme='dark'])"]
+  [
+    'system dark',
+    ":root:where(:not([data-theme='light']):not([data-theme='dark']))"
+  ]
 ];
 
 describe('text color contrast', () => {

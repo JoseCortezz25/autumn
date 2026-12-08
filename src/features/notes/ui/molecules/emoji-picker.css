@@ -131,4 +131,10 @@
   width: 284px;
   max-width: 284px;
   padding: 0;
+  /* Softer glass than the shared menu: the grid is glyphs, not body text. */
+  border-color: var(--glass-border);
+  background: var(--glass-surface-soft);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-shadow-soft), var(--glass-edge);
 }

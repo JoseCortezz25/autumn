@@ -29,6 +29,36 @@ impl ThemeMode {
     }
 }
 
+/// How much of the native window backdrop the surfaces let through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TransparencyIntensity {
+    #[default]
+    Subtle,
+    Balanced,
+    Strong,
+}
+
+impl TransparencyIntensity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Subtle => "subtle",
+            Self::Balanced => "balanced",
+            Self::Strong => "strong",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        match raw {
+            "subtle" => Ok(Self::Subtle),
+            "balanced" => Ok(Self::Balanced),
+            "strong" => Ok(Self::Strong),
+            _ => Err(AppError::validation(
+                "The transparency intensity is not valid.",
+            )),
+        }
+    }
+}
+
 /// Editing preference. Both values edit notes: `toggle` offers the Raw/Live
 /// switch, `live_only` hides it and always edits with the live preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

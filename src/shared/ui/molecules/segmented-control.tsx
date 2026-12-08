@@ -15,6 +15,8 @@ export interface SegmentedControlProps<TValue extends string> {
   ariaLabel: string;
   /** Show only icons (labels stay as accessible names and tooltips). */
   isIconOnly?: boolean;
+  /** Renders the options inert without unmounting them. */
+  isDisabled?: boolean;
   onChange: (value: TValue) => void;
 }
 
@@ -23,9 +25,13 @@ export function SegmentedControl<TValue extends string>({
   value,
   ariaLabel,
   isIconOnly = false,
+  isDisabled = false,
   onChange
 }: SegmentedControlProps<TValue>) {
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (isDisabled) {
+      return;
+    }
     const step =
       event.key === 'ArrowRight' || event.key === 'ArrowDown'
         ? 1
@@ -63,6 +69,7 @@ export function SegmentedControl<TValue extends string>({
             title={isIconOnly ? option.label : undefined}
             tabIndex={isSelected ? 0 : -1}
             className="ui-segmented__option"
+            disabled={isDisabled}
             onClick={() => onChange(option.value)}
           >
             {option.icon ? <Icon name={option.icon} size={14} /> : null}
