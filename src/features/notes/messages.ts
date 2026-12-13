@@ -96,6 +96,7 @@ export const noteMessages = {
     failed: 'The page could not be deleted.'
   },
   workspace: {
+    fullWidth: 'Full width',
     titleLabel: 'Note title',
     titlePlaceholder: 'Untitled',
     modeLabel: 'Editing mode',

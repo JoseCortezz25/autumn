@@ -4,6 +4,7 @@ import { useNoteDocument } from '../../hooks/use-note-document';
 import { useNoteTitles } from '../../hooks/use-note-titles';
 import { useBacklinks } from '../../hooks/use-backlinks';
 import { useBackToTop } from '../../hooks/use-back-to-top';
+import { usePageWidth } from '../../hooks/use-page-width';
 import { useLinkPreviews } from '../../hooks/use-link-previews';
 import { LINK_STATES } from '../../model/link-resolution';
 import type { LinkResolution } from '../../model/link-resolution';
@@ -255,6 +256,7 @@ export function NoteWorkspace({
   onOpenCreatedPage,
   onDeletePages
 }: NoteWorkspaceProps) {
+  const { isFullWidth, toggleFullWidth } = usePageWidth(noteId);
   const noteTitles = useNoteTitles();
   const linkPreviews = useLinkPreviews();
   const backlinks = useBacklinks(noteId);
@@ -585,6 +587,9 @@ export function NoteWorkspace({
       : undefined;
 
   const workspaceClasses = ['workspace'];
+  if (isFullWidth) {
+    workspaceClasses.push('workspace--full-width');
+  }
   if (isDraggingFiles) {
     workspaceClasses.push('workspace--dragging');
   }
@@ -596,6 +601,12 @@ export function NoteWorkspace({
           label={isUploading ? messages.uploadingImage : statusLabel}
           tone={isUploading ? 'busy' : statusTone(state.saveStatus)}
           title={statusTitle}
+        />
+        <IconButton
+          icon="fitWidth"
+          label={messages.fullWidth}
+          aria-pressed={isFullWidth}
+          onClick={toggleFullWidth}
         />
         <IconButton
           icon="graph"

@@ -939,6 +939,15 @@
   max-width: calc(50% + 50cqw - var(--block-table-page-inset));
 }
 
+.workspace--full-width .block-editor .block-editor__content > .cm-lp-table,
+.workspace--full-width
+  .block-editor
+  .block-editor__content
+  > .block-editor__database
+  > .database-block {
+  max-width: 100%;
+}
+
 /*
  * Wide databases: the same growth as a wide table. The embedded block sets
  * `--database-table-width` (its table's full width); the block, header

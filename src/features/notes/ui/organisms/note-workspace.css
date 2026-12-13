@@ -29,6 +29,11 @@
   backdrop-filter: blur(8px);
 }
 
+.workspace__toolbar .ui-icon-button[aria-pressed='true'] {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
 .workspace__scroller {
   flex: 1;
   min-height: 0;
@@ -45,6 +50,22 @@
   max-width: 720px;
   min-height: 100%;
   margin: 0 auto;
+}
+
+.workspace--full-width .workspace__document {
+  max-width: none;
+}
+
+.workspace--full-width .workspace__scroller {
+  padding-right: 88px;
+  padding-left: 88px;
+}
+
+@container workspace (max-width: 820px) {
+  .workspace--full-width .workspace__scroller {
+    padding-right: 40px;
+    padding-left: 40px;
+  }
 }
 
 .workspace__breadcrumb {
@@ -216,6 +237,11 @@
 @container workspace (max-width: 520px) {
   .workspace__scroller {
     padding: 60px 18px 88px;
+  }
+
+  .workspace--full-width .workspace__scroller {
+    padding-right: 18px;
+    padding-left: 18px;
   }
 
   .workspace__toolbar {
