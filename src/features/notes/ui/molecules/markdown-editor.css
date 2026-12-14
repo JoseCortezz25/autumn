@@ -327,6 +327,13 @@
   text-underline-offset: 0.18em;
 }
 
+/* Coloured text inside an underline: redraw the line in the text colour. */
+.markdown-editor .cm-mode-live .cm-lp-underline [class*='cm-lp-text-color--'] {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
 /* Text highlights (`==text==`, `=={color}text==`), both modes. */
 .markdown-editor .cm-lp-highlight {
   color: var(--highlight-text);
@@ -1441,10 +1448,9 @@
 }
 
 :is(.markdown-editor .cm-editor, .block-editor) .cm-lp-toc-card {
-  padding: 12px 10px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-code-bg);
+  /* No card: the list sits on the page, closed by a hairline below. */
+  padding: 4px 0 10px;
+  border-bottom: 1px solid var(--color-border);
   font-family: var(--font-sans);
   line-height: 1.5;
 }
