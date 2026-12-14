@@ -9,6 +9,6 @@ export function usePageWidth(noteId: string) {
   );
   return {
     isFullWidth,
-    toggleFullWidth: () => pageWidthStore.setFullWidth(noteId, !isFullWidth)
+    toggleFullWidth: () => pageWidthStore.toggle(noteId)
   };
 }

@@ -64,6 +64,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "externalBin": ["binaries/autumn-mcp"]
+    "externalBin": ["binaries/autumn-mcp"],
+    "macOS": {
+      "minimumSystemVersion": "14.2"
+    }
   }
 }

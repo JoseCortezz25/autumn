@@ -6,6 +6,7 @@ import { noteMessages } from '../messages';
 import { createBlockEditorExtensions } from './extensions/block-editor-extensions';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './extensions/block-editor-runtime';
 import type { BlockEditorRuntime } from './extensions/block-editor-runtime';
+import { FIXED_OVERLAY_PROBE_CLASS } from './extensions/fixed-overlay-offset';
 import { currentMarkdown } from './extensions/markdown-sync';
 import {
   parseMarkdownTable,
@@ -331,6 +332,27 @@ export function layOutBlocks(editor: Editor): void {
 /** Top of top-level block `index` when every block before it is one row. */
 export function layoutRowTop(index: number): number {
   return 100 + 50 * index;
+}
+
+/**
+ * Makes (`top`, `left`) the origin of the editor's fixed coordinates, as a
+ * size container above it does in older WebKit (`fixed-overlay-offset.ts`).
+ */
+export function fixedOriginAt(
+  editor: Editor,
+  origin: { top: number; left: number }
+): void {
+  const { parentElement } = editor.view.dom;
+  parentElement
+    ?.querySelectorAll(`.${FIXED_OVERLAY_PROBE_CLASS}`)
+    .forEach(probe =>
+      setRect(probe, {
+        top: origin.top,
+        bottom: origin.top,
+        left: origin.left,
+        right: origin.left
+      })
+    );
 }
 
 export async function nextFrame(): Promise<void> {

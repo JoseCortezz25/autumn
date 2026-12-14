@@ -8,6 +8,8 @@ import {
 } from '@/features/notes/hooks/use-notes-changed';
 import { useWikilinkNavigation } from '@/features/notes/hooks/use-wikilink-navigation';
 import { useNoteOpenTimes } from '@/features/notes/hooks/use-note-open-times';
+import { usePageWidth } from '@/features/notes/hooks/use-page-width';
+import { pageWidthStore } from '@/features/notes/model/page-width';
 import { pendingEdits } from '@/shared/editing/pending-edits';
 import { GraphViewLoader } from '@/features/graph/ui/organisms/graph-view-loader';
 import { GRAPH_SCOPES } from '@/features/graph/model/graph-scope';
@@ -189,6 +191,7 @@ export function AppShell({
   const tabsId = useId();
   /** Note of the focused tab or pane: the sidebar highlights it, commands act on it. */
   const selectedNoteId = activeNoteId(layout);
+  const selectedPageWidth = usePageWidth(selectedNoteId ?? '');
   /** Mounted note pages by note id (one pane per visible note): Cmd/Ctrl+F. */
   const workspaceHandlesRef = useRef(new Map<string, NoteWorkspaceHandle>());
 
@@ -304,7 +307,8 @@ export function AppShell({
   );
 
   // Tabs restored from a previous session (or left open while another
-  // process deleted notes) close once the full note list shows they are gone.
+  // process deleted notes) close once the full note list shows they are gone;
+  // their saved page width goes with them.
   const { dispatch: dispatchTabs } = tabs;
   useEffect(() => {
     const noteIds = existingNoteIds({
@@ -313,6 +317,7 @@ export function AppShell({
     });
     if (noteIds !== null) {
       dispatchTabs({ type: 'keepNotes', noteIds });
+      pageWidthStore.prune(new Set(noteIds));
     }
   }, [noteList.notes, noteList.isFullList, dispatchTabs]);
 
@@ -896,6 +901,11 @@ export function AppShell({
         // After the palette dialog closed and handed focus back.
         requestAnimationFrame(openFindInNote);
         break;
+      case PALETTE_COMMAND_IDS.toggleFullWidth:
+        if (selectedNoteId) {
+          pageWidthStore.toggle(selectedNoteId);
+        }
+        break;
       case PALETTE_COMMAND_IDS.themeLight:
       case PALETTE_COMMAND_IDS.themeDark:
       case PALETTE_COMMAND_IDS.themeSystem:
@@ -969,6 +979,8 @@ export function AppShell({
         ((noteList.isSearching ? noteCatalog.notes : noteList.notes).find(
           note => note.id === selectedNoteId
         )?.pinnedAt ?? null) !== null,
+      isOpenNoteFullWidth:
+        selectedNoteId !== null && selectedPageWidth.isFullWidth,
       canToggleEditorMode: selectedNoteId !== null && !isLiveOnly,
       editorMode: selectedMode,
       themeMode: theme.mode,

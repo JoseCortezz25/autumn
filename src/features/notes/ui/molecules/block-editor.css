@@ -902,6 +902,7 @@
  */
 .block-editor .cm-lp-table {
   position: relative;
+  overscroll-behavior-x: contain;
 }
 
 /*
@@ -939,15 +940,6 @@
   max-width: calc(50% + 50cqw - var(--block-table-page-inset));
 }
 
-.workspace--full-width .block-editor .block-editor__content > .cm-lp-table,
-.workspace--full-width
-  .block-editor
-  .block-editor__content
-  > .block-editor__database
-  > .database-block {
-  max-width: 100%;
-}
-
 /*
  * Wide databases: the same growth as a wide table. The embedded block sets
  * `--database-table-width` (its table's full width); the block, header
@@ -962,6 +954,17 @@
   width: var(--database-table-width, 100%);
   min-width: 100%;
   max-width: calc(50% + 50cqw - var(--block-table-page-inset));
+}
+
+/* A full-width page has no space beyond its column to grow into. */
+.workspace--full-width .block-editor .block-editor__content > .cm-lp-table,
+.workspace--full-width
+  .block-editor
+  .block-editor__content
+  > .block-editor__database
+  > .database-block {
+  width: 100%;
+  max-width: 100%;
 }
 
 .block-editor .cm-lp-table:not(.cm-lp-table--sized) :is(th, td) {

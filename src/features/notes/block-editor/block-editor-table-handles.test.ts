@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Editor } from '@tiptap/core';
 import { getSchema } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
@@ -7,6 +7,7 @@ import { noteMessages } from '../messages';
 import {
   caretIn,
   destroyTestEditors,
+  fixedOriginAt,
   markdownOf,
   nextFrame,
   openTestEditor,
@@ -15,6 +16,7 @@ import {
   setRect,
   testRuntime
 } from './block-editor-test-harness';
+import { stubResizeObserver } from './resize-observer-stub';
 import type { BlockEditorRuntime } from './extensions/block-editor-runtime';
 import { createBlockEditorExtensions } from './extensions/block-editor-extensions';
 import { BLOCK_NODES } from './extensions/block-schema';
@@ -45,7 +47,10 @@ import {
 
 const schema = getSchema(createBlockEditorExtensions());
 
-afterEach(destroyTestEditors);
+afterEach(() => {
+  destroyTestEditors();
+  vi.unstubAllGlobals();
+});
 
 const BODY = '| A | B | C |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |';
 const NOTE = `Intro\n\n${BODY}\n\nOutro\n`;
@@ -294,6 +299,74 @@ describe('row and column handles', () => {
     editor.setEditable(false);
     await hoverCell(cells[1][1]);
     expect(pills(editor).row.hidden).toBe(true);
+  });
+});
+
+describe('keeping the pills on their table', () => {
+  it('shifts fixed coordinates when an ancestor is their origin', async () => {
+    const { editor } = openEditor();
+    const cells = layOutTable(editor);
+    fixedOriginAt(editor, { top: 40, left: 272 });
+    await hoverCell(cells[2][1]);
+    const { row, column } = pills(editor);
+    expect(row.style.top).toBe(`${160 + 15 - 10 - 40}px`);
+    expect(row.style.left).toBe(`${200 - 6 - 272}px`);
+    expect(column.style.top).toBe(`${100 - 6 - 40}px`);
+    expect(column.style.left).toBe(`${350 - 10 - 272}px`);
+    row.click();
+    expect(outline(editor).style.top).toBe('120px');
+    expect(outline(editor).style.left).toBe('-72px');
+    expect(outline(editor).style.width).toBe('300px');
+    expect(outline(editor).style.height).toBe('30px');
+    closeTableMenu(editor.view);
+    row.dispatchEvent(pointer('pointerdown', 194, 175));
+    document.dispatchEvent(pointer('pointermove', 194, 105));
+    const dropLine = editor.view.dom.parentElement?.querySelector<HTMLElement>(
+      '.block-editor__table-drop'
+    );
+    expect(dropLine?.hidden).toBe(false);
+    expect(dropLine?.style.top).toBe('59px');
+    expect(dropLine?.style.left).toBe('-72px');
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
+  });
+
+  it('follows the table when the page changes width, until the editor closes', async () => {
+    const observers = stubResizeObserver();
+    const { editor } = openEditor();
+    const cells = layOutTable(editor);
+    await hoverCell(cells[1][0]);
+    const { row } = pills(editor);
+    expect(row.style.left).toBe('194px');
+    const box = editor.view.dom.querySelector('.cm-lp-table');
+    const table = box?.querySelector('table');
+    if (!box || !table) {
+      throw new Error('No table');
+    }
+    setRect(box, { top: 94, bottom: 200, left: 60, right: 900 });
+    setRect(table, { top: 100, bottom: 190, left: 60, right: 360 });
+    observers.resize(editor.view.dom);
+    await nextFrame();
+    expect(row.style.left).toBe('54px');
+    const { dom } = editor.view;
+    destroyTestEditors();
+    expect(observers.isObserved(dom)).toBe(false);
+  });
+
+  it('hides the caret’s pills when the focus leaves the editor', async () => {
+    const { editor } = openEditor();
+    layOutTable(editor);
+    editor.view.focus();
+    caretIn(editor, '3', 1);
+    await nextFrame();
+    const { row, column } = pills(editor);
+    expect(row.hidden).toBe(false);
+    expect(column.hidden).toBe(false);
+    editor.view.dom.blur();
+    await nextFrame();
+    expect(row.hidden).toBe(true);
+    expect(column.hidden).toBe(true);
   });
 });
 

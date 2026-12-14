@@ -71,8 +71,25 @@
   --database-gutter-width: 72px;
 
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   margin-left: calc(-1 * var(--database-gutter-width));
   padding-left: var(--database-gutter-width);
+}
+
+/*
+ * Where the page margin is narrower than the gutter, the gutter would be cut
+ * off at the pane's edge: it takes its room inside the block instead.
+ */
+@container workspace (max-width: 880px) {
+  .database-block__scroll {
+    margin-left: 0;
+  }
+}
+
+@container workspace (max-width: 968px) {
+  .workspace--full-width .database-block__scroll {
+    margin-left: 0;
+  }
 }
 
 /*

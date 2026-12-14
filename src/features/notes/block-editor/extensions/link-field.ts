@@ -17,6 +17,8 @@ import { runSourceTransform, sourceContextOf } from '../source-text-bridge';
 import type { BlockEditorRuntime } from './block-editor-runtime';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import { BLOCK_MARKS, LINK_STYLES } from './block-schema';
+import { createFixedOverlayProbe } from './fixed-overlay-offset';
+import type { FixedOverlayProbe } from './fixed-overlay-offset';
 import {
   isLinkChip,
   linkChipAttributesOf,
@@ -394,6 +396,7 @@ function applyLinkField(
 
 class LinkFieldView {
   private readonly host: HTMLElement;
+  private readonly probe: FixedOverlayProbe;
   private shown: LinkFieldState = CLOSED;
 
   constructor(
@@ -403,7 +406,9 @@ class LinkFieldView {
     this.host = document.createElement('div');
     this.host.className = BLOCK_LINK_FIELD_HOST_CLASS;
     this.host.hidden = true;
-    (view.dom.parentElement ?? view.dom).append(this.host);
+    const parent = view.dom.parentElement ?? view.dom;
+    parent.append(this.host);
+    this.probe = createFixedOverlayProbe(parent);
   }
 
   update(): void {
@@ -436,8 +441,10 @@ class LinkFieldView {
         space.left,
         Math.min(coords.left, space.right - this.host.offsetWidth)
       );
-      this.host.style.top = `${Math.round(coords.bottom + FIELD_GAP_PX)}px`;
-      this.host.style.left = `${Math.round(left)}px`;
+      const offset = this.probe.offset();
+      const top = coords.bottom + FIELD_GAP_PX;
+      this.host.style.top = `${Math.round(top - offset.top)}px`;
+      this.host.style.left = `${Math.round(left - offset.left)}px`;
     } catch {
       // The link scrolled away: the field keeps its place.
     }
@@ -447,6 +454,7 @@ class LinkFieldView {
     if (this.shown.range) {
       this.runtime.onLinkFieldChange({ host: this.host, href: null });
     }
+    this.probe.destroy();
     this.host.remove();
   }
 }

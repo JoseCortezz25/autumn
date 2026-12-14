@@ -39,3 +39,34 @@ it('synchronizes the same note between panels without changing another note', ()
   act(() => root.unmount());
   host.remove();
 });
+
+it('toggles from the live value when called twice before a re-render', () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() => root.render(<Page id="width-c" />));
+  const button = host.querySelector('button');
+  act(() => {
+    button?.click();
+    button?.click();
+  });
+  expect(button?.getAttribute('aria-pressed')).toBe('false');
+  let toggle: () => void = () => undefined;
+  function Probe() {
+    toggle = usePageWidth('width-c').toggleFullWidth;
+    return null;
+  }
+  act(() => root.render(<Probe />));
+  const staleToggle = toggle;
+  act(() => {
+    staleToggle();
+    staleToggle();
+    staleToggle();
+  });
+  act(() => root.render(<Page id="width-c" />));
+  expect(host.querySelector('button')?.getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  act(() => root.unmount());
+  host.remove();
+});
