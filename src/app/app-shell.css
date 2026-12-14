@@ -42,6 +42,7 @@
 
 /* The notes panel column: the card floats over the app background. */
 .app-shell__sidebar {
+  position: relative;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -56,6 +57,29 @@
 
 .app-shell--sidebar-collapsed .app-shell__sidebar {
   opacity: 0;
+}
+
+.app-shell--sidebar-resizing,
+.app-shell--sidebar-resizing .app-shell__sidebar {
+  transition: none;
+}
+
+.app-shell--sidebar-resizing {
+  cursor: col-resize;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.app-shell__sidebar-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: var(--panel-inset);
+  z-index: 2;
+}
+
+.app-shell--sidebar-collapsed .app-shell__sidebar-resize {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

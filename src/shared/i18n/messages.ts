@@ -22,6 +22,7 @@ export const sharedMessages = {
     closeWindow: 'Close window',
     hideSidebar: (shortcut: string) => `Hide sidebar (${shortcut})`,
     showSidebar: (shortcut: string) => `Show sidebar (${shortcut})`,
+    resizeSidebar: 'Resize sidebar',
     openGraph: (shortcut: string) => `Graph view (${shortcut})`,
     goHome: (shortcut: string) => `Home (${shortcut})`,
     /** Accessible name of the always-visible icon rail. */

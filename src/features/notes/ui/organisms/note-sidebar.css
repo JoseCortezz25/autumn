@@ -1,4 +1,5 @@
 .sidebar {
+  container: sidebar / inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;

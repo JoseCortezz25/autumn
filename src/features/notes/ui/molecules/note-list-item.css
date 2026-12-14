@@ -94,3 +94,10 @@
 .note-item__menu[aria-expanded='true'] {
   opacity: 1;
 }
+
+/* Narrow sidebar: yield the group hint so titles stay readable. */
+@container sidebar (max-width: 252px) {
+  .note-item__hint {
+    display: none;
+  }
+}

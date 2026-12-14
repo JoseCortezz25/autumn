@@ -128,6 +128,8 @@ import {
   toPaletteNotes
 } from './palette-commands';
 import { useSidebarCollapse } from './use-sidebar-collapse';
+import { useSidebarWidth } from './use-sidebar-width';
+import { SidebarResizeHandle } from './ui/atoms/sidebar-resize-handle';
 import { usePreventFileNavigation } from './use-prevent-file-navigation';
 import { existingNoteIds } from './existing-note-ids';
 import './app-shell.css';
@@ -172,6 +174,7 @@ export function AppShell({
   const noteCatalog = useNoteCatalog();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sidebar = useSidebarCollapse();
+  const sidebarWidth = useSidebarWidth();
   const panelId = useId();
   /** The sidebar filter input is revealed (⇧⌘F, or ⌘F with no note open). */
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -1236,13 +1239,18 @@ export function AppShell({
     });
   }
 
+  const shellClasses = ['app-shell'];
+  if (sidebar.isCollapsed) {
+    shellClasses.push('app-shell--sidebar-collapsed');
+  }
+  if (sidebarWidth.isResizing) {
+    shellClasses.push('app-shell--sidebar-resizing');
+  }
+
   return (
     <div
-      className={
-        sidebar.isCollapsed
-          ? 'app-shell app-shell--sidebar-collapsed'
-          : 'app-shell'
-      }
+      className={shellClasses.join(' ')}
+      style={{ '--sidebar-width': `${sidebarWidth.width}px` } as CSSProperties}
     >
       <AppTitleBar
         isOverlay={isMac}
@@ -1409,6 +1417,18 @@ export function AppShell({
             void handleMoveNoteToTopLevel(noteId, expectedVersion)
           }
         />
+        <div className="app-shell__sidebar-resize">
+          <SidebarResizeHandle
+            label={sharedMessages.chrome.resizeSidebar}
+            width={sidebarWidth.width}
+            minWidth={sidebarWidth.minWidth}
+            maxWidth={sidebarWidth.maxWidth}
+            controls={panelId}
+            onWidthChange={sidebarWidth.setWidth}
+            onReset={sidebarWidth.resetWidth}
+            onResizingChange={sidebarWidth.setResizing}
+          />
+        </div>
       </aside>
 
       <main className="app-shell__main">

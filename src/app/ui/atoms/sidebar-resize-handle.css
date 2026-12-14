@@ -1,0 +1,45 @@
+/* Invisible hit area along the sidebar's right gutter. */
+.sidebar-resize-handle {
+  display: flex;
+  justify-content: center;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sidebar-resize-handle__line {
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+
+.sidebar-resize-handle:hover .sidebar-resize-handle__line,
+.sidebar-resize-handle:active .sidebar-resize-handle__line {
+  background: var(--color-accent-soft-border);
+}
+
+.sidebar-resize-handle:focus {
+  outline: none;
+}
+
+.sidebar-resize-handle:focus-visible .sidebar-resize-handle__line {
+  background: var(--color-accent-soft-border);
+  box-shadow: 0 0 0 1px var(--color-accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-resize-handle__line {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .sidebar-resize-handle:hover .sidebar-resize-handle__line,
+  .sidebar-resize-handle:active .sidebar-resize-handle__line,
+  .sidebar-resize-handle:focus-visible .sidebar-resize-handle__line {
+    background: Highlight;
+  }
+}
