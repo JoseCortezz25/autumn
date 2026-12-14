@@ -26,7 +26,11 @@ pnpm check           # format, lint, typecheck (UI + MCP), MCP tests, rustfmt, c
 pnpm test            # UI unit tests (Vitest)
 pnpm rust:test       # Rust tests
 pnpm mcp:smoke       # MCP end-to-end over stdio
+pnpm test:e2e        # UI end-to-end on the Windows and Linux browser engines
 ```
+
+See [`docs/testing-cross-platform.md`](docs/testing-cross-platform.md) for the
+end-to-end setup and what CI runs on Linux and Windows.
 
 ### Linux builds
 

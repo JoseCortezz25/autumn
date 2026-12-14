@@ -9,10 +9,14 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "prepare": "husky",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint src mcp",
-    "lint:fix": "eslint src mcp --fix",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.e2e.json --noEmit",
+    "lint": "eslint src mcp tests playwright.config.ts",
+    "lint:fix": "eslint src mcp tests playwright.config.ts --fix",
     "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:e2e:windows": "playwright test --project=windows",
+    "test:e2e:linux": "playwright test --project=linux",
+    "test:platforms": "pnpm test && pnpm run mcp:test && pnpm run test:e2e",
     "format": "prettier --write --ignore-unknown .",
     "format:check": "prettier --check --ignore-unknown .",
     "rust:fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml --all",
@@ -61,6 +65,7 @@
     "@commitlint/config-conventional": "^19.8.1",
     "@eslint/js": "^9.35.0",
     "@iconify-json/fluent-emoji-flat": "^1.2.6",
+    "@playwright/test": "^1.66.0",
     "@tauri-apps/cli": "^2",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.8",
@@ -85,6 +90,10 @@
       "prettier --write --ignore-unknown"
     ],
     "mcp/**/*.ts": [
+      "prettier --write",
+      "eslint --fix"
+    ],
+    "{tests/**/*.ts,playwright.config.ts}": [
       "prettier --write",
       "eslint --fix"
     ]

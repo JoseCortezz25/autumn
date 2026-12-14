@@ -2,6 +2,10 @@
 //! the machine-readable copy of `notes-contract.md` that the MCP server
 //! (`mcp/test/contract.test.ts`) checks against its own constants. Changing a
 //! limit on one side without the JSON (and therefore the other side) fails here.
+//!
+//! Also pins the Linux and Windows contracts: the Linux window override must
+//! keep the base window's geometry, and the MCP sidecar must resolve to the
+//! file name each OS installs.
 
 use crate::features::databases::domain::{
     COLUMN_TYPE_NAMES, COMPUTED_COLUMN_TYPE_NAMES, ColumnType, MAX_COLUMN_NAME_CHARS, MAX_COLUMNS,
@@ -11,6 +15,8 @@ use crate::features::databases::domain::{
 };
 use crate::features::groups::domain::{MAX_GROUP_NAME_CHARS, MAX_GROUPS};
 use crate::features::images::domain::{ImageMime, MAX_IMAGE_BYTES};
+use crate::features::mcp::service::{Platform, SetupEnvironment, get_mcp_setup};
+use crate::features::mcp::sidecar::{BinaryProbe, SIDECAR_NAME, sidecar_candidates};
 use crate::features::meetings::domain::{DEFAULT_MEETING_TITLE, MAX_MEETING_NOTES_BYTES};
 use crate::features::notes::domain::{
     DEFAULT_NOTE_TITLE, MAX_NOTE_CONTENT_BYTES, MAX_NOTE_TITLE_CHARS, MAX_SEARCH_QUERY_CHARS,
@@ -24,9 +30,11 @@ use crate::ipc::error::ErrorCode;
 use crate::persistence::migrations::SCHEMA_VERSION;
 use crate::persistence::{BUSY_TIMEOUT, DATABASE_FILE_NAME};
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 
 const CONTRACT_JSON: &str = include_str!("../../docs/contracts/notes-contract.json");
 const TAURI_CONFIG_JSON: &str = include_str!("../tauri.conf.json");
+const TAURI_LINUX_CONFIG_JSON: &str = include_str!("../tauri.linux.conf.json");
 
 fn contract() -> Value {
     serde_json::from_str(CONTRACT_JSON).expect("notes-contract.json is valid JSON")
@@ -241,4 +249,89 @@ fn link_limits_match_contract() {
     assert_eq!(limit("/links/maxTargetChars"), MAX_LINK_TARGET_CHARS);
     assert_eq!(limit("/links/snippetCharsBefore"), SNIPPET_CHARS_BEFORE);
     assert_eq!(limit("/links/snippetCharsAfter"), SNIPPET_CHARS_AFTER);
+}
+
+fn main_window(config: &Value) -> &Value {
+    config
+        .pointer("/app/windows")
+        .and_then(Value::as_array)
+        .expect("app.windows is an array")
+        .iter()
+        .find(|window| window["label"] == "main")
+        .expect("a window labelled main")
+}
+
+/// Tauri merges `tauri.linux.conf.json` over `tauri.conf.json` as a JSON merge
+/// patch, which replaces arrays whole: the Linux file restates every window
+/// setting, so nothing but this test keeps the two in step.
+#[test]
+fn linux_window_keeps_the_base_geometry_without_decorations() {
+    let base: Value = serde_json::from_str(TAURI_CONFIG_JSON).expect("tauri.conf.json");
+    let linux: Value = serde_json::from_str(TAURI_LINUX_CONFIG_JSON).expect("linux config");
+    let base_window = main_window(&base);
+    let linux_window = main_window(&linux);
+    for key in ["width", "height", "minWidth", "minHeight"] {
+        assert!(base_window[key].is_u64(), "base {key} is a number");
+        assert_eq!(linux_window[key], base_window[key], "{key}");
+    }
+    assert!(base_window["transparent"].is_boolean());
+    assert_eq!(linux_window["transparent"], base_window["transparent"]);
+    // Linux draws its own window controls (`AppTitleBar`); elsewhere the
+    // native decorations stay.
+    assert_eq!(linux_window["decorations"], Value::Bool(false));
+    assert!(base_window.get("decorations").is_none());
+}
+
+#[test]
+fn mcp_sidecar_candidates_cover_linux_and_windows() {
+    let tauri_config: Value = serde_json::from_str(TAURI_CONFIG_JSON).expect("tauri.conf.json");
+    assert_eq!(
+        string_list(&tauri_config, "/bundle/externalBin"),
+        [format!("binaries/{SIDECAR_NAME}")]
+    );
+
+    let cases = [
+        (
+            "linux",
+            "x86_64-unknown-linux-gnu",
+            "autumn-mcp-x86_64-unknown-linux-gnu",
+            "autumn-mcp",
+        ),
+        (
+            "windows",
+            "x86_64-pc-windows-msvc",
+            "autumn-mcp-x86_64-pc-windows-msvc.exe",
+            "autumn-mcp.exe",
+        ),
+    ];
+    let executable_dir = Path::new("app");
+    let binaries_dir = Path::new("binaries");
+    for (os, target_triple, built_name, installed_name) in cases {
+        let platform = Platform::from_os(os);
+        assert_eq!(platform.as_str(), os);
+        assert_eq!(
+            sidecar_candidates(
+                Some(executable_dir),
+                Some(binaries_dir),
+                target_triple,
+                platform.is_windows(),
+            ),
+            [
+                binaries_dir.join(built_name),
+                executable_dir.join(installed_name)
+            ],
+            "{os} candidates"
+        );
+
+        // An installed app has no `binaries` directory.
+        let environment = SetupEnvironment {
+            executable_dir: Some(executable_dir.to_path_buf()),
+            dev_binaries_dir: None,
+            target_triple: target_triple.to_owned(),
+            database_path: PathBuf::from(DATABASE_FILE_NAME),
+            platform,
+        };
+        let setup = get_mcp_setup(&environment, |_| BinaryProbe::default()).expect("setup");
+        assert_eq!(setup.binary.path, executable_dir.join(installed_name));
+    }
 }
