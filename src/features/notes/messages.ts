@@ -18,8 +18,6 @@ export const noteMessages = {
     searchLabel: 'Search notes',
     searchPlaceholder: 'Search',
     clearSearch: 'Clear search',
-    /** Panel header magnifier: reveals or hides the filter input. */
-    toggleSearch: (shortcut: string) => `Search notes (${shortcut})`,
     /** Hover tooltip of a note row (its last update). */
     updatedTooltip: (timestamp: string) => `Updated ${timestamp}`,
     newNote: 'New note',
@@ -54,6 +52,10 @@ export const noteMessages = {
     moveToTopLevel: 'Move to top level',
     /** Accessible name of the chevron that shows or hides child pages. */
     toggleSubpages: (title: string) => `Toggle subpages of ${title}`,
+    /** Hover "+" of a page row. */
+    addSubpageTo: (title: string) => `Add a page inside ${title}`,
+    /** Under an expanded page that has no child pages. */
+    noPagesInside: 'No pages inside',
     /** Opens the submenu of export formats (`exportFormats`). */
     exportMenu: 'Export',
     noteCount: (count: number) => `${count}`,

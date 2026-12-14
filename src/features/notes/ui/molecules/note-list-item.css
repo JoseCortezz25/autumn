@@ -16,7 +16,7 @@
 
 .note-item--selected,
 .note-item--selected:hover {
-  background: var(--color-selected);
+  background: var(--color-selected-glass);
 }
 
 /* Drop indicator of a note dragged before/after this row (manual order). */
@@ -37,7 +37,7 @@
   align-items: baseline;
   gap: 8px;
   min-width: 0;
-  padding: 6px 4px 6px 10px;
+  padding: 6px 4px 6px 6px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -79,20 +79,63 @@
   font-weight: 550;
 }
 
-.note-item__spacer {
+/* Leading slot: the note icon, swapped for the chevron on hover. */
+.note-item__lead {
+  position: relative;
+  display: inline-flex;
   flex: none;
-  width: 18px;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 4px;
 }
 
-.note-item .note-item__menu {
+.note-item__icon {
+  color: var(--color-text-muted);
+}
+
+.note-item__lead .note-child-toggle {
+  position: absolute;
+  inset: 1px;
+}
+
+.note-item .note-item__menu,
+.note-item .note-item__add {
   opacity: 0;
   color: var(--color-text);
 }
 
 .note-item:hover .note-item__menu,
 .note-item:focus-within .note-item__menu,
-.note-item__menu[aria-expanded='true'] {
+.note-item__menu[aria-expanded='true'],
+.note-item:hover .note-item__add,
+.note-item:focus-within .note-item__add {
   opacity: 1;
+}
+
+/* The chevron replaces the icon while the row is hovered or focused. */
+.note-item .note-child-toggle {
+  opacity: 0;
+}
+
+.note-item:hover .note-child-toggle,
+.note-item .note-child-toggle:focus-visible {
+  opacity: 1;
+}
+
+.note-item:hover .note-item__lead:has(.note-child-toggle) .note-item__icon,
+.note-item__lead:has(.note-child-toggle:focus-visible) .note-item__icon {
+  opacity: 0;
+}
+
+/* "No pages inside" under an expanded note without children. */
+.note-item-empty {
+  margin: 0;
+  /* Lines up with a child row's title: indent + chevron slot + title padding. */
+  padding: 4px 0 4px calc(var(--note-depth, 0) * 14px + 32px);
+  color: var(--color-text-subtle);
+  font-size: 12.5px;
 }
 
 /* Narrow sidebar: yield the group hint so titles stay readable. */

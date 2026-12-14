@@ -82,14 +82,10 @@ test.describe('notes', () => {
 
   test('filters the sidebar by title and content', async ({ app, page }) => {
     const rows = app.sidebar.locator('.note-item__title');
-    await app.sidebar
-      .getByRole('button', {
-        name: sidebarMessages.toggleSearch('Ctrl+Shift+F')
-      })
-      .click();
     const input = page.getByRole('searchbox', {
       name: sidebarMessages.searchLabel
     });
+    await input.click();
     await expect(input).toBeFocused();
 
     // Only in the content of one note.

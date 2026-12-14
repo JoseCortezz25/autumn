@@ -4,6 +4,7 @@ import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import type { MenuEntry } from '@/shared/ui/molecules/menu-popover';
 import { setNoteDragData } from '@/shared/dnd/note-drag';
 import { Icon } from '@/shared/ui/atoms/icon';
+import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { NoteChildToggle } from '../atoms/note-child-toggle';
 import './note-list-item.css';
 
@@ -25,6 +26,12 @@ export interface NoteListItemChildToggle {
   onToggle: () => void;
 }
 
+/** Hover "+" that creates a child page of this note. */
+export interface NoteListItemAddChild {
+  label: string;
+  onAdd: () => void;
+}
+
 export interface NoteListItemProps {
   noteId: string;
   title: string;
@@ -38,8 +45,13 @@ export interface NoteListItemProps {
   onSelectInNewTab?: (noteId: string) => void;
   /** Nesting level in the page tree (0 for top-level and flat lists). */
   depth?: number;
-  /** Shows the chevron of a note that has child pages; without it a spacer keeps titles aligned. */
+  /**
+   * Chevron that shows or hides the note's child pages; on hover or keyboard
+   * focus it takes the place of the note icon.
+   */
   childToggle?: NoteListItemChildToggle;
+  /** Shows a "+" on hover that adds a child page. */
+  addChild?: NoteListItemAddChild;
   /** Quiet secondary text after the title (e.g. where a recent note lives). */
   hint?: string;
   /** Shows a small pin mark after the title (decorative; the menu says it). */
@@ -59,6 +71,7 @@ export function NoteListItem({
   onSelectInNewTab,
   depth = 0,
   childToggle,
+  addChild,
   hint,
   isPinned = false,
   dropTarget
@@ -87,15 +100,16 @@ export function NoteListItem({
       onDragLeave={dropTarget?.onDragLeave}
       onDrop={dropTarget?.onDrop}
     >
-      {childToggle ? (
-        <NoteChildToggle
-          isExpanded={childToggle.isExpanded}
-          label={childToggle.label}
-          onToggle={childToggle.onToggle}
-        />
-      ) : (
-        <span className="note-item__spacer" aria-hidden="true" />
-      )}
+      <span className="note-item__lead">
+        <Icon name="note" size={15} className="note-item__icon" />
+        {childToggle ? (
+          <NoteChildToggle
+            isExpanded={childToggle.isExpanded}
+            label={childToggle.label}
+            onToggle={childToggle.onToggle}
+          />
+        ) : null}
+      </span>
       <button
         type="button"
         className="note-item__main"
@@ -116,6 +130,15 @@ export function NoteListItem({
         ) : null}
         {hint ? <span className="note-item__hint">{hint}</span> : null}
       </button>
+      {addChild ? (
+        <IconButton
+          icon="plus"
+          size="sm"
+          label={addChild.label}
+          className="note-item__add"
+          onClick={addChild.onAdd}
+        />
+      ) : null}
       <MenuPopover
         triggerLabel={menuLabel}
         entries={menuEntries}
