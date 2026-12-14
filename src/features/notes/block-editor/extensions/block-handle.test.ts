@@ -6,13 +6,16 @@ import {
   LAYOUT_RIGHT as RIGHT,
   caretIn,
   destroyTestEditors,
+  fixedOriginAt,
   hoverAt as hover,
   layOutBlocks as layOut,
   layoutRowTop as rowTop,
   markdownOf,
+  nextFrame,
   openTestEditor,
   pointer,
   press,
+  setRect,
   testRuntime
 } from '../block-editor-test-harness';
 import { caretUnit } from '../block-units';
@@ -29,6 +32,7 @@ import {
   unitAtPoint
 } from './block-handle';
 import type { DropSlot } from './block-handle';
+import { stubResizeObserver } from '../resize-observer-stub';
 
 /**
  * The block handle's geometry and pointer handling. happy-dom has no
@@ -40,6 +44,7 @@ import type { DropSlot } from './block-handle';
 afterEach(() => {
   destroyTestEditors();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 /** Presses ⋮⋮ at (x, y), moves to each point and releases at the last. */
@@ -186,6 +191,81 @@ describe('hover', () => {
     ).toBe(true);
     selectBlockForMenu(editor.view, null);
     expect(markdownOf(editor)).toBe('One\n\nTwo\n');
+  });
+});
+
+describe('when an ancestor is the origin of fixed coordinates', () => {
+  it('shifts the handle, the drop line and the dragged copy back', async () => {
+    const editor = openTestEditor('One\n\nTwo\n\nThree\n');
+    layOut(editor);
+    const parent = editor.view.dom.parentElement;
+    const find = (selector: string) =>
+      parent?.querySelector<HTMLElement>(selector);
+    const host = find(`.${BLOCK_HANDLE_HOST_CLASS}`);
+    await hover(LEFT + 10, rowTop(1) + 10);
+    const { top, left } = host?.style ?? { top: '', left: '' };
+    fixedOriginAt(editor, { top: 40, left: 272 });
+    await hover(LEFT + 11, rowTop(1) + 10);
+    expect(host?.style.top).toBe(`${parseInt(top, 10) - 40}px`);
+    expect(host?.style.left).toBe(`${parseInt(left, 10) - 272}px`);
+    startBlockDrag(
+      editor.view,
+      pointer('pointerdown', LEFT - 20, rowTop(1) + 10)
+    );
+    document.dispatchEvent(pointer('pointermove', LEFT + 40, rowTop(2) + 38));
+    const indicator = find('.block-editor__drop-indicator');
+    expect(indicator?.style.top).toBe(`${rowTop(2) + 40 - 1 - 40}px`);
+    expect(indicator?.style.left).toBe(`${LEFT - 272}px`);
+    const ghost = find('.block-editor__drag-ghost');
+    expect(ghost?.style.top).toBe(`${rowTop(2) + 28 - 40}px`);
+    expect(ghost?.style.left).toBe(`${LEFT + 60 - 272}px`);
+    // A line at the edge of a column layout or block is placed the same way.
+    document.dispatchEvent(pointer('pointermove', RIGHT - 5, rowTop(2) + 20));
+    expect(indicator?.style.top).toBe(`${rowTop(2) - 40}px`);
+    expect(indicator?.style.left).toBe(`${RIGHT - 1 - 272}px`);
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
+  });
+});
+
+describe('when the page changes width', () => {
+  it('follows its block, and stops observing with the editor', async () => {
+    const observers = stubResizeObserver();
+    const editor = openTestEditor('One\n\nTwo\n');
+    layOut(editor);
+    const resize = () => observers.resize(editor.view.dom);
+    await hover(LEFT + 10, rowTop(0) + 10);
+    const host = editor.view.dom.parentElement?.querySelector<HTMLElement>(
+      `.${BLOCK_HANDLE_HOST_CLASS}`
+    );
+    const before = parseInt(host?.style.left ?? '', 10);
+    const block = editor.view.dom.firstElementChild;
+    if (!block) {
+      throw new Error('No block');
+    }
+    setRect(block, { top: 100, bottom: 140, left: LEFT - 60 });
+    resize();
+    await nextFrame();
+    expect(parseInt(host?.style.left ?? '', 10)).toBe(before - 60);
+    // Typing hid it: text growing the page must not bring it back.
+    editor.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'a', bubbles: true })
+    );
+    resize();
+    await nextFrame();
+    expect(blockHandleUnit(editor.view)).toBeNull();
+    const { dom } = editor.view;
+    destroyTestEditors();
+    expect(observers.isObserved(dom)).toBe(false);
+  });
+
+  it('works without ResizeObserver', async () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    const editor = openTestEditor('One\n');
+    layOut(editor);
+    await hover(LEFT + 10, rowTop(0) + 10);
+    expect(blockHandleUnit(editor.view)).toBe(0);
   });
 });
 

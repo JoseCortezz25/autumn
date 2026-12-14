@@ -1,5 +1,7 @@
 import type { EditorView } from '@tiptap/pm/view';
 import { tooltipSpaceOf } from '../../editor/tooltip-space';
+import { createFixedOverlayProbe } from './fixed-overlay-offset';
+import type { FixedOverlayProbe } from './fixed-overlay-offset';
 
 /**
  * The floating option list of the block editor's autocompletes (`[[` note
@@ -73,6 +75,7 @@ let menuCount = 0;
 export class SuggestionMenu {
   readonly dom: HTMLElement;
   private readonly list: HTMLUListElement;
+  private readonly probe: FixedOverlayProbe;
   private readonly idPrefix: string;
   private items: ReadonlyArray<SuggestionMenuItem> = [];
 
@@ -102,7 +105,9 @@ export class SuggestionMenu {
         this.onPick(Number(item.dataset.index));
       }
     });
-    (view.dom.parentElement ?? view.dom).append(this.dom);
+    const parent = view.dom.parentElement ?? view.dom;
+    parent.append(this.dom);
+    this.probe = createFixedOverlayProbe(parent);
   }
 
   /** The id of the list, for `aria-controls`. */
@@ -169,6 +174,7 @@ export class SuggestionMenu {
   }
 
   destroy(): void {
+    this.probe.destroy();
     this.dom.remove();
   }
 
@@ -194,7 +200,8 @@ export class SuggestionMenu {
       space.left,
       Math.min(coords.left, space.right - width)
     );
-    this.dom.style.top = `${Math.round(top)}px`;
-    this.dom.style.left = `${Math.round(left)}px`;
+    const offset = this.probe.offset();
+    this.dom.style.top = `${Math.round(top - offset.top)}px`;
+    this.dom.style.left = `${Math.round(left - offset.left)}px`;
   }
 }

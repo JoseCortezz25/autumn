@@ -29,6 +29,7 @@ export const PALETTE_COMMAND_IDS = {
   toggleSidebar: 'toggleSidebar',
   toggleEditorMode: 'toggleEditorMode',
   findInNote: 'findInNote',
+  toggleFullWidth: 'toggleFullWidth',
   themeLight: 'themeLight',
   themeDark: 'themeDark',
   themeSystem: 'themeSystem',
@@ -79,6 +80,8 @@ export interface PaletteCommandState {
   hasOpenNote: boolean;
   /** The open (focused) note is pinned: the palette offers to unpin it. */
   isOpenNotePinned: boolean;
+  /** The open (focused) note uses the whole page width. */
+  isOpenNoteFullWidth: boolean;
   /** A note is open and the editing-mode setting allows Raw/Live. */
   canToggleEditorMode: boolean;
   editorMode: EditorMode;
@@ -188,6 +191,21 @@ export function buildPaletteCommands(
             icon: 'search',
             shortcut: shortcut(SHORTCUT_IDS.findInNote),
             keywords: keywords.findInNote
+          }
+        ]
+      : [];
+
+  // Only while the note it changes is on screen, like Find.
+  const pageWidthCommand: PaletteCommand[] =
+    state.hasOpenNote && !state.isGraphOpen
+      ? [
+          {
+            id: PALETTE_COMMAND_IDS.toggleFullWidth,
+            label: state.isOpenNoteFullWidth
+              ? labels.normalWidth
+              : labels.fullWidth,
+            icon: 'fitWidth',
+            keywords: keywords.pageWidth
           }
         ]
       : [];
@@ -399,6 +417,7 @@ export function buildPaletteCommands(
     },
     ...findCommand,
     ...editorModeCommand,
+    ...pageWidthCommand,
     {
       id: PALETTE_COMMAND_IDS.toggleLeaves,
       label: state.isLeavesOn ? labels.leavesOff : labels.leavesOn,

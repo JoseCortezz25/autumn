@@ -22,6 +22,8 @@ import type { BlockEditorRuntime } from './block-editor-runtime';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import { BLOCK_NODES } from './block-schema';
 import { isColumnNode, isColumnsNode } from './columns-node';
+import { createFixedOverlayProbe } from './fixed-overlay-offset';
+import type { FixedOverlayProbe } from './fixed-overlay-offset';
 import { isToolbarVisible } from './selection-toolbar';
 
 /**
@@ -830,6 +832,8 @@ function ghostOf(view: EditorView, unit: BlockUnit): HTMLElement | null {
 class BlockHandleView {
   readonly host: HTMLElement;
   private readonly indicator: HTMLElement;
+  private readonly probe: FixedOverlayProbe;
+  private readonly resizeObserver: ResizeObserver | null;
   /** The unit under the pointer. */
   private hovered: number | null = null;
   /** The unit last reported to the runtime. */
@@ -869,6 +873,13 @@ class BlockHandleView {
       return;
     }
     this.schedule();
+  };
+
+  /** A hidden handle stays hidden: text growing while typing resizes the page too. */
+  private readonly handleResize = () => {
+    if (this.shown !== null) {
+      this.schedule();
+    }
   };
 
   private readonly handlePointerMove = (event: PointerEvent) => {
@@ -927,6 +938,13 @@ class BlockHandleView {
     this.indicator.setAttribute('aria-hidden', 'true');
     const parent = view.dom.parentElement ?? view.dom;
     parent.append(this.host, this.indicator);
+    this.probe = createFixedOverlayProbe(parent);
+    // The page can change width with the pointer still (full width, sidebar).
+    this.resizeObserver =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(this.handleResize);
+    this.resizeObserver?.observe(view.dom);
     const { ownerDocument } = view.dom;
     ownerDocument.addEventListener('mousemove', this.handleMouseMove, true);
     ownerDocument.addEventListener('mouseout', this.handleMouseOut);
@@ -1038,8 +1056,9 @@ class BlockHandleView {
       return;
     }
     this.host.style.visibility = '';
-    this.host.style.top = `${Math.round(placement.top)}px`;
-    this.host.style.left = `${Math.round(placement.left)}px`;
+    const offset = this.probe.offset();
+    this.host.style.top = `${Math.round(placement.top - offset.top)}px`;
+    this.host.style.left = `${Math.round(placement.left - offset.left)}px`;
     this.host.dataset.compact = String(placement.isCompact);
   }
 
@@ -1188,19 +1207,20 @@ class BlockHandleView {
       indicator.hidden = true;
       return;
     }
+    const offset = this.probe.offset();
     indicator.hidden = false;
     const line = slot.vertical;
     indicator.classList.toggle(VERTICAL_INDICATOR_CLASS, line !== undefined);
     if (line) {
-      indicator.style.top = `${Math.round(line.top)}px`;
-      indicator.style.left = `${Math.round(line.x - 1)}px`;
+      indicator.style.top = `${Math.round(line.top - offset.top)}px`;
+      indicator.style.left = `${Math.round(line.x - 1 - offset.left)}px`;
       indicator.style.width = '';
       indicator.style.height = `${Math.max(0, Math.round(line.bottom - line.top))}px`;
       return;
     }
     indicator.style.height = '';
-    indicator.style.top = `${Math.round(slot.y - 1)}px`;
-    indicator.style.left = `${Math.round(slot.left)}px`;
+    indicator.style.top = `${Math.round(slot.y - 1 - offset.top)}px`;
+    indicator.style.left = `${Math.round(slot.left - offset.left)}px`;
     indicator.style.width = `${Math.max(0, Math.round(slot.right - slot.left))}px`;
   }
 
@@ -1214,8 +1234,11 @@ class BlockHandleView {
       return;
     }
     if (drag.ghost) {
-      drag.ghost.style.left = `${Math.round(drag.x - drag.grabOffset.x)}px`;
-      drag.ghost.style.top = `${Math.round(drag.y - drag.grabOffset.y)}px`;
+      const offset = this.probe.offset();
+      const left = drag.x - drag.grabOffset.x - offset.left;
+      const top = drag.y - drag.grabOffset.y - offset.top;
+      drag.ghost.style.left = `${Math.round(left)}px`;
+      drag.ghost.style.top = `${Math.round(top)}px`;
     }
     let slots = this.slotsOf(drag);
     let slot: DropSlot | null = null;
@@ -1332,9 +1355,11 @@ class BlockHandleView {
     ownerDocument.removeEventListener('mouseout', this.handleMouseOut);
     ownerDocument.removeEventListener('scroll', this.handleScroll, true);
     ownerDocument.defaultView?.removeEventListener('resize', this.handleScroll);
+    this.resizeObserver?.disconnect();
     if (this.shown !== null) {
       this.runtime.onBlockHandleChange({ host: this.host, unitPosition: null });
     }
+    this.probe.destroy();
     this.host.remove();
     this.indicator.remove();
   }

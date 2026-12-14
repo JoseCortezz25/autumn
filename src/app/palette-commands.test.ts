@@ -14,6 +14,7 @@ const base: PaletteCommandState = {
   isSidebarCollapsed: false,
   hasOpenNote: false,
   isOpenNotePinned: false,
+  isOpenNoteFullWidth: false,
   canToggleEditorMode: false,
   editorMode: 'live',
   themeMode: 'system',
@@ -138,6 +139,23 @@ describe('buildPaletteCommands', () => {
         isOpenNotePinned: true
       })
     ).toMatchObject([{ id: 'unpinNote', label: 'Unpin note', icon: 'pin' }]);
+  });
+
+  it('offers the page width the open note does not have, only while it shows', () => {
+    const widthCommand = (state: PaletteCommandState) =>
+      buildPaletteCommands(state).actions.find(
+        command => command.id === PALETTE_COMMAND_IDS.toggleFullWidth
+      );
+    const withNote = { ...base, isHome: false, hasOpenNote: true };
+    expect(widthCommand(withNote)).toMatchObject({
+      label: 'Full width',
+      icon: 'fitWidth'
+    });
+    expect(
+      widthCommand({ ...withNote, isOpenNoteFullWidth: true })
+    ).toMatchObject({ label: 'Normal width', icon: 'fitWidth' });
+    expect(widthCommand(base)).toBeUndefined();
+    expect(widthCommand({ ...withNote, isGraphOpen: true })).toBeUndefined();
   });
 
   it('gives Cmd+N to "New note in <group>" when the open note has a group', () => {

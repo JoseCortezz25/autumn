@@ -9,6 +9,8 @@ import type { BlockEditorRuntime } from './block-editor-runtime';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import { selectedBlock } from './block-handle';
 import { BLOCK_NODES } from './block-schema';
+import { createFixedOverlayProbe } from './fixed-overlay-offset';
+import type { FixedOverlayProbe } from './fixed-overlay-offset';
 import {
   TABLE_AXES,
   moveTableColumnTransaction,
@@ -274,6 +276,8 @@ class TableHandlesView {
   private readonly pills: Record<TableAxis, HTMLButtonElement>;
   private readonly outline: HTMLElement;
   private readonly dropLine: HTMLElement;
+  private readonly probe: FixedOverlayProbe;
+  private readonly resizeObserver: ResizeObserver | null;
   /** The cell under the pointer. */
   private hovered: CellHit | null = null;
   /** The cell the pills are shown for (`null`: hidden). */
@@ -309,6 +313,14 @@ class TableHandlesView {
       this.outline,
       this.dropLine
     );
+    this.probe = createFixedOverlayProbe(parent);
+    // The page can change width with the pointer still (full width, sidebar).
+    this.resizeObserver =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(this.handleResize);
+    this.resizeObserver?.observe(view.dom);
+    view.dom.addEventListener('blur', this.handleBlur);
     doc.addEventListener('mousemove', this.handleMouseMove, true);
     doc.addEventListener('mouseout', this.handleMouseOut);
     doc.addEventListener('scroll', this.handleScroll, true);
@@ -383,6 +395,11 @@ class TableHandlesView {
   };
 
   private readonly handleScroll = () => this.schedule();
+
+  private readonly handleResize = () => this.schedule();
+
+  /** The caret's pills hide once the focus is elsewhere. */
+  private readonly handleBlur = () => this.schedule();
 
   /** The pointer left the window: the pills stop following it. */
   private readonly handleMouseOut = (event: MouseEvent) => {
@@ -522,6 +539,9 @@ class TableHandlesView {
   ): boolean {
     const box = dom.box.getBoundingClientRect();
     const table = dom.table.getBoundingClientRect();
+    const offset = this.probe.offset();
+    let top: number;
+    let left: number;
     if (axis === TABLE_AXES.row) {
       const row = dom.rows[index];
       if (!row) {
@@ -529,8 +549,8 @@ class TableHandlesView {
       }
       const rect = row.getBoundingClientRect();
       const edge = Math.max(table.left, box.left);
-      pill.style.top = `${Math.round((rect.top + rect.bottom) / 2 - PILL_LONG / 2)}px`;
-      pill.style.left = `${Math.round(edge - PILL_SHORT / 2)}px`;
+      top = (rect.top + rect.bottom) / 2 - PILL_LONG / 2;
+      left = edge - PILL_SHORT / 2;
     } else {
       const cell = cellElement(dom, 0, index);
       if (!cell) {
@@ -541,9 +561,11 @@ class TableHandlesView {
       if (center < box.left || center > box.right) {
         return false;
       }
-      pill.style.top = `${Math.round(table.top - PILL_SHORT / 2)}px`;
-      pill.style.left = `${Math.round(center - PILL_LONG / 2)}px`;
+      top = table.top - PILL_SHORT / 2;
+      left = center - PILL_LONG / 2;
     }
+    pill.style.top = `${Math.round(top - offset.top)}px`;
+    pill.style.left = `${Math.round(left - offset.left)}px`;
     pill.hidden = false;
     return true;
   }
@@ -554,9 +576,10 @@ class TableHandlesView {
       this.outline.hidden = true;
       return;
     }
+    const offset = this.probe.offset();
     const { style } = this.outline;
-    style.top = `${Math.round(box.top)}px`;
-    style.left = `${Math.round(box.left)}px`;
+    style.top = `${Math.round(box.top - offset.top)}px`;
+    style.left = `${Math.round(box.left - offset.left)}px`;
     style.width = `${Math.round(box.right - box.left)}px`;
     style.height = `${Math.round(box.bottom - box.top)}px`;
     this.outline.hidden = false;
@@ -694,9 +717,10 @@ class TableHandlesView {
       DROP_LINE_COLUMN_CLASS,
       axis === TABLE_AXES.column
     );
+    const offset = this.probe.offset();
     const { style } = this.dropLine;
-    style.top = `${Math.round(line.top)}px`;
-    style.left = `${Math.round(line.left)}px`;
+    style.top = `${Math.round(line.top - offset.top)}px`;
+    style.left = `${Math.round(line.left - offset.left)}px`;
     style.width = `${Math.max(Math.round(line.right - line.left), 0)}px`;
     style.height = `${Math.max(Math.round(line.bottom - line.top), 0)}px`;
     this.dropLine.hidden = !isShown;
@@ -745,6 +769,8 @@ class TableHandlesView {
     doc.removeEventListener('mouseout', this.handleMouseOut);
     doc.removeEventListener('scroll', this.handleScroll, true);
     doc.defaultView?.removeEventListener('resize', this.handleScroll);
+    this.view.dom.removeEventListener('blur', this.handleBlur);
+    this.resizeObserver?.disconnect();
     if (this.frame !== null) {
       doc.defaultView?.cancelAnimationFrame(this.frame);
     }
@@ -752,6 +778,7 @@ class TableHandlesView {
     this.pills.column.remove();
     this.outline.remove();
     this.dropLine.remove();
+    this.probe.destroy();
   }
 }
 

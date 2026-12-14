@@ -12,6 +12,8 @@ import type { SpaceRect } from '../../editor/tooltip-space';
 import { activeBlockFormats } from '../block-formatting';
 import type { BlockEditorRuntime } from './block-editor-runtime';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
+import { createFixedOverlayProbe } from './fixed-overlay-offset';
+import type { FixedOverlayProbe } from './fixed-overlay-offset';
 import { isSelectionInTable } from './table-node';
 
 /**
@@ -150,6 +152,7 @@ export function toolbarPlacement(
 
 class ToolbarView {
   private readonly host: HTMLElement;
+  private readonly probe: FixedOverlayProbe;
   private isShown = false;
   private isAbove = true;
   private frame: number | null = null;
@@ -173,7 +176,9 @@ class ToolbarView {
     this.host.hidden = true;
     // Clicking the toolbar must never collapse the editor selection.
     this.host.addEventListener('mousedown', event => event.preventDefault());
-    (view.dom.parentElement ?? view.dom).append(this.host);
+    const parent = view.dom.parentElement ?? view.dom;
+    parent.append(this.host);
+    this.probe = createFixedOverlayProbe(parent);
     view.dom.ownerDocument.addEventListener('scroll', this.handleScroll, true);
     view.dom.ownerDocument.defaultView?.addEventListener(
       'resize',
@@ -253,8 +258,9 @@ class ToolbarView {
       return;
     }
     this.isAbove = placement.isAbove;
-    this.host.style.top = `${Math.round(placement.top)}px`;
-    this.host.style.left = `${Math.round(placement.left)}px`;
+    const offset = this.probe.offset();
+    this.host.style.top = `${Math.round(placement.top - offset.top)}px`;
+    this.host.style.left = `${Math.round(placement.left - offset.left)}px`;
   }
 
   destroy(): void {
@@ -281,6 +287,7 @@ class ToolbarView {
         isInlineOnly: false
       });
     }
+    this.probe.destroy();
     this.host.remove();
   }
 }
