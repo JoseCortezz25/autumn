@@ -23,6 +23,6 @@
 
 .app-rail .app-rail__item--active,
 .app-rail .app-rail__item--active:hover:not(:disabled) {
-  background: var(--color-selected);
+  background: var(--color-selected-glass);
   color: var(--color-text);
 }
