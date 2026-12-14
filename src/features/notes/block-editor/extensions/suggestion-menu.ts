@@ -1,3 +1,5 @@
+import { createIconElement } from '@/shared/ui/atoms/icon';
+import type { IconName } from '@/shared/ui/atoms/icon';
 import type { EditorView } from '@tiptap/pm/view';
 import { tooltipSpaceOf } from '../../editor/tooltip-space';
 import { createFixedOverlayProbe } from './fixed-overlay-offset';
@@ -17,30 +19,8 @@ export interface SuggestionMenuItem {
   detail?: string;
   /** `from, to` pairs of the label's characters the query matched. */
   matched?: ReadonlyArray<number>;
-  /** Path data of a 24×24 stroke icon shown before the label (`/` commands). */
-  icon?: string;
-}
-
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-
-/** A decorative stroke icon (the `Icon` atom's look, drawn without React). */
-function iconElement(path: string): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
-  svg.setAttribute('class', 'block-editor__suggestion-icon');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', '16');
-  svg.setAttribute('height', '16');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.75');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  const shape = document.createElementNS(SVG_NAMESPACE, 'path');
-  shape.setAttribute('d', path);
-  svg.append(shape);
-  return svg;
+  /** Icon shown before the label (`/` commands). */
+  icon?: IconName;
 }
 
 /** The label, with the matched characters in their own spans (as CodeMirror draws them). */
@@ -139,7 +119,12 @@ export class SuggestionMenu {
           option.dataset.index = String(index);
           option.setAttribute('role', 'option');
           if (item.icon) {
-            option.append(iconElement(item.icon));
+            option.append(
+              createIconElement(document, item.icon, {
+                size: 16,
+                className: 'block-editor__suggestion-icon'
+              })
+            );
           }
           option.append(labelElement(item));
           if (item.detail) {

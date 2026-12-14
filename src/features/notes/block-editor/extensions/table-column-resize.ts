@@ -1,3 +1,4 @@
+import { createIconElement } from '@/shared/ui/atoms/icon';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
@@ -74,10 +75,7 @@ const VISIBLE_HANDLE_CLASS = 'block-editor__column-resize--visible';
 const END_HANDLE_CLASS = 'block-editor__column-resize--end';
 export const ADD_ROW_CLASS = 'block-editor__table-add-row';
 
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-
 /** Same stroke as the `plus` icon of the Icon atom. */
-const PLUS_ICON_PATH = 'M12 5v14M5 12h14';
 
 /** Copy of the table's controls (`messages.ts`, through the runtime). */
 export interface TableViewLabels {
@@ -91,20 +89,7 @@ export interface TableViewLabels {
 
 /** The add-row bar's "+" (decorative: the bar has its own name). */
 function plusIcon(doc: Document): SVGSVGElement {
-  const svg = doc.createElementNS(SVG_NAMESPACE, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', '12');
-  svg.setAttribute('height', '12');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  const shape = doc.createElementNS(SVG_NAMESPACE, 'path');
-  shape.setAttribute('d', PLUS_ICON_PATH);
-  svg.append(shape);
-  return svg;
+  return createIconElement(doc, 'plus', { size: 12 });
 }
 
 /** Number of columns of a table node (its header row's cells). */

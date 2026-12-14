@@ -4,7 +4,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
-import { iconPath } from '@/shared/ui/atoms/icon';
+import { createIconElement } from '@/shared/ui/atoms/icon';
 import type { BlockEditorRuntime } from './block-editor-runtime';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
 import { selectedBlock } from './block-handle';
@@ -87,8 +87,6 @@ const PILL_SHORT = 12;
 const PILL_REACH = 20;
 /** Pointer travel (px) that turns a press on a pill into a drag. */
 const DRAG_THRESHOLD = 4;
-
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
 /* ------------------------------------------------------------------ */
 /* Plugin state                                                        */
@@ -242,18 +240,7 @@ function lineBox(dom: TableDom, axis: TableAxis, index: number): Box | null {
 }
 
 function gripIcon(doc: Document): SVGSVGElement {
-  const svg = doc.createElementNS(SVG_NAMESPACE, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  const shape = doc.createElementNS(SVG_NAMESPACE, 'path');
-  shape.setAttribute('d', iconPath('grip'));
-  svg.append(shape);
-  return svg;
+  return createIconElement(doc, 'grip');
 }
 
 /* ------------------------------------------------------------------ */
