@@ -47,6 +47,29 @@ Ubuntu/Debian, `.rpm` on Fedora, and an AppImage on Arch. Pass `--bundles` to
 choose targets yourself, or `--no-bundle` to only compile. GitHub Actions runs
 the same script in all three distributions on every pull request.
 
+## Releases
+
+Fetch the full Git history and tags from the upstream repository. From an
+up-to-date branch, run:
+
+```bash
+git fetch origin --tags
+pnpm release v0.5.0 --dry-run   # Preview the new changelog section
+pnpm release v0.5.0            # Update manifests and CHANGELOG.md
+pnpm release:check             # Test the release command
+```
+
+The command synchronizes the app, Tauri, Rust, Cargo lockfile, and MCP versions.
+It uses the highest reachable stable version tag for the changelog and omits
+merge commits. Use `--since=<ref>` to select a known ancestor explicitly
+when there is a previous local release but no tag.
+
+Review the changes in a PR. After it is merged, run `pnpm release v0.5.0 --draft`
+from a clean, synced `main` with an authenticated GitHub CLI to create a draft
+for that exact commit. Preparing a version does not commit, tag, or publish
+anything. The draft does not build or attach installers; verify the builds and
+attach any artifacts you want to ship before publishing it.
+
 ## Project map
 
 - `src/` — React UI (feature modules, Atomic Design).

@@ -1,7 +1,7 @@
 {
   "name": "autumn",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -28,6 +28,8 @@
     "mcp:test": "pnpm mcp:install && bun run --cwd mcp test",
     "mcp:build": "pnpm mcp:install && bun run --cwd mcp build",
     "mcp:smoke": "pnpm mcp:build && bun run --cwd mcp smoke",
+    "release": "node scripts/release.mjs",
+    "release:check": "node --test scripts/release-check.mjs",
     "check:pr": "node scripts/verify-pr-conventions.mjs --pr",
     "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run mcp:typecheck && pnpm run mcp:test && pnpm run rust:fmt:check && pnpm run rust:clippy"
   },
