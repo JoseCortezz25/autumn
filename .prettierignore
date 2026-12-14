@@ -5,6 +5,8 @@ src-tauri/target
 src-tauri/gen
 .husky
 coverage
+playwright-report
+test-results
 *.log
 pnpm-lock.yaml
 docs

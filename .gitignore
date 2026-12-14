@@ -28,3 +28,7 @@ dist-ssr
 
 # MCP sidecar binaries (built by `pnpm mcp:build`)
 src-tauri/binaries/
+
+# Playwright output
+playwright-report/
+test-results/

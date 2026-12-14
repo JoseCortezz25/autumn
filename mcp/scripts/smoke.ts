@@ -8,6 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { buildManifest } from '../src/tools/tool-manifest';
 import { createTempDatabase } from '../test/test-database';
 import { MANIFEST_PATH } from './manifest-path';
 
@@ -74,7 +75,11 @@ async function main(): Promise<void> {
     );
 
     const { tools } = await client.listTools();
-    assert(tools.length === 14, `tools/list returns 14 tools`);
+    const declared = buildManifest().tools.map(tool => tool.name);
+    assert(
+      JSON.stringify(tools.map(tool => tool.name)) === JSON.stringify(declared),
+      `tools/list returns the ${declared.length} declared tools`
+    );
 
     const created = payload(
       (await client.callTool({

@@ -16,6 +16,49 @@ export function migrationFiles(): string[] {
     .sort();
 }
 
+const CLEANUP_ATTEMPTS = 10;
+const CLEANUP_RETRY_DELAY_MS = 50;
+/** What Windows reports while some handle on the database is still open. */
+const LOCKED_FILE_CODES: ReadonlySet<string> = new Set([
+  'EBUSY',
+  'EPERM',
+  'ENOTEMPTY'
+]);
+
+function isLockedFileError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    typeof error.code === 'string' &&
+    LOCKED_FILE_CODES.has(error.code)
+  );
+}
+
+/**
+ * Deletes a temporary database directory, also right after `database.close()`
+ * on Windows, where an open file cannot be deleted.
+ *
+ * `bun:sqlite` caches 20 statements per connection (`MAX_QUERY_CACHE_SIZE`)
+ * and `close()` finalizes only those. A test that runs more distinct queries
+ * leaves the rest open, and SQLite keeps the file locked until they are
+ * garbage collected, so each retry collects first. `rmSync`'s `maxRetries`
+ * cannot replace this: Bun ignores it, and waiting alone collects nothing.
+ */
+function removeDatabaseDirectory(directory: string): void {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      rmSync(directory, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt === CLEANUP_ATTEMPTS || !isLockedFileError(error)) {
+        throw error;
+      }
+      Bun.gc(true);
+      Bun.sleepSync(CLEANUP_RETRY_DELAY_MS);
+    }
+  }
+}
+
 export interface TempDatabase {
   path: string;
   cleanup: () => void;
@@ -48,6 +91,6 @@ export function createTempDatabase(
   database.close();
   return {
     path,
-    cleanup: () => rmSync(directory, { recursive: true, force: true })
+    cleanup: () => removeDatabaseDirectory(directory)
   };
 }
