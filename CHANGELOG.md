@@ -1,10 +1,11 @@
 # Changelog
 
-## v0.4.0
+## v0.4.1
 
 Changes since the repository’s v0.2.0 preparation commit ([1426a14](https://github.com/JoseCortezz25/autumn/commit/1426a14c679efc0736fa0733dd71f0b736612f55)). This is the first GitHub release being prepared; there was no earlier release tag.
 
 - **Autumn:** new app name and icon, optional window transparency, and desktop window and split-pane improvements.
+- **Native UI:** extended desktop glass, redesigned sidebar search and nested-page controls, Phosphor icons, and editor polish.
 - **Editor and workspace:** per-note full-width layout, a resizable sidebar, text colors, richer block editing, nested pages, and improved keyboard navigation.
 - **Databases:** editable row titles, row controls and ordering, colored select options, date picking, and adjustable table layouts.
 - **Meetings:** meetings embedded in notes, recording and local transcription improvements, and refreshed floating controls.
@@ -16,6 +17,10 @@ Changes since the repository’s v0.2.0 preparation commit ([1426a14](https://gi
 
 ### Features
 
+- 9903072a1195 feat\(notes\): drop the table of contents card and color underlines with their text
+- 25ade4a46d43 feat\(ui\): switch the app icon set to Phosphor Icons
+- 2accab3f4e3f feat\(notes\): redesign the sidebar top and note rows
+- 23ca5c0f473e feat\(ui\): let the native window glass show through the app chrome
 - 8000a7e073a0 feat\(notes\): allow resizing the notes sidebar
 - 0a1b47ac3d6f feat\(notes\): add full-width page layout
 - 3942192e041d feat\(theme\): add window transparency setting and native window backdrop \(#89\)
