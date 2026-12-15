@@ -27,6 +27,7 @@
   --color-border-strong: #d6d1c8;
   --color-hover: rgb(34 32 29 / 6%);
   --color-selected: #e7e2d9;
+  --color-selected-glass: rgb(255 255 255 / 58%);
   --color-accent: #b4491f;
   --color-accent-strong: #983b16;
   --color-accent-soft: rgb(180 73 31 / 8%);
@@ -103,8 +104,6 @@
   --glass-blur: 22px;
   --glass-saturate: 150%;
   --glass-shell-alpha: 86%;
-  --glass-chrome-alpha: 72%;
-  --glass-panel-alpha: 80%;
   --glass-overlay-alpha: 92%;
 
   --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
@@ -148,16 +147,12 @@
     var(--color-bg) var(--glass-shell-alpha),
     transparent
   );
-  --glass-shell-chrome: color-mix(
-    in srgb,
-    var(--color-bg) var(--glass-chrome-alpha),
-    transparent
-  );
-  --glass-shell-panel: color-mix(
-    in srgb,
-    var(--color-sidebar) var(--glass-panel-alpha),
-    transparent
-  );
+  /* Title bar and notes panel: untinted, like the rail, so the native
+     window blur shows through unchanged. */
+  --glass-shell-chrome: transparent;
+  --glass-shell-panel: transparent;
+  --glass-shell-panel-border: transparent;
+  --glass-shell-panel-shadow: none;
   --glass-shell-overlay: color-mix(
     in srgb,
     var(--color-bg) var(--glass-overlay-alpha),
@@ -241,6 +236,7 @@
   --color-border-strong: #45423e;
   --color-hover: rgb(235 232 227 / 7%);
   --color-selected: #363431;
+  --color-selected-glass: rgb(255 255 255 / 9%);
   --color-accent: #e8875c;
   --color-accent-strong: #f09a73;
   --color-accent-soft: rgb(232 135 92 / 12%);
@@ -343,6 +339,7 @@
     --color-border-strong: #45423e;
     --color-hover: rgb(235 232 227 / 7%);
     --color-selected: #363431;
+    --color-selected-glass: rgb(255 255 255 / 9%);
     --color-accent: #e8875c;
     --color-accent-strong: #f09a73;
     --color-accent-soft: rgb(232 135 92 / 12%);
@@ -443,8 +440,6 @@
   --glass-alpha-soft-b: 30%;
   --glass-blur: 26px;
   --glass-shell-alpha: 78%;
-  --glass-chrome-alpha: 60%;
-  --glass-panel-alpha: 70%;
   --glass-overlay-alpha: 88%;
 }
 
@@ -455,8 +450,6 @@
   --glass-alpha-soft-b: 20%;
   --glass-blur: 32px;
   --glass-shell-alpha: 68%;
-  --glass-chrome-alpha: 48%;
-  --glass-panel-alpha: 58%;
   --glass-overlay-alpha: 82%;
 }
 
@@ -473,5 +466,8 @@
   --glass-shell: var(--color-bg);
   --glass-shell-chrome: var(--color-bg);
   --glass-shell-panel: var(--color-sidebar);
+  --glass-shell-panel-border: var(--color-border);
+  --color-selected-glass: var(--color-selected);
+  --glass-shell-panel-shadow: var(--shadow-panel);
   --glass-shell-overlay: var(--color-bg);
 }

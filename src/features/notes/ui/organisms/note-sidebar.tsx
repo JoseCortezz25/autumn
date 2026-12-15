@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { DragEvent, RefObject } from 'react';
+import type { CSSProperties, DragEvent, RefObject } from 'react';
 import type { NotePlacement, NoteSummaryDto } from '../../api/note.contracts';
 import type { NoteListStatus } from '../../hooks/use-note-list';
 import {
@@ -65,32 +65,18 @@ export interface NoteSidebarProps {
   /** When each note was last opened here: ranks the Recent section. */
   noteOpenTimes: NoteOpenTimes;
   searchInputRef?: RefObject<HTMLInputElement | null>;
-  /**
-   * The filter input is revealed (⇧⌘F). It also stays visible while a query is
-   * set; Escape on an empty query or leaving it empty hides it again.
-   */
-  isSearchOpen: boolean;
-  /** Tooltip of the header magnifier that reveals/hides the filter. */
-  searchToggleLabel: string;
-  /** `aria-keyshortcuts` of the magnifier (Cmd/Ctrl+Shift+F). */
+  /** Formatted search shortcut shown inside the field (`⇧⌘F`). */
+  searchShortcut: string;
+  /** `aria-keyshortcuts` of the search field (Cmd/Ctrl+Shift+F). */
   searchKeyShortcuts: string;
-  /** Tooltip of the app name button (it goes Home). */
-  homeLabel: string;
-  /** Accessible name of the app name button. */
-  homeBrandLabel: string;
-  homeKeyShortcuts: string;
-  onGoHome: () => void;
   /** Tooltip of the "New note" row (with its shortcut). */
   newNoteLabel: string;
-  /** Formatted "New note" shortcut shown on hover (`⌘N`). */
-  newNoteShortcut: string;
   newNoteKeyShortcuts: string;
   /**
    * A note to reveal once it is listed: its group is expanded and it is
    * scrolled into view (set after creating a note).
    */
   revealNoteId: string | null;
-  onSearchOpenChange: (isOpen: boolean) => void;
   onQueryChange: (query: string) => void;
   onRetry: () => void;
   onSelectNote: (noteId: string) => void;
@@ -156,18 +142,11 @@ export function NoteSidebar({
   selectedNoteId,
   noteOpenTimes,
   searchInputRef,
-  isSearchOpen,
-  searchToggleLabel,
+  searchShortcut,
   searchKeyShortcuts,
-  homeLabel,
-  homeBrandLabel,
-  homeKeyShortcuts,
-  onGoHome,
   newNoteLabel,
-  newNoteShortcut,
   newNoteKeyShortcuts,
   revealNoteId,
-  onSearchOpenChange,
   onQueryChange,
   onRetry,
   onSelectNote,
@@ -200,6 +179,10 @@ export function NoteSidebar({
   const [collapsedNoteIds, setCollapsedNoteIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
+  /** Pages without children that the user opened ("No pages inside"). */
+  const [openedLeafIds, setOpenedLeafIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
   /** Row a dragged note would be placed next to (manual order). */
   const [rowDrop, setRowDrop] = useState<NoteReorder | null>(null);
@@ -209,8 +192,6 @@ export function NoteSidebar({
   const revealedNoteIdRef = useRef<string | null>(null);
   /** Where focus was before the filter took it (restored when it hides). */
   const focusBeforeSearchRef = useRef<HTMLElement | null>(null);
-  const isSearchVisible = isSearchOpen || query !== '';
-  const searchId = useId();
   const sectionListIdPrefix = useId();
   const now = Date.now();
   const orderedGroups = sortGroupsByPosition(groups);
@@ -315,8 +296,9 @@ export function NoteSidebar({
     return () => cancelAnimationFrame(frame);
   }, [revealNoteId, revealSectionKey, revealAncestorKey]);
 
-  function toggleNote(noteId: string) {
-    setCollapsedNoteIds(previous => {
+  function toggleNote(noteId: string, hasChildren: boolean) {
+    const setIds = hasChildren ? setCollapsedNoteIds : setOpenedLeafIds;
+    setIds(previous => {
       const next = new Set(previous);
       if (next.has(noteId)) {
         next.delete(noteId);
@@ -325,6 +307,19 @@ export function NoteSidebar({
       }
       return next;
     });
+  }
+
+  /** Hover "+": the new child page shows under an expanded parent. */
+  function addSubpage(noteId: string) {
+    setCollapsedNoteIds(previous => {
+      if (!previous.has(noteId)) {
+        return previous;
+      }
+      const next = new Set(previous);
+      next.delete(noteId);
+      return next;
+    });
+    onCreateSubpage(noteId);
   }
 
   function toggleSection(key: string) {
@@ -351,25 +346,15 @@ export function NoteSidebar({
     });
   }
 
-  function hideSearch() {
-    onSearchOpenChange(false);
+  /** Escape on an empty field: give focus back to where it came from. */
+  function leaveSearch() {
     const previous = focusBeforeSearchRef.current;
     focusBeforeSearchRef.current = null;
     if (previous?.isConnected) {
       previous.focus({ preventScroll: true });
+    } else {
+      searchInputRef?.current?.blur();
     }
-  }
-
-  /** Header magnifier: reveal (focused) or hide (clearing the query). */
-  function toggleSearch() {
-    if (!isSearchVisible) {
-      onSearchOpenChange(true);
-      return;
-    }
-    if (query) {
-      onQueryChange('');
-    }
-    hideSearch();
   }
 
   function clearSearch() {
@@ -452,6 +437,8 @@ export function NoteSidebar({
     siblingIds?: ReadonlyArray<string>,
     shortcut?: { hint: string; isPinMarkHidden: boolean }
   ) {
+    // Tree rows only: Pinned/Recent shortcuts have no chevron and no "+".
+    const canAddChild = childToggle !== undefined;
     return (
       <NoteListItem
         noteId={note.id}
@@ -466,6 +453,14 @@ export function NoteSidebar({
         onSelectInNewTab={onOpenNoteInNewTab}
         depth={depth}
         childToggle={childToggle}
+        addChild={
+          canAddChild
+            ? {
+                label: messages.addSubpageTo(note.title),
+                onAdd: () => addSubpage(note.id)
+              }
+            : undefined
+        }
         hint={shortcut?.hint}
         isPinned={note.pinnedAt !== null && shortcut?.isPinMarkHidden !== true}
         dropTarget={siblingIds ? rowDropTarget(note, siblingIds) : undefined}
@@ -526,14 +521,10 @@ export function NoteSidebar({
     siblingIds?: ReadonlyArray<string>
   ) {
     const { note, children } = node;
-    if (children.length === 0) {
-      return (
-        <li key={note.id}>
-          {renderNoteItem(note, depth, undefined, siblingIds)}
-        </li>
-      );
-    }
-    const isExpanded = !collapsedNoteIds.has(note.id);
+    const hasChildren = children.length > 0;
+    const isExpanded = hasChildren
+      ? !collapsedNoteIds.has(note.id)
+      : openedLeafIds.has(note.id);
     return (
       <li key={note.id}>
         {renderNoteItem(
@@ -542,14 +533,22 @@ export function NoteSidebar({
           {
             isExpanded,
             label: messages.toggleSubpages(note.title),
-            onToggle: () => toggleNote(note.id)
+            onToggle: () => toggleNote(note.id, hasChildren)
           },
           siblingIds
         )}
-        {isExpanded ? (
+        {isExpanded && hasChildren ? (
           <ul className="sidebar__list sidebar__list--nested">
             {children.map(child => renderTreeNode(child, depth + 1))}
           </ul>
+        ) : null}
+        {isExpanded && !hasChildren ? (
+          <p
+            className="note-item-empty"
+            style={{ '--note-depth': depth + 1 } as CSSProperties}
+          >
+            {messages.noPagesInside}
+          </p>
         ) : null}
       </li>
     );
@@ -724,67 +723,20 @@ export function NoteSidebar({
 
   return (
     <nav className="sidebar" aria-label={sharedMessages.appName}>
-      <header className="sidebar__header">
-        <button
-          type="button"
-          className="sidebar__brand"
-          title={homeLabel}
-          aria-label={homeBrandLabel}
-          aria-keyshortcuts={homeKeyShortcuts}
-          onClick={onGoHome}
-        >
-          {sharedMessages.appName}
-        </button>
-        <IconButton
-          icon="search"
-          label={searchToggleLabel}
-          aria-keyshortcuts={searchKeyShortcuts}
-          aria-expanded={isSearchVisible}
-          aria-controls={isSearchVisible ? searchId : undefined}
-          className={
-            isSearchVisible
-              ? 'sidebar__search-toggle sidebar__search-toggle--active'
-              : 'sidebar__search-toggle'
-          }
-          // Keeps focus in the filter, so its blur never hides it before
-          // this click toggles it.
-          onMouseDown={event => event.preventDefault()}
-          onClick={toggleSearch}
-        />
-      </header>
-      {isSearchVisible ? (
-        <div id={searchId} className="sidebar__search">
+      <div className="sidebar__top">
+        <div className="sidebar__search">
           <Icon name="search" size={14} className="sidebar__search-icon" />
           <TextInput
             ref={searchInputRef}
             type="search"
             value={query}
             aria-label={messages.searchLabel}
+            aria-keyshortcuts={searchKeyShortcuts}
             placeholder={messages.searchPlaceholder}
-            className={
-              query
-                ? 'sidebar__search-input sidebar__search-input--clearable'
-                : 'sidebar__search-input'
-            }
-            // Mounted only when someone opens the filter, so focus follows.
-            autoFocus
+            className="sidebar__search-input"
             onFocus={event => {
-              if (
-                focusBeforeSearchRef.current === null &&
-                event.relatedTarget instanceof HTMLElement
-              ) {
+              if (event.relatedTarget instanceof HTMLElement) {
                 focusBeforeSearchRef.current = event.relatedTarget;
-              }
-            }}
-            onBlur={event => {
-              // An empty filter left behind folds away; a query keeps it.
-              const isInsideSearch =
-                event.currentTarget.parentElement?.contains(
-                  event.relatedTarget as Node | null
-                );
-              if (!query && !isInsideSearch) {
-                focusBeforeSearchRef.current = null;
-                onSearchOpenChange(false);
               }
             }}
             onChange={event => onQueryChange(event.target.value)}
@@ -796,7 +748,7 @@ export function NoteSidebar({
               if (query) {
                 onQueryChange('');
               } else {
-                hideSearch();
+                leaveSearch();
               }
             }}
           />
@@ -808,23 +760,26 @@ export function NoteSidebar({
               className="sidebar__search-clear"
               onClick={clearSearch}
             />
-          ) : null}
+          ) : (
+            <kbd className="sidebar__search-hint" aria-hidden="true">
+              {searchShortcut}
+            </kbd>
+          )}
         </div>
-      ) : null}
-      <div className="sidebar__actions">
-        <SidebarAction
-          icon="pencil"
-          label={messages.newNote}
-          tooltip={newNoteLabel}
-          shortcutHint={newNoteShortcut}
-          keyShortcuts={newNoteKeyShortcuts}
-          onClick={onNewNote}
-        />
-        <SidebarAction
-          icon="folderPlus"
-          label={messages.newGroup}
-          onClick={onCreateGroup}
-        />
+        <div className="sidebar__actions">
+          <SidebarAction
+            icon="pencil"
+            label={messages.newNote}
+            tooltip={newNoteLabel}
+            keyShortcuts={newNoteKeyShortcuts}
+            onClick={onNewNote}
+          />
+          <SidebarAction
+            icon="folderPlus"
+            label={messages.newGroup}
+            onClick={onCreateGroup}
+          />
+        </div>
       </div>
       <div
         ref={contentRef}

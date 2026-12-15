@@ -7,7 +7,6 @@ import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
-import { iconPath } from '@/shared/ui/atoms/icon';
 import type { IconName } from '@/shared/ui/atoms/icon';
 import { slashDetail } from '../../editor/formatting-commands';
 import {
@@ -700,7 +699,7 @@ export const SlashMenu = Extension.create<{ runtime: BlockEditorRuntime }>({
                 label: option.label,
                 detail: option.detail,
                 matched: option.matched,
-                icon: iconPath(SLASH_COMMAND_ICONS[option.id])
+                icon: SLASH_COMMAND_ICONS[option.id]
               }));
             }
             menu.show(

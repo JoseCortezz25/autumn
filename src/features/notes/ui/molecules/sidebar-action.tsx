@@ -14,7 +14,7 @@ export interface SidebarActionProps {
   onClick: () => void;
 }
 
-/** Quiet full-width row with an icon and a label ("New note", "New group"). */
+/** Compact chip with an icon and a label ("New note", "New group"). */
 export function SidebarAction({
   icon,
   label,
@@ -31,7 +31,7 @@ export function SidebarAction({
       aria-keyshortcuts={keyShortcuts}
       onClick={onClick}
     >
-      <Icon name={icon} size={16} className="sidebar-action__icon" />
+      <Icon name={icon} size={15} className="sidebar-action__icon" />
       <span className="sidebar-action__label">{label}</span>
       {shortcutHint ? (
         <kbd className="sidebar-action__hint" aria-hidden="true">

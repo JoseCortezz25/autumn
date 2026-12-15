@@ -4,7 +4,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { NodeView } from '@tiptap/pm/view';
-import { iconPath } from '@/shared/ui/atoms/icon';
+import { createIconElement } from '@/shared/ui/atoms/icon';
 import type { LinkTitleIndex } from '../../model/link-resolution';
 import { parsePageMarkerLine } from '../../model/page-marker';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
@@ -186,25 +186,11 @@ function viewFrom(decorations: ReadonlyArray<Decoration>): PageLinkView {
   return { kind: 'missing' };
 }
 
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-
 function pageIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
-  svg.setAttribute('class', 'block-editor__page-icon');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', '18');
-  svg.setAttribute('height', '18');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.75');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  const shape = document.createElementNS(SVG_NAMESPACE, 'path');
-  shape.setAttribute('d', iconPath('note'));
-  svg.append(shape);
-  return svg;
+  return createIconElement(document, 'note', {
+    size: 18,
+    className: 'block-editor__page-icon'
+  });
 }
 
 class PageLinkNodeView implements NodeView {

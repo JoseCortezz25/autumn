@@ -179,7 +179,6 @@ export function AppShell({
   const sidebarWidth = useSidebarWidth();
   const panelId = useId();
   /** The sidebar filter input is revealed (⇧⌘F, or ⌘F with no note open). */
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
   usePreventFileNavigation();
   useFlushPendingEdits();
 
@@ -735,7 +734,6 @@ export function AppShell({
 
   function focusNotesSearch() {
     sidebar.setCollapsed(false);
-    setIsSearchOpen(true);
     requestAnimationFrame(() => {
       searchInputRef.current?.focus();
       searchInputRef.current?.select();
@@ -1378,26 +1376,13 @@ export function AppShell({
           selectedNoteId={selectedNoteId}
           noteOpenTimes={noteOpenTimes}
           searchInputRef={searchInputRef}
-          isSearchOpen={isSearchOpen}
-          searchToggleLabel={noteMessages.sidebar.toggleSearch(
-            shortcutLabel(SHORTCUT_IDS.focusSearch, isMac)
-          )}
+          searchShortcut={shortcutLabel(SHORTCUT_IDS.focusSearch, isMac)}
           searchKeyShortcuts={ariaKeyShortcuts(SHORTCUT_IDS.focusSearch, isMac)}
-          homeLabel={sharedMessages.chrome.goHome(
-            shortcutLabel(SHORTCUT_IDS.goHome, isMac)
-          )}
-          homeBrandLabel={sharedMessages.chrome.goHomeBrand(
-            sharedMessages.appName
-          )}
-          homeKeyShortcuts={ariaKeyShortcuts(SHORTCUT_IDS.goHome, isMac)}
-          onGoHome={goHome}
           newNoteLabel={noteMessages.sidebar.newNoteWithShortcut(
             shortcutLabel(SHORTCUT_IDS.newNote, isMac)
           )}
-          newNoteShortcut={shortcutLabel(SHORTCUT_IDS.newNote, isMac)}
           newNoteKeyShortcuts={ariaKeyShortcuts(SHORTCUT_IDS.newNote, isMac)}
           revealNoteId={revealNoteId}
-          onSearchOpenChange={setIsSearchOpen}
           onQueryChange={handleQueryChange}
           onRetry={refreshAll}
           onSelectNote={openNote}

@@ -1,3 +1,4 @@
+import { createIconElement } from '@/shared/ui/atoms/icon';
 import { Extension, Node } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state';
@@ -41,11 +42,6 @@ export interface LinkChipAttributes {
 
 export const LINK_CHIP_CLASS = 'block-editor__link-chip';
 const CHIP_SELECTOR = 'span[data-link-chip], a[data-link-chip]';
-
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-/** The `link` icon of the Icon atom. */
-const LINK_ICON_PATH =
-  'M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1.2 1.2M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1.2-1.2';
 
 /** Favicon and generic icon size (px): fixed, so a preview never moves text. */
 const ICON_SIZE = '16';
@@ -142,22 +138,10 @@ export function openSelectedLinkChip(
 }
 
 function linkIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
-  svg.setAttribute('class', `${LINK_CHIP_CLASS}-generic`);
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', ICON_SIZE);
-  svg.setAttribute('height', ICON_SIZE);
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.8');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  const shape = document.createElementNS(SVG_NAMESPACE, 'path');
-  shape.setAttribute('d', LINK_ICON_PATH);
-  svg.append(shape);
-  return svg;
+  return createIconElement(document, 'link', {
+    size: Number(ICON_SIZE),
+    className: `${LINK_CHIP_CLASS}-generic`
+  });
 }
 
 /** The chip views by their element, for the open handlers. */

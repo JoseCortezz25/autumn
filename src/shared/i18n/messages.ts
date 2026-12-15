@@ -26,9 +26,7 @@ export const sharedMessages = {
     openGraph: (shortcut: string) => `Graph view (${shortcut})`,
     goHome: (shortcut: string) => `Home (${shortcut})`,
     /** Accessible name of the always-visible icon rail. */
-    railLabel: 'App navigation',
-    /** Accessible name of the app name in the sidebar (it goes Home). */
-    goHomeBrand: (appName: string) => `${appName}, go to Home`
+    railLabel: 'App navigation'
   },
   shortcuts: {
     title: 'Keyboard shortcuts',
