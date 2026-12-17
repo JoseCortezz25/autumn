@@ -26,7 +26,16 @@ export const sharedMessages = {
     openGraph: (shortcut: string) => `Graph view (${shortcut})`,
     goHome: (shortcut: string) => `Home (${shortcut})`,
     /** Accessible name of the always-visible icon rail. */
-    railLabel: 'App navigation'
+    railLabel: 'App navigation',
+    zoom: {
+      region: 'Zoom controls',
+      zoomIn: (shortcut: string) => `Zoom in (${shortcut})`,
+      zoomOut: (shortcut: string) => `Zoom out (${shortcut})`,
+      resetZoom: (shortcut: string) => `Reset zoom (${shortcut})`,
+      resetZoomWithLevel: (percent: number, shortcut: string) =>
+        `Zoom ${percent}%. Reset to 100% (${shortcut})`,
+      level: (percent: number) => `${percent}%`
+    }
   },
   shortcuts: {
     title: 'Keyboard shortcuts',
@@ -55,7 +64,10 @@ export const sharedMessages = {
       focusRightPane: 'Focus the right split pane',
       moveTabLeft: 'Open tab in a split on the left / move it left',
       moveTabRight: 'Open tab in a split on the right / move it right',
-      toggleLeaves: 'Falling leaves on / off'
+      toggleLeaves: 'Falling leaves on / off',
+      zoomIn: 'Zoom in',
+      zoomOut: 'Zoom out',
+      resetZoom: 'Reset zoom to 100%'
     }
   },
   errors: {

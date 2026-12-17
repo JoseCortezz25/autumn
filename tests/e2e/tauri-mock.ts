@@ -23,6 +23,7 @@ const EMIT_NAME = '__AUTUMN_E2E_EMIT__';
 const MAIN_WINDOW_LABEL = 'main';
 const EVENT_PLUGIN = 'plugin:event|';
 const WINDOW_PLUGIN = 'plugin:window|';
+const WEBVIEW_PLUGIN = 'plugin:webview|';
 
 /** Structured results: a thrown value would cross the binding as an `Error`. */
 type InvokeOutcome =
@@ -133,6 +134,7 @@ function installBridge(config: BridgeConfig): void {
 class MockWindow {
   private isMaximized = false;
   private isFullscreen = false;
+  zoomLevel = 1;
 
   run(command: string, args: unknown): unknown {
     switch (command) {
@@ -160,6 +162,23 @@ class MockWindow {
         throw new Error(`The E2E mock has no window command ${command}`);
     }
   }
+
+  runWebview(command: string, args: unknown): unknown {
+    switch (command) {
+      case 'set_webview_zoom':
+        if (
+          typeof args === 'object' &&
+          args !== null &&
+          'value' in args &&
+          typeof args.value === 'number'
+        ) {
+          this.zoomLevel = args.value;
+        }
+        return null;
+      default:
+        throw new Error(`The E2E mock has no webview command ${command}`);
+    }
+  }
 }
 
 /** Test-side handle: what the page called and what is stored. */
@@ -180,6 +199,21 @@ export class TauriMock {
   constructor(page: Page, options: TauriMockOptions) {
     this.page = page;
     this.backend = new MockBackend(createSeedData(), options.settings);
+  }
+
+  /** Webview plugin calls so far, without the prefix (`set_webview_zoom`). */
+  webviewCalls(): RecordedCall[] {
+    return this.calls
+      .filter(call => call.command.startsWith(WEBVIEW_PLUGIN))
+      .map(call => ({
+        command: call.command.slice(WEBVIEW_PLUGIN.length),
+        args: call.args
+      }));
+  }
+
+  /** Last scale factor set via `set_webview_zoom` (starts at `1`). */
+  webviewZoom(): number {
+    return this.mockWindow.zoomLevel;
   }
 
   /** Window plugin calls so far, without the prefix (`minimize`, `close`). */
@@ -226,6 +260,12 @@ export class TauriMock {
   private run(command: string, args: unknown): unknown {
     if (command.startsWith(WINDOW_PLUGIN)) {
       return this.mockWindow.run(command.slice(WINDOW_PLUGIN.length), args);
+    }
+    if (command.startsWith(WEBVIEW_PLUGIN)) {
+      return this.mockWindow.runWebview(
+        command.slice(WEBVIEW_PLUGIN.length),
+        args
+      );
     }
     if (command.startsWith(EVENT_PLUGIN)) {
       // `listen` resolves to the event id; `unlisten` to nothing.

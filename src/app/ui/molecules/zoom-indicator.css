@@ -1,0 +1,37 @@
+.zoom-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
+  color: var(--color-text);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.zoom-indicator__level {
+  min-width: 50px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.zoom-indicator__level:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.zoom-indicator__level:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}

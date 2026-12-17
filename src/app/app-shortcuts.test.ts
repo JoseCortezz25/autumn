@@ -221,9 +221,11 @@ describe('tab and reload shortcuts', () => {
         index: digit - 1
       });
     }
-    // ⌘9 goes to the last tab, as in browsers.
+    // ⌘9 goes to the last tab, as in browsers; ⌘0 resets zoom, not a tab.
     expect(tabTargetOfKey('9')).toEqual({ kind: 'last' });
-    expect(matchShortcut(keyEvent('0', { metaKey: true }), MAC)).toBeNull();
+    expect(matchShortcut(keyEvent('0', { metaKey: true }), MAC)).toBe(
+      SHORTCUT_IDS.resetZoom
+    );
     expect(tabTargetOfKey('0')).toBeNull();
     expect(
       matchShortcut(keyEvent('2', { metaKey: true, altKey: true }), MAC)
@@ -460,5 +462,49 @@ describe('tab and split navigation shortcuts', () => {
     expect(ariaKeyShortcuts(SHORTCUT_IDS.previousTab, MAC)).toBe(
       'Meta+Shift+BracketLeft Control+Shift+Tab'
     );
+  });
+
+  it('matches zoom in (+, Shift++, =), zoom out (-, Shift+_), and reset zoom (0)', () => {
+    expect(matchShortcut(keyEvent('+', { ctrlKey: true }), OTHER)).toBe(
+      SHORTCUT_IDS.zoomIn
+    );
+    expect(
+      matchShortcut(keyEvent('+', { ctrlKey: true, shiftKey: true }), OTHER)
+    ).toBe(SHORTCUT_IDS.zoomIn);
+    expect(matchShortcut(keyEvent('=', { ctrlKey: true }), OTHER)).toBe(
+      SHORTCUT_IDS.zoomIn
+    );
+    expect(matchShortcut(keyEvent('+', { metaKey: true }), MAC)).toBe(
+      SHORTCUT_IDS.zoomIn
+    );
+    expect(matchShortcut(keyEvent('=', { metaKey: true }), MAC)).toBe(
+      SHORTCUT_IDS.zoomIn
+    );
+    expect(matchShortcut(keyEvent('-', { ctrlKey: true }), OTHER)).toBe(
+      SHORTCUT_IDS.zoomOut
+    );
+    expect(
+      matchShortcut(keyEvent('_', { ctrlKey: true, shiftKey: true }), OTHER)
+    ).toBe(SHORTCUT_IDS.zoomOut);
+    expect(matchShortcut(keyEvent('-', { metaKey: true }), MAC)).toBe(
+      SHORTCUT_IDS.zoomOut
+    );
+    expect(matchShortcut(keyEvent('0', { ctrlKey: true }), OTHER)).toBe(
+      SHORTCUT_IDS.resetZoom
+    );
+    expect(matchShortcut(keyEvent('0', { metaKey: true }), MAC)).toBe(
+      SHORTCUT_IDS.resetZoom
+    );
+
+    const [app] = describeShortcuts(OTHER);
+    expect(
+      app.entries.find(entry => entry.id === SHORTCUT_IDS.zoomIn)?.keys
+    ).toEqual(['Ctrl++']);
+    expect(
+      app.entries.find(entry => entry.id === SHORTCUT_IDS.zoomOut)?.keys
+    ).toEqual(['Ctrl+-']);
+    expect(
+      app.entries.find(entry => entry.id === SHORTCUT_IDS.resetZoom)?.keys
+    ).toEqual(['Ctrl+0']);
   });
 });

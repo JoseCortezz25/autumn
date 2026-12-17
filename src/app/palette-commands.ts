@@ -48,7 +48,10 @@ export const PALETTE_COMMAND_IDS = {
   moveTabLeft: 'moveTabLeft',
   moveTabRight: 'moveTabRight',
   mergePanes: 'mergePanes',
-  toggleLeaves: 'toggleLeaves'
+  toggleLeaves: 'toggleLeaves',
+  zoomIn: 'zoomIn',
+  zoomOut: 'zoomOut',
+  resetZoom: 'resetZoom'
 } as const;
 
 export type PaletteCommandId =
@@ -104,6 +107,8 @@ export interface PaletteCommandState {
   focusedPaneSide: PaneSide | null;
   /** Some split pair exists, shown or not (Merge all split panes applies). */
   hasSplits: boolean;
+  /** Current app zoom percentage (`100` at default). */
+  zoomPercent?: number;
 }
 
 export function buildPaletteCommands(
@@ -424,6 +429,31 @@ export function buildPaletteCommands(
       icon: 'leaf',
       shortcut: shortcut(SHORTCUT_IDS.toggleLeaves),
       keywords: keywords.leaves
+    },
+    {
+      id: PALETTE_COMMAND_IDS.zoomIn,
+      label: labels.zoomIn,
+      icon: 'plus',
+      shortcut: shortcut(SHORTCUT_IDS.zoomIn),
+      keywords: keywords.zoom
+    },
+    {
+      id: PALETTE_COMMAND_IDS.zoomOut,
+      label: labels.zoomOut,
+      icon: 'minus',
+      shortcut: shortcut(SHORTCUT_IDS.zoomOut),
+      keywords: keywords.zoom
+    },
+    {
+      id: PALETTE_COMMAND_IDS.resetZoom,
+      label: labels.resetZoom,
+      icon: 'refresh',
+      hint:
+        state.zoomPercent !== undefined && state.zoomPercent !== 100
+          ? `${state.zoomPercent}%`
+          : undefined,
+      shortcut: shortcut(SHORTCUT_IDS.resetZoom),
+      keywords: keywords.zoom
     },
     ...themeCommands,
     ...pinCommand,

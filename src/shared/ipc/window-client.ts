@@ -1,3 +1,4 @@
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { UnlistenFn } from './client';
 
@@ -36,4 +37,12 @@ export function closeWindow(): Promise<void> {
 export async function toggleFullscreenWindow(): Promise<void> {
   const window = getCurrentWindow();
   await window.setFullscreen(!(await window.isFullscreen()));
+}
+
+/**
+ * Sets the native webview zoom factor (`1` = 100%). Rejects when not running
+ * inside Tauri (e.g. a plain browser preview).
+ */
+export function setWebviewZoom(scaleFactor: number): Promise<void> {
+  return getCurrentWebview().setZoom(scaleFactor);
 }

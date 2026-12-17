@@ -29,6 +29,13 @@ export interface TitleBarSplitToggle {
   onOrientationChange: (orientation: 'horizontal' | 'vertical') => void;
 }
 
+export interface TitleBarZoomBadge {
+  percent: number;
+  label: string;
+  keyShortcuts: string;
+  onReset: () => void;
+}
+
 export interface AppTitleBarProps {
   /**
    * macOS overlay title bar: the traffic lights sit on this row (their space
@@ -39,6 +46,8 @@ export interface AppTitleBarProps {
   panelToggle: TitleBarPanelToggle;
   /** The tab strip; `null` with no tabs open. */
   tabStrip: ReactNode;
+  /** Persistent zoom pill shown only while zoomed away from 100%. */
+  zoomBadge?: TitleBarZoomBadge | null;
   /** `null`: no split control (no tabs open). */
   splitToggle: TitleBarSplitToggle | null;
 }
@@ -54,6 +63,7 @@ export function AppTitleBar({
   isOverlay,
   panelToggle,
   tabStrip,
+  zoomBadge = null,
   splitToggle
 }: AppTitleBarProps) {
   const isLinux = /Linux/.test(navigator.userAgent);
@@ -80,6 +90,18 @@ export function AppTitleBar({
         onClick={panelToggle.onToggle}
       />
       {tabStrip ?? <div className="title-bar__spacer" {...dragRegion} />}
+      {zoomBadge ? (
+        <button
+          type="button"
+          className="title-bar__zoom"
+          title={zoomBadge.label}
+          aria-label={zoomBadge.label}
+          aria-keyshortcuts={zoomBadge.keyShortcuts}
+          onClick={zoomBadge.onReset}
+        >
+          {sharedMessages.chrome.zoom.level(zoomBadge.percent)}
+        </button>
+      ) : null}
       {isLinux && splitToggle ? (
         <>
           <IconButton

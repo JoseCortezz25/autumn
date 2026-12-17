@@ -3,6 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { Button } from '@/shared/ui/atoms/button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import type { IconName } from '@/shared/ui/atoms/icon';
+import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Dialog } from '@/shared/ui/molecules/dialog';
 import { SegmentedControl } from '@/shared/ui/molecules/segmented-control';
 import type { SegmentedOption } from '@/shared/ui/molecules/segmented-control';
@@ -61,6 +62,16 @@ export interface ShortcutHelpSection {
   entries: ReadonlyArray<ShortcutHelpItem>;
 }
 
+export interface SettingsZoomControl {
+  percent: number;
+  isDefault: boolean;
+  canZoomIn: boolean;
+  canZoomOut: boolean;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onReset: () => void;
+}
+
 export interface SettingsDialogProps {
   isOpen: boolean;
   editorMode: EditorModeSetting;
@@ -73,6 +84,7 @@ export interface SettingsDialogProps {
   onTransparencyChange: (isEnabled: boolean) => void;
   transparencyIntensity: TransparencyIntensity;
   onTransparencyIntensityChange: (intensity: TransparencyIntensity) => void;
+  zoom?: SettingsZoomControl;
   isExporting: boolean;
   onExportAll: () => void;
   onExportAllPdf: () => void;
@@ -96,6 +108,7 @@ export function SettingsDialog({
   onTransparencyChange,
   transparencyIntensity,
   onTransparencyIntensityChange,
+  zoom,
   isExporting,
   onExportAll,
   onExportAllPdf,
@@ -199,6 +212,36 @@ export function SettingsDialog({
             : messages.transparencyDescription}
         </p>
       </div>
+      {zoom ? (
+        <div className="settings-dialog__field">
+          <span className="settings-dialog__label">{messages.zoomLabel}</span>
+          <div className="settings-dialog__zoom">
+            <IconButton
+              icon="minus"
+              size="sm"
+              label={messages.zoomOut}
+              disabled={!zoom.canZoomOut}
+              onClick={zoom.onZoomOut}
+            />
+            <span className="settings-dialog__zoom-level">
+              {messages.zoomLevel(zoom.percent)}
+            </span>
+            <IconButton
+              icon="plus"
+              size="sm"
+              label={messages.zoomIn}
+              disabled={!zoom.canZoomIn}
+              onClick={zoom.onZoomIn}
+            />
+            <Button size="sm" disabled={zoom.isDefault} onClick={zoom.onReset}>
+              {messages.zoomReset}
+            </Button>
+          </div>
+          <p className="settings-dialog__description">
+            {messages.zoomDescription}
+          </p>
+        </div>
+      ) : null}
       <div className="settings-dialog__field">
         <span className="settings-dialog__label">
           {messages.callDetectionLabel}

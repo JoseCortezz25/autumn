@@ -105,7 +105,9 @@ import type { PaneDropZone } from '@/features/tabs/model/pane-drop';
 import { tabMessages } from '@/features/tabs/messages';
 import { AppRail } from './ui/organisms/app-rail';
 import { AppTitleBar } from './ui/organisms/app-title-bar';
+import { ZoomIndicator } from './ui/molecules/zoom-indicator';
 import { useAppShortcuts } from './use-app-shortcuts';
+import { useAppZoom } from './use-app-zoom';
 import type { VimModeSettingControl } from '@/features/theme/hooks/use-vim-mode-setting';
 import type { TransparencyControl } from '@/features/theme/hooks/use-transparency-setting';
 import {
@@ -177,6 +179,7 @@ export function AppShell({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sidebar = useSidebarCollapse();
   const sidebarWidth = useSidebarWidth();
+  const appZoom = useAppZoom();
   const panelId = useId();
   /** The sidebar filter input is revealed (⇧⌘F, or ⌘F with no note open). */
   usePreventFileNavigation();
@@ -861,7 +864,12 @@ export function AppShell({
         SHORTCUT_IDS.focusRightPane
       ),
       [SHORTCUT_IDS.moveTabLeft]: tabShortcutHandler(SHORTCUT_IDS.moveTabLeft),
-      [SHORTCUT_IDS.moveTabRight]: tabShortcutHandler(SHORTCUT_IDS.moveTabRight)
+      [SHORTCUT_IDS.moveTabRight]: tabShortcutHandler(
+        SHORTCUT_IDS.moveTabRight
+      ),
+      [SHORTCUT_IDS.zoomIn]: appZoom.zoomIn,
+      [SHORTCUT_IDS.zoomOut]: appZoom.zoomOut,
+      [SHORTCUT_IDS.resetZoom]: appZoom.resetZoom
     },
     {
       enabled: vimModeSetting.setting && !isSettingsOpen && !isPaletteOpen,
@@ -960,6 +968,15 @@ export function AppShell({
         }
         break;
       }
+      case PALETTE_COMMAND_IDS.zoomIn:
+        appZoom.zoomIn();
+        break;
+      case PALETTE_COMMAND_IDS.zoomOut:
+        appZoom.zoomOut();
+        break;
+      case PALETTE_COMMAND_IDS.resetZoom:
+        appZoom.resetZoom();
+        break;
     }
   }
 
@@ -995,7 +1012,8 @@ export function AppShell({
       hasActiveTab: layout.activeTabId !== null,
       canReopenClosedTab: layout.closedNoteIds.length > 0,
       focusedPaneSide: focusedPaneSide(layout),
-      hasSplits: layout.split !== null || layout.otherSplits.length > 0
+      hasSplits: layout.split !== null || layout.otherSplits.length > 0,
+      zoomPercent: appZoom.percent
     }),
     notes: toPaletteNotes(
       noteList.isSearching ? noteCatalog.notes : noteList.notes,
@@ -1303,6 +1321,19 @@ export function AppShell({
             />
           ) : null
         }
+        zoomBadge={
+          appZoom.isDefault
+            ? null
+            : {
+                percent: appZoom.percent,
+                label: sharedMessages.chrome.zoom.resetZoomWithLevel(
+                  appZoom.percent,
+                  shortcutLabel(SHORTCUT_IDS.resetZoom, isMac)
+                ),
+                keyShortcuts: ariaKeyShortcuts(SHORTCUT_IDS.resetZoom, isMac),
+                onReset: appZoom.resetZoom
+              }
+        }
         splitToggle={
           stripEntries.length > 0
             ? {
@@ -1513,6 +1544,37 @@ export function AppShell({
           </div>
         ) : null}
 
+        {appZoom.isIndicatorVisible ? (
+          <div className="app-shell__zoom-indicator">
+            <ZoomIndicator
+              percent={appZoom.percent}
+              isDefault={appZoom.isDefault}
+              canZoomIn={appZoom.canZoomIn}
+              canZoomOut={appZoom.canZoomOut}
+              labels={{
+                region: sharedMessages.chrome.zoom.region,
+                zoomIn: sharedMessages.chrome.zoom.zoomIn(
+                  shortcutLabel(SHORTCUT_IDS.zoomIn, isMac)
+                ),
+                zoomOut: sharedMessages.chrome.zoom.zoomOut(
+                  shortcutLabel(SHORTCUT_IDS.zoomOut, isMac)
+                ),
+                resetZoom: sharedMessages.chrome.zoom.resetZoom(
+                  shortcutLabel(SHORTCUT_IDS.resetZoom, isMac)
+                ),
+                level: sharedMessages.chrome.zoom.level
+              }}
+              onZoomIn={appZoom.zoomIn}
+              onZoomOut={appZoom.zoomOut}
+              onReset={appZoom.resetZoom}
+              onPointerEnter={appZoom.pauseIndicator}
+              onPointerLeave={appZoom.resumeIndicator}
+              onFocusCapture={appZoom.pauseIndicator}
+              onBlurCapture={appZoom.resumeIndicator}
+            />
+          </div>
+        ) : null}
+
         {errorMessage ? (
           <div className="app-shell__toast" role="alert">
             <Icon name="alert" size={14} />
@@ -1539,6 +1601,15 @@ export function AppShell({
         onTransparencyChange={transparencySetting.setEnabled}
         transparencyIntensity={transparencySetting.setting.intensity}
         onTransparencyIntensityChange={transparencySetting.setIntensity}
+        zoom={{
+          percent: appZoom.percent,
+          isDefault: appZoom.isDefault,
+          canZoomIn: appZoom.canZoomIn,
+          canZoomOut: appZoom.canZoomOut,
+          onZoomIn: appZoom.zoomIn,
+          onZoomOut: appZoom.zoomOut,
+          onReset: appZoom.resetZoom
+        }}
         isExporting={notesExport.isExporting}
         onExportAll={notesExport.exportAll}
         onExportAllPdf={notesExport.exportAllPdf}

@@ -61,6 +61,9 @@ describe('buildPaletteCommands', () => {
       'toggleSidebar',
       'reloadNotes',
       'toggleLeaves',
+      'zoomIn',
+      'zoomOut',
+      'resetZoom',
       'themeLight',
       'themeDark',
       'themeSystem'
@@ -357,5 +360,26 @@ describe('tab and pane keyboard commands', () => {
     expect(ids).not.toContain(PALETTE_COMMAND_IDS.focusLeftPane);
     expect(ids).not.toContain(PALETTE_COMMAND_IDS.moveTabLeft);
     expect(ids).toContain(PALETTE_COMMAND_IDS.mergePanes);
+  });
+
+  it('offers zoom in, zoom out, and reset zoom with current zoom hint', () => {
+    const { actions } = buildPaletteCommands({
+      ...base,
+      isMac: false,
+      zoomPercent: 125
+    });
+    const byId = (id: string) => actions.find(command => command.id === id);
+
+    expect(byId(PALETTE_COMMAND_IDS.zoomIn)?.shortcut).toBe('Ctrl++');
+    expect(byId(PALETTE_COMMAND_IDS.zoomOut)?.shortcut).toBe('Ctrl+-');
+    expect(byId(PALETTE_COMMAND_IDS.resetZoom)?.shortcut).toBe('Ctrl+0');
+    expect(byId(PALETTE_COMMAND_IDS.resetZoom)?.hint).toBe('125%');
+
+    const atDefault = buildPaletteCommands({
+      ...base,
+      isMac: false,
+      zoomPercent: 100
+    }).actions.find(command => command.id === PALETTE_COMMAND_IDS.resetZoom);
+    expect(atDefault?.hint).toBeUndefined();
   });
 });
