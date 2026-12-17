@@ -30,7 +30,7 @@ export const themeMessages = {
     transparencyLabel: 'Transparency',
     transparencyToggle: 'Let the window backdrop through',
     transparencyDescription:
-      'Panels, menus and dialogs turn translucent over the blurred desktop. Turn it off for solid, high-contrast surfaces.',
+      'Panels, menus and dialogs become translucent. Desktop blur depends on your system. Turn transparency off for solid surfaces.',
     transparencyIntensityLabel: 'Transparency level',
     transparencyIntensities: {
       subtle: 'Subtle',

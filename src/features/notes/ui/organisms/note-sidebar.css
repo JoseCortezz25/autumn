@@ -141,7 +141,3 @@
 .sidebar__message p {
   margin: 0;
 }
-
-html[data-linux-main-window='true'] .sidebar {
-  background: var(--color-surface);
-}

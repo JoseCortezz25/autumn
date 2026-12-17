@@ -197,11 +197,7 @@ test.describe('themes', () => {
     await expect(root).toHaveAttribute('data-theme', 'light');
   });
 
-  test('turns the window transparency off and on', async ({
-    app,
-    page,
-    platform
-  }) => {
+  test('turns the window transparency off and on', async ({ app, page }) => {
     const root = page.locator('html');
     const settings = page.getByRole('dialog', {
       name: themeMessages.settings.title
@@ -218,11 +214,8 @@ test.describe('themes', () => {
       await expect(root).toHaveAttribute('data-transparency', 'on');
       await expect(settings).toHaveCSS('backdrop-filter', /blur/);
       await expect.poll(() => readBackgroundAlpha(settings)).toBeLessThan(1);
-      for (const surface of windowSurfaces) {
-        const alpha = expect.poll(() => readBackgroundAlpha(surface));
-        // Linux has no native backdrop (Mica): its window is always solid and
-        // only floating surfaces are translucent.
-        await (platform === 'linux' ? alpha.toBe(1) : alpha.toBeLessThan(1));
+      for (const surface of [app.shell, ...windowSurfaces]) {
+        await expect.poll(() => readBackgroundAlpha(surface)).toBeLessThan(1);
       }
     }
 
@@ -244,6 +237,20 @@ test.describe('themes', () => {
 
     await toggle.check();
     await expectTranslucent();
+
+    let previous = await readBackgroundAlpha(app.shell);
+    for (const level of ['balanced', 'strong'] as const) {
+      await settings
+        .getByRole('radio', {
+          name: themeMessages.settings.transparencyIntensities[level]
+        })
+        .click();
+      await expect
+        .poll(() => readBackgroundAlpha(app.shell))
+        .toBeLessThan(previous);
+      previous = await readBackgroundAlpha(app.shell);
+      expect(previous).toBeGreaterThan(0);
+    }
 
     await toggle.uncheck();
     await app.reload();
