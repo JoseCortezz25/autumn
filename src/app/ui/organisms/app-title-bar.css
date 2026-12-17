@@ -58,7 +58,3 @@
   flex: none;
   gap: 2px;
 }
-
-html[data-linux-main-window='true'] .title-bar {
-  background: var(--color-bg);
-}

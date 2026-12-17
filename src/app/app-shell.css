@@ -218,11 +218,21 @@
 
 html[data-linux-main-window='true'] .app-shell {
   border-radius: 8px;
-  background: var(--color-bg);
 }
 
-html[data-linux-main-window='true'] .app-shell__main {
-  background: var(--color-bg);
+/* Tint once behind the clear rail, sidebar and title bar. Linux compositors
+   may provide alpha without blur, so keep a readable base even on strong. */
+:root:is(
+    [data-linux-main-window],
+    [data-windows-main-window]
+  )[data-transparency='on']
+  .app-shell {
+  background: color-mix(
+    in srgb,
+    var(--color-bg) var(--glass-alpha-strong-a),
+    transparent
+  );
+  --color-selected-glass: var(--color-selected);
 }
 
 html[data-linux-main-window='true'] .app-shell__sidebar {

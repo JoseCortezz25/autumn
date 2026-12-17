@@ -95,8 +95,8 @@ fn apply_platform_backdrop(
     });
 }
 
-/// Linux has no uniform compositor blur API; the CSS shell stays opaque under
-/// `html[data-linux-main-window='true']` while intra-window glass still works.
+/// Linux uses the transparent window and CSS tint. Desktop blur is left to
+/// the compositor because there is no uniform blur API.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn sync(app: &tauri::AppHandle) {
     let _ = app;

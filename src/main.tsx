@@ -18,6 +18,9 @@ const windowRoute = new URLSearchParams(window.location.search).get('window');
 if (!windowRoute && /Linux/.test(navigator.userAgent)) {
   document.documentElement.dataset.linuxMainWindow = 'true';
 }
+if (!windowRoute && /Windows NT/.test(navigator.userAgent)) {
+  document.documentElement.dataset.windowsMainWindow = 'true';
+}
 const isQuickNoteWindow = windowRoute === 'quick-note';
 const isMeetingPopupWindow = windowRoute === 'meeting-popup';
 const isCallPromptWindow = windowRoute === 'call-prompt';
