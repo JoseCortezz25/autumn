@@ -39,6 +39,13 @@ export const themeMessages = {
     },
     transparencyIntensityHint:
       'Subtle keeps text crisp; strong lets more of the wallpaper through.',
+    zoomLabel: 'Zoom',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    zoomReset: 'Reset',
+    zoomLevel: (percent: number) => `${percent}%`,
+    zoomDescription:
+      'Scale the app interface. Press Cmd/Ctrl with +, - or 0 at any time.',
     callDetectionLabel: 'Calls',
     callDetectionToggle: 'Detect calls and offer to record',
     callDetectionDescription:

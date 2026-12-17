@@ -189,6 +189,13 @@
   color: var(--color-accent);
 }
 
+.app-shell__zoom-indicator {
+  position: absolute;
+  z-index: 6;
+  top: 14px;
+  right: 16px;
+}
+
 /* Drop highlight while a note is dragged over the main area. */
 .app-shell__drop {
   position: absolute;

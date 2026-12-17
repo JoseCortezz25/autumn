@@ -37,7 +37,10 @@ export const SHORTCUT_IDS = {
   focusRightPane: 'focusRightPane',
   moveTabLeft: 'moveTabLeft',
   moveTabRight: 'moveTabRight',
-  toggleLeaves: 'toggleLeaves'
+  toggleLeaves: 'toggleLeaves',
+  zoomIn: 'zoomIn',
+  zoomOut: 'zoomOut',
+  resetZoom: 'resetZoom'
 } as const;
 
 export type ShortcutId = (typeof SHORTCUT_IDS)[keyof typeof SHORTCUT_IDS];
@@ -283,6 +286,29 @@ export const APP_SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
         modifier: SHORTCUT_MODIFIERS.control
       }
     ]
+  },
+  {
+    id: SHORTCUT_IDS.zoomIn,
+    // Accepts `+` (unshifted on ISO layouts and numpad, shifted on US-QWERTY)
+    // and `=` (unshifted on US-QWERTY), matching standard desktop/browser zoom.
+    bindings: [
+      { key: '+', displayKey: '+', ariaKey: 'Plus' },
+      { key: '+', displayKey: '+', ariaKey: 'Plus', shift: true },
+      { key: '=', displayKey: '+', ariaKey: 'Equal' }
+    ],
+    helpDisplayKey: '+'
+  },
+  {
+    id: SHORTCUT_IDS.zoomOut,
+    bindings: [
+      { key: '-', displayKey: '-', ariaKey: 'Minus' },
+      { key: '_', displayKey: '-', ariaKey: 'Minus', shift: true }
+    ],
+    helpDisplayKey: '-'
+  },
+  {
+    id: SHORTCUT_IDS.resetZoom,
+    bindings: [{ key: '0', displayKey: '0', ariaKey: '0' }]
   }
 ];
 

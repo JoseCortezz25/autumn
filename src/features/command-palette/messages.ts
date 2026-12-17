@@ -47,7 +47,10 @@ export const commandPaletteMessages = {
     moveTabRight: 'Move tab to the right pane (merge split)',
     mergePanes: 'Merge all split panes',
     leavesOn: 'Falling leaves: turn on',
-    leavesOff: 'Falling leaves: turn off'
+    leavesOff: 'Falling leaves: turn off',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    resetZoom: 'Reset zoom'
   },
   /** Extra words the query may match, per command. */
   keywords: {
@@ -71,6 +74,7 @@ export const commandPaletteMessages = {
     reopenClosedTab: ['tab', 'undo', 'restore', 'closed'],
     pane: ['split', 'pane', 'focus', 'side'],
     mergePanes: ['split', 'pane', 'unsplit', 'join', 'combine', 'tab group'],
-    leaves: ['autumn', 'ambient', 'animation', 'ascii', 'falling', 'fall']
+    leaves: ['autumn', 'ambient', 'animation', 'ascii', 'falling', 'fall'],
+    zoom: ['scale', 'size', 'font', 'magnify', 'percent', '100%']
   }
 } as const;
