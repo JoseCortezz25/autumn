@@ -309,11 +309,14 @@
 }
 
 /*
- * Coloured text inside an underline: the underline is drawn by the outer
- * element in its own colour, so the coloured run redraws it on top in the
+ * Coloured or highlighted text inside an underline: the underline is drawn by
+ * the outer element in its own colour, so the run redraws it on top in its
  * text colour (same thickness and offset, so it covers the outer one).
  */
-.block-editor .block-editor__content u [class*='block-editor__text-color--'] {
+.block-editor
+  .block-editor__content
+  u
+  :is([class*='block-editor__text-color--'], .block-editor__highlight) {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
@@ -739,18 +742,14 @@
   );
 }
 
-/* Horizontal rule: a faded line centred in a short box. */
+/* Horizontal rule: a solid line centred in a short box. */
 .block-editor .block-editor__content hr {
+  box-sizing: border-box;
   height: 9px;
+  padding: 4px 0;
   border: 0;
-  background: linear-gradient(
-      to right,
-      transparent,
-      var(--color-border-strong) 12%,
-      var(--color-border-strong) 88%,
-      transparent
-    )
-    center / 100% 1px no-repeat;
+  background-color: var(--color-border-strong);
+  background-clip: content-box;
 }
 
 .block-editor .block-editor__content hr.ProseMirror-selectednode {
