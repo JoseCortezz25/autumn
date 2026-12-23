@@ -5,7 +5,7 @@ import { WINDOW_SIZES, expect, test } from './fixtures';
 import { LINUX_ONLY, WINDOWS_ONLY } from './platforms';
 import type { AppPage } from './fixtures';
 import { expectFitsViewport, expectInside, readLayout } from './layout';
-import { WELCOME_NOTE, WIDE_TABLE_NOTE } from './seed-data';
+import { MEETING_NOTE, WELCOME_NOTE, WIDE_TABLE_NOTE } from './seed-data';
 
 const { chrome } = sharedMessages;
 const MAIN_WINDOW = { label: 'main' };
@@ -201,6 +201,42 @@ test.describe('Windows native decorations', { tag: WINDOWS_ONLY }, () => {
       WELCOME_NOTE.id
     );
   });
+});
+
+test('single clicks in the sidebar replace only the preview tab', async ({
+  app
+}) => {
+  const tabs = app.titleBar.getByRole('tab');
+  const tab = (title: string) => app.titleBar.getByRole('tab', { name: title });
+  const tabTitles = app.titleBar.locator('.tab-strip__title');
+  await app.openNoteInTab(WELCOME_NOTE.title);
+  await expect(tabs).toHaveCount(1);
+
+  // A click next to a kept tab opens the preview tab.
+  await app.openNote(WIDE_TABLE_NOTE.title);
+  await expect(tabTitles).toHaveText([
+    WELCOME_NOTE.title,
+    WIDE_TABLE_NOTE.title
+  ]);
+  await expect(tab(WIDE_TABLE_NOTE.title)).toHaveAccessibleDescription(
+    `${tabMessages.previewHint} ${tabMessages.reorderHint}`
+  );
+  await expect(tabTitles.last()).toHaveCSS('font-style', 'italic');
+  await expect(tabTitles.first()).toHaveCSS('font-style', 'normal');
+
+  // The next click replaces that preview tab only.
+  await app.openNote(MEETING_NOTE.title);
+  await expect(tabTitles).toHaveText([WELCOME_NOTE.title, MEETING_NOTE.title]);
+
+  // Once kept, both tabs survive another click.
+  await tab(MEETING_NOTE.title).dblclick();
+  await expect(tabTitles.last()).toHaveCSS('font-style', 'normal');
+  await app.openNote(WIDE_TABLE_NOTE.title);
+  await expect(tabTitles).toHaveText([
+    WELCOME_NOTE.title,
+    MEETING_NOTE.title,
+    WIDE_TABLE_NOTE.title
+  ]);
 });
 
 test('shows Ctrl shortcuts and answers to them', async ({ app, page }) => {

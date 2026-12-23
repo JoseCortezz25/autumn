@@ -6,11 +6,11 @@
  * - What the main area shows: the active tab (or the split pair it belongs
  *   to); with no active tab, the "loose" note (opened without a tab); with
  *   neither, Home.
- * - A single click on a note navigates (it replaces the active tab's note, or
- *   the loose note when no tab is active). A double click promotes it to its
- *   own tab. The first click of a double click already navigated, so the
- *   promotion undoes that replacement (`lastNavigation`) instead of leaving
- *   the note in two places.
+ * - Tabs are kept, except for at most one preview tab (`previewTabId`). A
+ *   single click opens the note in the preview tab, so it only ever replaces
+ *   the note of that tab, never the note of a kept one. A double click keeps
+ *   the note's tab: its first click already opened the preview.
+ * - A split pair holds kept tabs only: pairing the preview tab keeps it.
  * - A note is open in at most one tab: opening it again focuses that tab, so
  *   two editors never autosave the same note against each other.
  * - Several split pairs can exist, but only the active pair is visible. Each
@@ -29,18 +29,16 @@ export interface SplitPair {
   ratio: number;
 }
 
-/** The single-click replacement a following double click may undo. */
-export interface LastNavigation {
-  tabId: string;
-  previousNoteId: string;
-  noteId: string;
-}
-
 export interface TabLayout {
   /** Strip order. */
   tabs: ReadonlyArray<Tab>;
   /** `null`: no tab is active (the loose note or Home is shown). */
   activeTabId: string | null;
+  /**
+   * The temporary tab the next single click replaces (`null`: every tab is
+   * kept). Never part of a split pair.
+   */
+  previewTabId: string | null;
   /** Note shown without a tab while no tab is active (`null`: Home). */
   looseNoteId: string | null;
   split: SplitPair | null;
@@ -50,8 +48,6 @@ export interface TabLayout {
   recentTabIds: ReadonlyArray<string>;
   /** Counter for new tab ids (`tab-<n>`), so the reducer stays pure. */
   nextTabNumber: number;
-  /** Not persisted; cleared by every action other than a no-op `openNote`. */
-  lastNavigation: LastNavigation | null;
   /**
    * Notes of the tabs the person closed, most recent first (Cmd/Ctrl+Shift+T
    * reopens them). Not persisted; deleted notes are dropped from it.
@@ -75,10 +71,18 @@ export const PANE_SIDES = { start: 'start', end: 'end' } as const;
 export type PaneSide = (typeof PANE_SIDES)[keyof typeof PANE_SIDES];
 
 export type TabLayoutAction =
-  /** Single click (sidebar, palette, wikilink, graph): navigate, no new tab. */
+  /**
+   * Single click (sidebar, palette, wikilink, graph): focuses the note's tab,
+   * else shows it in the preview tab (created when there is none).
+   */
   | { type: 'openNote'; noteId: string }
-  /** Double click or Cmd/Ctrl+click: the note gets (or focuses) its own tab. */
+  /**
+   * Double click, Cmd/Ctrl+click or a note just created: the note gets a kept
+   * tab (its preview tab is kept; another tab that shows it is focused).
+   */
   | { type: 'openNoteInNewTab'; noteId: string }
+  /** Double click on a tab: the preview tab is kept (no-op for other tabs). */
+  | { type: 'keepTab'; tabId: string }
   | { type: 'closeTab'; tabId: string }
   /** No-op when no tab is active. */
   | { type: 'closeActiveTab' }
@@ -138,12 +142,12 @@ export function createTabLayout(): TabLayout {
   return {
     tabs: [],
     activeTabId: null,
+    previewTabId: null,
     looseNoteId: null,
     split: null,
     otherSplits: [],
     recentTabIds: [],
     nextTabNumber: 1,
-    lastNavigation: null,
     closedNoteIds: []
   };
 }
@@ -356,6 +360,13 @@ function setTabNote(
   };
 }
 
+/** The preview tab becomes a kept one (no-op for any other tab). */
+function keepTab(layout: TabLayout, tabId: string): TabLayout {
+  return layout.previewTabId === tabId
+    ? { ...layout, previewTabId: null }
+    : layout;
+}
+
 function partnerOf(split: SplitPair, tabId: string): string {
   return split.primaryTabId === tabId
     ? split.secondaryTabId
@@ -384,6 +395,7 @@ function closeTab(
   const next: TabLayout = {
     ...layout,
     tabs,
+    previewTabId: layout.previewTabId === tabId ? null : layout.previewTabId,
     recentTabIds,
     // A tab closed by the person can be reopened; a deleted note's cannot.
     closedNoteIds: keepNoteInView
@@ -453,56 +465,27 @@ function moveAfter(
 function openNote(layout: TabLayout, noteId: string): TabLayout {
   const existing = tabOfNote(layout, noteId);
   if (existing) {
-    // Already shown in the active tab: a no-op that keeps `lastNavigation`
-    // (the second click of a double click lands here).
     return existing.id === layout.activeTabId
       ? layout
-      : { ...activate(layout, existing.id), lastNavigation: null };
+      : activate(layout, existing.id);
   }
-  const active = activeTab(layout);
-  if (!active) {
-    const inserted = insertTab(
-      { ...layout, looseNoteId: null, lastNavigation: null },
-      noteId
-    );
-    return activate(inserted.layout, inserted.tabId);
+  const previewTabId = layout.previewTabId;
+  if (previewTabId !== null) {
+    return activate(setTabNote(layout, previewTabId, noteId), previewTabId);
   }
-  // A pane of the visible split is never replaced: the note gets its own tab.
-  if (isSplitVisible(layout) && isInSplit(layout, active.id)) {
-    const inserted = insertTab({ ...layout, lastNavigation: null }, noteId);
-    return activate(inserted.layout, inserted.tabId);
-  }
-  return {
-    ...setTabNote(layout, active.id, noteId),
-    lastNavigation: {
-      tabId: active.id,
-      previousNoteId: active.noteId,
-      noteId
-    }
-  };
+  const inserted = insertTab(layout, noteId);
+  return activate(
+    { ...inserted.layout, previewTabId: inserted.tabId },
+    inserted.tabId
+  );
 }
 
 function openNoteInNewTab(layout: TabLayout, noteId: string): TabLayout {
-  const last = layout.lastNavigation;
-  const base: TabLayout = { ...layout, lastNavigation: null };
-  const existing = tabOfNote(base, noteId);
-  // Double click: its first click replaced the active tab's note; give that
-  // tab its note back and promote this one to a new tab.
-  if (
-    last &&
-    last.noteId === noteId &&
-    existing?.id === last.tabId &&
-    base.activeTabId === last.tabId &&
-    !tabOfNote(base, last.previousNoteId)
-  ) {
-    const restored = setTabNote(base, last.tabId, last.previousNoteId);
-    const inserted = insertTab(restored, noteId);
-    return activate(inserted.layout, inserted.tabId);
-  }
+  const existing = tabOfNote(layout, noteId);
   if (existing) {
-    return activate(base, existing.id);
+    return activate(keepTab(layout, existing.id), existing.id);
   }
-  const inserted = insertTab(base, noteId);
+  const inserted = insertTab(layout, noteId);
   return activate(inserted.layout, inserted.tabId);
 }
 
@@ -591,7 +574,11 @@ function ensureTab(
   return existing ? { layout, tabId: existing.id } : insertTab(layout, noteId);
 }
 
-/** Pairs two tabs (left `primaryTabId`), focusing `focusTabId`. */
+/**
+ * Pairs two tabs (left `primaryTabId`), focusing `focusTabId`. Every
+ * action that splits ends here, so a paired preview tab always becomes a kept
+ * one.
+ */
 function pairTabs(
   layout: TabLayout,
   primaryTabId: string,
@@ -605,7 +592,7 @@ function pairTabs(
     ...layout.otherSplits
   ];
   return {
-    ...layout,
+    ...keepTab(keepTab(layout, primaryTabId), secondaryTabId),
     tabs: moveAfter(layout.tabs, secondaryTabId, primaryTabId),
     split: { primaryTabId, secondaryTabId, ratio },
     otherSplits: previousPairs.filter(
@@ -732,12 +719,17 @@ function dropNoteOnPane(
       );
 }
 
-function reduce(layout: TabLayout, action: TabLayoutAction): TabLayout {
+export function reduceTabLayout(
+  layout: TabLayout,
+  action: TabLayoutAction
+): TabLayout {
   switch (action.type) {
     case 'openNote':
       return openNote(layout, action.noteId);
     case 'openNoteInNewTab':
       return openNoteInNewTab(layout, action.noteId);
+    case 'keepTab':
+      return keepTab(layout, action.tabId);
     case 'closeTab':
       return closeTab(layout, action.tabId, true);
     case 'closeActiveTab':
@@ -840,21 +832,6 @@ function reduce(layout: TabLayout, action: TabLayoutAction): TabLayout {
   }
 }
 
-export function reduceTabLayout(
-  layout: TabLayout,
-  action: TabLayoutAction
-): TabLayout {
-  const next = reduce(layout, action);
-  if (next === layout) {
-    return layout;
-  }
-  // Only a single-click navigation may be undone by the double click that
-  // follows it; anything else in between forgets it.
-  return action.type === 'openNote' || next.lastNavigation === null
-    ? next
-    : { ...next, lastNavigation: null };
-}
-
 // ---------------------------------------------------------------------------
 // Persistence (localStorage): shape validation and serialization.
 // ---------------------------------------------------------------------------
@@ -869,6 +846,8 @@ interface StoredTabLayout {
   version: typeof STORAGE_VERSION;
   tabs: Array<{ id: string; noteId: string }>;
   activeTabId: string | null;
+  /** Absent in layouts saved before preview tabs: every tab is kept. */
+  previewTabId: string | null;
   looseNoteId: string | null;
   split: SplitPair | null;
   otherSplits: SplitPair[];
@@ -880,6 +859,7 @@ export function serializeTabLayout(layout: TabLayout): string {
     version: STORAGE_VERSION,
     tabs: layout.tabs.map(tab => ({ id: tab.id, noteId: tab.noteId })),
     activeTabId: layout.activeTabId,
+    previewTabId: layout.previewTabId,
     looseNoteId: layout.activeTabId === null ? layout.looseNoteId : null,
     split: layout.split,
     otherSplits: [...layout.otherSplits],
@@ -906,8 +886,8 @@ function tabNumberOf(id: string): number {
 /**
  * Rebuilds a layout from stored JSON. Anything malformed is dropped (bad
  * entries, tabs without a note, duplicate ids, a note open twice, a split
- * that points nowhere); nothing valid at all yields the default (no tabs,
- * Home).
+ * that points nowhere, a preview tab that is missing or in a pair); nothing
+ * valid at all yields the default (no tabs, Home).
  */
 export function parseTabLayout(raw: string | null): TabLayout {
   if (!raw) {
@@ -1028,18 +1008,28 @@ export function parseTabLayout(raw: string | null): TabLayout {
     }
   }
 
+  const previewTabId =
+    isNonEmptyString(data.previewTabId) &&
+    ids.has(data.previewTabId) &&
+    !pairedIds.has(data.previewTabId)
+      ? data.previewTabId
+      : null;
+
   const restored: TabLayout = {
     tabs: orderedTabs,
     activeTabId,
+    previewTabId,
     looseNoteId,
     split,
     otherSplits,
     recentTabIds,
     nextTabNumber: Math.max(0, ...tabs.map(tab => tabNumberOf(tab.id))) + 1,
-    lastNavigation: null,
     closedNoteIds: []
   };
-  return looseNoteId === null ? restored : openNote(restored, looseNoteId);
+  // Only earlier versions stored a loose note: like their tabs, it is kept.
+  return looseNoteId === null
+    ? restored
+    : openNoteInNewTab(restored, looseNoteId);
 }
 
 export function readTabLayout(

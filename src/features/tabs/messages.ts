@@ -1,6 +1,8 @@
 export const tabMessages = {
   stripLabel: 'Open notes',
   reorderHint: 'Use Alt+Shift+Left or Right to move this tab.',
+  previewHint:
+    'Preview tab: the next note you open replaces it. Double-click to keep it.',
   closeTab: (title: string) => `Close ${title}`,
   splitView: 'Split view',
   closeSplit: 'Close split view',
