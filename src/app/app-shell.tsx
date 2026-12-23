@@ -434,8 +434,8 @@ export function AppShell({
   }
 
   /**
-   * Single click: shows a note without creating a tab (it replaces the focused
-   * tab's note, or focuses the tab that already shows it).
+   * Single click: focuses the tab that already shows the note, or shows it in
+   * the preview tab (the only tab whose note a click replaces).
    */
   function openNote(noteId: string) {
     setMainView({ kind: 'editor' });
@@ -443,9 +443,9 @@ export function AppShell({
   }
 
   /**
-   * Double click (or Cmd/Ctrl+click): the note gets its own tab. Its pane is
-   * keyed by note id, so promoting the note that the first click already
-   * showed never remounts its workspace.
+   * Double click (or Cmd/Ctrl+click): the note gets a kept tab. The first
+   * click of a double click already showed it in the preview tab, which is
+   * kept as is, so its workspace never remounts.
    */
   function openNoteInNewTab(noteId: string) {
     setMainView({ kind: 'editor' });
@@ -461,7 +461,7 @@ export function AppShell({
       const note = await noteList.create({ title });
       resetNoteModeUnlessOpen(note.id);
       setCreatedNoteId(null);
-      tabs.dispatch({ type: 'openNote', noteId: note.id });
+      tabs.dispatch({ type: 'openNoteInNewTab', noteId: note.id });
       setMainView({ kind: 'editor' });
       bumpNotesRevision();
       if (noteList.isSearching) {
@@ -492,7 +492,7 @@ export function AppShell({
   function handleCallMeetingCreated(callMeeting: CallMeetingDto) {
     resetNoteModeUnlessOpen(callMeeting.noteId);
     setCreatedNoteId(null);
-    tabs.dispatch({ type: 'openNote', noteId: callMeeting.noteId });
+    tabs.dispatch({ type: 'openNoteInNewTab', noteId: callMeeting.noteId });
     setMainView({ kind: 'editor' });
     bumpNotesRevision();
     void noteList.refresh();
@@ -555,12 +555,12 @@ export function AppShell({
     }
   }
 
-  /** Opens a just-created note with its title focused. */
+  /** Opens a just-created note in a kept tab, with its title focused. */
   function openCreatedNote(note: Pick<NoteSummaryDto, 'id'>) {
     resetNoteModeUnlessOpen(note.id);
     setCreatedNoteId(note.id);
     setRevealNoteId(note.id);
-    tabs.dispatch({ type: 'openNote', noteId: note.id });
+    tabs.dispatch({ type: 'openNoteInNewTab', noteId: note.id });
     setMainView({ kind: 'editor' });
     bumpNotesRevision();
     if (noteList.isSearching) {
@@ -1053,7 +1053,8 @@ export function AppShell({
       noteId: tab.noteId,
       title: tabTitle(tab),
       isActive: tab.id === layout.activeTabId,
-      isShown: panes.some(pane => pane.tabId === tab.id)
+      isShown: panes.some(pane => pane.tabId === tab.id),
+      isPreview: tab.id === layout.previewTabId
     };
   }
   function tabShortcut(tab: Tab): string | null {
@@ -1196,8 +1197,8 @@ export function AppShell({
 
   /**
    * One pane per visible note, keyed by note id: focusing a pane, toggling
-   * the sidebar, (un)splitting or promoting the shown note to a tab never
-   * remounts a pane that stays visible. A tabbed pane is a `tabpanel`; the
+   * the sidebar, (un)splitting or keeping the preview tab never remounts a
+   * pane that stays visible. A tabbed pane is a `tabpanel`; the
    * loose note (no tab) is a plain region.
    */
   function renderPanes(): ReactNode[] {
@@ -1299,12 +1300,14 @@ export function AppShell({
               idPrefix={tabsId}
               closeSplitLabel={tabMessages.closeSplit}
               reorderHint={tabMessages.reorderHint}
+              previewHint={tabMessages.previewHint}
               isDragRegion={isMac || /Linux/.test(navigator.userAgent)}
               onActivate={tabId => {
                 setMainView({ kind: 'editor' });
                 tabs.dispatch({ type: 'activateTab', tabId });
               }}
               onClose={tabId => tabs.dispatch({ type: 'closeTab', tabId })}
+              onKeep={tabId => tabs.dispatch({ type: 'keepTab', tabId })}
               onUnsplit={tabId => tabs.dispatch({ type: 'unsplit', tabId })}
               onPair={(sourceTabId, targetTabId) => {
                 setMainView({ kind: 'editor' });

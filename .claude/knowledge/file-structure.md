@@ -49,7 +49,7 @@ autumn/
 │   │       ├── hooks/use-theme.ts
 │   │       └── ui/molecules/theme-cycle-button.tsx
 │   │   └── tabs/                         # Main-area tabs + split view (presentation state)
-│   │       ├── model/tab-layout.ts       # Pure reducer (notes-only tabs, loose note), localStorage validation
+│   │       ├── model/tab-layout.ts       # Pure reducer (notes-only tabs, preview tab), localStorage validation
 │   │       ├── hooks/use-tab-layout.ts   # useReducer + persistence
 │   │       └── ui/                       # atoms/split-divider, molecules/tab-strip
 │   └── shared/                           # Cross-cutting frontend primitives (2+ features)

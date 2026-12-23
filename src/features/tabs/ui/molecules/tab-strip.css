@@ -105,6 +105,11 @@
   font-weight: 550;
 }
 
+/* The preview tab: the next single click on a note replaces it. */
+.tab-strip__button--preview .tab-strip__title {
+  font-style: italic;
+}
+
 .tab-strip__kbd {
   flex: none;
   color: var(--color-text-subtle);

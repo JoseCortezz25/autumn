@@ -16,6 +16,8 @@ export interface TabStripTab {
   isActive: boolean;
   /** Rendered as a pane right now (it has a tab panel). */
   isShown: boolean;
+  /** Temporary tab: the next note opened with a single click replaces it. */
+  isPreview: boolean;
 }
 
 export type TabStripEntry =
@@ -45,6 +47,8 @@ export interface TabStripProps {
   idPrefix: string;
   closeSplitLabel: string;
   reorderHint: string;
+  /** Read before `reorderHint` on the preview tab, whose title is italic. */
+  previewHint: string;
   /**
    * The strip's empty space drags the window (macOS overlay title bar). Tabs
    * and their controls never do.
@@ -52,6 +56,8 @@ export interface TabStripProps {
   isDragRegion?: boolean;
   onActivate: (tabId: string) => void;
   onClose: (tabId: string) => void;
+  /** Double click on a tab: a preview tab becomes a kept one. */
+  onKeep: (tabId: string) => void;
   onUnsplit: (tabId: string) => void;
   onPair: (sourceTabId: string, targetTabId: string) => void;
   onReorder: (
@@ -75,8 +81,9 @@ const ROVING_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
  * Browser-like horizontal tabs (notes only). A split pair is one chip with two
  * halves (each half is a tab: clicking it focuses that pane). Arrow keys move
  * focus between tabs (roving tabindex); Enter/Space activate; Delete closes.
- * When no tab is active (Home), the first tab takes the tab stop. Tabs can be
- * dragged onto the main area to open their note in a split pane.
+ * When no tab is active (Home), the first tab takes the tab stop. The preview
+ * tab has an italic title; a double click keeps it. Tabs can be dragged onto
+ * the main area to open their note in a split pane.
  */
 export function TabStrip({
   label,
@@ -84,9 +91,11 @@ export function TabStrip({
   idPrefix,
   closeSplitLabel,
   reorderHint,
+  previewHint,
   isDragRegion = false,
   onActivate,
   onClose,
+  onKeep,
   onUnsplit,
   onPair,
   onReorder
@@ -237,6 +246,9 @@ export function TabStrip({
     className: string,
     hint: string | null
   ) {
+    const description = tab.isPreview
+      ? `${previewHint} ${reorderHint}`
+      : reorderHint;
     return (
       <button
         type="button"
@@ -244,14 +256,17 @@ export function TabStrip({
         id={tabElementId(idPrefix, tab.tabId)}
         data-tab-id={tab.tabId}
         aria-selected={tab.isActive}
-        aria-description={reorderHint}
+        aria-description={description}
         aria-controls={
           tab.isShown ? panelElementId(idPrefix, tab.tabId) : undefined
         }
         tabIndex={tab.tabId === tabStopId ? 0 : -1}
-        className={className}
+        className={
+          tab.isPreview ? `${className} tab-strip__button--preview` : className
+        }
         title={tab.title}
         onClick={() => onActivate(tab.tabId)}
+        onDoubleClick={() => onKeep(tab.tabId)}
         onKeyDown={handleKeyDown}
         onAuxClick={event => handleAuxClick(event, tab.tabId)}
         draggable
