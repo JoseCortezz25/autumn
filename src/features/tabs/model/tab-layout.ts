@@ -469,9 +469,11 @@ function openNote(layout: TabLayout, noteId: string): TabLayout {
       ? layout
       : activate(layout, existing.id);
   }
-  const previewTabId = layout.previewTabId;
-  if (previewTabId !== null) {
-    return activate(setTabNote(layout, previewTabId, noteId), previewTabId);
+  // Looked up by tab, not by id: an id that points nowhere (state kept in
+  // memory by a hot reload) must still open a preview, not swallow the click.
+  const preview = layout.tabs.find(tab => tab.id === layout.previewTabId);
+  if (preview) {
+    return activate(setTabNote(layout, preview.id, noteId), preview.id);
   }
   const inserted = insertTab(layout, noteId);
   return activate(
