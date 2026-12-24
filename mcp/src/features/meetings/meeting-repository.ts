@@ -10,6 +10,28 @@ import type {
 } from './meeting-domain';
 import { AUDIO_SOURCES, MEETING_KINDS } from './meeting-domain';
 
+export interface MeetingWithTranscript {
+  id: MeetingId;
+  noteId: string;
+  noteTitle: string;
+  title: string;
+  status: MeetingStatus;
+  kind: MeetingKind;
+  startedAt: number | null;
+  endedAt: number | null;
+  notes: string;
+  createdAt: number;
+  updatedAt: number;
+  segmentCount: number;
+  transcriptText: string;
+}
+
+export interface ListMeetingsFilter {
+  noteId?: string;
+  status?: MeetingStatus;
+  kind?: MeetingKind;
+}
+
 /** Persistence rows; never leave this module. */
 interface MeetingRow {
   id: string;
@@ -77,6 +99,68 @@ export class MeetingRepository {
 
   constructor(database: Database) {
     this.#database = database;
+  }
+
+  list(filter: ListMeetingsFilter = {}): MeetingWithTranscript[] {
+    const run = this.#database.transaction((): MeetingWithTranscript[] => {
+      const conditions: string[] = ['m.note_id IS NOT NULL'];
+      const params: string[] = [];
+      if (filter.noteId !== undefined) {
+        conditions.push('m.note_id = ?');
+        params.push(filter.noteId);
+      }
+      if (filter.status === 'draft' || filter.status === 'ended') {
+        conditions.push('m.status = ?');
+        params.push(filter.status);
+      } else if (filter.status === 'recording') {
+        conditions.push("m.status = 'recording' AND m.paused_at IS NULL");
+      } else if (filter.status === 'paused') {
+        conditions.push("m.status = 'recording' AND m.paused_at IS NOT NULL");
+      }
+      if (filter.kind !== undefined) {
+        conditions.push('m.kind = ?');
+        params.push(filter.kind);
+      }
+      const rows = this.#database
+        .query<
+          MeetingRow & {
+            note_title: string;
+            segment_count: number;
+            transcript_text: string | null;
+          },
+          string[]
+        >(
+          'SELECT m.id, m.note_id, m.title, m.status, m.paused_at, m.kind, m.started_at, ' +
+            'm.ended_at, m.notes, m.created_at, m.updated_at, n.title AS note_title, ' +
+            '(SELECT COUNT(*) FROM meeting_segments s WHERE s.meeting_id = m.id) AS segment_count, ' +
+            "(SELECT GROUP_CONCAT(text, ' ') FROM (SELECT text FROM meeting_segments s WHERE s.meeting_id = m.id ORDER BY s.position ASC)) AS transcript_text " +
+            'FROM meetings m JOIN notes n ON n.id = m.note_id ' +
+            `WHERE ${conditions.join(' AND ')} ` +
+            'ORDER BY COALESCE(m.started_at, m.created_at) DESC, m.id ASC'
+        )
+        .all(...params);
+      return rows.map(row => {
+        if (!isKind(row.kind)) {
+          throw AppError.internal('A stored meeting kind is not valid.');
+        }
+        return {
+          id: row.id as MeetingId,
+          noteId: row.note_id,
+          noteTitle: row.note_title,
+          title: row.title,
+          status: toStatus(row),
+          kind: row.kind,
+          startedAt: row.started_at,
+          endedAt: row.ended_at,
+          notes: row.notes,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+          segmentCount: row.segment_count,
+          transcriptText: row.transcript_text ?? ''
+        };
+      });
+    });
+    return run.deferred();
   }
 
   get(id: MeetingId): Meeting | null {

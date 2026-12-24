@@ -14,24 +14,67 @@ its writes within about a second and refreshes.
 
 ## Tools
 
-| Tool                 | Kind        | What it does                                                                                     |
-| -------------------- | ----------- | ------------------------------------------------------------------------------------------------ |
-| `list_groups`        | read        | Groups in sidebar order.                                                                         |
-| `list_notes`         | read        | Note summaries (no content), newest first; optional `groupId` or `ungrouped` filter.             |
-| `get_note`           | read        | Full Markdown content plus `version`.                                                            |
-| `search_notes`       | read        | Title/content substring search (same semantics as the app); returns snippets, not content.       |
-| `create_note`        | write       | New note; `title` defaults to `Untitled`; optional `groupId`.                                    |
-| `update_note`        | write       | Replace title and/or content. Requires `expectedVersion`; a stale version fails with `conflict`. |
-| `append_to_note`     | write       | Append text on a new line, read and write in one transaction.                                    |
-| `move_note_to_group` | write       | Move to a group or to Ungrouped (`groupId: null`). Does not change `version`.                    |
-| `pin_note`           | write       | Pin to the app sidebar (idempotent; keeps the first `pinnedAt`). Does not change `version`.      |
-| `unpin_note`         | write       | Remove the pin (idempotent). Does not change `version`.                                          |
-| `create_group`       | write       | New group at the end of the sidebar.                                                             |
-| `rename_group`       | write       | Rename a group (names are unique ignoring case).                                                 |
-| `get_backlinks`      | read        | Notes that reference a note through `[[its title]]`, with a snippet around the link.             |
-| `get_note_graph`     | read        | Link graph (notes, ghost nodes for missing titles, edges); optional `noteId` + `depth`.          |
-| `delete_note`        | destructive | Permanently delete a note.                                                                       |
-| `delete_group`       | destructive | Permanently delete a group; its notes become Ungrouped.                                          |
+### Notes & Hierarchy
+
+| Tool                  | Kind        | What it does                                                                                                                     |
+| --------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `list_notes`          | read        | Note summaries with composable filters (`groupId`, `ungrouped`, `parentId`, `recursive`, `databaseId`, `kind`, `pinnedOnly`), sort & pagination. |
+| `get_note`            | read        | Full Markdown content plus `version`; optional `includeRelations: true` returns `ancestors`, `children`, hosted `databases`, and `meetings`. |
+| `get_note_tree`       | read        | Workspace or subtree hierarchy (groups, root notes, nested child pages, hosted databases with `rowCount`, and meetings) without bodies. |
+| `search_notes`        | read        | Unicode/diacritic-insensitive search across title, content, and row properties with title-first ranking, `matchMode`, `scope`, and filters. |
+| `create_note`         | write       | New note (`title` defaults to `Untitled`); optional `groupId` and `parentId` (syncs `<!-- page: <id> -->` in parent).            |
+| `update_note`         | write       | Replace title and/or content. Requires `expectedVersion`; a stale version fails with `conflict`.                                 |
+| `patch_note`          | write       | Targeted exact substring replacement (`oldText` → `newText`) guarded by `expectedVersion`; preserves embedded blocks safely.     |
+| `append_to_note`      | write       | Append text on a new line, read and write in one transaction.                                                                    |
+| `move_note_to_group`  | write       | Move to a group or to Ungrouped (`groupId: null`). Does not change `version`.                                                    |
+| `move_note_to_parent` | write       | Reparent an ordinary page (syncs `<!-- page: <id> -->` markers). Requires `expectedVersion`.                                     |
+| `pin_note`            | write       | Pin to the app sidebar (idempotent; keeps the first `pinnedAt`). Does not change `version`.                                      |
+| `unpin_note`          | write       | Remove the pin (idempotent). Does not change `version`.                                                                          |
+| `get_backlinks`       | read        | Notes that reference a note through `[[its title]]`, with a snippet around the link.                                             |
+| `get_note_graph`      | read        | Link graph (notes, ghost nodes, edges); optional `noteId`, `depth`, and `includeHierarchy: true` (adds parent & database edges). |
+| `delete_note`         | destructive | Permanently delete a note, its child pages, and hosted meetings (refused if a meeting is recording).                             |
+
+### Groups
+
+| Tool           | Kind        | What it does                                                          |
+| -------------- | ----------- | --------------------------------------------------------------------- |
+| `list_groups`  | read        | Groups in sidebar order.                                              |
+| `create_group` | write       | New group at the end of the sidebar.                                  |
+| `rename_group` | write       | Rename a group (names are unique ignoring case).                      |
+| `delete_group` | destructive | Permanently delete a group; its notes become Ungrouped.               |
+
+### Databases
+
+| Tool                             | Kind        | What it does                                                                                                              |
+| -------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `create_database`                | write       | Create a database hosted by a note (embeds `` ```autumn-database `` fence by default); supports `optionColors` on select. |
+| `list_databases`                 | read        | List databases with `rowCount`, filterable by `hostNoteId` and `query`, with pagination.                                  |
+| `get_database`                   | read        | Read database schema, `schemaVersion`, `view`, and `viewVersion`.                                                         |
+| `list_database_rows`             | read        | List rows with `includeContent: false`, property `filters`, `query`, `applyViewSort`, and pagination.                     |
+| `create_database_row`            | write       | Add a row with optional `title`, `content`, `properties` (by column id or name), and `anchorNoteId` / `placement`.        |
+| `update_row_properties`          | write       | Patch row properties (by column id or unambiguous name) guarded by `expectedVersion`.                                     |
+| `move_row_to_database`           | write       | Move a row into another database guarded by `expectedVersion`.                                                            |
+| `unlink_row`                     | write       | Convert a row into an ordinary child page under the same host.                                                            |
+| `reorder_database_row`           | write       | Place a row before or after another row in manual order.                                                                  |
+| `update_database_view`           | write       | Update `hiddenColumnIds` and/or `sort` guarded by `expectedViewVersion`.                                                  |
+| `delete_database`                | destructive | Permanently delete a database and remove its `autumn-database` fence; rows remain as ordinary pages.                      |
+| `add_database_column`            | write       | Add a column (with optional `position` and `optionColors`) guarded by `expectedSchemaVersion`.                            |
+| `rename_database_column`         | write       | Rename a column guarded by `expectedSchemaVersion`.                                                                       |
+| `change_database_column_type`    | write       | Change a column type (with optional `options` and `optionColors`) guarded by `expectedSchemaVersion`.                     |
+| `update_database_column_options` | write       | Replace select column options and colors guarded by `expectedSchemaVersion`.                                              |
+| `rename_database_select_option`  | write       | Rename one select option and migrate matching row values atomically.                                                      |
+| `delete_database_column`         | destructive | Remove a column from the schema (stored row values stay untouched).                                                       |
+| `reorder_database_columns`       | write       | Set column order guarded by `expectedSchemaVersion`.                                                                      |
+| `rename_database`                | write       | Rename the database guarded by `expectedSchemaVersion`.                                                                   |
+
+### Meetings & Images (Read-Only)
+
+| Tool            | Kind | What it does                                                                                                       |
+| --------------- | ---- | ------------------------------------------------------------------------------------------------------------------ |
+| `list_meetings` | read | List and search meetings by `noteId`, `status`, `kind`, and `query` (across title, notes, and transcript segments). |
+| `get_meeting`   | read | Read one meeting's metadata, own Markdown `notes`, and ordered transcript `segments`.                              |
+| `list_images`   | read | List metadata of app-managed images (optional `noteId` filter and pagination).                                     |
+| `get_image`     | read | Read one app-managed image as metadata plus an MCP image content block.                                            |
 
 Note content can reference other notes with `[[Note title]]` or
 `[[Note title|shown text]]` (`docs/contracts/notes-contract.md` §9). Writes keep

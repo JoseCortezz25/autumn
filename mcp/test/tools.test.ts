@@ -70,16 +70,21 @@ describe('MCP tool surface', () => {
         'delete_note',
         'get_backlinks',
         'get_database',
+        'get_image',
         'get_meeting',
         'get_note',
         'get_note_graph',
+        'get_note_tree',
         'list_database_rows',
         'list_databases',
         'list_groups',
+        'list_images',
+        'list_meetings',
         'list_notes',
         'move_note_to_group',
         'move_note_to_parent',
         'move_row_to_database',
+        'patch_note',
         'pin_note',
         'rename_database',
         'rename_database_column',
@@ -91,6 +96,7 @@ describe('MCP tool surface', () => {
         'unlink_row',
         'unpin_note',
         'update_database_column_options',
+        'update_database_view',
         'update_note',
         'update_row_properties'
       ].sort()
@@ -99,10 +105,14 @@ describe('MCP tool surface', () => {
       'list_groups',
       'list_notes',
       'get_note',
+      'get_note_tree',
       'search_notes',
       'get_backlinks',
       'get_note_graph',
-      'get_meeting'
+      'list_meetings',
+      'get_meeting',
+      'list_images',
+      'get_image'
     ]) {
       expect(byName.get(name)?.annotations?.readOnlyHint).toBe(true);
     }
