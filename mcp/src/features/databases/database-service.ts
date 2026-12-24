@@ -1,11 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../shared/app-error';
 import { nowMillis } from '../../shared/clock';
-import { MAX_DATABASES_PER_HOST } from '../../shared/contract';
+import {
+  MAX_DATABASES_PER_HOST,
+  MAX_SEARCH_RESULTS
+} from '../../shared/contract';
 import type { Note, NoteId } from '../notes/note-domain';
-import { parseNoteId, parseNoteTitleOrDefault } from '../notes/note-domain';
+import {
+  parseMarkdownContent,
+  parseNoteId,
+  parseNoteTitleOrDefault,
+  parseSearchQuery
+} from '../notes/note-domain';
 import type { NoteRepository } from '../notes/note-repository';
+import { foldForSearch } from '../notes/note-snippet';
 import type {
+  DatabaseListPage,
   DatabaseRepository,
   DatabaseSummary,
   RowPlacement
@@ -15,6 +25,7 @@ import {
   type ColumnId,
   type Database,
   type DatabaseId,
+  type RowFilter,
   type SchemaChange,
   invalidColumnIds,
   isWritableColumnType,
@@ -26,9 +37,13 @@ import {
   parseSelectOptionName,
   parseSelectOptions,
   parseTypeAndOptions,
+  resolveColumnByIdOrName,
   resolveOptionColors,
+  rowMatchesFilter,
+  sortRowsByView,
   validateColumnCount,
-  validatePropertyValue
+  validatePropertyValue,
+  validateViewUpdate
 } from './database-domain';
 
 /** Column definition as received from the caller (ids are assigned here). */
@@ -36,6 +51,29 @@ export interface ColumnDefinition {
   name: string;
   type: string;
   options?: string[] | null;
+  optionColors?: Readonly<Record<string, string>> | null;
+}
+
+export interface ListDatabasesInput {
+  hostNoteId?: string;
+  query?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ListDatabaseRowsInput {
+  query?: string;
+  filters?: RowFilter[];
+  applyViewSort?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface CreateDatabaseRowOptions {
+  content?: string;
+  properties?: Record<string, unknown>;
+  anchorNoteId?: string;
+  placement?: RowPlacement;
 }
 
 /** A row with the ids of the columns whose stored value does not fit. */
@@ -47,6 +85,8 @@ export interface DatabaseRow {
 export interface DatabaseRowsSnapshot {
   database: Database;
   rows: DatabaseRow[];
+  total: number;
+  hasMore: boolean;
 }
 
 function noteNotFound(): AppError {
@@ -85,11 +125,56 @@ function assertExpectedVersion(expectedVersion: number): void {
   }
 }
 
+function parseOptionalLimit(raw: number | undefined): number | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!Number.isSafeInteger(raw) || raw < 1 || raw > MAX_SEARCH_RESULTS) {
+    throw AppError.validation(
+      `The limit must be an integer from 1 to ${MAX_SEARCH_RESULTS}.`
+    );
+  }
+  return raw;
+}
+
+function parseOptionalOffset(raw: number | undefined): number {
+  if (raw === undefined) {
+    return 0;
+  }
+  if (!Number.isSafeInteger(raw) || raw < 0) {
+    throw AppError.validation('The offset must be a non-negative integer.');
+  }
+  return raw;
+}
+
+function applyPropertyPatch(
+  database: Database,
+  base: Record<string, unknown>,
+  patch: Record<string, unknown>
+): Record<string, unknown> {
+  const properties: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    const column = resolveColumnByIdOrName(database, key);
+    if (!isWritableColumnType(column.type)) {
+      throw AppError.validation(
+        'This column is read-only and cannot be written.'
+      );
+    }
+    if (value === null) {
+      delete properties[column.id];
+    } else {
+      properties[column.id] = validatePropertyValue(column, value);
+    }
+  }
+  return properties;
+}
+
 export function createDatabase(
   repository: DatabaseRepository,
   hostNoteId: string,
   name: string,
-  columns: ColumnDefinition[]
+  columns: ColumnDefinition[],
+  embedInHostNote = true
 ): Database {
   const host = parseNoteId(hostNoteId);
   const databaseName = parseDatabaseName(name);
@@ -97,12 +182,14 @@ export function createDatabase(
   const parsed: Column[] = columns.map(column => {
     const columnName = parseColumnName(column.name);
     const { type, options } = parseTypeAndOptions(column.type, column.options);
+    const sentColors =
+      type === 'select' ? parseOptionColors(options, column.optionColors) : {};
     return {
       id: randomUUID() as ColumnId,
       name: columnName,
       type,
       options,
-      optionColors: resolveOptionColors(options, {}, {})
+      optionColors: resolveOptionColors(options, sentColors, {})
     };
   });
   const outcome = repository.create({
@@ -110,6 +197,7 @@ export function createDatabase(
     hostNoteId: host,
     name: databaseName,
     columns: parsed,
+    embedInHostNote,
     now: nowMillis()
   });
   switch (outcome.kind) {
@@ -131,6 +219,22 @@ export function listDatabases(
   return repository.list();
 }
 
+export function listDatabasesPage(
+  repository: DatabaseRepository,
+  input: ListDatabasesInput = {}
+): DatabaseListPage {
+  const hostNoteId =
+    input.hostNoteId !== undefined ? parseNoteId(input.hostNoteId) : undefined;
+  const query =
+    input.query !== undefined ? parseSearchQuery(input.query) : undefined;
+  return repository.listFiltered({
+    hostNoteId,
+    query,
+    limit: parseOptionalLimit(input.limit),
+    offset: parseOptionalOffset(input.offset)
+  });
+}
+
 export function getDatabase(
   repository: DatabaseRepository,
   databaseId: string
@@ -143,47 +247,125 @@ export function getDatabase(
   return database;
 }
 
+function rowMatchesQuery(row: Note, foldedTokens: readonly string[]): boolean {
+  if (foldedTokens.length === 0) {
+    return true;
+  }
+  const propText = Object.values(row.properties)
+    .filter(
+      value =>
+        typeof value === 'string' ||
+        typeof value === 'number' ||
+        typeof value === 'boolean'
+    )
+    .map(String)
+    .join(' ');
+  const haystack = foldForSearch(`${row.title} ${row.content} ${propText}`);
+  return foldedTokens.every(token => haystack.includes(token));
+}
+
 export function listDatabaseRows(
   repository: DatabaseRepository,
-  databaseId: string
+  databaseId: string,
+  input: ListDatabaseRowsInput = {}
 ): DatabaseRowsSnapshot {
   const id = parseDatabaseId(databaseId);
+  const limit = parseOptionalLimit(input.limit);
+  const offset = parseOptionalOffset(input.offset);
+  const parsedQuery =
+    input.query !== undefined ? parseSearchQuery(input.query) : '';
+  const foldedTokens =
+    parsedQuery === ''
+      ? []
+      : foldForSearch(parsedQuery)
+          .split(/\s+/)
+          .filter(token => token.length > 0);
+
   const snapshot = repository.getWithRows(id);
   if (snapshot === null) {
     throw databaseNotFound();
   }
+  let rows = snapshot.rows;
+  if (input.filters !== undefined && input.filters.length > 0) {
+    const filters = input.filters;
+    rows = rows.filter(row =>
+      filters.every(filter => rowMatchesFilter(snapshot.database, row, filter))
+    );
+  }
+  if (foldedTokens.length > 0) {
+    rows = rows.filter(row => rowMatchesQuery(row, foldedTokens));
+  }
+  if (input.applyViewSort === true) {
+    rows = sortRowsByView(snapshot.database, rows);
+  }
+  const total = rows.length;
+  const page =
+    limit !== undefined
+      ? rows.slice(offset, offset + limit)
+      : offset > 0
+        ? rows.slice(offset)
+        : rows;
   return {
     database: snapshot.database,
-    rows: snapshot.rows.map(note => ({
+    rows: page.map(note => ({
       note,
       invalidColumnIds: invalidColumnIds(snapshot.database, note.properties)
-    }))
+    })),
+    total,
+    hasMore: offset + page.length < total
   };
 }
 
 export function createDatabaseRow(
   repository: DatabaseRepository,
   databaseId: string,
-  title: string | undefined
+  title: string | undefined,
+  options: CreateDatabaseRowOptions = {}
 ): Note {
   const id = parseDatabaseId(databaseId);
   const rowTitle = parseNoteTitleOrDefault(title);
+  const content =
+    options.content !== undefined ? parseMarkdownContent(options.content) : '';
+  const anchorNoteId =
+    options.anchorNoteId !== undefined
+      ? parseNoteId(options.anchorNoteId)
+      : undefined;
+  let properties: Record<string, unknown> = {};
+  if (
+    options.properties !== undefined &&
+    Object.keys(options.properties).length > 0
+  ) {
+    const database = repository.get(id);
+    if (database === null) {
+      throw databaseNotFound();
+    }
+    properties = applyPropertyPatch(database, {}, options.properties);
+  }
   const outcome = repository.createRow({
     id: randomUUID() as NoteId,
     databaseId: id,
     title: rowTitle,
+    content,
+    properties,
+    anchorNoteId,
+    placement: options.placement,
     now: nowMillis()
   });
-  if (outcome.kind === 'database_not_found') {
-    throw databaseNotFound();
+  switch (outcome.kind) {
+    case 'created':
+      return outcome.note;
+    case 'database_not_found':
+      throw databaseNotFound();
+    case 'anchor_not_found':
+      throw AppError.notFound('The anchor row is not a row of this database.');
   }
-  return outcome.note;
 }
 
 /**
  * Property patch: a value sets its column (validated against the schema), `null`
- * clears it. Keys that are not columns of the row's database are rejected; stored
- * values of other keys are kept untouched.
+ * clears it. Keys may be column ids or unambiguous column names. Keys that are
+ * not columns of the row's database are rejected; stored values of other keys
+ * are kept untouched.
  */
 export function updateRowProperties(
   notes: NoteRepository,
@@ -209,27 +391,7 @@ export function updateRowProperties(
   if (database === null) {
     throw databaseNotFound();
   }
-  const properties: Record<string, unknown> = { ...note.properties };
-  for (const [key, value] of Object.entries(patch)) {
-    const column = database.columns.find(candidate => candidate.id === key);
-    if (column === undefined) {
-      throw AppError.validation(
-        'The property is not a column of this database.'
-      );
-    }
-    if (!isWritableColumnType(column.type)) {
-      // Computed (created/last edited time) and unsupported columns: no value
-      // can be set or cleared, so a leftover value stays untouched.
-      throw AppError.validation(
-        'This column is read-only and cannot be written.'
-      );
-    }
-    if (value === null) {
-      delete properties[key];
-    } else {
-      properties[key] = validatePropertyValue(column, value);
-    }
-  }
+  const properties = applyPropertyPatch(database, note.properties, patch);
   const outcome = databases.updateRowProperties(
     id,
     expectedVersion,
@@ -336,8 +498,48 @@ export function deleteDatabase(
   databaseId: string
 ): void {
   const id = parseDatabaseId(databaseId);
-  if (!repository.delete(id)) {
+  if (!repository.delete(id, nowMillis())) {
     throw databaseNotFound();
+  }
+}
+
+export function updateDatabaseView(
+  repository: DatabaseRepository,
+  databaseId: string,
+  expectedViewVersion: number,
+  hiddenColumnIds?: string[],
+  sort?: { key: string; direction: string } | null
+): Database {
+  const id = parseDatabaseId(databaseId);
+  assertExpectedVersion(expectedViewVersion);
+  if (hiddenColumnIds === undefined && sort === undefined) {
+    throw AppError.validation('Provide `hiddenColumnIds`, `sort`, or both.');
+  }
+  const current = repository.get(id);
+  if (current === null) {
+    throw databaseNotFound();
+  }
+  if (current.viewVersion !== expectedViewVersion) {
+    throw AppError.conflict(
+      'The database view was changed elsewhere. Reload it before changing it again.'
+    );
+  }
+  const nextView = validateViewUpdate(current, hiddenColumnIds, sort);
+  const outcome = repository.updateView(
+    id,
+    expectedViewVersion,
+    nextView,
+    nowMillis()
+  );
+  switch (outcome.kind) {
+    case 'updated':
+      return outcome.database;
+    case 'not_found':
+      throw databaseNotFound();
+    case 'version_mismatch':
+      throw AppError.conflict(
+        'The database view was changed elsewhere. Reload it before changing it again.'
+      );
   }
 }
 
@@ -377,13 +579,16 @@ export function addDatabaseColumn(
   name: string,
   columnType: string,
   options: string[] | null | undefined,
-  position: number | null | undefined = null
+  position: number | null | undefined = null,
+  optionColors?: Readonly<Record<string, string>> | null
 ): Database {
   const columnName = parseColumnName(name);
   const { type, options: columnOptions } = parseTypeAndOptions(
     columnType,
     options
   );
+  const parsedColors =
+    type === 'select' ? parseOptionColors(columnOptions, optionColors) : {};
   if (
     position !== null &&
     position !== undefined &&
@@ -397,6 +602,7 @@ export function addDatabaseColumn(
     name: columnName,
     type,
     options: columnOptions,
+    optionColors: parsedColors,
     position: position ?? null
   });
 }
@@ -423,17 +629,21 @@ export function changeDatabaseColumnType(
   expectedSchemaVersion: number,
   columnId: string,
   columnType: string,
-  options: string[] | null | undefined
+  options: string[] | null | undefined,
+  optionColors?: Readonly<Record<string, string>> | null
 ): Database {
   const { type, options: columnOptions } = parseTypeAndOptions(
     columnType,
     options
   );
+  const parsedColors =
+    type === 'select' ? parseOptionColors(columnOptions, optionColors) : {};
   const change: SchemaChange = {
     kind: 'change_column_type',
     columnId: parseColumnId(columnId),
     type,
-    options: columnOptions
+    options: columnOptions,
+    optionColors: parsedColors
   };
   return changeSchema(repository, databaseId, expectedSchemaVersion, change);
 }

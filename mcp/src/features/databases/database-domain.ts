@@ -156,6 +156,26 @@ export interface ViewSort {
  * Table view (contract §10.5), stored in `databases.view` apart from the
  * schema. This server reads it and never writes it; schema changes keep it.
  */
+export const ROW_FILTER_OPERATORS = [
+  'eq',
+  'neq',
+  'contains',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'is_empty',
+  'is_not_empty'
+] as const;
+export type RowFilterOperator = (typeof ROW_FILTER_OPERATORS)[number];
+
+export interface RowFilter {
+  /** Column id (UUID), column name (case-insensitive), or `title`. */
+  column: string;
+  operator?: RowFilterOperator;
+  value?: unknown;
+}
+
 export interface DatabaseView {
   hiddenColumnIds: ColumnId[];
   sort: ViewSort | null;
@@ -185,6 +205,7 @@ export type SchemaChange =
       name: string;
       type: ColumnType;
       options: string[];
+      optionColors?: Record<string, OptionColor>;
       /** Index of the new column (0 = first); `null` appends it. */
       position: number | null;
     }
@@ -194,6 +215,7 @@ export type SchemaChange =
       columnId: ColumnId;
       type: ColumnType;
       options: string[];
+      optionColors?: Record<string, OptionColor>;
     }
   | {
       kind: 'replace_select_options';
@@ -599,6 +621,252 @@ export function decodeView(raw: string, columns: Column[]): DatabaseView {
   return { hiddenColumnIds, sort };
 }
 
+export function resolveColumnByIdOrName(
+  database: Database,
+  rawKey: string
+): Column {
+  const uuid = parseUuid(rawKey);
+  if (uuid !== null) {
+    const byId = database.columns.find(column => column.id === uuid);
+    if (byId !== undefined) {
+      return byId;
+    }
+  }
+  const normalized = trimWhiteSpace(rawKey).toLowerCase();
+  if (normalized !== '') {
+    const matches = database.columns.filter(
+      column => column.name.toLowerCase() === normalized
+    );
+    if (matches.length === 1 && matches[0] !== undefined) {
+      return matches[0];
+    }
+    if (matches.length > 1) {
+      throw AppError.validation(
+        `Multiple columns are named "${rawKey}". Pass the column id instead.`
+      );
+    }
+  }
+  throw AppError.validation('The property is not a column of this database.');
+}
+
+export function encodeView(view: DatabaseView): string {
+  const payload: {
+    hiddenColumnIds?: ColumnId[];
+    sort?: ViewSort;
+  } = {};
+  if (view.hiddenColumnIds.length > 0) {
+    payload.hiddenColumnIds = view.hiddenColumnIds;
+  }
+  if (view.sort !== null) {
+    payload.sort = view.sort;
+  }
+  return JSON.stringify(payload);
+}
+
+export function validateViewUpdate(
+  database: Database,
+  hiddenColumnIds: readonly string[] | undefined,
+  sort: { key: string; direction: string } | null | undefined
+): DatabaseView {
+  const columnExists = (id: string): boolean =>
+    database.columns.some(column => column.id === id);
+
+  let nextHidden = database.view.hiddenColumnIds;
+  if (hiddenColumnIds !== undefined) {
+    const seen = new Set<string>();
+    const parsed: ColumnId[] = [];
+    for (const rawId of hiddenColumnIds) {
+      const id = parseColumnId(rawId);
+      if (!columnExists(id)) {
+        throw AppError.notFound('A hidden column does not exist in this database.');
+      }
+      if (!seen.has(id)) {
+        seen.add(id);
+        parsed.push(id);
+      }
+    }
+    nextHidden = parsed;
+  }
+
+  let nextSort = database.view.sort;
+  if (sort === null) {
+    nextSort = null;
+  } else if (sort !== undefined) {
+    const direction = parseSortDirection(sort.direction);
+    if (direction === null) {
+      throw AppError.validation(
+        `The sort direction must be one of: ${SORT_DIRECTIONS.join(', ')}.`
+      );
+    }
+    let key: string;
+    if (sort.key === SORT_KEY_TITLE || sort.key === SORT_KEY_CREATED_AT) {
+      key = sort.key;
+    } else {
+      key = resolveColumnByIdOrName(database, sort.key).id;
+    }
+    nextSort = { key, direction };
+  }
+
+  return { hiddenColumnIds: nextHidden, sort: nextSort };
+}
+
+function columnValueForRow(
+  column: Column,
+  row: { createdAt: number; updatedAt: number; properties: Record<string, unknown> }
+): unknown {
+  if (column.type === 'created_time') {
+    return row.createdAt;
+  }
+  if (column.type === 'last_edited_time') {
+    return row.updatedAt;
+  }
+  return Object.hasOwn(row.properties, column.id)
+    ? row.properties[column.id]
+    : undefined;
+}
+
+function isEmptyCell(value: unknown): boolean {
+  return value === undefined || value === null || value === '';
+}
+
+function compareValues(a: unknown, b: unknown): number {
+  if (typeof a === 'number' && typeof b === 'number') {
+    return a - b;
+  }
+  if (typeof a === 'boolean' && typeof b === 'boolean') {
+    return Number(a) - Number(b);
+  }
+  return String(a).localeCompare(String(b), undefined, {
+    sensitivity: 'base',
+    numeric: true
+  });
+}
+
+export function rowMatchesFilter(
+  database: Database,
+  row: {
+    title: string;
+    createdAt: number;
+    updatedAt: number;
+    properties: Record<string, unknown>;
+  },
+  filter: RowFilter
+): boolean {
+  const operator: RowFilterOperator = filter.operator ?? 'eq';
+  const rawColumn = trimWhiteSpace(filter.column);
+  let cellValue: unknown;
+  if (rawColumn.toLowerCase() === 'title') {
+    cellValue = row.title;
+  } else {
+    const column = resolveColumnByIdOrName(database, rawColumn);
+    cellValue = columnValueForRow(column, row);
+  }
+  switch (operator) {
+    case 'is_empty':
+      return isEmptyCell(cellValue);
+    case 'is_not_empty':
+      return !isEmptyCell(cellValue);
+    case 'eq':
+      if (isEmptyCell(cellValue)) {
+        return filter.value === null || filter.value === undefined || filter.value === '';
+      }
+      if (typeof cellValue === 'string' && typeof filter.value === 'string') {
+        return cellValue.toLowerCase() === filter.value.toLowerCase();
+      }
+      return cellValue === filter.value;
+    case 'neq':
+      if (isEmptyCell(cellValue)) {
+        return filter.value !== null && filter.value !== undefined && filter.value !== '';
+      }
+      if (typeof cellValue === 'string' && typeof filter.value === 'string') {
+        return cellValue.toLowerCase() !== filter.value.toLowerCase();
+      }
+      return cellValue !== filter.value;
+    case 'contains':
+      if (isEmptyCell(cellValue) || filter.value === undefined || filter.value === null) {
+        return false;
+      }
+      return String(cellValue)
+        .toLowerCase()
+        .includes(String(filter.value).toLowerCase());
+    case 'gt':
+    case 'gte':
+    case 'lt':
+    case 'lte': {
+      if (isEmptyCell(cellValue) || filter.value === undefined || filter.value === null) {
+        return false;
+      }
+      const cmp = compareValues(cellValue, filter.value);
+      if (operator === 'gt') {
+        return cmp > 0;
+      }
+      if (operator === 'gte') {
+        return cmp >= 0;
+      }
+      if (operator === 'lt') {
+        return cmp < 0;
+      }
+      return cmp <= 0;
+    }
+  }
+}
+
+export function sortRowsByView<
+  TRow extends {
+    id: string;
+    title: string;
+    createdAt: number;
+    updatedAt: number;
+    properties: Record<string, unknown>;
+  }
+>(database: Database, rows: readonly TRow[]): TRow[] {
+  const sort = database.view.sort;
+  if (sort === null) {
+    return [...rows];
+  }
+  const direction = sort.direction === 'ascending' ? 1 : -1;
+  const column =
+    sort.key === SORT_KEY_TITLE || sort.key === SORT_KEY_CREATED_AT
+      ? null
+      : (database.columns.find(candidate => candidate.id === sort.key) ?? null);
+  if (
+    sort.key !== SORT_KEY_TITLE &&
+    sort.key !== SORT_KEY_CREATED_AT &&
+    column === null
+  ) {
+    return [...rows];
+  }
+  const valueOf = (row: TRow): unknown => {
+    if (sort.key === SORT_KEY_TITLE) {
+      return row.title;
+    }
+    if (sort.key === SORT_KEY_CREATED_AT) {
+      return row.createdAt;
+    }
+    return column !== null ? columnValueForRow(column, row) : undefined;
+  };
+  return [...rows].sort((a, b) => {
+    const va = valueOf(a);
+    const vb = valueOf(b);
+    const emptyA = isEmptyCell(va);
+    const emptyB = isEmptyCell(vb);
+    if (emptyA && emptyB) {
+      return a.id.localeCompare(b.id);
+    }
+    if (emptyA) {
+      return 1;
+    }
+    if (emptyB) {
+      return -1;
+    }
+    const cmp = compareValues(va, vb);
+    if (cmp !== 0) {
+      return cmp * direction;
+    }
+    return a.id.localeCompare(b.id);
+  });
+}
+
 function columnIndex(database: Database, columnId: ColumnId): number {
   const index = database.columns.findIndex(column => column.id === columnId);
   if (index === -1) {
@@ -677,7 +945,11 @@ export function applySchemaChange(
         name: change.name,
         type: change.type,
         options: change.options,
-        optionColors: resolveOptionColors(change.options, {}, {})
+        optionColors: resolveOptionColors(
+          change.options,
+          change.optionColors ?? {},
+          {}
+        )
       });
       break;
     }
@@ -689,7 +961,7 @@ export function applySchemaChange(
       column.type = change.type;
       column.optionColors = resolveOptionColors(
         change.options,
-        {},
+        change.optionColors ?? {},
         column.optionColors
       );
       column.options = change.options;

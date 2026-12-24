@@ -1,7 +1,11 @@
 import type { Database as Storage } from 'bun:sqlite';
 import { AppError } from '../../shared/app-error';
-import { MAX_DATABASES_PER_HOST } from '../../shared/contract';
-import { normalizeLinkKey } from '../notes/note-links';
+import {
+  MAX_DATABASES_PER_HOST,
+  MAX_NOTE_CONTENT_BYTES
+} from '../../shared/contract';
+import { utf8ByteLength } from '../../shared/text-rules';
+import { indexedLinks, normalizeLinkKey } from '../notes/note-links';
 import type { Note, NoteId } from '../notes/note-domain';
 import type { NoteRow } from '../notes/note-repository';
 import {
@@ -9,11 +13,16 @@ import {
   isSelfOrDescendant,
   toNote
 } from '../notes/note-repository';
+import {
+  appendDatabaseFence,
+  removeDatabaseFences
+} from './database-markers';
 import type {
   Column,
   ColumnId,
   Database as DatabaseRecord,
   DatabaseId,
+  DatabaseView,
   SchemaChange
 } from './database-domain';
 import {
@@ -21,6 +30,7 @@ import {
   applySchemaChange,
   columnTypeFromStored,
   decodeView,
+  encodeView,
   optionColorFromStored
 } from './database-domain';
 
@@ -58,6 +68,7 @@ export interface NewDatabase {
   hostNoteId: string;
   name: string;
   columns: Column[];
+  embedInHostNote?: boolean;
   now: number;
 }
 
@@ -65,6 +76,10 @@ export interface NewRow {
   id: NoteId;
   databaseId: DatabaseId;
   title: string;
+  content?: string;
+  properties?: Record<string, unknown>;
+  anchorNoteId?: NoteId;
+  placement?: RowPlacement;
   now: number;
 }
 
@@ -76,6 +91,22 @@ export interface DatabaseSummary {
   hostTitle: string;
   schemaVersion: number;
   columnCount: number;
+  rowCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ListDatabasesQuery {
+  hostNoteId?: NoteId;
+  query?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface DatabaseListPage {
+  databases: DatabaseSummary[];
+  total: number;
+  hasMore: boolean;
 }
 
 interface DatabaseSummaryRow extends Omit<
@@ -83,6 +114,7 @@ interface DatabaseSummaryRow extends Omit<
   'view' | 'view_version'
 > {
   host_title: string;
+  row_count: number;
 }
 
 export interface DatabaseWithRows {
@@ -96,7 +128,14 @@ export type CreateDatabaseOutcome =
   | { kind: 'limit_reached' };
 
 export type CreateRowOutcome =
-  { kind: 'created'; note: Note } | { kind: 'database_not_found' };
+  | { kind: 'created'; note: Note }
+  | { kind: 'database_not_found' }
+  | { kind: 'anchor_not_found' };
+
+export type ViewWriteOutcome =
+  | { kind: 'updated'; database: DatabaseRecord }
+  | { kind: 'not_found' }
+  | { kind: 'version_mismatch' };
 
 export type RowWriteOutcome =
   | { kind: 'updated'; note: Note }
@@ -258,6 +297,11 @@ export class DatabaseRepository {
           encodeSchema(input.columns),
           input.now
         );
+      if (input.embedInHostNote !== false) {
+        this.#rewriteHostContent(input.hostNoteId, input.now, content =>
+          appendDatabaseFence(content, input.id)
+        );
+      }
       return { kind: 'created', database: this.#loadDatabaseOrThrow(input.id) };
     });
     return run.immediate();
@@ -265,22 +309,73 @@ export class DatabaseRepository {
 
   /** Every database in the workspace, ordered by name (case-insensitive) then id. */
   list(): DatabaseSummary[] {
-    return this.#database
-      .query<DatabaseSummaryRow, []>(
-        'SELECT d.id, d.host_note_id, d.name, d.schema, d.schema_version, ' +
-          'd.created_at, d.updated_at, n.title AS host_title ' +
-          'FROM databases d JOIN notes n ON n.id = d.host_note_id ' +
-          'ORDER BY d.name COLLATE NOCASE ASC, d.id ASC'
-      )
-      .all()
-      .map(row => ({
-        id: row.id as DatabaseId,
-        name: row.name,
-        hostNoteId: row.host_note_id,
-        hostTitle: row.host_title,
-        schemaVersion: row.schema_version,
-        columnCount: decodeSchema(row.schema).length
-      }));
+    return this.listFiltered({}).databases;
+  }
+
+  /** Databases filtered by optional host note, name/host search and pagination. */
+  listFiltered(query: ListDatabasesQuery): DatabaseListPage {
+    const run = this.#database.transaction((): DatabaseListPage => {
+      const conditions: string[] = [];
+      const params: (string | number)[] = [];
+      if (query.hostNoteId !== undefined) {
+        conditions.push('d.host_note_id = ?');
+        params.push(query.hostNoteId);
+      }
+      if (query.query !== undefined && query.query !== '') {
+        const escaped = `%${query.query.replace(/[%_\\]/g, ch => `\\${ch}`)}%`;
+        conditions.push(
+          "(d.name LIKE ? ESCAPE '\\' OR n.title LIKE ? ESCAPE '\\')"
+        );
+        params.push(escaped, escaped);
+      }
+      const where =
+        conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
+      const countRow = this.#database
+        .query<{ total: number }, (string | number)[]>(
+          'SELECT COUNT(*) AS total FROM databases d JOIN notes n ON n.id = d.host_note_id' +
+            where
+        )
+        .get(...params);
+      const total = countRow?.total ?? 0;
+      const offset = query.offset ?? 0;
+      let limitClause = '';
+      const selectParams = [...params];
+      if (query.limit !== undefined) {
+        limitClause = ' LIMIT ? OFFSET ?';
+        selectParams.push(query.limit, offset);
+      } else if (offset > 0) {
+        limitClause = ' LIMIT -1 OFFSET ?';
+        selectParams.push(offset);
+      }
+      const databases = this.#database
+        .query<DatabaseSummaryRow, (string | number)[]>(
+          'SELECT d.id, d.host_note_id, d.name, d.schema, d.schema_version, ' +
+            'd.created_at, d.updated_at, n.title AS host_title, ' +
+            '(SELECT COUNT(*) FROM notes r WHERE r.database_id = d.id) AS row_count ' +
+            'FROM databases d JOIN notes n ON n.id = d.host_note_id' +
+            where +
+            ' ORDER BY d.name COLLATE NOCASE ASC, d.id ASC' +
+            limitClause
+        )
+        .all(...selectParams)
+        .map(row => ({
+          id: row.id as DatabaseId,
+          name: row.name,
+          hostNoteId: row.host_note_id,
+          hostTitle: row.host_title,
+          schemaVersion: row.schema_version,
+          columnCount: decodeSchema(row.schema).length,
+          rowCount: row.row_count,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at
+        }));
+      return {
+        databases,
+        total,
+        hasMore: offset + databases.length < total
+      };
+    });
+    return run.deferred();
   }
 
   get(id: DatabaseId): DatabaseRecord | null {
@@ -316,21 +411,57 @@ export class DatabaseRepository {
       if (host === null) {
         return { kind: 'database_not_found' };
       }
+      const existingOrder =
+        row.anchorNoteId !== undefined
+          ? this.#database
+              .query<{ id: string }, [string]>(
+                'SELECT id FROM notes WHERE database_id = ?1 ' +
+                  'ORDER BY row_position ASC, created_at ASC, id ASC'
+              )
+              .all(row.databaseId)
+              .map(entry => entry.id)
+          : null;
+      let anchorIndex = -1;
+      if (existingOrder !== null && row.anchorNoteId !== undefined) {
+        anchorIndex = existingOrder.indexOf(row.anchorNoteId);
+        if (anchorIndex < 0) {
+          return { kind: 'anchor_not_found' };
+        }
+      }
+      const content = row.content ?? '';
+      const properties = JSON.stringify(row.properties ?? {});
       this.#database
         .query(
           'INSERT INTO notes (id, title, title_key, content, parent_id, database_id, properties, ' +
             'version, created_at, updated_at, row_position) ' +
-            "VALUES (?1, ?2, ?3, '', ?4, ?5, '{}', 1, ?6, ?6, ?7)"
+            'VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8, ?9)'
         )
         .run(
           row.id,
           row.title,
           normalizeLinkKey(row.title),
+          content,
           host,
           row.databaseId,
+          properties,
           row.now,
           this.#nextRowPosition(row.databaseId)
         );
+      if (content !== '') {
+        this.#writeLinkIndex(row.id, content);
+      }
+      if (existingOrder !== null && anchorIndex >= 0) {
+        const placement = row.placement ?? 'after';
+        existingOrder.splice(
+          placement === 'before' ? anchorIndex : anchorIndex + 1,
+          0,
+          row.id
+        );
+        const update = this.#database.query(
+          'UPDATE notes SET row_position = ?2 WHERE id = ?1 AND row_position <> ?2'
+        );
+        existingOrder.forEach((rowId, position) => update.run(rowId, position));
+      }
       return { kind: 'created', note: this.#loadNoteOrThrow(row.id) };
     });
     return run.immediate();
@@ -505,13 +636,49 @@ export class DatabaseRepository {
   }
 
   /** Rows survive: `ON DELETE SET NULL` turns them into ordinary pages. */
-
-  delete(id: DatabaseId): boolean {
-    const run = this.#database.transaction(
-      (): boolean =>
+  delete(id: DatabaseId, now: number): boolean {
+    const run = this.#database.transaction((): boolean => {
+      const host = this.#hostOf(id);
+      if (host === null) {
+        return false;
+      }
+      this.#rewriteHostContent(host, now, content =>
+        removeDatabaseFences(content, id)
+      );
+      return (
         this.#database.query('DELETE FROM databases WHERE id = ?').run(id)
           .changes > 0
-    );
+      );
+    });
+    return run.immediate();
+  }
+
+  /** Updates `databases.view` guarded by `expectedViewVersion`. */
+  updateView(
+    id: DatabaseId,
+    expectedViewVersion: number,
+    view: DatabaseView,
+    now: number
+  ): ViewWriteOutcome {
+    const run = this.#database.transaction((): ViewWriteOutcome => {
+      const current = this.#loadDatabase(id);
+      if (current === null) {
+        return { kind: 'not_found' };
+      }
+      if (current.viewVersion !== expectedViewVersion) {
+        return { kind: 'version_mismatch' };
+      }
+      const changed = this.#database
+        .query(
+          'UPDATE databases SET view = ?2, view_version = view_version + 1, updated_at = ?3 ' +
+            'WHERE id = ?1 AND view_version = ?4'
+        )
+        .run(id, encodeView(view), now, expectedViewVersion).changes;
+      if (changed === 0) {
+        return { kind: 'version_mismatch' };
+      }
+      return { kind: 'updated', database: this.#loadDatabaseOrThrow(id) };
+    });
     return run.immediate();
   }
 
@@ -603,6 +770,47 @@ export class DatabaseRepository {
       }
       update.run(row.id, JSON.stringify({ ...values, [columnId]: to }), now);
     }
+  }
+
+  #rewriteHostContent(
+    hostNoteId: string,
+    now: number,
+    edit: (content: string) => string | null
+  ): void {
+    const row = this.#database
+      .query<{ content: string }, [string]>(
+        'SELECT content FROM notes WHERE id = ?'
+      )
+      .get(hostNoteId);
+    const next = row === null ? null : edit(row.content);
+    if (next === null || utf8ByteLength(next) > MAX_NOTE_CONTENT_BYTES) {
+      return;
+    }
+    this.#database
+      .query(
+        'UPDATE notes SET content = ?2, version = version + 1, updated_at = ?3 WHERE id = ?1'
+      )
+      .run(hostNoteId, next, now);
+    this.#writeLinkIndex(hostNoteId, next);
+  }
+
+  #writeLinkIndex(noteId: string, content: string): void {
+    this.#database
+      .query('DELETE FROM note_links WHERE source_note_id = ?')
+      .run(noteId);
+    const insert = this.#database.query(
+      'INSERT INTO note_links (source_note_id, position, target_title, target_key, alias) ' +
+        'VALUES (?1, ?2, ?3, ?4, ?5)'
+    );
+    indexedLinks(content).forEach((link, position) => {
+      insert.run(
+        noteId,
+        position,
+        link.target,
+        normalizeLinkKey(link.target),
+        link.alias
+      );
+    });
   }
 
   /** Moves ordinary child pages (not rows) of `rowId` under `newParent`. */
