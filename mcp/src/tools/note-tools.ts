@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import {
+  NOTE_KINDS,
+  NOTE_SORT_DIRECTIONS,
+  NOTE_SORT_FIELDS,
+  SEARCH_MATCH_MODES,
+  SEARCH_SCOPES
+} from '../features/notes/note-domain';
 import type { Note, NoteSummary } from '../features/notes/note-domain';
 import type { NoteRepository } from '../features/notes/note-repository';
 import {
@@ -8,11 +15,14 @@ import {
   getBacklinks,
   getNote,
   getNoteGraph,
-  listNotes,
+  getNoteRelations,
+  getNoteTree,
+  listNotesPage,
   moveNoteToGroup,
   moveNoteToParent,
+  patchNote,
   pinNote,
-  searchNotes,
+  searchNotesPage,
   unpinNote,
   updateNote
 } from '../features/notes/note-service';
@@ -91,6 +101,44 @@ function noteToSummaryDto(note: Note | NoteSummary): Record<string, unknown> {
   };
 }
 
+const noteFilterFields = {
+  groupId: z
+    .string()
+    .optional()
+    .describe('Only notes in this group (id from list_groups).'),
+  ungrouped: z
+    .boolean()
+    .optional()
+    .describe('Only notes that are not in any group.'),
+  parentId: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      'Filter by parent note id (children of that note), or null for top-level notes only.'
+    ),
+  recursive: z
+    .boolean()
+    .optional()
+    .describe(
+      'When true with `parentId` or `groupId`, include all nested descendants recursively.'
+    ),
+  databaseId: z
+    .string()
+    .optional()
+    .describe('Only rows belonging to this database (id from list_databases).'),
+  kind: z
+    .enum(NOTE_KINDS)
+    .optional()
+    .describe(
+      'Filter by note kind: `top_level` (root pages), `subpage` (child pages), or `database_row`.'
+    ),
+  pinnedOnly: z
+    .boolean()
+    .optional()
+    .describe('When true, return only pinned notes.')
+};
+
 /** Every note tool, in the order the server registers them. */
 export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
   defineTool({
@@ -98,29 +146,75 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
     title: 'List notes',
     description:
       'List note summaries (id, title, groupId, version, createdAt, updatedAt, parentId, databaseId, ' +
-      'pinnedAt), newest updated first. ' +
-      'Content is NOT included; call get_note for that. Optionally filter by `groupId` or set ' +
-      '`ungrouped: true` for notes without a group (not both). ' +
+      'pinnedAt) with composable filters, sorting and pagination. Content is NOT included; call ' +
+      'get_note for that. Combine `groupId`/`ungrouped`, `parentId` (UUID or null for roots), ' +
+      '`recursive` (include descendants of `parentId` or `groupId`), `databaseId`, `kind` ' +
+      '(`top_level`, `subpage`, `database_row`), `pinnedOnly`, `sortBy`, `sortDirection`, `limit` ' +
+      'and `offset`. Returns `{ notes, total, hasMore }`. ' +
       PIN_NOTE +
       ' ' +
       TIMESTAMP_NOTE,
     inputSchema: {
-      groupId: z
-        .string()
+      ...noteFilterFields,
+      sortBy: z
+        .enum(NOTE_SORT_FIELDS)
         .optional()
-        .describe('Only notes in this group (id from list_groups).'),
-      ungrouped: z
-        .boolean()
+        .describe(
+          'Sort field: `updatedAt` (default), `createdAt`, `title`, or `position` (sidebar order).'
+        ),
+      sortDirection: z
+        .enum(NOTE_SORT_DIRECTIONS)
         .optional()
-        .describe('Only notes that are not in any group.')
+        .describe(
+          'Sort direction: `asc` or `desc` (defaults to `desc` for timestamps, `asc` for title/position).'
+        ),
+      limit: z
+        .number()
+        .int()
+        .optional()
+        .describe(`Maximum number of notes to return (1-${MAX_SEARCH_RESULTS}).`),
+      offset: z
+        .number()
+        .int()
+        .optional()
+        .describe('Number of matching notes to skip for pagination (default 0).')
     },
     annotations: READ_ONLY,
-    run: (repository: NoteRepository, { groupId, ungrouped }) => ({
-      notes: listNotes(repository, {
+    run: (
+      repository: NoteRepository,
+      {
         groupId,
-        isUngroupedOnly: ungrouped
-      }).map(noteToSummaryDto)
-    })
+        ungrouped,
+        parentId,
+        recursive,
+        databaseId,
+        kind,
+        pinnedOnly,
+        sortBy,
+        sortDirection,
+        limit,
+        offset
+      }
+    ) => {
+      const page = listNotesPage(repository, {
+        groupId,
+        isUngroupedOnly: ungrouped,
+        parentId,
+        recursive,
+        databaseId,
+        kind,
+        pinnedOnly,
+        sortBy,
+        sortDirection,
+        limit,
+        offset
+      });
+      return {
+        notes: page.notes.map(noteToSummaryDto),
+        total: page.total,
+        hasMore: page.hasMore
+      };
+    }
   }),
 
   defineTool({
@@ -128,7 +222,10 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
     title: 'Get note',
     description:
       'Read one note with its full Markdown content and its current `version`. ' +
-      'Pass that `version` as `expectedVersion` to update_note. ' +
+      'Pass that `version` as `expectedVersion` to update_note or patch_note. ' +
+      'Set `includeRelations: true` to also receive `relations`: `ancestors` (breadcrumb path), ' +
+      '`children` (direct child pages), `databases` (hosted databases with `rowCount`), and ' +
+      '`meetings` (hosted meetings with `segmentCount`) in the same call. ' +
       PIN_NOTE +
       ' ' +
       IMAGE_REFERENCE_NOTE +
@@ -136,30 +233,171 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       COLOR_NOTE +
       ' ' +
       TIMESTAMP_NOTE,
-    inputSchema: { id: noteIdField },
+    inputSchema: {
+      id: noteIdField,
+      includeRelations: z
+        .boolean()
+        .optional()
+        .describe(
+          'When true, also return `relations` (ancestors, direct child pages, hosted databases and meetings).'
+        )
+    },
     annotations: READ_ONLY,
-    run: (repository: NoteRepository, { id }) => ({
-      note: noteToDto(getNote(repository, id))
-    })
+    run: (repository: NoteRepository, { id, includeRelations }) => {
+      const note = getNote(repository, id);
+      if (includeRelations !== true) {
+        return { note: noteToDto(note) };
+      }
+      const relations = getNoteRelations(repository, id);
+      return {
+        note: noteToDto(note),
+        relations: {
+          ancestors: relations.ancestors,
+          children: relations.children.map(noteToSummaryDto),
+          databases: relations.databases,
+          meetings: relations.meetings
+        }
+      };
+    }
+  }),
+
+  defineTool({
+    name: 'get_note_tree',
+    title: 'Get note tree',
+    description:
+      'Return the hierarchical tree of notes, nested child pages, hosted databases (with `rowCount`), ' +
+      'and hosted meetings without Markdown bodies. Use this first to orient yourself in the workspace ' +
+      'or inspect the subtree under `rootNoteId`. Optionally filter roots by `groupId` or `ungrouped`, ' +
+      'limit recursion with `maxDepth` (1-20, default 10), include database rows with ' +
+      '`includeDatabaseRows: true` (default false), or omit meetings with `includeMeetings: false`.',
+    inputSchema: {
+      rootNoteId: z
+        .string()
+        .optional()
+        .describe('Start the tree at this note (UUID). Omit for workspace roots.'),
+      groupId: z
+        .string()
+        .optional()
+        .describe('Only top-level roots in this group (ignored when rootNoteId is set).'),
+      ungrouped: z
+        .boolean()
+        .optional()
+        .describe('Only ungrouped top-level roots (not combined with groupId).'),
+      maxDepth: z
+        .number()
+        .int()
+        .optional()
+        .describe('Maximum nesting depth to expand (1-20, default 10).'),
+      includeDatabaseRows: z
+        .boolean()
+        .optional()
+        .describe('Include database rows as children (default false; databases are always listed on their host).'),
+      includeMeetings: z
+        .boolean()
+        .optional()
+        .describe('Include hosted meeting summaries on each note (default true).')
+    },
+    annotations: READ_ONLY,
+    run: (
+      repository: NoteRepository,
+      {
+        rootNoteId,
+        groupId,
+        ungrouped,
+        maxDepth,
+        includeDatabaseRows,
+        includeMeetings
+      }
+    ) => {
+      const tree = getNoteTree(repository, {
+        rootNoteId,
+        groupId,
+        isUngroupedOnly: ungrouped,
+        maxDepth,
+        includeDatabaseRows,
+        includeMeetings
+      });
+      return tree.groups !== undefined
+        ? { groups: tree.groups, nodes: tree.nodes }
+        : { nodes: tree.nodes };
+    }
   }),
 
   defineTool({
     name: 'search_notes',
     title: 'Search notes',
     description:
-      'Find notes whose title or content contains `query` (case-insensitive for ASCII letters, ' +
-      `literal match: % and _ are not wildcards). At most ${MAX_SEARCH_QUERY_CHARS} characters; ` +
-      `returns up to ${MAX_SEARCH_RESULTS} summaries, newest updated first, each with a short ` +
-      '`snippet` around the first content match (`null` when only the title matched). ' +
-      'An empty query lists every note. Call get_note for full content. ' +
+      'Find notes matching `query` (Unicode case- and diacritic-insensitive; % and _ are literal). ' +
+      `At most ${MAX_SEARCH_QUERY_CHARS} characters; returns up to ${MAX_SEARCH_RESULTS} summaries ` +
+      'ranked by title match first, then newest updated, each with a `snippet` around the first ' +
+      'content match (`null` when only the title or properties matched). ' +
+      'Default `matchMode: "tokens"` matches all whitespace-separated words in any order; pass ' +
+      '`matchMode: "exact"` for a literal phrase match. Default `scope: "all"` searches titles, ' +
+      'Markdown content, and database row properties; narrow with `title`, `content`, or `properties`. ' +
+      'Supports the same structural filters as list_notes (`groupId`, `ungrouped`, `parentId`, ' +
+      '`recursive`, `databaseId`, `kind`, `pinnedOnly`, `limit`, `offset`). ' +
+      'Returns `{ results, total, hasMore }`. Call get_note for full content. ' +
       PIN_NOTE,
     inputSchema: {
-      query: z.string().describe('Text to look for in titles and content.')
+      query: z.string().describe('Text to look for in titles, content and row properties.'),
+      ...noteFilterFields,
+      scope: z
+        .enum(SEARCH_SCOPES)
+        .optional()
+        .describe('Where to search: `all` (default), `title`, `content`, or `properties`.'),
+      matchMode: z
+        .enum(SEARCH_MATCH_MODES)
+        .optional()
+        .describe('`tokens` (default, all words match) or `exact` (literal substring).'),
+      limit: z
+        .number()
+        .int()
+        .optional()
+        .describe(`Maximum results to return (1-${MAX_SEARCH_RESULTS}).`),
+      offset: z
+        .number()
+        .int()
+        .optional()
+        .describe('Number of matching results to skip for pagination (default 0).')
     },
     annotations: READ_ONLY,
-    run: (repository: NoteRepository, { query }) => ({
-      results: searchNotes(repository, query)
-    })
+    run: (
+      repository: NoteRepository,
+      {
+        query,
+        groupId,
+        ungrouped,
+        parentId,
+        recursive,
+        databaseId,
+        kind,
+        pinnedOnly,
+        scope,
+        matchMode,
+        limit,
+        offset
+      }
+    ) => {
+      const page = searchNotesPage(repository, {
+        query,
+        groupId,
+        isUngroupedOnly: ungrouped,
+        parentId,
+        recursive,
+        databaseId,
+        kind,
+        pinnedOnly,
+        scope,
+        matchMode,
+        limit,
+        offset
+      });
+      return {
+        results: page.results,
+        total: page.total,
+        hasMore: page.hasMore
+      };
+    }
   }),
 
   defineTool({
@@ -247,6 +485,49 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
         })
       )
     })
+  }),
+
+  defineTool({
+    name: 'patch_note',
+    title: 'Patch note',
+    description:
+      'Replace an exact substring `oldText` with `newText` in a note without rewriting the entire ' +
+      'body. Prefer this over update_note for targeted edits so embedded blocks (`<!-- page: ... -->`, ' +
+      '`<!-- meeting: ... -->`, `autumn-database` fences, `autumn-image://`, inline colors) stay ' +
+      'intact. `expectedVersion` is REQUIRED (from get_note); fails with `conflict` if changed ' +
+      'elsewhere, or `validation_failed` if `oldText` is missing or matches more than once when ' +
+      '`replaceAll` is false. On success `version` increases by 1 and returns `{ note, replacements }`. ' +
+      LINK_NOTE,
+    inputSchema: {
+      id: noteIdField,
+      expectedVersion: z
+        .number()
+        .int()
+        .describe('The note `version` you last read.'),
+      oldText: z.string().describe('Exact text to replace (must be non-empty).'),
+      newText: z.string().describe('Replacement Markdown text (may be empty to delete).'),
+      replaceAll: z
+        .boolean()
+        .optional()
+        .describe('Replace every occurrence of `oldText` (default false: must match exactly once).')
+    },
+    annotations: OVERWRITING_WRITE,
+    run: (
+      repository: NoteRepository,
+      { id, expectedVersion, oldText, newText, replaceAll }
+    ) => {
+      const result = patchNote(repository, {
+        noteId: id,
+        expectedVersion,
+        oldText,
+        newText,
+        replaceAll
+      });
+      return {
+        note: noteToSummaryDto(result.note),
+        replacements: result.replacements
+      };
+    }
   }),
 
   defineTool({
@@ -370,7 +651,9 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       'The knowledge graph built from `[[title]]` links: `nodes` (notes, plus `ghost` nodes for ' +
       'links to titles that do not exist yet, id `ghost:<lowercase title>`) with `degree`, and ' +
       'undirected deduplicated `edges`. Pass `noteId` (and optionally `depth`, 1-' +
-      `${MAX_GRAPH_DEPTH}, default 1) to get only that note and its neighbours.`,
+      `${MAX_GRAPH_DEPTH}, default 1) to get only that note and its neighbours. ` +
+      'Set `includeHierarchy: true` to also include parent-child (`parent`) and database host-row ' +
+      '(`database`) edges alongside `wikilink` edges (each edge then carries `kind`).',
     inputSchema: {
       noteId: z
         .string()
@@ -380,11 +663,15 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
         .number()
         .int()
         .optional()
-        .describe('Hops from noteId to include (requires noteId).')
+        .describe('Hops from noteId to include (requires noteId).'),
+      includeHierarchy: z
+        .boolean()
+        .optional()
+        .describe('Include parent-child and database host-row edges alongside wikilinks (default false).')
     },
     annotations: READ_ONLY,
-    run: (repository: NoteRepository, { noteId, depth }) => ({
-      ...getNoteGraph(repository, { noteId, depth })
+    run: (repository: NoteRepository, { noteId, depth, includeHierarchy }) => ({
+      ...getNoteGraph(repository, { noteId, depth, includeHierarchy })
     })
   }),
 

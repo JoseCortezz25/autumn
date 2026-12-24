@@ -12,6 +12,13 @@ import type {
   NoteGraphData,
   NoteGraphLink,
   NoteId,
+  NoteKind,
+  NoteRef,
+  NoteRelationDatabase,
+  NoteRelationMeeting,
+  NoteRelations,
+  NoteSortDirection,
+  NoteSortField,
   NoteSummary,
   NoteTitle,
   SearchQuery
@@ -71,6 +78,49 @@ export type DeleteNoteOutcome = 'deleted' | 'not_found' | 'live_meeting';
 
 export type NoteListFilter =
   { kind: 'all' } | { kind: 'ungrouped' } | { kind: 'group'; groupId: GroupId };
+
+export interface NoteListQuery {
+  groupId?: GroupId;
+  isUngroupedOnly?: boolean;
+  /** `null` = top-level (`parent_id IS NULL`); UUID = children of that note; `undefined` = any. */
+  parentId?: NoteId | null;
+  /** When `parentId` or `groupId` is set, include all descendants recursively. */
+  recursive?: boolean;
+  databaseId?: DatabaseId;
+  kind?: NoteKind;
+  pinnedOnly?: boolean;
+  sortBy?: NoteSortField;
+  sortDirection?: NoteSortDirection;
+  limit?: number;
+  offset?: number;
+}
+
+export interface NoteListPage {
+  notes: NoteSummary[];
+  total: number;
+  hasMore: boolean;
+}
+
+export interface NoteTreeGroup {
+  id: GroupId;
+  name: string;
+  position: number;
+}
+
+export interface NoteTreeRawData {
+  groups: NoteTreeGroup[];
+  notes: NoteSummary[];
+  databasesByHost: Map<string, NoteRelationDatabase[]>;
+  meetingsByHost: Map<string, NoteRelationMeeting[]>;
+}
+
+export type PatchNoteOutcome =
+  | { kind: 'patched'; note: Note; replacements: number }
+  | { kind: 'not_found' }
+  | { kind: 'version_mismatch'; currentVersion: number }
+  | { kind: 'old_text_not_found' }
+  | { kind: 'old_text_ambiguous'; count: number }
+  | { kind: 'content_too_large' };
 
 export interface NewNote {
   title: NoteTitle;
@@ -182,6 +232,108 @@ function toSummary(row: NoteSummaryRow): NoteSummary {
   };
 }
 
+function orderByClause(
+  sortBy: NoteSortField = 'updatedAt',
+  sortDirection?: NoteSortDirection
+): string {
+  const dir =
+    sortDirection ??
+    (sortBy === 'title' || sortBy === 'position' ? 'asc' : 'desc');
+  const sqlDir = dir === 'asc' ? 'ASC' : 'DESC';
+  switch (sortBy) {
+    case 'updatedAt':
+      return `ORDER BY updated_at ${sqlDir}, id ASC`;
+    case 'createdAt':
+      return `ORDER BY created_at ${sqlDir}, id ASC`;
+    case 'title':
+      return `ORDER BY title COLLATE NOCASE ${sqlDir}, id ASC`;
+    case 'position':
+      return `ORDER BY position ${sqlDir}, updated_at DESC, id ASC`;
+  }
+}
+
+function meetingStatusFromRow(status: string, pausedAt: number | null): string {
+  return status === 'recording' && pausedAt !== null ? 'paused' : status;
+}
+
+function columnCountFromSchema(raw: string): number {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function buildFilterSql(query: NoteListQuery): {
+  cte: string;
+  where: string;
+  params: (string | number)[];
+} {
+  const cteParts: string[] = [];
+  const conditions: string[] = [];
+  const params: (string | number)[] = [];
+
+  if (query.recursive === true && query.parentId !== undefined && query.parentId !== null) {
+    cteParts.push(
+      'parent_scope(id) AS (' +
+        'SELECT id FROM notes WHERE parent_id = ? ' +
+        'UNION ' +
+        'SELECT n.id FROM notes n JOIN parent_scope s ON n.parent_id = s.id' +
+        ')'
+    );
+    params.push(query.parentId);
+    conditions.push('id IN (SELECT id FROM parent_scope)');
+  }
+
+  if (query.recursive === true && query.groupId !== undefined) {
+    cteParts.push(
+      'group_scope(id) AS (' +
+        'SELECT id FROM notes WHERE group_id = ? ' +
+        'UNION ' +
+        'SELECT n.id FROM notes n JOIN group_scope s ON n.parent_id = s.id' +
+        ')'
+    );
+    params.push(query.groupId);
+    conditions.push('id IN (SELECT id FROM group_scope)');
+  }
+
+  if (query.isUngroupedOnly === true) {
+    conditions.push('group_id IS NULL');
+  } else if (query.groupId !== undefined && query.recursive !== true) {
+    conditions.push('group_id = ?');
+    params.push(query.groupId);
+  }
+
+  if (query.parentId === null) {
+    conditions.push('parent_id IS NULL');
+  } else if (query.parentId !== undefined && query.recursive !== true) {
+    conditions.push('parent_id = ?');
+    params.push(query.parentId);
+  }
+
+  if (query.databaseId !== undefined) {
+    conditions.push('database_id = ?');
+    params.push(query.databaseId);
+  }
+
+  if (query.kind === 'top_level') {
+    conditions.push('parent_id IS NULL AND database_id IS NULL');
+  } else if (query.kind === 'subpage') {
+    conditions.push('parent_id IS NOT NULL AND database_id IS NULL');
+  } else if (query.kind === 'database_row') {
+    conditions.push('database_id IS NOT NULL');
+  }
+
+  if (query.pinnedOnly === true) {
+    conditions.push('pinned_at IS NOT NULL');
+  }
+
+  const cte = cteParts.length > 0 ? `WITH RECURSIVE ${cteParts.join(', ')} ` : '';
+  const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
+  return { cte, where, params };
+}
+
 /**
  * SQLite adapter for notes. Mirrors `SqliteNoteRepository` in the Rust core:
  * every mutation is one transaction (`BEGIN IMMEDIATE`, so a read-then-write
@@ -197,6 +349,282 @@ export class NoteRepository {
 
   constructor(database: Database) {
     this.#database = database;
+  }
+
+  listFiltered(query: NoteListQuery): NoteListPage {
+    const run = this.#database.transaction((): NoteListPage => {
+      const { cte, where, params } = buildFilterSql(query);
+      const countRow = this.#database
+        .query<{ total: number }, (string | number)[]>(
+          `${cte}SELECT COUNT(*) AS total FROM notes${where}`
+        )
+        .get(...params);
+      const total = countRow?.total ?? 0;
+      const order = orderByClause(query.sortBy, query.sortDirection);
+      const offset = query.offset ?? 0;
+      let limitClause = '';
+      const selectParams = [...params];
+      if (query.limit !== undefined) {
+        limitClause = ' LIMIT ? OFFSET ?';
+        selectParams.push(query.limit, offset);
+      } else if (offset > 0) {
+        limitClause = ' LIMIT -1 OFFSET ?';
+        selectParams.push(offset);
+      }
+      const rows = this.#database
+        .query<NoteSummaryRow, (string | number)[]>(
+          `${cte}SELECT ${SUMMARY_COLUMNS} FROM notes${where} ${order}${limitClause}`
+        )
+        .all(...selectParams)
+        .map(toSummary);
+      return {
+        notes: rows,
+        total,
+        hasMore: offset + rows.length < total
+      };
+    });
+    return run.deferred();
+  }
+
+  /** Full notes matching structural filters (used by filtered search). */
+  listFullFiltered(query: NoteListQuery): Note[] {
+    const { cte, where, params } = buildFilterSql(query);
+    const order = orderByClause(query.sortBy, query.sortDirection);
+    return this.#database
+      .query<NoteRow, (string | number)[]>(
+        `${cte}SELECT ${NOTE_COLUMNS} FROM notes${where} ${order}`
+      )
+      .all(...params)
+      .map(toNote);
+  }
+
+  /** Ancestors, direct children, hosted databases and hosted meetings of one note. */
+  getRelations(id: NoteId): NoteRelations | null {
+    const run = this.#database.transaction((): NoteRelations | null => {
+      if (!this.#exists(id)) {
+        return null;
+      }
+      const ancestorRows = this.#database
+        .query<{ id: string; title: string; depth: number }, [string]>(
+          'WITH RECURSIVE chain(id, title, parent_id, depth) AS (' +
+            'SELECT p.id, p.title, p.parent_id, 1 ' +
+            'FROM notes n JOIN notes p ON p.id = n.parent_id WHERE n.id = ?1 ' +
+            'UNION ALL ' +
+            'SELECT p.id, p.title, p.parent_id, c.depth + 1 ' +
+            'FROM chain c JOIN notes p ON p.id = c.parent_id' +
+            ') SELECT id, title, depth FROM chain ORDER BY depth DESC'
+        )
+        .all(id);
+      const ancestors: NoteRef[] = ancestorRows.map(row => ({
+        id: row.id as NoteId,
+        title: row.title
+      }));
+      const children = this.#database
+        .query<NoteSummaryRow, [string]>(
+          `SELECT ${SUMMARY_COLUMNS} FROM notes ` +
+            `WHERE parent_id = ? AND database_id IS NULL ${LIST_ORDER}`
+        )
+        .all(id)
+        .map(toSummary);
+      const databases: NoteRelationDatabase[] = this.#database
+        .query<
+          { id: string; name: string; schema: string; row_count: number },
+          [string]
+        >(
+          'SELECT d.id, d.name, d.schema, ' +
+            '(SELECT COUNT(*) FROM notes r WHERE r.database_id = d.id) AS row_count ' +
+            'FROM databases d WHERE d.host_note_id = ? ' +
+            'ORDER BY d.name COLLATE NOCASE ASC, d.id ASC'
+        )
+        .all(id)
+        .map(row => ({
+          id: row.id as DatabaseId,
+          name: row.name,
+          columnCount: columnCountFromSchema(row.schema),
+          rowCount: row.row_count
+        }));
+      const meetings: NoteRelationMeeting[] = this.#database
+        .query<
+          {
+            id: string;
+            title: string;
+            status: string;
+            paused_at: number | null;
+            kind: string;
+            segment_count: number;
+          },
+          [string]
+        >(
+          'SELECT m.id, m.title, m.status, m.paused_at, m.kind, ' +
+            '(SELECT COUNT(*) FROM meeting_segments s WHERE s.meeting_id = m.id) AS segment_count ' +
+            'FROM meetings m WHERE m.note_id = ? ' +
+            'ORDER BY m.created_at DESC, m.id ASC'
+        )
+        .all(id)
+        .map(row => ({
+          id: row.id,
+          title: row.title,
+          status: meetingStatusFromRow(row.status, row.paused_at),
+          kind: row.kind,
+          segmentCount: row.segment_count
+        }));
+      return { ancestors, children, databases, meetings };
+    });
+    return run.deferred();
+  }
+
+  /** Snapshot of groups, notes, hosted databases and hosted meetings for tree building. */
+  getTreeData(): NoteTreeRawData {
+    const run = this.#database.transaction((): NoteTreeRawData => {
+      const groups = this.#database
+        .query<{ id: string; name: string; position: number }, []>(
+          'SELECT id, name, position FROM groups ORDER BY position ASC, id ASC'
+        )
+        .all()
+        .map(row => ({
+          id: row.id as GroupId,
+          name: row.name,
+          position: row.position
+        }));
+      const notes = this.#database
+        .query<NoteSummaryRow, []>(
+          `SELECT ${SUMMARY_COLUMNS} FROM notes ORDER BY position ASC, updated_at DESC, id ASC`
+        )
+        .all()
+        .map(toSummary);
+      const databasesByHost = new Map<string, NoteRelationDatabase[]>();
+      const dbRows = this.#database
+        .query<
+          {
+            id: string;
+            host_note_id: string;
+            name: string;
+            schema: string;
+            row_count: number;
+          },
+          []
+        >(
+          'SELECT d.id, d.host_note_id, d.name, d.schema, ' +
+            '(SELECT COUNT(*) FROM notes r WHERE r.database_id = d.id) AS row_count ' +
+            'FROM databases d ORDER BY d.name COLLATE NOCASE ASC, d.id ASC'
+        )
+        .all();
+      for (const row of dbRows) {
+        const list = databasesByHost.get(row.host_note_id) ?? [];
+        list.push({
+          id: row.id as DatabaseId,
+          name: row.name,
+          columnCount: columnCountFromSchema(row.schema),
+          rowCount: row.row_count
+        });
+        databasesByHost.set(row.host_note_id, list);
+      }
+      const meetingsByHost = new Map<string, NoteRelationMeeting[]>();
+      const meetingRows = this.#database
+        .query<
+          {
+            id: string;
+            note_id: string;
+            title: string;
+            status: string;
+            paused_at: number | null;
+            kind: string;
+            segment_count: number;
+          },
+          []
+        >(
+          'SELECT m.id, m.note_id, m.title, m.status, m.paused_at, m.kind, ' +
+            '(SELECT COUNT(*) FROM meeting_segments s WHERE s.meeting_id = m.id) AS segment_count ' +
+            'FROM meetings m WHERE m.note_id IS NOT NULL ' +
+            'ORDER BY m.created_at DESC, m.id ASC'
+        )
+        .all();
+      for (const row of meetingRows) {
+        const list = meetingsByHost.get(row.note_id) ?? [];
+        list.push({
+          id: row.id,
+          title: row.title,
+          status: meetingStatusFromRow(row.status, row.paused_at),
+          kind: row.kind,
+          segmentCount: row.segment_count
+        });
+        meetingsByHost.set(row.note_id, list);
+      }
+      return { groups, notes, databasesByHost, meetingsByHost };
+    });
+    return run.deferred();
+  }
+
+  /** Targeted text replacement in one transaction guarded by `expectedVersion`. */
+  patch(
+    id: NoteId,
+    expectedVersion: number,
+    oldText: string,
+    newText: string,
+    replaceAll: boolean,
+    now: number
+  ): PatchNoteOutcome {
+    const run = this.#database.transaction((): PatchNoteOutcome => {
+      const current = this.#load(id);
+      if (current === null) {
+        return { kind: 'not_found' };
+      }
+      if (current.version !== expectedVersion) {
+        return { kind: 'version_mismatch', currentVersion: current.version };
+      }
+      let count = 0;
+      let cursor = 0;
+      while (true) {
+        const idx = current.content.indexOf(oldText, cursor);
+        if (idx === -1) {
+          break;
+        }
+        count += 1;
+        cursor = idx + oldText.length;
+      }
+      if (count === 0) {
+        return { kind: 'old_text_not_found' };
+      }
+      if (count > 1 && !replaceAll) {
+        return { kind: 'old_text_ambiguous', count };
+      }
+      const nextContent = replaceAll
+        ? current.content.replaceAll(oldText, newText)
+        : current.content.replace(oldText, newText);
+      if (utf8ByteLength(nextContent) > MAX_NOTE_CONTENT_BYTES) {
+        return { kind: 'content_too_large' };
+      }
+      const changed = this.#database
+        .query(
+          'UPDATE notes SET content = ?2, version = version + 1, updated_at = ?3 ' +
+            'WHERE id = ?1 AND version = ?4'
+        )
+        .run(id, nextContent, now, expectedVersion).changes;
+      if (changed === 0) {
+        return { kind: 'version_mismatch', currentVersion: current.version };
+      }
+      this.#writeLinkIndex(id, nextContent);
+      return {
+        kind: 'patched',
+        note: this.#loadOrThrow(id),
+        replacements: replaceAll ? count : 1
+      };
+    });
+    return run.immediate();
+  }
+
+  noteExists(noteId: NoteId): boolean {
+    return this.#exists(noteId);
+  }
+
+  databaseExists(databaseId: DatabaseId): boolean {
+    return (
+      this.#database
+        .query<{ found: number }, [string]>(
+          'SELECT 1 AS found FROM databases WHERE id = ?'
+        )
+        .get(databaseId) !== null
+    );
   }
 
   list(filter: NoteListFilter): NoteSummary[] {
