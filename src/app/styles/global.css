@@ -4,6 +4,38 @@
   box-sizing: border-box;
 }
 
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+/* Fallback for WebKit/Blink engines without standard `scrollbar-color`. */
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-color: var(--scrollbar-thumb);
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-button {
+    display: none;
+  }
+}
+
 html,
 body,
 #root {
@@ -66,4 +98,8 @@ input[type='search']::-webkit-search-cancel-button {
 
 html[data-linux-main-window='true'] body {
   background: transparent;
+}
+
+html[data-windows-main-window='true'] body {
+  background: var(--color-chrome);
 }

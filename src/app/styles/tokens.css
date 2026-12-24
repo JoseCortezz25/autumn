@@ -17,9 +17,12 @@
 
   color-scheme: light;
   --color-bg: #fdfcfa;
+  --color-chrome: #f1eee8;
   --color-sidebar: #f4f2ee;
   --color-sidebar-input: #ffffff;
   --color-surface: #ffffff;
+  --scrollbar-thumb: #8c867d;
+  --scrollbar-track: transparent;
   --color-text: #22201d;
   --color-text-muted: #5f5b55;
   --color-text-subtle: #8a857d;
@@ -226,9 +229,12 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --color-bg: #1d1c1a;
+  --color-chrome: #161514;
   --color-sidebar: #222120;
   --color-sidebar-input: #2a2927;
   --color-surface: #2a2927;
+  --scrollbar-thumb: #6f6a63;
+  --scrollbar-track: transparent;
   --color-text: #ebe8e3;
   --color-text-muted: #b2ada5;
   --color-text-subtle: #858079;
@@ -329,9 +335,12 @@
   :root:where(:not([data-theme='light']):not([data-theme='dark'])) {
     color-scheme: dark;
     --color-bg: #1d1c1a;
+    --color-chrome: #161514;
     --color-sidebar: #222120;
     --color-sidebar-input: #2a2927;
     --color-surface: #2a2927;
+    --scrollbar-thumb: #6f6a63;
+    --scrollbar-track: transparent;
     --color-text: #ebe8e3;
     --color-text-muted: #b2ada5;
     --color-text-subtle: #858079;
@@ -470,4 +479,46 @@
   --color-selected-glass: var(--color-selected);
   --glass-shell-panel-shadow: var(--shadow-panel);
   --glass-shell-overlay: var(--color-bg);
+}
+
+/*
+ * Windows main window: crisp layered solid surfaces instead of Mica/acrylic
+ * glass. The outer chrome (rail, title bar, sidebar) uses `--color-chrome`,
+ * while the note workspace sits on elevated `--color-bg`.
+ */
+:root[data-windows-main-window='true'] {
+  --glass-filter: none;
+  --glass-surface: var(--color-surface);
+  --glass-surface-soft: var(--color-surface);
+  --glass-border: var(--color-border);
+  --glass-edge: inset 0 0 0 transparent;
+  --glass-backdrop-filter: none;
+  --glass-shadow: var(--shadow-overlay);
+  --glass-shadow-soft: var(--shadow-panel);
+  --glass-shell: var(--color-bg);
+  --glass-shell-chrome: var(--color-chrome);
+  --glass-shell-panel: transparent;
+  --glass-shell-panel-border: transparent;
+  --glass-shell-panel-shadow: none;
+  --color-selected-glass: var(--color-selected);
+  --glass-shell-overlay: var(--color-bg);
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --scrollbar-thumb: #22201d;
+    --scrollbar-track: #e6e2db;
+  }
+
+  :root[data-theme='dark'] {
+    --scrollbar-thumb: #ebe8e3;
+    --scrollbar-track: #34322f;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme='light']):not([data-theme='dark'])) {
+      --scrollbar-thumb: #ebe8e3;
+      --scrollbar-track: #34322f;
+    }
+  }
 }

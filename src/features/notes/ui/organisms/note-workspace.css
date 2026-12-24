@@ -30,7 +30,8 @@
   backdrop-filter: blur(8px);
 }
 
-:root[data-transparency='off'] .workspace__toolbar {
+:root[data-transparency='off'] .workspace__toolbar,
+:root[data-windows-main-window='true'] .workspace__toolbar {
   background: var(--color-bg);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;

@@ -329,6 +329,12 @@ export function isMacPlatform(): boolean {
   );
 }
 
+export function isWindowsPlatform(): boolean {
+  return (
+    typeof navigator !== 'undefined' && /Windows NT/.test(navigator.userAgent)
+  );
+}
+
 /** `⌘` on macOS, `Ctrl+` elsewhere. */
 export function modifierLabel(isMac: boolean): string {
   return isMac ? '⌘' : 'Ctrl+';

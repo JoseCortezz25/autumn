@@ -229,17 +229,24 @@ html[data-linux-main-window='true'] .app-shell {
 
 /* Tint once behind the clear rail, sidebar and title bar. Linux compositors
    may provide alpha without blur, so keep a readable base even on strong. */
-:root:is(
-    [data-linux-main-window],
-    [data-windows-main-window]
-  )[data-transparency='on']
-  .app-shell {
+:root[data-linux-main-window][data-transparency='on'] .app-shell {
   background: color-mix(
     in srgb,
     var(--color-bg) var(--glass-alpha-strong-a),
     transparent
   );
   --color-selected-glass: var(--color-selected);
+}
+
+/* Windows solid desktop layout: recessed warm chrome with an elevated note sheet. */
+:root[data-windows-main-window='true'] .app-shell {
+  background: var(--color-chrome);
+}
+
+:root[data-windows-main-window='true'] .app-shell__main {
+  border-top: 1px solid var(--color-border);
+  border-left: 1px solid var(--color-border);
+  box-shadow: var(--shadow-panel);
 }
 
 html[data-linux-main-window='true'] .app-shell__sidebar {
