@@ -46,6 +46,21 @@ export interface Meeting {
   segments: MeetingSegment[];
 }
 
+export interface MeetingSummary {
+  id: MeetingId;
+  noteId: string;
+  noteTitle: string;
+  title: string;
+  status: MeetingStatus;
+  kind: MeetingKind;
+  startedAt: number | null;
+  endedAt: number | null;
+  segmentCount: number;
+  snippet: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export function parseMeetingId(raw: string): MeetingId {
   const id = parseUuid(raw);
   if (id === null) {

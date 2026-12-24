@@ -29,8 +29,13 @@ export function orderedMarkersOf(list: ProseMirrorNode): string[] {
       : MARKDOWN_STYLE_DEFAULTS.orderedDelimiter;
   const isRepeated = list.attrs.numbering === LIST_NUMBERING.repeat;
   const markers: string[] = [];
-  list.forEach((_item, _offset, index) => {
-    markers.push(`${isRepeated ? start : start + index}${delimiter}`);
+  list.forEach((item, _offset, index) => {
+    const customNumber =
+      typeof item.attrs.orderNumber === 'number'
+        ? item.attrs.orderNumber
+        : null;
+    const value = customNumber ?? (isRepeated ? start : start + index);
+    markers.push(`${value}${delimiter}`);
   });
   return markers;
 }

@@ -19,6 +19,8 @@ export interface GraphNode {
 export interface GraphEdge {
   source: string;
   target: string;
+  /** Present when `includeHierarchy` is enabled. */
+  kind?: 'wikilink' | 'parent' | 'database';
 }
 
 export interface NoteGraph {
@@ -32,9 +34,13 @@ export function ghostNodeId(key: string): string {
 
 /**
  * Notes plus one ghost node per unresolved key; edges are undirected and
- * deduplicated (A→B and B→A are one edge).
+ * deduplicated (A→B and B→A are one edge). When `includeHierarchy` is true,
+ * parent-child and database host-row edges are included alongside wikilinks.
  */
-export function buildNoteGraph(data: NoteGraphData): NoteGraph {
+export function buildNoteGraph(
+  data: NoteGraphData,
+  includeHierarchy = false
+): NoteGraph {
   const nodes = new Map<string, GraphNode>();
   for (const note of data.notes) {
     nodes.set(note.id, {
@@ -46,8 +52,25 @@ export function buildNoteGraph(data: NoteGraphData): NoteGraph {
     });
   }
   const edges = new Map<string, GraphEdge>();
+  const addEdge = (
+    a: string,
+    b: string,
+    kind?: 'wikilink' | 'parent' | 'database'
+  ): void => {
+    if (!nodes.has(a) || !nodes.has(b) || a === b) {
+      return;
+    }
+    const [source, target] = a < b ? [a, b] : [b, a];
+    const key = includeHierarchy ? `${source}\n${target}\n${kind}` : `${source}\n${target}`;
+    if (!edges.has(key)) {
+      edges.set(
+        key,
+        includeHierarchy ? { source, target, kind } : { source, target }
+      );
+    }
+  };
   for (const link of data.links) {
-    let target: string = link.targetId ?? ghostNodeId(link.targetKey);
+    const target: string = link.targetId ?? ghostNodeId(link.targetKey);
     if (link.targetId === null && !nodes.has(target)) {
       nodes.set(target, {
         id: target,
@@ -57,17 +80,18 @@ export function buildNoteGraph(data: NoteGraphData): NoteGraph {
         degree: 0
       });
     }
-    if (!nodes.has(link.sourceId) || !nodes.has(target)) {
-      continue;
+    addEdge(link.sourceId, target, 'wikilink');
+  }
+  if (includeHierarchy) {
+    for (const note of data.notes) {
+      if (note.parentId !== null) {
+        addEdge(
+          note.parentId,
+          note.id,
+          note.databaseId !== null ? 'database' : 'parent'
+        );
+      }
     }
-    let source: string = link.sourceId;
-    if (source === target) {
-      continue;
-    }
-    if (source > target) {
-      [source, target] = [target, source];
-    }
-    edges.set(`${source}\n${target}`, { source, target });
   }
   for (const edge of edges.values()) {
     const source = nodes.get(edge.source);

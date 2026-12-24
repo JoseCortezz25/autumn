@@ -25,6 +25,75 @@ export type MarkdownContent = string & { readonly brand: 'MarkdownContent' };
 /** Trimmed, bounded search text; empty means "no filter". */
 export type SearchQuery = string & { readonly brand: 'SearchQuery' };
 
+export const NOTE_KINDS = ['top_level', 'subpage', 'database_row'] as const;
+export type NoteKind = (typeof NOTE_KINDS)[number];
+
+export const NOTE_SORT_FIELDS = [
+  'updatedAt',
+  'createdAt',
+  'title',
+  'position'
+] as const;
+export type NoteSortField = (typeof NOTE_SORT_FIELDS)[number];
+
+export const NOTE_SORT_DIRECTIONS = ['asc', 'desc'] as const;
+export type NoteSortDirection = (typeof NOTE_SORT_DIRECTIONS)[number];
+
+export const SEARCH_SCOPES = [
+  'all',
+  'title',
+  'content',
+  'properties'
+] as const;
+export type SearchScope = (typeof SEARCH_SCOPES)[number];
+
+export const SEARCH_MATCH_MODES = ['tokens', 'exact'] as const;
+export type SearchMatchMode = (typeof SEARCH_MATCH_MODES)[number];
+
+export interface NoteRef {
+  id: NoteId;
+  title: string;
+}
+
+export interface NoteRelationDatabase {
+  id: DatabaseId;
+  name: string;
+  columnCount: number;
+  rowCount: number;
+}
+
+export interface NoteRelationMeeting {
+  id: string;
+  title: string;
+  status: string;
+  kind: string;
+  segmentCount: number;
+}
+
+export interface NoteRelations {
+  /** Ancestors from root down to the direct parent (empty for top-level notes). */
+  ancestors: NoteRef[];
+  /** Direct ordinary child pages (`databaseId === null`). */
+  children: NoteSummary[];
+  /** Databases hosted by this note. */
+  databases: NoteRelationDatabase[];
+  /** Meetings hosted by this note. */
+  meetings: NoteRelationMeeting[];
+}
+
+export interface NoteTreeNode {
+  id: NoteId;
+  title: string;
+  groupId: GroupId | null;
+  parentId: NoteId | null;
+  databaseId: DatabaseId | null;
+  pinnedAt: number | null;
+  childCount: number;
+  databases: NoteRelationDatabase[];
+  meetings: NoteRelationMeeting[];
+  children: NoteTreeNode[];
+}
+
 export interface Note {
   id: NoteId;
   title: string;

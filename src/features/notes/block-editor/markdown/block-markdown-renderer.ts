@@ -394,8 +394,12 @@ function renderList(list: ProseMirrorNode): string {
   const listGap = isTight ? 0 : 1;
   let out = '';
   list.forEach((item, _offset, index) => {
+    const customNumber =
+      typeof item.attrs.orderNumber === 'number'
+        ? item.attrs.orderNumber
+        : null;
     const marker = isOrdered
-      ? `${isRepeated ? start : start + index}${delimiter}`
+      ? `${customNumber ?? (isRepeated ? start : start + index)}${delimiter}`
       : bullet;
     if (index > 0) {
       const gap = item.attrs.blankLinesBefore;

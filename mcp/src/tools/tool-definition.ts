@@ -6,6 +6,7 @@ import type { ShapeOutput } from '@modelcontextprotocol/sdk/server/zod-compat.js
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import type { z } from 'zod';
 import { runTool } from './tool-result';
+import type { RichToolPayload } from './tool-result';
 
 /** Zod raw shape describing a tool's arguments (`{ id: z.string() }`). */
 export type ToolInputShape = Record<string, z.ZodType>;
@@ -28,7 +29,7 @@ export interface ToolSpec<
   readonly run: (
     context: TContext,
     args: ShapeOutput<TShape>
-  ) => Record<string, unknown>;
+  ) => Record<string, unknown> | RichToolPayload;
 }
 
 /**

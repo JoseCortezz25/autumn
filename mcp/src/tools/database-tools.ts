@@ -4,7 +4,11 @@ import type {
   DatabaseSummary
 } from '../features/databases/database-repository';
 import type { Database } from '../features/databases/database-domain';
-import { SELECT_OPTION_COLORS } from '../features/databases/database-domain';
+import {
+  ROW_FILTER_OPERATORS,
+  SELECT_OPTION_COLORS,
+  SORT_DIRECTIONS
+} from '../features/databases/database-domain';
 import type { NoteRepository } from '../features/notes/note-repository';
 import type { DatabaseRow } from '../features/databases/database-service';
 import {
@@ -16,7 +20,7 @@ import {
   deleteDatabaseColumn,
   getDatabase,
   listDatabaseRows,
-  listDatabases,
+  listDatabasesPage,
   moveRowToDatabase,
   renameDatabase,
   renameDatabaseColumn,
@@ -25,6 +29,7 @@ import {
   reorderDatabaseRow,
   unlinkRow,
   updateDatabaseColumnOptions,
+  updateDatabaseView,
   updateRowProperties
 } from '../features/databases/database-service';
 import {
@@ -32,6 +37,7 @@ import {
   MAX_COLUMNS,
   MAX_DATABASE_NAME_CHARS,
   MAX_DATABASES_PER_HOST,
+  MAX_SEARCH_RESULTS,
   MAX_SELECT_OPTION_CHARS,
   MAX_SELECT_OPTIONS,
   MAX_TEXT_PROPERTY_CHARS
@@ -54,16 +60,17 @@ export interface DatabaseToolContext {
 }
 
 const DATABASE_OVERVIEW =
-  'A database is a table stored inside a note (its host). Every row is a child page of the host ' +
+  'A database is a table stored inside a note (its host) and embedded in its Markdown via a ' +
+  '```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host ' +
   'with its own title and Markdown content, plus typed property values keyed by column id. ' +
   'Column types: text, number, select, checkbox, date, url, email, phone, created_time, ' +
   'last_edited_time. created_time and last_edited_time are read-only: their value is the ' +
-  "row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. " +
+  "row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. " +
   'Timestamps are Unix epoch milliseconds.';
 
 const VIEW_NOTE =
-  'The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, read-only here) ' +
-  'and `viewVersion`.';
+  'The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, editable with ' +
+  'update_database_view) and `viewVersion`.';
 
 const SCHEMA_VERSION_NOTE =
   'Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). ' +
@@ -105,6 +112,15 @@ const optionsField = z
     `Only for select columns: the option labels (at most ${MAX_SELECT_OPTIONS}, each 1-${MAX_SELECT_OPTION_CHARS} characters, unique). Omit for other types.`
   );
 
+const optionColorsField = z
+  .record(z.string(), z.string())
+  .nullable()
+  .optional()
+  .describe(
+    `Optional option name -> color (${SELECT_OPTION_COLORS.join(', ')}). Only for select columns; ` +
+      'every key must be in `options`.'
+  );
+
 const columnNameField = z
   .string()
   .describe(`Column name (1-${MAX_COLUMN_NAME_CHARS} characters).`);
@@ -140,13 +156,23 @@ function summaryToDto(summary: DatabaseSummary): Record<string, unknown> {
     hostNoteId: summary.hostNoteId,
     hostTitle: summary.hostTitle,
     schemaVersion: summary.schemaVersion,
-    columnCount: summary.columnCount
+    columnCount: summary.columnCount,
+    rowCount: summary.rowCount,
+    createdAt: summary.createdAt,
+    updatedAt: summary.updatedAt
   };
 }
 
-function rowToDto(row: DatabaseRow): Record<string, unknown> {
+function rowToDto(
+  row: DatabaseRow,
+  includeContent = true
+): Record<string, unknown> {
+  const dto = noteToDto(row.note);
+  if (!includeContent) {
+    delete dto.content;
+  }
   return {
-    ...noteToDto(row.note),
+    ...dto,
     invalidColumnIds: row.invalidColumnIds
   };
 }
@@ -160,7 +186,24 @@ function nullableOptions(
 const columnDefinitionField = z.object({
   name: columnNameField,
   type: columnTypeField,
-  options: optionsField
+  options: optionsField,
+  optionColors: optionColorsField
+});
+
+const rowFilterField = z.object({
+  column: z
+    .string()
+    .describe('Column id (UUID), column name (case-insensitive), or `title`.'),
+  operator: z
+    .enum(ROW_FILTER_OPERATORS)
+    .optional()
+    .describe(
+      'Filter operator: `eq` (default), `neq`, `contains`, `gt`, `gte`, `lt`, `lte`, `is_empty`, `is_not_empty`.'
+    ),
+  value: z
+    .unknown()
+    .optional()
+    .describe('Value to compare against (omitted for `is_empty` / `is_not_empty`).')
 });
 
 /** Every database tool, in the order the server registers them. */
@@ -173,7 +216,9 @@ export const DATABASE_TOOLS: ReadonlyArray<
     description:
       `${DATABASE_OVERVIEW} Creates a database hosted by \`hostNoteId\` (at most ${MAX_DATABASES_PER_HOST} ` +
       `per note). \`name\`: 1-${MAX_DATABASE_NAME_CHARS} characters. \`columns\` is optional and ` +
-      `lists at most ${MAX_COLUMNS} columns in order. Returns the database with its column ids.`,
+      `lists at most ${MAX_COLUMNS} columns in order. By default (\`embedInHostNote: true\`), ` +
+      "appends a ```autumn-database\\n<id>\\n``` fence to the host note's content (bumping the " +
+      "host's `version` by 1) so the database renders inline in the app. Returns the database with its column ids.",
     inputSchema: {
       hostNoteId: z
         .string()
@@ -184,10 +229,19 @@ export const DATABASE_TOOLS: ReadonlyArray<
       columns: z
         .array(columnDefinitionField)
         .optional()
-        .describe('Initial columns, in order. Omit for none.')
+        .describe('Initial columns, in order. Omit for none.'),
+      embedInHostNote: z
+        .boolean()
+        .optional()
+        .describe(
+          'Append an `autumn-database` fenced block to the host note content so it renders inline (default true).'
+        )
     },
     annotations: ADDITIVE_WRITE,
-    run: (context: DatabaseToolContext, { hostNoteId, name, columns }) => ({
+    run: (
+      context: DatabaseToolContext,
+      { hostNoteId, name, columns, embedInHostNote }
+    ) => ({
       database: databaseToDto(
         createDatabase(
           context.databases,
@@ -196,8 +250,10 @@ export const DATABASE_TOOLS: ReadonlyArray<
           (columns ?? []).map(column => ({
             name: column.name,
             type: column.type,
-            options: nullableOptions(column.options)
-          }))
+            options: nullableOptions(column.options),
+            optionColors: column.optionColors
+          })),
+          embedInHostNote ?? true
         )
       )
     })
@@ -207,14 +263,48 @@ export const DATABASE_TOOLS: ReadonlyArray<
     name: 'list_databases',
     title: 'List databases',
     description:
-      'List every database in the workspace, ordered by name, across all host notes. Each entry ' +
-      'has `id`, `name`, `hostNoteId`, `hostTitle`, `schemaVersion` and `columnCount` (no columns; ' +
-      'use get_database for the schema). Use it to find move targets for move_row_to_database.',
-    inputSchema: {},
+      'List databases in the workspace, ordered by name. Each entry has `id`, `name`, `hostNoteId`, ' +
+      '`hostTitle`, `schemaVersion`, `columnCount`, `rowCount`, `createdAt`, `updatedAt` (no columns; ' +
+      'use get_database for the schema). Optionally filter by `hostNoteId` or `query` (matches ' +
+      'database name or host note title), and paginate with `limit` / `offset`. Returns ' +
+      '`{ databases, total, hasMore }`.',
+    inputSchema: {
+      hostNoteId: z
+        .string()
+        .optional()
+        .describe('Only databases hosted by this note (UUID).'),
+      query: z
+        .string()
+        .optional()
+        .describe('Filter by substring in database name or host note title.'),
+      limit: z
+        .number()
+        .int()
+        .optional()
+        .describe(`Maximum number of databases to return (1-${MAX_SEARCH_RESULTS}).`),
+      offset: z
+        .number()
+        .int()
+        .optional()
+        .describe('Number of matching databases to skip (default 0).')
+    },
     annotations: READ_ONLY,
-    run: (context: DatabaseToolContext) => ({
-      databases: listDatabases(context.databases).map(summaryToDto)
-    })
+    run: (
+      context: DatabaseToolContext,
+      { hostNoteId, query, limit, offset }
+    ) => {
+      const page = listDatabasesPage(context.databases, {
+        hostNoteId,
+        query,
+        limit,
+        offset
+      });
+      return {
+        databases: page.databases.map(summaryToDto),
+        total: page.total,
+        hasMore: page.hasMore
+      };
+    }
   }),
 
   defineTool({
@@ -236,20 +326,63 @@ export const DATABASE_TOOLS: ReadonlyArray<
     name: 'list_database_rows',
     title: 'List database rows',
     description:
-      `${DATABASE_OVERVIEW} Returns the database schema and every row in its manual order ` +
-      '(the order the app shows when its view has no sort; new rows go last; see ' +
-      'reorder_database_row). ' +
-      'Each row is a note with `properties` keyed by column id and `invalidColumnIds`: columns ' +
-      'whose stored value does not match the current column type or options. Invalid values are ' +
-      'kept in `properties` and show as empty cells; they become valid again when they fit. ' +
+      `${DATABASE_OVERVIEW} Returns the database schema and matching rows in manual order ` +
+      '(or sorted by `view.sort` when `applyViewSort: true`). ' +
+      'Pass `includeContent: false` to omit Markdown bodies when scanning large tables. ' +
+      'Filter rows with `query` (matches title, content, and properties) and/or `filters` (each ' +
+      'referencing a column by UUID, column name, or `title`), and paginate with `limit` / `offset`. ' +
+      'Each row includes `properties` keyed by column id and `invalidColumnIds`. ' +
+      'Returns `{ database, rows, total, hasMore }`. ' +
       VIEW_NOTE,
-    inputSchema: { databaseId: databaseIdField },
+    inputSchema: {
+      databaseId: databaseIdField,
+      includeContent: z
+        .boolean()
+        .optional()
+        .describe(
+          'Include full Markdown `content` for each row (default true; pass false for lightweight table scans).'
+        ),
+      query: z
+        .string()
+        .optional()
+        .describe('Filter rows matching all words across title, content, and properties.'),
+      filters: z
+        .array(rowFilterField)
+        .optional()
+        .describe('Property filters (all must match).'),
+      applyViewSort: z
+        .boolean()
+        .optional()
+        .describe("Sort rows using the database's saved `view.sort` instead of manual order (default false)."),
+      limit: z
+        .number()
+        .int()
+        .optional()
+        .describe(`Maximum number of rows to return (1-${MAX_SEARCH_RESULTS}).`),
+      offset: z
+        .number()
+        .int()
+        .optional()
+        .describe('Number of matching rows to skip (default 0).')
+    },
     annotations: READ_ONLY,
-    run: (context: DatabaseToolContext, { databaseId }) => {
-      const snapshot = listDatabaseRows(context.databases, databaseId);
+    run: (
+      context: DatabaseToolContext,
+      { databaseId, includeContent, query, filters, applyViewSort, limit, offset }
+    ) => {
+      const snapshot = listDatabaseRows(context.databases, databaseId, {
+        query,
+        filters,
+        applyViewSort,
+        limit,
+        offset
+      });
+      const withContent = includeContent !== false;
       return {
         database: databaseToDto(snapshot.database),
-        rows: snapshot.rows.map(rowToDto)
+        rows: snapshot.rows.map(row => rowToDto(row, withContent)),
+        total: snapshot.total,
+        hasMore: snapshot.hasMore
       };
     }
   }),
@@ -258,15 +391,40 @@ export const DATABASE_TOOLS: ReadonlyArray<
     name: 'create_database_row',
     title: 'Create database row',
     description:
-      `${DATABASE_OVERVIEW} Adds an empty row (a child page of the database host) with version 1. ` +
-      '`title` is optional and defaults to "Untitled". Set values afterwards with update_row_properties.',
+      `${DATABASE_OVERVIEW} Adds a row (a child page of the database host) with version 1. ` +
+      '`title` is optional and defaults to "Untitled". Optionally pass `content` (Markdown body), ' +
+      '`properties` (keyed by column id OR unambiguous column name), and `anchorNoteId` + `placement` ' +
+      'to insert next to an existing row instead of at the end.',
     inputSchema: {
       databaseId: databaseIdField,
-      title: z.string().optional().describe('Row title.')
+      title: z.string().optional().describe('Row title.'),
+      content: z.string().optional().describe('Optional initial Markdown body.'),
+      properties: z
+        .record(z.string(), z.unknown())
+        .optional()
+        .describe('Optional initial properties: column id or column name to value.'),
+      anchorNoteId: z
+        .string()
+        .optional()
+        .describe('Optional existing row id to insert this row next to.'),
+      placement: z
+        .enum(['before', 'after'])
+        .optional()
+        .describe('`before` or `after` anchorNoteId (default `after` when anchorNoteId is set).')
     },
     annotations: ADDITIVE_WRITE,
-    run: (context: DatabaseToolContext, { databaseId, title }) => ({
-      note: noteToDto(createDatabaseRow(context.databases, databaseId, title))
+    run: (
+      context: DatabaseToolContext,
+      { databaseId, title, content, properties, anchorNoteId, placement }
+    ) => ({
+      note: noteToDto(
+        createDatabaseRow(context.databases, databaseId, title, {
+          content,
+          properties,
+          anchorNoteId,
+          placement
+        })
+      )
     })
   }),
 
@@ -274,8 +432,8 @@ export const DATABASE_TOOLS: ReadonlyArray<
     name: 'update_row_properties',
     title: 'Update row properties',
     description:
-      `${DATABASE_OVERVIEW} Sets property values of a row. \`properties\` maps column ids to values: ` +
-      'text is a string (at most ' +
+      `${DATABASE_OVERVIEW} Sets property values of a row. \`properties\` maps column ids (or ` +
+      'unambiguous column names) to values: text is a string (at most ' +
       `${MAX_TEXT_PROPERTY_CHARS} characters), number a finite number, checkbox a boolean, select one ` +
       'of the column options, date a YYYY-MM-DD calendar date, url an absolute http(s) URL, email ' +
       'like name@example.com, phone digits with + - ( ) . and spaces (url, email and phone are ' +
@@ -291,7 +449,7 @@ export const DATABASE_TOOLS: ReadonlyArray<
         .describe('The row `version` you last read.'),
       properties: z
         .record(z.string(), z.unknown())
-        .describe('Patch: column id to value, or null to clear it.')
+        .describe('Patch: column id or column name to value, or null to clear it.')
     },
     annotations: OVERWRITING_WRITE,
     run: (
@@ -406,10 +564,10 @@ export const DATABASE_TOOLS: ReadonlyArray<
 
   defineTool({
     name: 'delete_database',
-
     title: 'Delete database',
     description:
-      'Permanently delete a database and its schema. Its rows are NOT deleted: they become ordinary ' +
+      'Permanently delete a database and its schema, and remove its `autumn-database` fenced block ' +
+      "from the host note's content (if present). Its rows are NOT deleted: they become ordinary " +
       'pages under the host and keep their property values. This cannot be undone; confirm with the ' +
       'user unless they explicitly asked for it.',
     inputSchema: { databaseId: databaseIdField },
@@ -418,6 +576,51 @@ export const DATABASE_TOOLS: ReadonlyArray<
       deleteDatabase(context.databases, databaseId);
       return { deleted: true, id: databaseId };
     }
+  }),
+
+  defineTool({
+    name: 'update_database_view',
+    title: 'Update database view',
+    description:
+      `${DATABASE_OVERVIEW} Updates the database's table view (\`hiddenColumnIds\` and/or \`sort\`). ` +
+      'Guarded by `expectedViewVersion` (from get_database); a stale value fails with `conflict`. ' +
+      'On success `viewVersion` increases by 1 without touching `schemaVersion`.',
+    inputSchema: {
+      databaseId: databaseIdField,
+      expectedViewVersion: z
+        .number()
+        .int()
+        .describe('The `viewVersion` you last read for this database.'),
+      hiddenColumnIds: z
+        .array(z.string())
+        .optional()
+        .describe('Complete list of column ids to hide in the table view.'),
+      sort: z
+        .object({
+          key: z
+            .string()
+            .describe('Column id, unambiguous column name, `title`, or `createdAt`.'),
+          direction: z.enum(SORT_DIRECTIONS).describe('`ascending` or `descending`.')
+        })
+        .nullable()
+        .optional()
+        .describe('Table sort specification, or null to clear sort (manual row order).')
+    },
+    annotations: IDEMPOTENT_WRITE,
+    run: (
+      context: DatabaseToolContext,
+      { databaseId, expectedViewVersion, hiddenColumnIds, sort }
+    ) => ({
+      database: databaseToDto(
+        updateDatabaseView(
+          context.databases,
+          databaseId,
+          expectedViewVersion,
+          hiddenColumnIds,
+          sort
+        )
+      )
+    })
   }),
 
   defineTool({
@@ -432,6 +635,7 @@ export const DATABASE_TOOLS: ReadonlyArray<
       name: columnNameField,
       type: columnTypeField,
       options: optionsField,
+      optionColors: optionColorsField,
       position: z
         .number()
         .int()
@@ -444,7 +648,15 @@ export const DATABASE_TOOLS: ReadonlyArray<
     annotations: ADDITIVE_WRITE,
     run: (
       context: DatabaseToolContext,
-      { databaseId, expectedSchemaVersion, name, type, options, position }
+      {
+        databaseId,
+        expectedSchemaVersion,
+        name,
+        type,
+        options,
+        optionColors,
+        position
+      }
     ) => ({
       database: databaseToDto(
         addDatabaseColumn(
@@ -454,7 +666,8 @@ export const DATABASE_TOOLS: ReadonlyArray<
           name,
           type,
           options,
-          position
+          position,
+          optionColors
         )
       )
     })
@@ -492,19 +705,27 @@ export const DATABASE_TOOLS: ReadonlyArray<
     title: 'Change database column type',
     description:
       `${DATABASE_OVERVIEW} Changes a column to any type. Existing values that do not fit the new ` +
-      'type are kept raw and reported as `invalidColumnIds` on their rows. Pass `options` when the new ' +
-      `type is select. ${SCHEMA_VERSION_NOTE}`,
+      'type are kept raw and reported as `invalidColumnIds` on their rows. Pass `options` (and ' +
+      `optionally \`optionColors\`) when the new type is select. ${SCHEMA_VERSION_NOTE}`,
     inputSchema: {
       databaseId: databaseIdField,
       expectedSchemaVersion: schemaVersionField,
       columnId: columnIdField,
       type: columnTypeField,
-      options: optionsField
+      options: optionsField,
+      optionColors: optionColorsField
     },
     annotations: IDEMPOTENT_WRITE,
     run: (
       context: DatabaseToolContext,
-      { databaseId, expectedSchemaVersion, columnId, type, options }
+      {
+        databaseId,
+        expectedSchemaVersion,
+        columnId,
+        type,
+        options,
+        optionColors
+      }
     ) => ({
       database: databaseToDto(
         changeDatabaseColumnType(
@@ -513,7 +734,8 @@ export const DATABASE_TOOLS: ReadonlyArray<
           expectedSchemaVersion,
           columnId,
           type,
-          options
+          options,
+          optionColors
         )
       )
     })

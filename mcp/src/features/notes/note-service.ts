@@ -1,9 +1,26 @@
 import { AppError } from '../../shared/app-error';
 import { nowMillis } from '../../shared/clock';
-import { MAX_GRAPH_DEPTH, MAX_SEARCH_RESULTS } from '../../shared/contract';
+import {
+  MAX_GRAPH_DEPTH,
+  MAX_NOTE_CONTENT_BYTES,
+  MAX_SEARCH_RESULTS
+} from '../../shared/contract';
+import { parseDatabaseId } from '../databases/database-domain';
 import type { GroupId } from '../groups/group-domain';
 import { parseGroupId } from '../groups/group-domain';
-import type { Backlink, Note, NoteId, NoteSummary } from './note-domain';
+import type {
+  Backlink,
+  Note,
+  NoteId,
+  NoteKind,
+  NoteRelations,
+  NoteSortDirection,
+  NoteSortField,
+  NoteSummary,
+  NoteTreeNode,
+  SearchMatchMode,
+  SearchScope
+} from './note-domain';
 import type { NoteGraph } from './note-graph';
 import { buildNoteGraph, neighborhood } from './note-graph';
 import {
@@ -14,12 +31,65 @@ import {
   parseNoteTitleOrDefault,
   parseSearchQuery
 } from './note-domain';
-import type { NoteListFilter, NoteRepository } from './note-repository';
-import { buildSnippet } from './note-snippet';
+import type {
+  NoteListPage,
+  NoteListQuery,
+  NoteRepository,
+  NoteTreeGroup
+} from './note-repository';
+import { buildSnippet, foldForSearch } from './note-snippet';
 
 export interface ListNotesInput {
   groupId?: string;
   isUngroupedOnly?: boolean;
+  parentId?: string | null;
+  recursive?: boolean;
+  databaseId?: string;
+  kind?: NoteKind;
+  pinnedOnly?: boolean;
+  sortBy?: NoteSortField;
+  sortDirection?: NoteSortDirection;
+  limit?: number;
+  offset?: number;
+}
+
+export interface SearchNotesInput extends ListNotesInput {
+  query: string;
+  scope?: SearchScope;
+  matchMode?: SearchMatchMode;
+}
+
+export interface SearchNotesPage {
+  results: SearchResult[];
+  total: number;
+  hasMore: boolean;
+}
+
+export interface GetNoteTreeInput {
+  rootNoteId?: string;
+  groupId?: string;
+  isUngroupedOnly?: boolean;
+  maxDepth?: number;
+  includeDatabaseRows?: boolean;
+  includeMeetings?: boolean;
+}
+
+export interface NoteTreeResult {
+  groups?: NoteTreeGroup[];
+  nodes: NoteTreeNode[];
+}
+
+export interface PatchNoteInput {
+  noteId: string;
+  expectedVersion: number;
+  oldText: string;
+  newText: string;
+  replaceAll?: boolean;
+}
+
+export interface PatchNoteResult {
+  note: Note;
+  replacements: number;
 }
 
 export interface CreateNoteInput {
@@ -68,27 +138,82 @@ function assertExpectedVersion(expectedVersion: number): void {
   }
 }
 
-function toListFilter(
+function parseLimit(raw: number | undefined): number | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!Number.isSafeInteger(raw) || raw < 1 || raw > MAX_SEARCH_RESULTS) {
+    throw AppError.validation(
+      `The limit must be an integer from 1 to ${MAX_SEARCH_RESULTS}.`
+    );
+  }
+  return raw;
+}
+
+function parseOffset(raw: number | undefined): number {
+  if (raw === undefined) {
+    return 0;
+  }
+  if (!Number.isSafeInteger(raw) || raw < 0) {
+    throw AppError.validation('The offset must be a non-negative integer.');
+  }
+  return raw;
+}
+
+function toNoteListQuery(
   repository: NoteRepository,
   input: ListNotesInput
-): NoteListFilter {
+): NoteListQuery {
   const isUngroupedOnly = input.isUngroupedOnly === true;
   if (input.groupId !== undefined && isUngroupedOnly) {
     throw AppError.validation(
       'Filter by a group or by ungrouped notes, not both.'
     );
   }
-  if (isUngroupedOnly) {
-    return { kind: 'ungrouped' };
+  let groupId: GroupId | undefined;
+  if (input.groupId !== undefined) {
+    groupId = parseGroupId(input.groupId);
+    if (!repository.groupExists(groupId)) {
+      throw groupNotFound();
+    }
   }
-  if (input.groupId === undefined) {
-    return { kind: 'all' };
+  let parentId: NoteId | null | undefined;
+  if (input.parentId === null) {
+    parentId = null;
+  } else if (input.parentId !== undefined) {
+    parentId = parseNoteId(input.parentId);
+    if (!repository.noteExists(parentId)) {
+      throw parentNotFound();
+    }
   }
-  const groupId = parseGroupId(input.groupId);
-  if (!repository.groupExists(groupId)) {
-    throw groupNotFound();
+  let databaseId: ReturnType<typeof parseDatabaseId> | undefined;
+  if (input.databaseId !== undefined) {
+    databaseId = parseDatabaseId(input.databaseId);
+    if (!repository.databaseExists(databaseId)) {
+      throw AppError.notFound('The database does not exist.');
+    }
   }
-  return { kind: 'group', groupId };
+  return {
+    groupId,
+    isUngroupedOnly,
+    parentId,
+    recursive: input.recursive === true,
+    databaseId,
+    kind: input.kind,
+    pinnedOnly: input.pinnedOnly === true,
+    sortBy: input.sortBy,
+    sortDirection: input.sortDirection,
+    limit: parseLimit(input.limit),
+    offset: parseOffset(input.offset)
+  };
+}
+
+/** Summaries (no content), newest first by default, with optional filters and pagination. */
+export function listNotesPage(
+  repository: NoteRepository,
+  input: ListNotesInput = {}
+): NoteListPage {
+  return repository.listFiltered(toNoteListQuery(repository, input));
 }
 
 /** Summaries (no content), newest first. */
@@ -96,7 +221,168 @@ export function listNotes(
   repository: NoteRepository,
   input: ListNotesInput = {}
 ): NoteSummary[] {
-  return repository.list(toListFilter(repository, input));
+  return listNotesPage(repository, input).notes;
+}
+
+function propertiesSearchText(properties: Record<string, unknown>): string {
+  const parts: string[] = [];
+  for (const value of Object.values(properties)) {
+    if (typeof value === 'string') {
+      parts.push(value);
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
+      parts.push(String(value));
+    }
+  }
+  return parts.join(' ');
+}
+
+function matchesText(
+  foldedHaystack: string,
+  foldedQuery: string,
+  tokens: readonly string[],
+  matchMode: SearchMatchMode
+): boolean {
+  if (foldedQuery === '') {
+    return true;
+  }
+  if (matchMode === 'exact' || tokens.length <= 1) {
+    return foldedHaystack.includes(foldedQuery);
+  }
+  return tokens.every(token => foldedHaystack.includes(token));
+}
+
+function toSummaryFromNote(note: Note): NoteSummary {
+  return {
+    id: note.id,
+    title: note.title,
+    groupId: note.groupId,
+    version: note.version,
+    createdAt: note.createdAt,
+    updatedAt: note.updatedAt,
+    parentId: note.parentId,
+    databaseId: note.databaseId,
+    pinnedAt: note.pinnedAt
+  };
+}
+
+/** Filtered, ranked, Unicode-friendly search across title, content and row properties. */
+export function searchNotesPage(
+  repository: NoteRepository,
+  input: SearchNotesInput
+): SearchNotesPage {
+  const parsed = parseSearchQuery(input.query);
+  const scope: SearchScope = input.scope ?? 'all';
+  const matchMode: SearchMatchMode = input.matchMode ?? 'tokens';
+  const limit = parseLimit(input.limit) ?? MAX_SEARCH_RESULTS;
+  const offset = parseOffset(input.offset);
+  const filterQuery = toNoteListQuery(repository, {
+    ...input,
+    limit: undefined,
+    offset: undefined
+  });
+
+  if (parsed === '') {
+    const page = repository.listFiltered({
+      ...filterQuery,
+      limit: input.limit !== undefined ? limit : undefined,
+      offset
+    });
+    return {
+      results: page.notes.map(summary => ({ ...summary, snippet: null })),
+      total: page.total,
+      hasMore: page.hasMore
+    };
+  }
+
+  const foldedQuery = foldForSearch(parsed);
+  const tokens =
+    matchMode === 'tokens'
+      ? foldedQuery.split(/\s+/).filter(token => token.length > 0)
+      : [foldedQuery];
+
+  const candidates = repository.listFullFiltered(filterQuery);
+  const scored: { rank: number; result: SearchResult }[] = [];
+
+  for (const note of candidates) {
+    const foldedTitle = foldForSearch(note.title);
+    const foldedContent =
+      scope === 'all' || scope === 'content' ? foldForSearch(note.content) : '';
+    const foldedProps =
+      scope === 'all' || scope === 'properties'
+        ? foldForSearch(propertiesSearchText(note.properties))
+        : '';
+
+    const titleHit =
+      (scope === 'all' || scope === 'title') &&
+      matchesText(foldedTitle, foldedQuery, tokens, matchMode);
+    const contentHit =
+      (scope === 'all' || scope === 'content') &&
+      matchesText(foldedContent, foldedQuery, tokens, matchMode);
+    const propsHit =
+      (scope === 'all' || scope === 'properties') &&
+      foldedProps !== '' &&
+      matchesText(foldedProps, foldedQuery, tokens, matchMode);
+    // In `all` + `tokens` mode, allow tokens split across title + content + properties.
+    const combinedHit =
+      scope === 'all' &&
+      matchMode === 'tokens' &&
+      tokens.length > 1 &&
+      !titleHit &&
+      !contentHit &&
+      !propsHit &&
+      matchesText(
+        `${foldedTitle} ${foldedContent} ${foldedProps}`,
+        foldedQuery,
+        tokens,
+        'tokens'
+      );
+
+    if (!titleHit && !contentHit && !propsHit && !combinedHit) {
+      continue;
+    }
+
+    let rank = 3;
+    if (titleHit) {
+      if (foldedTitle === foldedQuery) {
+        rank = 0;
+      } else if (foldedTitle.startsWith(foldedQuery)) {
+        rank = 1;
+      } else {
+        rank = 2;
+      }
+    }
+
+    const snippet =
+      scope === 'title'
+        ? null
+        : buildSnippet(
+            note.content,
+            parsed,
+            matchMode === 'tokens' ? tokens : undefined
+          );
+    scored.push({
+      rank,
+      result: { ...toSummaryFromNote(note), snippet }
+    });
+  }
+
+  scored.sort((a, b) => {
+    if (a.rank !== b.rank) {
+      return a.rank - b.rank;
+    }
+    if (a.result.updatedAt !== b.result.updatedAt) {
+      return b.result.updatedAt - a.result.updatedAt;
+    }
+    return a.result.id.localeCompare(b.result.id);
+  });
+
+  const total = scored.length;
+  const slice = scored.slice(offset, offset + limit).map(entry => entry.result);
+  return {
+    results: slice,
+    total,
+    hasMore: offset + slice.length < total
+  };
 }
 
 /** Same matching as the app's search; an empty query lists every note. */
@@ -104,18 +390,7 @@ export function searchNotes(
   repository: NoteRepository,
   query: string
 ): SearchResult[] {
-  const parsed = parseSearchQuery(query);
-  if (parsed === '') {
-    return repository
-      .list({ kind: 'all' })
-      .map(summary => ({ ...summary, snippet: null }));
-  }
-  return repository
-    .search(parsed, MAX_SEARCH_RESULTS)
-    .map(({ summary, content }) => ({
-      ...summary,
-      snippet: buildSnippet(content, parsed)
-    }));
+  return searchNotesPage(repository, { query }).results;
 }
 
 export function getNote(repository: NoteRepository, noteId: string): Note {
@@ -124,6 +399,155 @@ export function getNote(repository: NoteRepository, noteId: string): Note {
     throw noteNotFound();
   }
   return note;
+}
+
+export function getNoteRelations(
+  repository: NoteRepository,
+  noteId: string
+): NoteRelations {
+  const relations = repository.getRelations(parseNoteId(noteId));
+  if (relations === null) {
+    throw noteNotFound();
+  }
+  return relations;
+}
+
+const DEFAULT_TREE_MAX_DEPTH = 10;
+const MAX_TREE_DEPTH = 20;
+
+export function getNoteTree(
+  repository: NoteRepository,
+  input: GetNoteTreeInput = {}
+): NoteTreeResult {
+  const isUngroupedOnly = input.isUngroupedOnly === true;
+  if (input.groupId !== undefined && isUngroupedOnly) {
+    throw AppError.validation(
+      'Filter by a group or by ungrouped notes, not both.'
+    );
+  }
+  const maxDepth = input.maxDepth ?? DEFAULT_TREE_MAX_DEPTH;
+  if (!Number.isSafeInteger(maxDepth) || maxDepth < 1 || maxDepth > MAX_TREE_DEPTH) {
+    throw AppError.validation(
+      `The maxDepth must be an integer from 1 to ${MAX_TREE_DEPTH}.`
+    );
+  }
+  const rootId =
+    input.rootNoteId !== undefined ? parseNoteId(input.rootNoteId) : null;
+  const groupId =
+    input.groupId !== undefined ? parseGroupId(input.groupId) : null;
+  if (groupId !== null && !repository.groupExists(groupId)) {
+    throw groupNotFound();
+  }
+  const includeDatabaseRows = input.includeDatabaseRows === true;
+  const includeMeetings = input.includeMeetings !== false;
+
+  const raw = repository.getTreeData();
+  const byId = new Map<string, NoteSummary>();
+  const childrenByParent = new Map<string, NoteSummary[]>();
+  for (const note of raw.notes) {
+    byId.set(note.id, note);
+    if (!includeDatabaseRows && note.databaseId !== null) {
+      continue;
+    }
+    if (note.parentId !== null) {
+      const list = childrenByParent.get(note.parentId) ?? [];
+      list.push(note);
+      childrenByParent.set(note.parentId, list);
+    }
+  }
+
+  const buildNode = (summary: NoteSummary, depth: number): NoteTreeNode => {
+    const directChildren = childrenByParent.get(summary.id) ?? [];
+    return {
+      id: summary.id,
+      title: summary.title,
+      groupId: summary.groupId,
+      parentId: summary.parentId,
+      databaseId: summary.databaseId,
+      pinnedAt: summary.pinnedAt,
+      childCount: directChildren.length,
+      databases: raw.databasesByHost.get(summary.id) ?? [],
+      meetings: includeMeetings ? (raw.meetingsByHost.get(summary.id) ?? []) : [],
+      children:
+        depth < maxDepth
+          ? directChildren.map(child => buildNode(child, depth + 1))
+          : []
+    };
+  };
+
+  if (rootId !== null) {
+    const root = byId.get(rootId);
+    if (root === undefined) {
+      throw noteNotFound();
+    }
+    return { nodes: [buildNode(root, 0)] };
+  }
+
+  const roots = raw.notes.filter(note => {
+    if (note.parentId !== null) {
+      return false;
+    }
+    if (!includeDatabaseRows && note.databaseId !== null) {
+      return false;
+    }
+    if (groupId !== null) {
+      return note.groupId === groupId;
+    }
+    if (isUngroupedOnly) {
+      return note.groupId === null;
+    }
+    return true;
+  });
+
+  return {
+    groups: raw.groups,
+    nodes: roots.map(root => buildNode(root, 0))
+  };
+}
+
+/** Targeted text replacement in one transaction guarded by `expectedVersion`. */
+export function patchNote(
+  repository: NoteRepository,
+  input: PatchNoteInput
+): PatchNoteResult {
+  const id = parseNoteId(input.noteId);
+  assertExpectedVersion(input.expectedVersion);
+  const oldText = parseMarkdownContent(input.oldText);
+  if (oldText === '') {
+    throw AppError.validation('`oldText` cannot be empty.');
+  }
+  const newText = parseMarkdownContent(input.newText);
+  const outcome = repository.patch(
+    id,
+    input.expectedVersion,
+    oldText,
+    newText,
+    input.replaceAll === true,
+    nowMillis()
+  );
+  switch (outcome.kind) {
+    case 'patched':
+      return { note: outcome.note, replacements: outcome.replacements };
+    case 'not_found':
+      throw noteNotFound();
+    case 'version_mismatch':
+      throw AppError.conflict(
+        `The note was changed elsewhere (current version is ${outcome.currentVersion}). ` +
+          'Call get_note to reload it before patching again.'
+      );
+    case 'old_text_not_found':
+      throw AppError.validation(
+        '`oldText` was not found in the note content.'
+      );
+    case 'old_text_ambiguous':
+      throw AppError.validation(
+        `\`oldText\` matched ${outcome.count} times. Pass more surrounding context or set \`replaceAll: true\`.`
+      );
+    case 'content_too_large':
+      throw AppError.validation(
+        `The note content cannot exceed ${MAX_NOTE_CONTENT_BYTES} bytes.`
+      );
+  }
 }
 
 export function createNote(
@@ -317,6 +741,8 @@ export interface NoteGraphInput {
   noteId?: string;
   /** Hops from `noteId` (1 to MAX_GRAPH_DEPTH, default 1). */
   depth?: number;
+  /** Include parent-child and database host-row edges alongside wikilinks. */
+  includeHierarchy?: boolean;
 }
 
 /** Whole graph, or the neighbourhood of one note (contract §9.5). */
@@ -324,11 +750,12 @@ export function getNoteGraph(
   repository: NoteRepository,
   input: NoteGraphInput = {}
 ): NoteGraph {
+  const includeHierarchy = input.includeHierarchy === true;
   if (input.noteId === undefined) {
     if (input.depth !== undefined) {
       throw AppError.validation('`depth` requires `noteId`.');
     }
-    return buildNoteGraph(repository.graph());
+    return buildNoteGraph(repository.graph(), includeHierarchy);
   }
   const id = parseNoteId(input.noteId);
   const depth = input.depth ?? 1;
@@ -340,5 +767,9 @@ export function getNoteGraph(
   if (repository.get(id) === null) {
     throw noteNotFound();
   }
-  return neighborhood(buildNoteGraph(repository.graph()), id, depth);
+  return neighborhood(
+    buildNoteGraph(repository.graph(), includeHierarchy),
+    id,
+    depth
+  );
 }

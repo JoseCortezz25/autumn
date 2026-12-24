@@ -53,6 +53,9 @@ interface DatabaseSummaryDto {
   hostTitle: string;
   schemaVersion: number;
   columnCount: number;
+  rowCount: number;
+  createdAt: number;
+  updatedAt: number;
 }
 
 /** Every structured payload the tests read; each call sets only its own fields. */
@@ -502,12 +505,15 @@ describe('moving and unlinking rows', () => {
     const source = await createDatabaseFor(host.id);
     const task = await row(source.id);
     const innerDatabase = await createDatabaseFor(task.id);
+    // Embedding the inner database fence bumped task.version from 1 to 2.
+    const taskVersion = structured(await call('get_note', { id: task.id })).note
+      .version;
     expect(
       errorCode(
         await call('move_row_to_database', {
           noteId: task.id,
           targetDatabaseId: innerDatabase.id,
-          expectedVersion: 1
+          expectedVersion: taskVersion
         })
       )
     ).toBe('validation_failed');
@@ -1055,7 +1061,10 @@ describe('list_databases', () => {
         hostNoteId: clients.id,
         hostTitle: 'Clients',
         schemaVersion: alphaDto.schemaVersion,
-        columnCount: 2
+        columnCount: 2,
+        rowCount: 0,
+        createdAt: alphaDto.createdAt,
+        updatedAt: alphaDto.updatedAt
       },
       {
         id: betaDto.id,
@@ -1063,7 +1072,10 @@ describe('list_databases', () => {
         hostNoteId: projects.id,
         hostTitle: 'Projects',
         schemaVersion: betaDto.schemaVersion,
-        columnCount: 0
+        columnCount: 0,
+        rowCount: 0,
+        createdAt: betaDto.createdAt,
+        updatedAt: betaDto.updatedAt
       }
     ]);
   });

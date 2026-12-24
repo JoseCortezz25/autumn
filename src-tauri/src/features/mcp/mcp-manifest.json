@@ -6,7 +6,7 @@
     {
       "name": "list_notes",
       "title": "List notes",
-      "description": "List note summaries (id, title, groupId, version, createdAt, updatedAt, parentId, databaseId, pinnedAt), newest updated first. Content is NOT included; call get_note for that. Optionally filter by `groupId` or set `ungrouped: true` for notes without a group (not both). `pinnedAt` is when the note was pinned to the top of the app sidebar (null when not pinned). Timestamps are Unix epoch milliseconds.",
+      "description": "List note summaries (id, title, groupId, version, createdAt, updatedAt, parentId, databaseId, pinnedAt) with composable filters, sorting and pagination. Content is NOT included; call get_note for that. Combine `groupId`/`ungrouped`, `parentId` (UUID or null for roots), `recursive` (include descendants of `parentId` or `groupId`), `databaseId`, `kind` (`top_level`, `subpage`, `database_row`), `pinnedOnly`, `sortBy`, `sortDirection`, `limit` and `offset`. Returns `{ notes, total, hasMore }`. `pinnedAt` is when the note was pinned to the top of the app sidebar (null when not pinned). Timestamps are Unix epoch milliseconds.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -22,13 +22,67 @@
           "type": "boolean",
           "required": false,
           "description": "Only notes that are not in any group."
+        },
+        {
+          "name": "parentId",
+          "type": "string | null",
+          "required": false,
+          "description": "Filter by parent note id (children of that note), or null for top-level notes only."
+        },
+        {
+          "name": "recursive",
+          "type": "boolean",
+          "required": false,
+          "description": "When true with `parentId` or `groupId`, include all nested descendants recursively."
+        },
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": false,
+          "description": "Only rows belonging to this database (id from list_databases)."
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "required": false,
+          "description": "Filter by note kind: `top_level` (root pages), `subpage` (child pages), or `database_row`."
+        },
+        {
+          "name": "pinnedOnly",
+          "type": "boolean",
+          "required": false,
+          "description": "When true, return only pinned notes."
+        },
+        {
+          "name": "sortBy",
+          "type": "string",
+          "required": false,
+          "description": "Sort field: `updatedAt` (default), `createdAt`, `title`, or `position` (sidebar order)."
+        },
+        {
+          "name": "sortDirection",
+          "type": "string",
+          "required": false,
+          "description": "Sort direction: `asc` or `desc` (defaults to `desc` for timestamps, `asc` for title/position)."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Maximum number of notes to return (1-500)."
+        },
+        {
+          "name": "offset",
+          "type": "integer",
+          "required": false,
+          "description": "Number of matching notes to skip for pagination (default 0)."
         }
       ]
     },
     {
       "name": "get_note",
       "title": "Get note",
-      "description": "Read one note with its full Markdown content and its current `version`. Pass that `version` as `expectedVersion` to update_note. `pinnedAt` is when the note was pinned to the top of the app sidebar (null when not pinned). Note content is Markdown. Images stored in the app appear as `![alt](autumn-image://<image-id>)`; keep those references intact when rewriting content. Images cannot be uploaded through this server, and remote image URLs are not displayed by the app. Inline colors: `==text==` highlights (yellow), `=={green}text==` picks a highlight color, and `=={red:text}text==` colors the text itself (no background). Colors: yellow, orange, red, pink, purple, blue, teal, green, gray. Keep these spans byte for byte when rewriting content. Timestamps are Unix epoch milliseconds.",
+      "description": "Read one note with its full Markdown content and its current `version`. Pass that `version` as `expectedVersion` to update_note or patch_note. Set `includeRelations: true` to also receive `relations`: `ancestors` (breadcrumb path), `children` (direct child pages), `databases` (hosted databases with `rowCount`), and `meetings` (hosted meetings with `segmentCount`) in the same call. `pinnedAt` is when the note was pinned to the top of the app sidebar (null when not pinned). Note content is Markdown. Images stored in the app appear as `![alt](autumn-image://<image-id>)`; keep those references intact when rewriting content. Images cannot be uploaded through this server, and remote image URLs are not displayed by the app. Inline colors: `==text==` highlights (yellow), `=={green}text==` picks a highlight color, and `=={red:text}text==` colors the text itself (no background). Colors: yellow, orange, red, pink, purple, blue, teal, green, gray. Keep these spans byte for byte when rewriting content. Timestamps are Unix epoch milliseconds.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -38,13 +92,65 @@
           "type": "string",
           "required": true,
           "description": "Note id (UUID) as returned by list_notes, search_notes, or create_note."
+        },
+        {
+          "name": "includeRelations",
+          "type": "boolean",
+          "required": false,
+          "description": "When true, also return `relations` (ancestors, direct child pages, hosted databases and meetings)."
+        }
+      ]
+    },
+    {
+      "name": "get_note_tree",
+      "title": "Get note tree",
+      "description": "Return the hierarchical tree of notes, nested child pages, hosted databases (with `rowCount`), and hosted meetings without Markdown bodies. Use this first to orient yourself in the workspace or inspect the subtree under `rootNoteId`. Optionally filter roots by `groupId` or `ungrouped`, limit recursion with `maxDepth` (1-20, default 10), include database rows with `includeDatabaseRows: true` (default false), or omit meetings with `includeMeetings: false`.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "rootNoteId",
+          "type": "string",
+          "required": false,
+          "description": "Start the tree at this note (UUID). Omit for workspace roots."
+        },
+        {
+          "name": "groupId",
+          "type": "string",
+          "required": false,
+          "description": "Only top-level roots in this group (ignored when rootNoteId is set)."
+        },
+        {
+          "name": "ungrouped",
+          "type": "boolean",
+          "required": false,
+          "description": "Only ungrouped top-level roots (not combined with groupId)."
+        },
+        {
+          "name": "maxDepth",
+          "type": "integer",
+          "required": false,
+          "description": "Maximum nesting depth to expand (1-20, default 10)."
+        },
+        {
+          "name": "includeDatabaseRows",
+          "type": "boolean",
+          "required": false,
+          "description": "Include database rows as children (default false; databases are always listed on their host)."
+        },
+        {
+          "name": "includeMeetings",
+          "type": "boolean",
+          "required": false,
+          "description": "Include hosted meeting summaries on each note (default true)."
         }
       ]
     },
     {
       "name": "search_notes",
       "title": "Search notes",
-      "description": "Find notes whose title or content contains `query` (case-insensitive for ASCII letters, literal match: % and _ are not wildcards). At most 200 characters; returns up to 500 summaries, newest updated first, each with a short `snippet` around the first content match (`null` when only the title matched). An empty query lists every note. Call get_note for full content. `pinnedAt` is when the note was pinned to the top of the app sidebar (null when not pinned).",
+      "description": "Find notes matching `query` (Unicode case- and diacritic-insensitive; % and _ are literal). At most 200 characters; returns up to 500 summaries ranked by title match first, then newest updated, each with a `snippet` around the first content match (`null` when only the title or properties matched). Default `matchMode: \"tokens\"` matches all whitespace-separated words in any order; pass `matchMode: \"exact\"` for a literal phrase match. Default `scope: \"all\"` searches titles, Markdown content, and database row properties; narrow with `title`, `content`, or `properties`. Supports the same structural filters as list_notes (`groupId`, `ungrouped`, `parentId`, `recursive`, `databaseId`, `kind`, `pinnedOnly`, `limit`, `offset`). Returns `{ results, total, hasMore }`. Call get_note for full content. `pinnedAt` is when the note was pinned to the top of the app sidebar (null when not pinned).",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -53,7 +159,73 @@
           "name": "query",
           "type": "string",
           "required": true,
-          "description": "Text to look for in titles and content."
+          "description": "Text to look for in titles, content and row properties."
+        },
+        {
+          "name": "groupId",
+          "type": "string",
+          "required": false,
+          "description": "Only notes in this group (id from list_groups)."
+        },
+        {
+          "name": "ungrouped",
+          "type": "boolean",
+          "required": false,
+          "description": "Only notes that are not in any group."
+        },
+        {
+          "name": "parentId",
+          "type": "string | null",
+          "required": false,
+          "description": "Filter by parent note id (children of that note), or null for top-level notes only."
+        },
+        {
+          "name": "recursive",
+          "type": "boolean",
+          "required": false,
+          "description": "When true with `parentId` or `groupId`, include all nested descendants recursively."
+        },
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": false,
+          "description": "Only rows belonging to this database (id from list_databases)."
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "required": false,
+          "description": "Filter by note kind: `top_level` (root pages), `subpage` (child pages), or `database_row`."
+        },
+        {
+          "name": "pinnedOnly",
+          "type": "boolean",
+          "required": false,
+          "description": "When true, return only pinned notes."
+        },
+        {
+          "name": "scope",
+          "type": "string",
+          "required": false,
+          "description": "Where to search: `all` (default), `title`, `content`, or `properties`."
+        },
+        {
+          "name": "matchMode",
+          "type": "string",
+          "required": false,
+          "description": "`tokens` (default, all words match) or `exact` (literal substring)."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Maximum results to return (1-500)."
+        },
+        {
+          "name": "offset",
+          "type": "integer",
+          "required": false,
+          "description": "Number of matching results to skip for pagination (default 0)."
         }
       ]
     },
@@ -122,6 +294,46 @@
           "type": "string",
           "required": false,
           "description": "New Markdown body; replaces the existing content entirely."
+        }
+      ]
+    },
+    {
+      "name": "patch_note",
+      "title": "Patch note",
+      "description": "Replace an exact substring `oldText` with `newText` in a note without rewriting the entire body. Prefer this over update_note for targeted edits so embedded blocks (`<!-- page: ... -->`, `<!-- meeting: ... -->`, `autumn-database` fences, `autumn-image://`, inline colors) stay intact. `expectedVersion` is REQUIRED (from get_note); fails with `conflict` if changed elsewhere, or `validation_failed` if `oldText` is missing or matches more than once when `replaceAll` is false. On success `version` increases by 1 and returns `{ note, replacements }`. Reference other notes with `[[Note title]]` or `[[Note title|shown text]]` (not inside code). Links match titles case-insensitively; when several notes share a title the oldest one wins. A link to a title that does not exist yet is allowed and resolves once that note is created. Use list_notes or search_notes to find exact titles.",
+      "readOnly": false,
+      "destructive": true,
+      "idempotent": false,
+      "inputs": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Note id (UUID) as returned by list_notes, search_notes, or create_note."
+        },
+        {
+          "name": "expectedVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The note `version` you last read."
+        },
+        {
+          "name": "oldText",
+          "type": "string",
+          "required": true,
+          "description": "Exact text to replace (must be non-empty)."
+        },
+        {
+          "name": "newText",
+          "type": "string",
+          "required": true,
+          "description": "Replacement Markdown text (may be empty to delete)."
+        },
+        {
+          "name": "replaceAll",
+          "type": "boolean",
+          "required": false,
+          "description": "Replace every occurrence of `oldText` (default false: must match exactly once)."
         }
       ]
     },
@@ -248,7 +460,7 @@
     {
       "name": "get_note_graph",
       "title": "Get note graph",
-      "description": "The knowledge graph built from `[[title]]` links: `nodes` (notes, plus `ghost` nodes for links to titles that do not exist yet, id `ghost:<lowercase title>`) with `degree`, and undirected deduplicated `edges`. Pass `noteId` (and optionally `depth`, 1-3, default 1) to get only that note and its neighbours.",
+      "description": "The knowledge graph built from `[[title]]` links: `nodes` (notes, plus `ghost` nodes for links to titles that do not exist yet, id `ghost:<lowercase title>`) with `degree`, and undirected deduplicated `edges`. Pass `noteId` (and optionally `depth`, 1-3, default 1) to get only that note and its neighbours. Set `includeHierarchy: true` to also include parent-child (`parent`) and database host-row (`database`) edges alongside `wikilink` edges (each edge then carries `kind`).",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -264,6 +476,12 @@
           "type": "integer",
           "required": false,
           "description": "Hops from noteId to include (requires noteId)."
+        },
+        {
+          "name": "includeHierarchy",
+          "type": "boolean",
+          "required": false,
+          "description": "Include parent-child and database host-row edges alongside wikilinks (default false)."
         }
       ]
     },
@@ -349,7 +567,7 @@
     {
       "name": "create_database",
       "title": "Create database",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Creates a database hosted by `hostNoteId` (at most 20 per note). `name`: 1-80 characters. `columns` is optional and lists at most 50 columns in order. Returns the database with its column ids.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Creates a database hosted by `hostNoteId` (at most 20 per note). `name`: 1-80 characters. `columns` is optional and lists at most 50 columns in order. By default (`embedInHostNote: true`), appends a ```autumn-database\\n<id>\\n``` fence to the host note's content (bumping the host's `version` by 1) so the database renders inline in the app. Returns the database with its column ids.",
       "readOnly": false,
       "destructive": false,
       "idempotent": false,
@@ -371,22 +589,53 @@
           "type": "array",
           "required": false,
           "description": "Initial columns, in order. Omit for none."
+        },
+        {
+          "name": "embedInHostNote",
+          "type": "boolean",
+          "required": false,
+          "description": "Append an `autumn-database` fenced block to the host note content so it renders inline (default true)."
         }
       ]
     },
     {
       "name": "list_databases",
       "title": "List databases",
-      "description": "List every database in the workspace, ordered by name, across all host notes. Each entry has `id`, `name`, `hostNoteId`, `hostTitle`, `schemaVersion` and `columnCount` (no columns; use get_database for the schema). Use it to find move targets for move_row_to_database.",
+      "description": "List databases in the workspace, ordered by name. Each entry has `id`, `name`, `hostNoteId`, `hostTitle`, `schemaVersion`, `columnCount`, `rowCount`, `createdAt`, `updatedAt` (no columns; use get_database for the schema). Optionally filter by `hostNoteId` or `query` (matches database name or host note title), and paginate with `limit` / `offset`. Returns `{ databases, total, hasMore }`.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
-      "inputs": []
+      "inputs": [
+        {
+          "name": "hostNoteId",
+          "type": "string",
+          "required": false,
+          "description": "Only databases hosted by this note (UUID)."
+        },
+        {
+          "name": "query",
+          "type": "string",
+          "required": false,
+          "description": "Filter by substring in database name or host note title."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Maximum number of databases to return (1-500)."
+        },
+        {
+          "name": "offset",
+          "type": "integer",
+          "required": false,
+          "description": "Number of matching databases to skip (default 0)."
+        }
+      ]
     },
     {
       "name": "get_database",
       "title": "Get database",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema (columns in order) and its `schemaVersion`. Select columns list `options` (names, in order) and `optionColors` (the color of every option, by name). Use `schemaVersion` as `expectedSchemaVersion` for schema changes. The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, read-only here) and `viewVersion`.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema (columns in order) and its `schemaVersion`. Select columns list `options` (names, in order) and `optionColors` (the color of every option, by name). Use `schemaVersion` as `expectedSchemaVersion` for schema changes. The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, editable with update_database_view) and `viewVersion`.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -402,7 +651,7 @@
     {
       "name": "list_database_rows",
       "title": "List database rows",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema and every row in its manual order (the order the app shows when its view has no sort; new rows go last; see reorder_database_row). Each row is a note with `properties` keyed by column id and `invalidColumnIds`: columns whose stored value does not match the current column type or options. Invalid values are kept in `properties` and show as empty cells; they become valid again when they fit. The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, read-only here) and `viewVersion`.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Returns the database schema and matching rows in manual order (or sorted by `view.sort` when `applyViewSort: true`). Pass `includeContent: false` to omit Markdown bodies when scanning large tables. Filter rows with `query` (matches title, content, and properties) and/or `filters` (each referencing a column by UUID, column name, or `title`), and paginate with `limit` / `offset`. Each row includes `properties` keyed by column id and `invalidColumnIds`. Returns `{ database, rows, total, hasMore }`. The result includes `view` (the app table view: `hiddenColumnIds` and `sort`, editable with update_database_view) and `viewVersion`.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -412,13 +661,49 @@
           "type": "string",
           "required": true,
           "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "includeContent",
+          "type": "boolean",
+          "required": false,
+          "description": "Include full Markdown `content` for each row (default true; pass false for lightweight table scans)."
+        },
+        {
+          "name": "query",
+          "type": "string",
+          "required": false,
+          "description": "Filter rows matching all words across title, content, and properties."
+        },
+        {
+          "name": "filters",
+          "type": "array",
+          "required": false,
+          "description": "Property filters (all must match)."
+        },
+        {
+          "name": "applyViewSort",
+          "type": "boolean",
+          "required": false,
+          "description": "Sort rows using the database's saved `view.sort` instead of manual order (default false)."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Maximum number of rows to return (1-500)."
+        },
+        {
+          "name": "offset",
+          "type": "integer",
+          "required": false,
+          "description": "Number of matching rows to skip (default 0)."
         }
       ]
     },
     {
       "name": "create_database_row",
       "title": "Create database row",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Adds an empty row (a child page of the database host) with version 1. `title` is optional and defaults to \"Untitled\". Set values afterwards with update_row_properties.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Adds a row (a child page of the database host) with version 1. `title` is optional and defaults to \"Untitled\". Optionally pass `content` (Markdown body), `properties` (keyed by column id OR unambiguous column name), and `anchorNoteId` + `placement` to insert next to an existing row instead of at the end.",
       "readOnly": false,
       "destructive": false,
       "idempotent": false,
@@ -434,13 +719,37 @@
           "type": "string",
           "required": false,
           "description": "Row title."
+        },
+        {
+          "name": "content",
+          "type": "string",
+          "required": false,
+          "description": "Optional initial Markdown body."
+        },
+        {
+          "name": "properties",
+          "type": "object",
+          "required": false,
+          "description": "Optional initial properties: column id or column name to value."
+        },
+        {
+          "name": "anchorNoteId",
+          "type": "string",
+          "required": false,
+          "description": "Optional existing row id to insert this row next to."
+        },
+        {
+          "name": "placement",
+          "type": "string",
+          "required": false,
+          "description": "`before` or `after` anchorNoteId (default `after` when anchorNoteId is set)."
         }
       ]
     },
     {
       "name": "update_row_properties",
       "title": "Update row properties",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Sets property values of a row. `properties` maps column ids to values: text is a string (at most 1000 characters), number a finite number, checkbox a boolean, select one of the column options, date a YYYY-MM-DD calendar date, url an absolute http(s) URL, email like name@example.com, phone digits with + - ( ) . and spaces (url, email and phone are strings of at most 1000 characters). A `null` value clears that column. created_time and last_edited_time columns are read-only (`validation_failed`). Keys that are not columns of the row's database are rejected. Other stored values are kept. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Sets property values of a row. `properties` maps column ids (or unambiguous column names) to values: text is a string (at most 1000 characters), number a finite number, checkbox a boolean, select one of the column options, date a YYYY-MM-DD calendar date, url an absolute http(s) URL, email like name@example.com, phone digits with + - ( ) . and spaces (url, email and phone are strings of at most 1000 characters). A `null` value clears that column. created_time and last_edited_time columns are read-only (`validation_failed`). Keys that are not columns of the row's database are rejected. Other stored values are kept. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
       "readOnly": false,
       "destructive": true,
       "idempotent": false,
@@ -461,14 +770,14 @@
           "name": "properties",
           "type": "object",
           "required": true,
-          "description": "Patch: column id to value, or null to clear it."
+          "description": "Patch: column id or column name to value, or null to clear it."
         }
       ]
     },
     {
       "name": "move_row_to_database",
       "title": "Move row to database",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Moves a row into another database. The row keeps its property values; it becomes a child of the target host. Its ordinary child pages (not rows) move back to the row's previous parent. A row cannot move into itself or one of its descendants. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Moves a row into another database. The row keeps its property values; it becomes a child of the target host. Its ordinary child pages (not rows) move back to the row's previous parent. A row cannot move into itself or one of its descendants. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -496,7 +805,7 @@
     {
       "name": "unlink_row",
       "title": "Unlink row",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Turns a row into an ordinary page under the same host. Its property values are kept. Its ordinary child pages move back to the row's previous parent. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Turns a row into an ordinary page under the same host. Its property values are kept. Its ordinary child pages move back to the row's previous parent. Pass `expectedVersion` (the `version` you last read). A mismatch fails with `conflict`. On success `version` increases by 1.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -518,7 +827,7 @@
     {
       "name": "reorder_database_row",
       "title": "Reorder database row",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Moves a row before or after another row of the same database in its manual order (the order list_database_rows returns). Pass `expectedVersion` (the row `version` you last read): a mismatch, or a row that is no longer in the database, fails with `conflict`. Reordering is not an edit: `version` and `updatedAt` do not change.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Moves a row before or after another row of the same database in its manual order (the order list_database_rows returns). Pass `expectedVersion` (the row `version` you last read): a mismatch, or a row that is no longer in the database, fails with `conflict`. Reordering is not an edit: `version` and `updatedAt` do not change.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -558,7 +867,7 @@
     {
       "name": "delete_database",
       "title": "Delete database",
-      "description": "Permanently delete a database and its schema. Its rows are NOT deleted: they become ordinary pages under the host and keep their property values. This cannot be undone; confirm with the user unless they explicitly asked for it.",
+      "description": "Permanently delete a database and its schema, and remove its `autumn-database` fenced block from the host note's content (if present). Its rows are NOT deleted: they become ordinary pages under the host and keep their property values. This cannot be undone; confirm with the user unless they explicitly asked for it.",
       "readOnly": false,
       "destructive": true,
       "idempotent": true,
@@ -572,9 +881,43 @@
       ]
     },
     {
+      "name": "update_database_view",
+      "title": "Update database view",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Updates the database's table view (`hiddenColumnIds` and/or `sort`). Guarded by `expectedViewVersion` (from get_database); a stale value fails with `conflict`. On success `viewVersion` increases by 1 without touching `schemaVersion`.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "databaseId",
+          "type": "string",
+          "required": true,
+          "description": "Database id (UUID) from create_database or get_database."
+        },
+        {
+          "name": "expectedViewVersion",
+          "type": "integer",
+          "required": true,
+          "description": "The `viewVersion` you last read for this database."
+        },
+        {
+          "name": "hiddenColumnIds",
+          "type": "array",
+          "required": false,
+          "description": "Complete list of column ids to hide in the table view."
+        },
+        {
+          "name": "sort",
+          "type": "object | null",
+          "required": false,
+          "description": "Table sort specification, or null to clear sort (manual row order)."
+        }
+      ]
+    },
+    {
       "name": "add_database_column",
       "title": "Add database column",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Adds a column (at most 50 per database), last or at `position`. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Adds a column (at most 50 per database), last or at `position`. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": false,
@@ -610,6 +953,12 @@
           "description": "Only for select columns: the option labels (at most 50, each 1-80 characters, unique). Omit for other types."
         },
         {
+          "name": "optionColors",
+          "type": "object | null",
+          "required": false,
+          "description": "Optional option name -> color (default, gray, orange, yellow, green, teal, blue, purple, pink, red). Only for select columns; every key must be in `options`."
+        },
+        {
           "name": "position",
           "type": "integer | null",
           "required": false,
@@ -620,7 +969,7 @@
     {
       "name": "rename_database_column",
       "title": "Rename database column",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Renames a column. Its id and values are unchanged. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Renames a column. Its id and values are unchanged. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -654,7 +1003,7 @@
     {
       "name": "change_database_column_type",
       "title": "Change database column type",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Changes a column to any type. Existing values that do not fit the new type are kept raw and reported as `invalidColumnIds` on their rows. Pass `options` when the new type is select. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Changes a column to any type. Existing values that do not fit the new type are kept raw and reported as `invalidColumnIds` on their rows. Pass `options` (and optionally `optionColors`) when the new type is select. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -688,13 +1037,19 @@
           "type": "array | null",
           "required": false,
           "description": "Only for select columns: the option labels (at most 50, each 1-80 characters, unique). Omit for other types."
+        },
+        {
+          "name": "optionColors",
+          "type": "object | null",
+          "required": false,
+          "description": "Optional option name -> color (default, gray, orange, yellow, green, teal, blue, purple, pink, red). Only for select columns; every key must be in `options`."
         }
       ]
     },
     {
       "name": "update_database_column_options",
       "title": "Update select column options",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Replaces the option list of a select column. Removing an option never deletes stored values; rows that use it report the column in `invalidColumnIds`. Every option has a color (get_database returns them as `optionColors`); pass `optionColors` to set some, and the others keep theirs. To rename an option use rename_database_select_option. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Replaces the option list of a select column. Removing an option never deletes stored values; rows that use it report the column in `invalidColumnIds`. Every option has a color (get_database returns them as `optionColors`); pass `optionColors` to set some, and the others keep theirs. To rename an option use rename_database_select_option. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -734,7 +1089,7 @@
     {
       "name": "rename_database_select_option",
       "title": "Rename select option",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Renames one option of a select column, keeping its color and position, and in the same write gives every row whose value was the old name the new name (each such row gets a new `version`). Prefer this over update_database_column_options to rename, which would leave those rows on the old name. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Renames one option of a select column, keeping its color and position, and in the same write gives every row whose value was the old name the new name (each such row gets a new `version`). Prefer this over update_database_column_options to rename, which would leave those rows on the old name. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -774,7 +1129,7 @@
     {
       "name": "delete_database_column",
       "title": "Delete database column",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Removes a column from the schema. Its values stay stored in the rows and reappear if the column is restored with the same id. This cannot be undone from this server; confirm with the user unless they explicitly asked for it. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Removes a column from the schema. Its values stay stored in the rows and reappear if the column is restored with the same id. This cannot be undone from this server; confirm with the user unless they explicitly asked for it. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": true,
       "idempotent": true,
@@ -802,7 +1157,7 @@
     {
       "name": "reorder_database_columns",
       "title": "Reorder database columns",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Sets the column order. `columnIds` must list every column of the database exactly once, in the new order. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Sets the column order. `columnIds` must list every column of the database exactly once, in the new order. Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -830,7 +1185,7 @@
     {
       "name": "rename_database",
       "title": "Rename database",
-      "description": "A database is a table stored inside a note (its host). Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database or get_database. Timestamps are Unix epoch milliseconds. Renames the database (1-80 characters). Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
+      "description": "A database is a table stored inside a note (its host) and embedded in its Markdown via a ```autumn-database\\n<database-id>\\n``` fenced block. Every row is a child page of the host with its own title and Markdown content, plus typed property values keyed by column id. Column types: text, number, select, checkbox, date, url, email, phone, created_time, last_edited_time. created_time and last_edited_time are read-only: their value is the row's `createdAt` / `updatedAt`. Pass `databaseId` from create_database, list_databases or get_database. Timestamps are Unix epoch milliseconds. Renames the database (1-80 characters). Schema changes are guarded: pass `expectedSchemaVersion` (the `schemaVersion` you last read). A stale value fails with `conflict` and nothing changes. Each successful change bumps `schemaVersion` by 1. Changes never delete row values.",
       "readOnly": false,
       "destructive": false,
       "idempotent": true,
@@ -856,9 +1211,55 @@
       ]
     },
     {
+      "name": "list_meetings",
+      "title": "List meetings",
+      "description": "List and search meetings across the workspace (newest first) without dumping full transcripts; call get_meeting for the full notes and transcript segments. Optionally filter by `noteId` (host note), `status` (`draft`, `recording`, `paused`, `ended`), `kind` (`in_person`, `virtual`), or `query` (Unicode-friendly token search across meeting title, meeting notes, and transcript segments, returning a `snippet`), plus `limit` / `offset`. Returns `{ meetings, total, hasMore }`. Timestamps are Unix epoch milliseconds.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "noteId",
+          "type": "string",
+          "required": false,
+          "description": "Only meetings hosted by this note (UUID)."
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "required": false,
+          "description": "Filter by status: `draft`, `recording`, `paused`, or `ended`."
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "required": false,
+          "description": "Filter by kind: `in_person` or `virtual`."
+        },
+        {
+          "name": "query",
+          "type": "string",
+          "required": false,
+          "description": "Search text across meeting title, meeting notes, and transcript segments."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Maximum number of meetings to return (1-500)."
+        },
+        {
+          "name": "offset",
+          "type": "integer",
+          "required": false,
+          "description": "Number of matching meetings to skip (default 0)."
+        }
+      ]
+    },
+    {
       "name": "get_meeting",
       "title": "Get meeting",
-      "description": "Read one meeting by the id in a `<!-- meeting: <meeting-id> -->` line of a note: its title, `status` (draft, recording, paused or ended), `kind` (in_person or virtual), `startedAt` / `endedAt`, its own Markdown `notes` (separate from the note content) and its transcript `segments` in order (`startMs` / `endMs` from the start of the recording, `source`: microphone is the user, system is the other people on a call). The transcript is empty until the app has transcribed the recording. Meetings are recorded and edited in the app only; this server cannot change them. Timestamps are Unix epoch milliseconds.",
+      "description": "Read one meeting by the id from list_meetings or a `<!-- meeting: <meeting-id> -->` line of a note: its title, `status` (draft, recording, paused or ended), `kind` (in_person or virtual), `startedAt` / `endedAt`, its own Markdown `notes` (separate from the note content) and its transcript `segments` in order (`startMs` / `endMs` from the start of the recording, `source`: microphone is the user, system is the other people on a call). The transcript is empty until the app has transcribed the recording. Meetings are recorded and edited in the app only; this server cannot change them. Timestamps are Unix epoch milliseconds.",
       "readOnly": true,
       "destructive": false,
       "idempotent": true,
@@ -867,7 +1268,51 @@
           "name": "id",
           "type": "string",
           "required": true,
-          "description": "Meeting id (UUID) from a `<!-- meeting: <id> -->` line."
+          "description": "Meeting id (UUID) from list_meetings or a `<!-- meeting: <id> -->` line."
+        }
+      ]
+    },
+    {
+      "name": "list_images",
+      "title": "List images",
+      "description": "List metadata of images stored in the app (`id`, `noteId`, `mime`, `size`, `createdAt`), newest first. Optionally filter by `noteId` and paginate with `limit` / `offset`. Returns `{ images, total, hasMore }`. Call get_image to inspect an image referenced as `![alt](autumn-image://<id>)`. Timestamps are Unix epoch milliseconds.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "noteId",
+          "type": "string",
+          "required": false,
+          "description": "Only images attached to this note (UUID)."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "description": "Maximum number of images to return (1-500)."
+        },
+        {
+          "name": "offset",
+          "type": "integer",
+          "required": false,
+          "description": "Number of matching images to skip (default 0)."
+        }
+      ]
+    },
+    {
+      "name": "get_image",
+      "title": "Get image",
+      "description": "Read one app-managed image by its id (from an `autumn-image://<id>` link or list_images). Returns metadata (`id`, `noteId`, `mime`, `size`, `createdAt`) and an MCP image content block so vision-capable agents can inspect screenshots and diagrams stored in notes.",
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Image id (UUID) from `autumn-image://<id>` or list_images."
         }
       ]
     }
