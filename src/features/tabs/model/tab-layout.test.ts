@@ -1418,3 +1418,29 @@ describe('keyboard split control', () => {
     expect(reduceTabLayout(merged, { type: 'mergeSplits' })).toBe(merged);
   });
 });
+
+describe('preview tab id that points nowhere', () => {
+  it.each([
+    ['missing', undefined],
+    ['dangling', 'tab-gone']
+  ])('opens a new preview tab when the id is %s', (_case, previewTabId) => {
+    const kept = reduceTabLayout(createTabLayout(), {
+      type: 'openNoteInNewTab',
+      noteId: 'kept-note'
+    });
+    // A hot reload can keep in-memory state from before the field existed.
+    const stale = { ...kept, previewTabId } as TabLayout;
+
+    const next = reduceTabLayout(stale, {
+      type: 'openNote',
+      noteId: 'clicked-note'
+    });
+
+    expect(next.tabs.map(tab => tab.noteId)).toEqual([
+      'kept-note',
+      'clicked-note'
+    ]);
+    expect(next.activeTabId).toBe(next.tabs[1].id);
+    expect(next.previewTabId).toBe(next.tabs[1].id);
+  });
+});
