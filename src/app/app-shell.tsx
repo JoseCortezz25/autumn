@@ -115,6 +115,7 @@ import {
   ariaKeyShortcuts,
   describeShortcuts,
   isMacPlatform,
+  isWindowsPlatform,
   modifierLabel as formatModifier,
   shortcutKeyCaps,
   shortcutLabel,
@@ -247,6 +248,7 @@ export function AppShell({
   const tide = useTideTransition();
 
   const isMac = isMacPlatform();
+  const isWindows = isWindowsPlatform();
   const modifierLabel = formatModifier(isMac);
   const sidebarShortcut = shortcutLabel(SHORTCUT_IDS.toggleSidebar, isMac);
   const sidebarKeyShortcuts = ariaKeyShortcuts(
@@ -1600,6 +1602,7 @@ export function AppShell({
         onEditorModeChange={editorModeSetting.changeSetting}
         isCallDetectionEnabled={callDetectionSetting.isEnabled}
         onCallDetectionChange={callDetectionSetting.changeEnabled}
+        showTransparency={!isWindows}
         isTransparencyEnabled={transparencySetting.setting.enabled}
         onTransparencyChange={transparencySetting.setEnabled}
         transparencyIntensity={transparencySetting.setting.intensity}

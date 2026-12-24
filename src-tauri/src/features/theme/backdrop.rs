@@ -1,8 +1,8 @@
 //! Native window backdrop and appearance sync for the main window.
 //!
-//! Keeps macOS `NSVisualEffectView` vibrancy and Windows Mica/acrylic aligned
-//! with the stored theme and transparency preferences at startup and whenever
-//! either setting or the OS appearance changes.
+//! Keeps macOS `NSVisualEffectView` vibrancy aligned with the stored theme and
+//! transparency preferences, and keeps the Windows native window frame theme
+//! synced with the app's solid desktop surface design.
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::{domain::ThemeMode, service};
@@ -63,35 +63,18 @@ fn apply_platform_backdrop(
     });
 }
 
+/// Windows uses solid layered CSS surfaces instead of Mica/acrylic so light
+/// and dark themes stay crisp regardless of desktop wallpaper or focus state.
 #[cfg(target_os = "windows")]
 fn apply_platform_backdrop(
     window: &tauri::WebviewWindow,
-    theme_mode: ThemeMode,
-    transparency_enabled: bool,
+    _theme_mode: ThemeMode,
+    _transparency_enabled: bool,
 ) {
     let target = window.clone();
     let _ = window.run_on_main_thread(move || {
-        if transparency_enabled {
-            let dark = match theme_mode {
-                ThemeMode::Dark => true,
-                ThemeMode::Light => false,
-                ThemeMode::System => target
-                    .theme()
-                    .map(|theme| theme == tauri::Theme::Dark)
-                    .unwrap_or(true),
-            };
-            if window_vibrancy::apply_mica(&target, Some(dark)).is_err() {
-                let tint = if dark {
-                    (24, 23, 22, 140)
-                } else {
-                    (250, 249, 246, 140)
-                };
-                let _ = window_vibrancy::apply_acrylic(&target, Some(tint));
-            }
-        } else {
-            let _ = window_vibrancy::clear_mica(&target);
-            let _ = window_vibrancy::clear_acrylic(&target);
-        }
+        let _ = window_vibrancy::clear_mica(&target);
+        let _ = window_vibrancy::clear_acrylic(&target);
     });
 }
 

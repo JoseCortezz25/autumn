@@ -80,6 +80,7 @@ export interface SettingsDialogProps {
   onVimModeChange: (isEnabled: boolean) => void;
   isCallDetectionEnabled: boolean;
   onCallDetectionChange: (isEnabled: boolean) => void;
+  showTransparency?: boolean;
   isTransparencyEnabled: boolean;
   onTransparencyChange: (isEnabled: boolean) => void;
   transparencyIntensity: TransparencyIntensity;
@@ -104,6 +105,7 @@ export function SettingsDialog({
   onVimModeChange,
   isCallDetectionEnabled,
   onCallDetectionChange,
+  showTransparency = true,
   isTransparencyEnabled,
   onTransparencyChange,
   transparencyIntensity,
@@ -181,37 +183,39 @@ export function SettingsDialog({
           {messages.vimModeDescription}
         </p>
       </div>
-      <div className="settings-dialog__field">
-        <span className="settings-dialog__label">
-          {messages.transparencyLabel}
-        </span>
-        <label className="settings-dialog__check" htmlFor={transparencyId}>
-          <input
-            id={transparencyId}
-            type="checkbox"
-            className="settings-dialog__checkbox"
-            checked={isTransparencyEnabled}
-            aria-describedby={`${transparencyId}-description`}
-            onChange={event => onTransparencyChange(event.target.checked)}
+      {showTransparency ? (
+        <div className="settings-dialog__field">
+          <span className="settings-dialog__label">
+            {messages.transparencyLabel}
+          </span>
+          <label className="settings-dialog__check" htmlFor={transparencyId}>
+            <input
+              id={transparencyId}
+              type="checkbox"
+              className="settings-dialog__checkbox"
+              checked={isTransparencyEnabled}
+              aria-describedby={`${transparencyId}-description`}
+              onChange={event => onTransparencyChange(event.target.checked)}
+            />
+            <span>{messages.transparencyToggle}</span>
+          </label>
+          <SegmentedControl
+            options={TRANSPARENCY_OPTIONS}
+            value={transparencyIntensity}
+            ariaLabel={messages.transparencyIntensityLabel}
+            isDisabled={!isTransparencyEnabled}
+            onChange={onTransparencyIntensityChange}
           />
-          <span>{messages.transparencyToggle}</span>
-        </label>
-        <SegmentedControl
-          options={TRANSPARENCY_OPTIONS}
-          value={transparencyIntensity}
-          ariaLabel={messages.transparencyIntensityLabel}
-          isDisabled={!isTransparencyEnabled}
-          onChange={onTransparencyIntensityChange}
-        />
-        <p
-          className="settings-dialog__description"
-          id={`${transparencyId}-description`}
-        >
-          {isTransparencyEnabled
-            ? `${messages.transparencyDescription} ${messages.transparencyIntensityHint}`
-            : messages.transparencyDescription}
-        </p>
-      </div>
+          <p
+            className="settings-dialog__description"
+            id={`${transparencyId}-description`}
+          >
+            {isTransparencyEnabled
+              ? `${messages.transparencyDescription} ${messages.transparencyIntensityHint}`
+              : messages.transparencyDescription}
+          </p>
+        </div>
+      ) : null}
       {zoom ? (
         <div className="settings-dialog__field">
           <span className="settings-dialog__label">{messages.zoomLabel}</span>

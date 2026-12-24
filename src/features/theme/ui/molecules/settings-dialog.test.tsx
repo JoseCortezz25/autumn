@@ -104,4 +104,13 @@ describe('SettingsDialog transparency controls', () => {
     act(() => transparencyCheckbox?.click());
     expect(props.onTransparencyChange).toHaveBeenCalledWith(true);
   });
+
+  it('hides the transparency section when showTransparency is false', () => {
+    const { transparencyCheckbox, intensityRadios } = render({
+      showTransparency: false
+    });
+
+    expect(transparencyCheckbox).toBeUndefined();
+    expect(intensityRadios).toHaveLength(0);
+  });
 });
