@@ -1116,13 +1116,10 @@ function parseListItem(source: string, item: SyntaxNode): ParsedListItem {
 }
 
 function orderedNumbering(numbers: ReadonlyArray<number>): ListNumbering {
-  if (numbers.every((value, index) => value === numbers[0] + index)) {
-    return LIST_NUMBERING.increment;
-  }
-  if (numbers.every(value => value === numbers[0])) {
+  if (numbers.length > 1 && numbers.every(value => value === numbers[0])) {
     return LIST_NUMBERING.repeat;
   }
-  return unsupported();
+  return LIST_NUMBERING.increment;
 }
 
 function parseList(source: string): JSONContent {
@@ -1158,21 +1155,35 @@ function parseList(source: string): JSONContent {
     blankLinesBefore: index > 0 && gaps[index] !== listGap ? gaps[index] : null
   });
   if (isOrdered) {
-    const numbers = items.map(item => Number(item.marker.slice(0, -1)));
+    const rawDigits = items.map(item => item.marker.slice(0, -1));
+    const numbers = rawDigits.map(Number);
+    // Keep leading-zero markers (e.g. `01.`) lossless by leaving them raw.
+    if (numbers.some((value, index) => String(value) !== rawDigits[index])) {
+      unsupported();
+    }
+    const start = numbers[0];
+    const numbering = orderedNumbering(numbers);
+    const isRepeat = numbering === LIST_NUMBERING.repeat;
     return {
       type: BLOCK_NODES.orderedList,
       attrs: {
-        start: numbers[0],
+        start,
         delimiter: items[0].marker.slice(-1),
-        numbering: orderedNumbering(numbers),
+        numbering,
         indent,
         tight: !isLoose
       },
-      content: items.map((item, index) => ({
-        type: BLOCK_NODES.listItem,
-        attrs: itemAttrs(item, index),
-        content: item.content
-      }))
+      content: items.map((item, index) => {
+        const expected = isRepeat ? start : start + index;
+        return {
+          type: BLOCK_NODES.listItem,
+          attrs: {
+            ...itemAttrs(item, index),
+            orderNumber: numbers[index] !== expected ? numbers[index] : null
+          },
+          content: item.content
+        };
+      })
     };
   }
   const isTaskList = tasks > 0;

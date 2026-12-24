@@ -108,6 +108,15 @@ export const MarkdownStyleAttributes = Extension.create({
         }
       },
       {
+        // Explicit marker number when an ordered list has non-sequential
+        // numbering (e.g. `1.`, `3.`, `5.`); `null` uses the list's sequence.
+        // Never copied to the second half of a split item.
+        types: [BLOCK_NODES.listItem],
+        attributes: {
+          orderNumber: hiddenAttribute<number | null>(null, false)
+        }
+      },
+      {
         // A checked box written `[X]` keeps its capital.
         types: [BLOCK_NODES.taskItem],
         attributes: {
