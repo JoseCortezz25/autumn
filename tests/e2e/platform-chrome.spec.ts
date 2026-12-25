@@ -306,11 +306,6 @@ for (const size of WINDOW_SIZES) {
         app.toolbar,
         'note toolbar buttons'
       );
-      await expectInside(
-        app.toolbar.getByRole('radio'),
-        app.toolbar,
-        'editing mode options'
-      );
     }
 
     await expectFitsViewport(app.sidebar, page, 'sidebar');

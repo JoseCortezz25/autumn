@@ -30,10 +30,10 @@ test.describe('notes', () => {
     app,
     page
   }) => {
-    const rawMode = page.getByRole('radio', {
+    const rawMode = page.getByRole('button', {
       name: workspaceMessages.modeRaw('Ctrl+')
     });
-    const liveMode = page.getByRole('radio', {
+    const liveMode = page.getByRole('button', {
       name: workspaceMessages.modeLive('Ctrl+')
     });
     const storedContent = () =>
@@ -54,7 +54,8 @@ test.describe('notes', () => {
     await expect.poll(storedContent).toBe('Written in Live mode.');
 
     await rawMode.click();
-    await expect(rawMode).toHaveAttribute('aria-checked', 'true');
+    // The single mode button now offers the way back.
+    await expect(liveMode).toBeVisible();
     const source = page.locator('.cm-content');
     await expect(source).toContainText('Written in Live mode.');
     await source.click();
@@ -63,7 +64,7 @@ test.describe('notes', () => {
     await expect(source).toContainText('## Written in Raw mode');
 
     await liveMode.click();
-    await expect(liveMode).toHaveAttribute('aria-checked', 'true');
+    await expect(rawMode).toBeVisible();
     // Live renders the Markdown instead of showing its marks.
     await expect(app.editor.getByRole('heading', { level: 2 })).toHaveText(
       'Written in Raw mode'
@@ -275,7 +276,7 @@ test(
       '.title-bar button, .app-rail button, .workspace__toolbar button, .app-shell__sidebar .note-item__main'
     );
     const visible = controls.filter({ visible: true });
-    expect(await visible.count()).toBeGreaterThan(10);
+    expect(await visible.count()).toBeGreaterThan(8);
     for (const control of await visible.all()) {
       const name =
         (await control.getAttribute('aria-label')) ??

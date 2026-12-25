@@ -44,8 +44,6 @@ import type {
   MarkdownEditorLabels,
   TextSelection
 } from '../molecules/markdown-editor';
-import { SegmentedControl } from '@/shared/ui/molecules/segmented-control';
-import type { SegmentedOption } from '@/shared/ui/molecules/segmented-control';
 import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Icon } from '@/shared/ui/atoms/icon';
@@ -111,23 +109,6 @@ const IMAGE_VIEWER_LABELS: ImageViewerLabels = {
   ...messages.imageViewer,
   close: sharedMessages.actions.close
 };
-
-function modeOptions(
-  modifierLabel: string
-): ReadonlyArray<SegmentedOption<EditorMode>> {
-  return [
-    {
-      value: EDITOR_MODES.raw,
-      label: messages.modeRaw(modifierLabel),
-      icon: 'code'
-    },
-    {
-      value: EDITOR_MODES.live,
-      label: messages.modeLive(modifierLabel),
-      icon: 'eye'
-    }
-  ];
-}
 
 function carriesFiles(event: DragEvent<HTMLElement>): boolean {
   return event.dataTransfer.types.includes('Files');
@@ -575,12 +556,16 @@ export function NoteWorkspace({
     );
   }
 
-  const statusLabel =
-    state.saveStatus === 'idle'
-      ? messages.updatedAt(
-          formatNoteTimestamp(state.saved.updatedAt, Date.now())
-        )
+  const editedLabel = messages.updatedAt(
+    formatNoteTimestamp(state.saved.updatedAt, Date.now())
+  );
+  // The toolbar only reports a save in progress or failed.
+  const activityLabel =
+    state.saveStatus === 'idle' || state.saveStatus === 'saved'
+      ? ''
       : noteMessages.saveStatus[state.saveStatus];
+  const nextMode =
+    mode === EDITOR_MODES.raw ? EDITOR_MODES.live : EDITOR_MODES.raw;
   const statusTitle =
     state.saveStatus === 'error' && state.saveErrorCode
       ? getSharedErrorMessage(state.saveErrorCode)
@@ -598,29 +583,48 @@ export function NoteWorkspace({
     <div className={workspaceClasses.join(' ')} {...dropZoneHandlers}>
       <div className="workspace__toolbar">
         <SaveStatusLabel
-          label={isUploading ? messages.uploadingImage : statusLabel}
+          label={isUploading ? messages.uploadingImage : activityLabel}
           tone={isUploading ? 'busy' : statusTone(state.saveStatus)}
           title={statusTitle}
         />
-        <IconButton
-          icon="fitWidth"
-          label={messages.fullWidth}
-          aria-pressed={isFullWidth}
-          onClick={toggleFullWidth}
-        />
-        <IconButton
-          icon="graph"
-          label={messages.localGraph}
-          onClick={() => {
-            noteDocument.flush();
-            onOpenLocalGraph();
-          }}
-        />
+        {isModeToggleHidden ? null : (
+          <IconButton
+            icon={nextMode === EDITOR_MODES.raw ? 'code' : 'eye'}
+            label={
+              nextMode === EDITOR_MODES.raw
+                ? messages.modeRaw(modifierLabel)
+                : messages.modeLive(modifierLabel)
+            }
+            onClick={() => {
+              noteDocument.flush();
+              onModeChange(nextMode);
+            }}
+          />
+        )}
         <MenuPopover
-          triggerIcon="download"
           triggerSize="md"
-          triggerLabel={messages.exportMenu}
+          triggerLabel={messages.noteOptions}
           entries={[
+            {
+              kind: 'item',
+              id: 'full-width',
+              label: messages.fullWidth,
+              icon: 'fitWidth',
+              isSwitchOn: isFullWidth,
+              onSelect: toggleFullWidth
+            },
+            {
+              kind: 'item',
+              id: 'local-graph',
+              label: messages.localGraph,
+              icon: 'graph',
+              onSelect: () => {
+                noteDocument.flush();
+                onOpenLocalGraph();
+              }
+            },
+            { kind: 'separator', id: 'before-export' },
+            { kind: 'heading', id: 'export', label: messages.exportMenu },
             {
               kind: 'item',
               id: 'export-markdown',
@@ -642,21 +646,11 @@ export function NoteWorkspace({
                 noteDocument.flush();
                 onExportPdf();
               }
-            }
+            },
+            { kind: 'separator', id: 'before-edited' },
+            { kind: 'heading', id: 'edited', label: editedLabel }
           ]}
         />
-        {isModeToggleHidden ? null : (
-          <SegmentedControl
-            options={modeOptions(modifierLabel)}
-            value={mode}
-            ariaLabel={messages.modeLabel}
-            isIconOnly
-            onChange={nextMode => {
-              noteDocument.flush();
-              onModeChange(nextMode);
-            }}
-          />
-        )}
       </div>
 
       <div ref={scrollerRef} className="workspace__scroller">
