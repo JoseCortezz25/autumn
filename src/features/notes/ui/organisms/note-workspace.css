@@ -37,33 +37,6 @@
   backdrop-filter: none;
 }
 
-.workspace__toolbar .ui-icon-button[aria-pressed='true'] {
-  background: var(--color-selected);
-  color: var(--color-text);
-}
-
-.workspace__toolbar .ui-icon-button[aria-pressed='true']:hover {
-  background: var(--color-selected);
-  box-shadow: inset 0 0 0 1px var(--color-border-strong);
-}
-
-/* Windows contrast themes drop backgrounds: the pressed state keeps one. */
-@media (forced-colors: active) {
-  .workspace__toolbar .ui-icon-button[aria-pressed='true'],
-  .workspace__toolbar .ui-icon-button[aria-pressed='true']:hover {
-    background-color: Highlight;
-    color: HighlightText;
-    outline: 1px solid Highlight;
-    forced-color-adjust: none;
-  }
-
-  /* The keyboard focus ring stays visible on the pressed button. */
-  .workspace__toolbar .ui-icon-button[aria-pressed='true']:focus-visible {
-    outline: 2px solid CanvasText;
-    outline-offset: 1px;
-  }
-}
-
 .workspace__scroller {
   flex: 1;
   min-height: 0;
@@ -289,21 +262,5 @@
 
   .workspace__toolbar {
     padding-left: 2px;
-  }
-}
-
-/*
- * Narrowest split panes: the Full width toggle (the toolbar's only pressed
- * button) yields, as the page has no width to gain; the rest then fits.
- */
-@container workspace (max-width: 240px) {
-  .workspace__toolbar .ui-icon-button[aria-pressed] {
-    display: none;
-  }
-
-  .workspace__toolbar {
-    right: 18px;
-    gap: 4px;
-    max-width: calc(100% - 22px);
   }
 }

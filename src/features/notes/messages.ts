@@ -101,10 +101,10 @@ export const noteMessages = {
     fullWidth: 'Full width',
     titleLabel: 'Note title',
     titlePlaceholder: 'Untitled',
-    modeLabel: 'Editing mode',
     modeRaw: (modifier: string) => `Raw Markdown (${modifier}E)`,
     modeLive: (modifier: string) => `Live preview (${modifier}E)`,
     exportMenu: 'Export note',
+    noteOptions: 'Note options',
     editorLabel: 'Note content (Markdown)',
     editorPlaceholder: 'Start writing in Markdown…',
     titleFirstHint:
