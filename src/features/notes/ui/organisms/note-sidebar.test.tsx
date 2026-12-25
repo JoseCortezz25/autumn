@@ -106,7 +106,9 @@ describe('NoteSidebar Recent section', () => {
   it('lists recent notes above the groups, with where each one lives', () => {
     const markup = renderSidebar({
       notes: NOTES,
-      noteOpenTimes: new Map([['loose', 100]])
+      noteOpenTimes: new Map([
+        ['loose', { lastOpenedAt: 100, score: 1, openCount: 1 }]
+      ])
     });
     const recent = recentSection(markup);
     expect(recent).not.toBeNull();
@@ -144,7 +146,12 @@ describe('NoteSidebar Recent section', () => {
     ).toBeNull();
     expect(
       recentSection(
-        renderSidebar({ notes: [], noteOpenTimes: new Map([['gone', 1]]) })
+        renderSidebar({
+          notes: [],
+          noteOpenTimes: new Map([
+            ['gone', { lastOpenedAt: 1, score: 1, openCount: 1 }]
+          ])
+        })
       )
     ).toBeNull();
   });
@@ -347,7 +354,12 @@ describe('NoteSidebar group note limit', () => {
     }));
     const markup = renderSidebar({
       notes,
-      noteOpenTimes: new Map(notes.map(entry => [entry.id, entry.position]))
+      noteOpenTimes: new Map(
+        notes.map(entry => [
+          entry.id,
+          { lastOpenedAt: entry.position, score: 1, openCount: 1 }
+        ])
+      )
     });
     expect(titlesIn(sectionMarkup(markup, 'pinned'))).toHaveLength(9);
     expect(titlesIn(sectionMarkup(markup, 'recent'))).toHaveLength(9);
