@@ -12,11 +12,13 @@ use tauri::menu::{
     AboutMetadata, HELP_SUBMENU_ID, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
     WINDOW_SUBMENU_ID,
 };
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::app_state::MAIN_WINDOW_LABEL;
+use crate::features::updates::dto::MENU_CHECK_FOR_UPDATES_EVENT;
 
 const CLOSE_WINDOW_ID: &str = "close-window";
+const CHECK_FOR_UPDATES_ID: &str = "check-for-updates";
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let package = app.package_info();
@@ -39,6 +41,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         true,
         &[
             &PredefinedMenuItem::about(app, None, Some(about))?,
+            &MenuItem::with_id(
+                app,
+                CHECK_FOR_UPDATES_ID,
+                "Check for Updates…",
+                true,
+                None::<&str>,
+            )?,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::services(app, None)?,
             &PredefinedMenuItem::separator(app)?,
@@ -90,9 +99,17 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     )
 }
 
-/// "Close Window" asks the window to close, so the webview still flushes
-/// pending edits through its close-requested handler.
+/// Handles custom macOS menu items:
+/// - "Close Window" asks the window to close, so the webview still flushes
+///   pending edits through its close-requested handler.
+/// - "Check for Updates…" notifies the main window to trigger an update check.
 pub fn handle_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
+    if event.id() == CHECK_FOR_UPDATES_ID {
+        if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, MENU_CHECK_FOR_UPDATES_EVENT, ()) {
+            eprintln!("[autumn] could not emit update check menu event: {error}");
+        }
+        return;
+    }
     if event.id() != CLOSE_WINDOW_ID {
         return;
     }

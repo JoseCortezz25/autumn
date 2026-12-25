@@ -11,6 +11,7 @@ pub mod notes;
 pub mod quick_note;
 pub mod theme;
 pub mod transcription;
+pub mod updates;
 
 /// Shared text validation used by several feature domains.
 pub(crate) mod text_rules {

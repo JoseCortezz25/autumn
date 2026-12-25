@@ -85,6 +85,9 @@ const COMMANDS: &[&str] = &[
     "cancel_transcription",
     "hide_quick_note",
     "notify_notes_changed",
+    "get_updater_info",
+    "check_for_update",
+    "install_update",
 ];
 
 fn main() {

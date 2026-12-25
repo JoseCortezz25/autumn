@@ -12,6 +12,7 @@ use features::images::protocol::{IMAGE_URI_SCHEME, build_image_response};
 use features::link_previews::protocol::{FAVICON_URI_SCHEME, build_favicon_response};
 use features::{
     databases, export, groups, images, link_previews, mcp, meetings, notes, theme, transcription,
+    updates,
 };
 use tauri::http::{Response, StatusCode};
 use tauri::{Manager, RunEvent, WindowEvent};
@@ -34,6 +35,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -183,6 +185,9 @@ pub fn run() {
             features::call_detection::commands::set_call_detection,
             features::call_detection::commands::accept_call_prompt,
             features::call_detection::commands::dismiss_call_prompt,
+            updates::commands::get_updater_info,
+            updates::commands::check_for_update,
+            updates::commands::install_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -195,7 +200,7 @@ pub fn run() {
 
 /// Finishes the running meeting recording, if any. Errors are logged, never shown:
 /// the app is closing.
-fn finalize_meeting_recording(app: &tauri::AppHandle) {
+pub(crate) fn finalize_meeting_recording(app: &tauri::AppHandle) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
