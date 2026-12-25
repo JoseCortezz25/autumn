@@ -20,6 +20,8 @@
   --color-chrome: #f1eee8;
   --color-sidebar: #f4f2ee;
   --color-sidebar-input: #ffffff;
+  /* Sidebar create tiles: the sheet and the folder they stand for. */
+  --color-folder: #e6d9c2;
   --color-surface: #ffffff;
   --scrollbar-thumb: #8c867d;
   --scrollbar-track: transparent;
@@ -232,6 +234,7 @@
   --color-chrome: #161514;
   --color-sidebar: #222120;
   --color-sidebar-input: #2a2927;
+  --color-folder: #38322a;
   --color-surface: #2a2927;
   --scrollbar-thumb: #6f6a63;
   --scrollbar-track: transparent;
@@ -338,6 +341,7 @@
     --color-chrome: #161514;
     --color-sidebar: #222120;
     --color-sidebar-input: #2a2927;
+    --color-folder: #38322a;
     --color-surface: #2a2927;
     --scrollbar-thumb: #6f6a63;
     --scrollbar-track: transparent;
