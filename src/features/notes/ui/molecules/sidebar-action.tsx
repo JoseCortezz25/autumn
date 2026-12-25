@@ -4,6 +4,8 @@ import './sidebar-action.css';
 
 export interface SidebarActionProps {
   icon: IconName;
+  /** Silhouette of what the action creates. */
+  shape: 'page' | 'folder';
   label: string;
   /** Shortcut shown on hover/focus (`⌘N`). */
   shortcutHint?: string;
@@ -14,9 +16,10 @@ export interface SidebarActionProps {
   onClick: () => void;
 }
 
-/** Compact chip with an icon and a label ("New note", "New group"). */
+/** Create tile shaped as a sheet of paper or a folder ("New note", "New group"). */
 export function SidebarAction({
   icon,
+  shape,
   label,
   shortcutHint,
   keyShortcuts,
@@ -26,12 +29,12 @@ export function SidebarAction({
   return (
     <button
       type="button"
-      className="sidebar-action"
+      className={`sidebar-action sidebar-action--${shape}`}
       title={tooltip ?? label}
       aria-keyshortcuts={keyShortcuts}
       onClick={onClick}
     >
-      <Icon name={icon} size={15} className="sidebar-action__icon" />
+      <Icon name={icon} size={17} className="sidebar-action__icon" />
       <span className="sidebar-action__label">{label}</span>
       {shortcutHint ? (
         <kbd className="sidebar-action__hint" aria-hidden="true">

@@ -15,7 +15,7 @@
 .sidebar__top {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   padding: 10px 8px 10px;
 }
 
@@ -26,7 +26,7 @@
 .sidebar__search-icon {
   position: absolute;
   top: 50%;
-  left: 10px;
+  left: 12px;
   color: var(--color-text-subtle);
   transform: translateY(-50%);
   pointer-events: none;
@@ -35,16 +35,11 @@
 .sidebar .sidebar__search-input {
   height: 30px;
   padding-right: 44px;
-  padding-left: 30px;
-  border-color: var(--glass-border);
-  border-radius: var(--radius-md);
-  background: var(--color-selected-glass);
+  padding-left: 32px;
+  border-color: transparent;
+  border-radius: 999px;
+  background: var(--color-hover);
   font-size: 13px;
-}
-
-:root[data-windows-main-window='true'] .sidebar .sidebar__search-input {
-  border-color: var(--color-border);
-  background: var(--color-sidebar-input);
 }
 
 /* The native WebKit clear control is replaced by the labelled button. */
@@ -55,7 +50,7 @@
 .sidebar__search-hint {
   position: absolute;
   top: 50%;
-  right: 6px;
+  right: 12px;
   padding: 1px 5px;
   border-radius: var(--radius-sm);
   background: var(--color-hover);
@@ -74,9 +69,10 @@
 }
 
 .sidebar__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 8px;
 }
 
 .sidebar__content {

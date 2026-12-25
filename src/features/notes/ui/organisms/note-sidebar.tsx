@@ -769,6 +769,7 @@ export function NoteSidebar({
         <div className="sidebar__actions">
           <SidebarAction
             icon="pencil"
+            shape="page"
             label={messages.newNote}
             tooltip={newNoteLabel}
             keyShortcuts={newNoteKeyShortcuts}
@@ -776,6 +777,7 @@ export function NoteSidebar({
           />
           <SidebarAction
             icon="folderPlus"
+            shape="folder"
             label={messages.newGroup}
             onClick={onCreateGroup}
           />
