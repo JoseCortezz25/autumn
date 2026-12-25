@@ -66,7 +66,8 @@ describe('buildPaletteCommands', () => {
       'resetZoom',
       'themeLight',
       'themeDark',
-      'themeSystem'
+      'themeSystem',
+      'checkForUpdates'
     ]);
     expect(actions[0].shortcut).toBe('⌘N');
   });

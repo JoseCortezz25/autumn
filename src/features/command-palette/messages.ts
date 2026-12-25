@@ -50,7 +50,8 @@ export const commandPaletteMessages = {
     leavesOff: 'Falling leaves: turn off',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
-    resetZoom: 'Reset zoom'
+    resetZoom: 'Reset zoom',
+    checkForUpdates: 'Check for updates'
   },
   /** Extra words the query may match, per command. */
   keywords: {
@@ -75,6 +76,7 @@ export const commandPaletteMessages = {
     pane: ['split', 'pane', 'focus', 'side'],
     mergePanes: ['split', 'pane', 'unsplit', 'join', 'combine', 'tab group'],
     leaves: ['autumn', 'ambient', 'animation', 'ascii', 'falling', 'fall'],
-    zoom: ['scale', 'size', 'font', 'magnify', 'percent', '100%']
+    zoom: ['scale', 'size', 'font', 'magnify', 'percent', '100%'],
+    updates: ['update', 'upgrade', 'version', 'release', 'download']
   }
 } as const;

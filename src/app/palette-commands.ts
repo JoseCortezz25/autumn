@@ -51,7 +51,8 @@ export const PALETTE_COMMAND_IDS = {
   toggleLeaves: 'toggleLeaves',
   zoomIn: 'zoomIn',
   zoomOut: 'zoomOut',
-  resetZoom: 'resetZoom'
+  resetZoom: 'resetZoom',
+  checkForUpdates: 'checkForUpdates'
 } as const;
 
 export type PaletteCommandId =
@@ -457,7 +458,13 @@ export function buildPaletteCommands(
     },
     ...themeCommands,
     ...pinCommand,
-    ...exportCommand
+    ...exportCommand,
+    {
+      id: PALETTE_COMMAND_IDS.checkForUpdates,
+      label: labels.checkForUpdates,
+      icon: 'download',
+      keywords: keywords.updates
+    }
   ];
 
   return { navigation, actions };

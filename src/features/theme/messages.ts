@@ -54,6 +54,7 @@ export const themeMessages = {
     exportAll: 'Export all notes…',
     exportAllPdf: 'Export all as PDF…',
     exportAllDescription:
-      'Saves every note as a .md file (images in assets/) or as a PDF in a folder you choose, with one sub-folder per group.'
+      'Saves every note as a .md file (images in assets/) or as a PDF in a folder you choose, with one sub-folder per group.',
+    updatesLabel: 'Updates'
   }
 } as const;
