@@ -27,7 +27,11 @@ const contractJsonSchema = z.object({
   note: z.object({
     maxTitleChars: z.number(),
     maxContentBytes: z.number(),
-    defaultTitle: z.string()
+    defaultTitle: z.string(),
+    maxIconChars: z.number(),
+    iconColors: z.array(z.string()),
+    randomIconColors: z.array(z.string()),
+    defaultRandomIcons: z.array(z.string())
   }),
   meeting: z.object({
     maxTitleChars: z.number(),
@@ -81,7 +85,11 @@ describe('shared notes contract', () => {
       note: {
         maxTitleChars: contract.MAX_NOTE_TITLE_CHARS,
         maxContentBytes: contract.MAX_NOTE_CONTENT_BYTES,
-        defaultTitle: contract.DEFAULT_NOTE_TITLE
+        defaultTitle: contract.DEFAULT_NOTE_TITLE,
+        maxIconChars: contract.MAX_NOTE_ICON_CHARS,
+        iconColors: [...contract.NOTE_ICON_COLORS] as string[],
+        randomIconColors: [...contract.RANDOM_NOTE_ICON_COLORS] as string[],
+        defaultRandomIcons: [...contract.DEFAULT_RANDOM_NOTE_ICONS] as string[]
       },
       search: {
         maxQueryChars: contract.MAX_SEARCH_QUERY_CHARS,

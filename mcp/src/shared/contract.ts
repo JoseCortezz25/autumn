@@ -7,12 +7,85 @@
 export const APP_IDENTIFIER = 'com.alfonsochavarro.notacion';
 export const DATABASE_FILE_NAME = 'autumn.db';
 /** `PRAGMA user_version` this build was written for. Never migrate. */
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 export const BUSY_TIMEOUT_MS = 5000;
 
 export const MAX_NOTE_TITLE_CHARS = 200;
 export const MAX_NOTE_CONTENT_BYTES = 1_048_576;
 export const DEFAULT_NOTE_TITLE = 'Untitled';
+export const MAX_NOTE_ICON_CHARS = 64;
+export const NOTE_ICON_COLORS = [
+  'default',
+  'gray',
+  'orange',
+  'yellow',
+  'green',
+  'teal',
+  'blue',
+  'purple',
+  'pink',
+  'red'
+] as const;
+export const RANDOM_NOTE_ICON_COLORS = [
+  'orange',
+  'yellow',
+  'green',
+  'teal',
+  'blue',
+  'purple',
+  'pink',
+  'red'
+] as const;
+export const DEFAULT_RANDOM_NOTE_ICONS = [
+  'rocket-launch',
+  'lightbulb',
+  'book-open',
+  'sparkle',
+  'compass',
+  'leaf',
+  'flame',
+  'code',
+  'brain',
+  'star',
+  'planet',
+  'palette',
+  'coffee',
+  'feather',
+  'diamond',
+  'target',
+  'notebook',
+  'pencil-line',
+  'bookmark-simple',
+  'puzzle-piece',
+  'sun',
+  'moon-stars',
+  'mountains',
+  'tree',
+  'flower-lotus',
+  'music-notes',
+  'camera',
+  'globe',
+  'graduation-cap',
+  'flask',
+  'chart-line-up',
+  'terminal-window',
+  'git-branch',
+  'cpu',
+  'folder-notch',
+  'briefcase',
+  'calendar-blank',
+  'clock',
+  'heart',
+  'crown',
+  'magic-wand',
+  'lightning',
+  'campfire',
+  'butterfly',
+  'anchor',
+  'trophy',
+  'shield-check',
+  'key'
+] as const;
 
 /** Meetings (contract §14); read only by this server. */
 export const MAX_MEETING_TITLE_CHARS = MAX_NOTE_TITLE_CHARS;

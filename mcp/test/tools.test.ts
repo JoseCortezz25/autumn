@@ -93,6 +93,7 @@ describe('MCP tool surface', () => {
         'reorder_database_columns',
         'reorder_database_row',
         'search_notes',
+        'set_note_icon',
         'unlink_row',
         'unpin_note',
         'update_database_column_options',
@@ -127,6 +128,16 @@ describe('MCP tool surface', () => {
       });
       expect(byName.get(name)?.inputSchema.required).toEqual(['id']);
     }
+    expect(byName.get('set_note_icon')?.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true
+    });
+    expect(byName.get('set_note_icon')?.inputSchema.required).toEqual([
+      'id',
+      'icon',
+      'iconColor'
+    ]);
     expect(byName.get('create_note')?.annotations?.destructiveHint).toBe(false);
     expect(byName.get('get_note')?.description).toContain('autumn-image://');
     expect(byName.get('update_note')?.inputSchema.required).toContain(

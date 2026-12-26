@@ -7,16 +7,14 @@ import {
 import { utf8ByteLength } from '../../shared/text-rules';
 import { indexedLinks, normalizeLinkKey } from '../notes/note-links';
 import type { Note, NoteId } from '../notes/note-domain';
+import { randomNoteIcon } from '../notes/note-domain';
 import type { NoteRow } from '../notes/note-repository';
 import {
   NOTE_COLUMNS,
   isSelfOrDescendant,
   toNote
 } from '../notes/note-repository';
-import {
-  appendDatabaseFence,
-  removeDatabaseFences
-} from './database-markers';
+import { appendDatabaseFence, removeDatabaseFences } from './database-markers';
 import type {
   Column,
   ColumnId,
@@ -430,11 +428,12 @@ export class DatabaseRepository {
       }
       const content = row.content ?? '';
       const properties = JSON.stringify(row.properties ?? {});
+      const { icon, iconColor } = randomNoteIcon();
       this.#database
         .query(
           'INSERT INTO notes (id, title, title_key, content, parent_id, database_id, properties, ' +
-            'version, created_at, updated_at, row_position) ' +
-            'VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8, ?9)'
+            'version, created_at, updated_at, row_position, icon, icon_color) ' +
+            'VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8, ?9, ?10, ?11)'
         )
         .run(
           row.id,
@@ -445,7 +444,9 @@ export class DatabaseRepository {
           row.databaseId,
           properties,
           row.now,
-          this.#nextRowPosition(row.databaseId)
+          this.#nextRowPosition(row.databaseId),
+          icon,
+          iconColor
         );
       if (content !== '') {
         this.#writeLinkIndex(row.id, content);

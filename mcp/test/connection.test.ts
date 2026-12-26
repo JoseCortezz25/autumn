@@ -47,14 +47,14 @@ describe('openDatabase', () => {
     );
   });
 
-  test.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])(
-    'refuses a v%p database (the app migrates it to v17 first)',
+  test.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])(
+    'refuses a v%p database (the app migrates it to v18 first)',
     userVersion => {
-      expect(SCHEMA_VERSION).toBe(17);
+      expect(SCHEMA_VERSION).toBe(18);
       temp = createTempDatabase({ userVersion });
       expect(() => openDatabase(temp?.path ?? '')).toThrow(
         new RegExp(
-          `expected 17, found ${userVersion}\\. Open the Autumn app once so it can migrate`
+          `expected 18, found ${userVersion}\\. Open the Autumn app once so it can migrate`
         )
       );
     }

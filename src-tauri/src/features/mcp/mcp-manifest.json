@@ -260,6 +260,18 @@
           "type": "string | null",
           "required": false,
           "description": "Parent note id for a child page, or null/omitted for top-level."
+        },
+        {
+          "name": "icon",
+          "type": "string | null",
+          "required": false,
+          "description": "Optional Phosphor icon slug (e.g. \"rocket-launch\"); omitted assigns a random icon."
+        },
+        {
+          "name": "iconColor",
+          "type": "string | null",
+          "required": false,
+          "description": "Optional icon tint color (default, gray, orange, yellow, green, teal, blue, purple, pink, red)."
         }
       ]
     },
@@ -438,6 +450,34 @@
           "type": "string",
           "required": true,
           "description": "Note id (UUID) as returned by list_notes, search_notes, or create_note."
+        }
+      ]
+    },
+    {
+      "name": "set_note_icon",
+      "title": "Set note icon",
+      "description": "Set or clear the vector icon (`icon`, a lowercase Phosphor icon slug like \"rocket-launch\") and tint color (`iconColor`: default, gray, orange, yellow, green, teal, blue, purple, pink, red) of a note. Pass null for both to reset to the default note icon. Metadata only: the note `version` and `updatedAt` do not change, so it never conflicts with edits.",
+      "readOnly": false,
+      "destructive": false,
+      "idempotent": true,
+      "inputs": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "description": "Note id (UUID) as returned by list_notes, search_notes, or create_note."
+        },
+        {
+          "name": "icon",
+          "type": "string | null",
+          "required": true,
+          "description": "Phosphor icon slug, or null for the default note icon."
+        },
+        {
+          "name": "iconColor",
+          "type": "string | null",
+          "required": true,
+          "description": "Icon tint color name, or null for the default color."
         }
       ]
     },
