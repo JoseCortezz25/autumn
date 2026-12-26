@@ -48,6 +48,7 @@ export const noteMessages = {
     renameGroup: 'Rename group',
     deleteGroup: 'Delete group',
     deleteNote: 'Delete note',
+    changeIcon: 'Change icon',
     addSubpage: 'Add subpage',
     moveToTopLevel: 'Move to top level',
     /** Accessible name of the chevron that shows or hides child pages. */
@@ -364,6 +365,43 @@ export const noteMessages = {
       duplicate: 'Duplicate',
       clearContents: 'Clear contents',
       delete: 'Delete'
+    }
+  },
+  noteIcon: {
+    /** Accessible name of the clickable page icon tile in the note header. */
+    changeLabel: 'Change note icon',
+    picker: {
+      searchLabel: 'Search icons',
+      searchPlaceholder: 'Search icons…',
+      allCategories: 'All',
+      categoryGroupLabel: 'Icon categories',
+      colorGroupLabel: 'Icon color',
+      randomAction: 'Random icon',
+      resetAction: 'Reset to default icon',
+      recentsHeading: 'Recently used',
+      noResults: 'No icons match your search.',
+      categoryNames: {
+        writing: 'Writing',
+        ideas: 'Ideas & Work',
+        tech: 'Tech',
+        planning: 'Planning',
+        nature: 'Nature',
+        creative: 'Creative',
+        life: 'Life',
+        people: 'People & Science'
+      },
+      colorNames: {
+        default: 'Default',
+        gray: 'Gray',
+        orange: 'Orange',
+        yellow: 'Yellow',
+        green: 'Green',
+        teal: 'Teal',
+        blue: 'Blue',
+        purple: 'Purple',
+        pink: 'Pink',
+        red: 'Red'
+      }
     }
   },
   callout: {

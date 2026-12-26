@@ -1,0 +1,240 @@
+/*
+ * Note icon picker molecule. Lives inside a popover panel owned by the note
+ * header or menu, so it carries no positioning of its own.
+ */
+.note-icon-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+
+.note-icon-picker__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.note-icon-picker__search {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--color-text);
+  background: var(--color-sidebar-input);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.note-icon-picker__search:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.note-icon-picker__action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--color-text-muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.note-icon-picker__action:hover {
+  color: var(--color-text);
+  background: var(--color-hover);
+}
+
+.note-icon-picker__action:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.note-icon-picker__colors {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 2px 0;
+}
+
+.note-icon-picker__swatch {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--swatch-color, var(--color-text-muted));
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.note-icon-picker__swatch:hover {
+  transform: scale(1.12);
+}
+
+.note-icon-picker__swatch[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--color-surface),
+    0 0 0 3.5px var(--color-focus);
+}
+
+.note-icon-picker__swatch:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.note-icon-picker__swatch[data-swatch-color='default'] {
+  --swatch-color: var(--color-text-muted);
+}
+
+.note-icon-picker__swatch[data-swatch-color='gray'] {
+  --swatch-color: var(--color-highlight-gray-text);
+}
+
+.note-icon-picker__swatch[data-swatch-color='orange'] {
+  --swatch-color: var(--color-highlight-orange-text);
+}
+
+.note-icon-picker__swatch[data-swatch-color='yellow'] {
+  --swatch-color: var(--color-highlight-yellow-text);
+}
+
+.note-icon-picker__swatch[data-swatch-color='green'] {
+  --swatch-color: var(--color-highlight-green-text);
+}
+
+.note-icon-picker__swatch[data-swatch-color='teal'] {
+  --swatch-color: var(--color-highlight-teal-text);
+}
+
+.note-icon-picker__swatch[data-swatch-color='blue'] {
+  --swatch-color: var(--color-highlight-blue-text);
+}
+
+.note-icon-picker__swatch[data-swatch-color='purple'] {
+  --swatch-color: var(--color-highlight-purple-text);
+}
+
+.note-icon-picker__swatch[data-swatch-color='pink'] {
+  --swatch-color: var(--color-highlight-pink-text);
+}
+
+.note-icon-picker__swatch[data-swatch-color='red'] {
+  --swatch-color: var(--color-highlight-red-text);
+}
+
+.note-icon-picker__tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.note-icon-picker__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.note-icon-picker__tab {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.note-icon-picker__tab:hover {
+  background: var(--color-hover);
+}
+
+.note-icon-picker__tab--active {
+  color: var(--color-text);
+  background: var(--color-selected);
+}
+
+.note-icon-picker__tab:focus-visible,
+.note-icon-picker__cell:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.note-icon-picker__scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -2px;
+  padding: 2px;
+}
+
+.note-icon-picker__section + .note-icon-picker__grid {
+  margin-top: 6px;
+}
+
+.note-icon-picker__heading {
+  margin: 0 0 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-subtle);
+}
+
+.note-icon-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.note-icon-picker__cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 0;
+  color: var(--color-text-muted);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.1s ease;
+}
+
+.note-icon-picker__cell:hover {
+  background: var(--color-hover);
+}
+
+.note-icon-picker__cell[aria-pressed='true'] {
+  background: var(--color-selected);
+}
+
+.note-icon-picker__empty {
+  margin: 14px 0;
+  font-size: 12px;
+  text-align: center;
+  color: var(--color-text-subtle);
+}
+
+/* Wider popover panel sized for the 7-column icon grid and category tabs. */
+.ui-menu.note-icon-picker__panel {
+  width: 308px;
+  max-width: 308px;
+  padding: 0;
+  border-color: var(--glass-border);
+  background: var(--glass-surface-soft);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-shadow-soft), var(--glass-edge);
+}
