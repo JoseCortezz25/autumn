@@ -8,9 +8,176 @@ use serde_json::{Map, Value};
 
 pub const MAX_NOTE_TITLE_CHARS: usize = 200;
 pub const MAX_NOTE_CONTENT_BYTES: usize = 1_048_576;
+pub const MAX_NOTE_ICON_CHARS: usize = 64;
 pub const MAX_SEARCH_QUERY_CHARS: usize = 200;
 pub const MAX_SEARCH_RESULTS: usize = 500;
 pub const DEFAULT_NOTE_TITLE: &str = "Untitled";
+
+/// Closed palette for `notes.icon_color` (contract §3.3).
+pub const NOTE_ICON_COLOR_NAMES: &[&str] = &[
+    "default", "gray", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "red",
+];
+
+/// Vibrant palette sampled when a note is created without an explicit color.
+pub const RANDOM_NOTE_ICON_COLOR_NAMES: &[&str] = &[
+    "orange", "yellow", "green", "teal", "blue", "purple", "pink", "red",
+];
+
+/// Curated Phosphor Duotone slugs sampled when a note is created without an explicit icon.
+pub const DEFAULT_RANDOM_NOTE_ICONS: &[&str] = &[
+    "rocket-launch",
+    "lightbulb",
+    "book-open",
+    "sparkle",
+    "compass",
+    "leaf",
+    "flame",
+    "code",
+    "brain",
+    "star",
+    "planet",
+    "palette",
+    "coffee",
+    "feather",
+    "diamond",
+    "target",
+    "notebook",
+    "pencil-line",
+    "bookmark-simple",
+    "puzzle-piece",
+    "sun",
+    "moon-stars",
+    "mountains",
+    "tree",
+    "flower-lotus",
+    "music-notes",
+    "camera",
+    "globe",
+    "graduation-cap",
+    "flask",
+    "chart-line-up",
+    "terminal-window",
+    "git-branch",
+    "cpu",
+    "folder-notch",
+    "briefcase",
+    "calendar-blank",
+    "clock",
+    "heart",
+    "crown",
+    "magic-wand",
+    "lightning",
+    "campfire",
+    "butterfly",
+    "anchor",
+    "trophy",
+    "shield-check",
+    "key",
+];
+
+/// Validated lowercase ASCII icon slug (contract §3.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteIcon(String);
+
+impl NoteIcon {
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.len() > MAX_NOTE_ICON_CHARS {
+            return Err(AppError::validation(format!(
+                "The note icon must be 1 to {MAX_NOTE_ICON_CHARS} characters."
+            )));
+        }
+        let bytes = trimmed.as_bytes();
+        let valid_edge = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit();
+        if !valid_edge(bytes[0]) || !valid_edge(bytes[bytes.len() - 1]) {
+            return Err(AppError::validation("The note icon name is not valid."));
+        }
+        let mut previous_hyphen = false;
+        for &byte in bytes {
+            if byte == b'-' {
+                if previous_hyphen {
+                    return Err(AppError::validation("The note icon name is not valid."));
+                }
+                previous_hyphen = true;
+            } else if byte.is_ascii_lowercase() || byte.is_ascii_digit() {
+                previous_hyphen = false;
+            } else {
+                return Err(AppError::validation("The note icon name is not valid."));
+            }
+        }
+        Ok(Self(trimmed.to_owned()))
+    }
+
+    pub fn from_static(slug: &'static str) -> Self {
+        Self(slug.to_owned())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Closed tint palette for a note's icon (contract §3.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteIconColor {
+    Default,
+    Gray,
+    Orange,
+    Yellow,
+    Green,
+    Teal,
+    Blue,
+    Purple,
+    Pink,
+    Red,
+}
+
+impl NoteIconColor {
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        match raw {
+            "default" => Ok(Self::Default),
+            "gray" => Ok(Self::Gray),
+            "orange" => Ok(Self::Orange),
+            "yellow" => Ok(Self::Yellow),
+            "green" => Ok(Self::Green),
+            "teal" => Ok(Self::Teal),
+            "blue" => Ok(Self::Blue),
+            "purple" => Ok(Self::Purple),
+            "pink" => Ok(Self::Pink),
+            "red" => Ok(Self::Red),
+            _ => Err(AppError::validation(format!(
+                "The note icon color is not valid. Use one of: {}.",
+                NOTE_ICON_COLOR_NAMES.join(", ")
+            ))),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Gray => "gray",
+            Self::Orange => "orange",
+            Self::Yellow => "yellow",
+            Self::Green => "green",
+            Self::Teal => "teal",
+            Self::Blue => "blue",
+            Self::Purple => "purple",
+            Self::Pink => "pink",
+            Self::Red => "red",
+        }
+    }
+}
+
+/// Picks a random icon and vibrant tint color for a freshly created note.
+pub fn random_note_icon() -> (NoteIcon, NoteIconColor) {
+    let bytes = *uuid::Uuid::new_v4().as_bytes();
+    let icon_seed = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    let color_seed = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+    let icon_slug = DEFAULT_RANDOM_NOTE_ICONS[icon_seed % DEFAULT_RANDOM_NOTE_ICONS.len()];
+    let color_name = RANDOM_NOTE_ICON_COLOR_NAMES[color_seed % RANDOM_NOTE_ICON_COLOR_NAMES.len()];
+    let color = NoteIconColor::parse(color_name).unwrap_or(NoteIconColor::Blue);
+    (NoteIcon::from_static(icon_slug), color)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct NoteId(String);
@@ -147,6 +314,10 @@ pub struct Note {
     pub properties: Map<String, Value>,
     /// When the note was pinned (Unix ms); `None` when it is not pinned.
     pub pinned_at: Option<i64>,
+    /// Phosphor icon slug; `None` renders the default note icon.
+    pub icon: Option<String>,
+    /// Closed palette tint name; `None` renders the default color.
+    pub icon_color: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +334,10 @@ pub struct NoteSummary {
     pub position: i64,
     /// When the note was pinned (Unix ms); `None` when it is not pinned.
     pub pinned_at: Option<i64>,
+    /// Phosphor icon slug; `None` renders the default note icon.
+    pub icon: Option<String>,
+    /// Closed palette tint name; `None` renders the default color.
+    pub icon_color: Option<String>,
 }
 
 /// Side of the anchor note a reordered note lands on.
@@ -178,6 +353,8 @@ pub struct NoteTitleEntry {
     pub id: NoteId,
     pub title: String,
     pub created_at: i64,
+    pub icon: Option<String>,
+    pub icon_color: Option<String>,
 }
 
 /// A note that links to another note (contract §9.5).

@@ -878,6 +878,7 @@ mod tests {
                 content: Some("Agenda".to_owned()),
                 group_id: None,
                 parent_id: None,
+                ..Default::default()
             },
         )
         .expect("host note")
@@ -1123,6 +1124,7 @@ mod tests {
                 content: None,
                 group_id: None,
                 parent_id: Some(&parent),
+                ..Default::default()
             },
         )
         .expect("child")

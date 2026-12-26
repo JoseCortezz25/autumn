@@ -17,7 +17,7 @@ use crate::features::meetings::adapters::sqlite::{
 use crate::features::notes::adapters::sqlite::{
     apply_update, is_self_or_descendant, load_note, write_link_index,
 };
-use crate::features::notes::domain::{Note, NoteId, NotePlacement, NoteTitle};
+use crate::features::notes::domain::{Note, NoteId, NotePlacement, NoteTitle, random_note_icon};
 use crate::features::notes::links::normalize_link_key;
 use crate::features::notes::ports::UpdateNoteOutcome;
 use crate::ipc::error::AppError;
@@ -428,14 +428,16 @@ struct RowInsert<'a> {
     database_id: &'a str,
     properties: &'a Map<String, Value>,
     row_position: i64,
+    icon: Option<&'a str>,
+    icon_color: Option<&'a str>,
     created_at: i64,
 }
 
 fn insert_row(conn: &Connection, row: &RowInsert<'_>) -> Result<(), AppError> {
     conn.execute(
         "INSERT INTO notes (id, title, title_key, content, parent_id, database_id, properties, \
-         version, created_at, updated_at, row_position) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8, ?9)",
+         version, created_at, updated_at, row_position, icon, icon_color) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8, ?9, ?10, ?11)",
         params![
             row.id,
             row.title,
@@ -445,7 +447,9 @@ fn insert_row(conn: &Connection, row: &RowInsert<'_>) -> Result<(), AppError> {
             row.database_id,
             encode_properties(row.properties)?,
             row.created_at,
-            row.row_position
+            row.row_position,
+            row.icon,
+            row.icon_color
         ],
     )?;
     if !row.content.is_empty() {
@@ -514,6 +518,7 @@ impl DatabaseRepository for SqliteDatabaseRepository {
             insert_database(&tx, &database)?;
             let count = rows.len();
             for (index, row) in rows.iter().enumerate() {
+                let (icon, icon_color) = random_note_icon();
                 insert_row(
                     &tx,
                     &RowInsert {
@@ -524,6 +529,8 @@ impl DatabaseRepository for SqliteDatabaseRepository {
                         database_id: database.id.as_str(),
                         properties: &row.properties,
                         row_position: i64::try_from(index).unwrap_or(i64::MAX),
+                        icon: Some(icon.as_str()),
+                        icon_color: Some(icon_color.as_str()),
                         created_at: staggered_created_at(database.now, index, count),
                     },
                 )?;
@@ -593,6 +600,7 @@ impl DatabaseRepository for SqliteDatabaseRepository {
                 return Ok(CreateRowOutcome::DatabaseNotFound);
             };
             let database_id = row.database_id.as_str();
+            let (icon, icon_color) = random_note_icon();
             insert_row(
                 &tx,
                 &RowInsert {
@@ -603,6 +611,8 @@ impl DatabaseRepository for SqliteDatabaseRepository {
                     database_id,
                     properties: &Map::new(),
                     row_position: next_row_position(&tx, database_id)?,
+                    icon: Some(icon.as_str()),
+                    icon_color: Some(icon_color.as_str()),
                     created_at: row.now,
                 },
             )?;
@@ -683,6 +693,8 @@ impl DatabaseRepository for SqliteDatabaseRepository {
                         database_id: database_id.as_str(),
                         properties: &source.properties,
                         row_position: 0,
+                        icon: source.icon.as_deref(),
+                        icon_color: source.icon_color.as_deref(),
                         created_at: now,
                     },
                 )?;

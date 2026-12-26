@@ -16,15 +16,15 @@ when either implementation drifts from it. Update all three together.
 | Item              | Value                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
 | File              | `autumn.db` in the Tauri app-data directory (`com.alfonsochavarro.notacion`) |
-| Schema version    | `PRAGMA user_version = 17`                                               |
+| Schema version    | `PRAGMA user_version = 18`                                               |
 | Journal mode      | WAL                                                                      |
 | Busy timeout      | 5000 ms                                                                  |
 | Foreign keys      | `PRAGMA foreign_keys = ON` on **every** connection                       |
 | Schema owner      | The Rust core. Other processes never migrate the schema.                 |
 
 The MCP process MUST read `PRAGMA user_version` at startup and refuse to run if
-it differs from the version it was built for (a v1 to v16 database is refused; the
-app migrates it to v17 on its next start).
+it differs from the version it was built for (a v1 to v17 database is refused; the
+app migrates it to v18 on its next start).
 
 Migrations: v1 (`v001_initial.sql`) creates the base schema. v2
 (`v002_note_links.sql`) adds `notes.title_key` and the `note_links` index; the
@@ -140,6 +140,11 @@ Markdown from `notacion-database` to `autumn-database` (§10). Same rules: the
 content of every note that still uses the old fence is rewritten and its
 `version` bumped; `updated_at` is kept.
 
+v18 (`v018_note_icons.sql`) adds `notes.icon` (TEXT, `NULL` or a 1–64 character
+lowercase ASCII Phosphor icon slug) and `notes.icon_color` (TEXT, `NULL` or a
+color from the closed note-icon palette). Existing notes start with `NULL`/`NULL`;
+no `version` or `updated_at` changes. See §3.3.
+
 ## 2. Identifiers & timestamps
 
 - All ids (`notes.id`, `groups.id`, `images.id`) are lowercase hyphenated UUID
@@ -162,6 +167,8 @@ content of every note that still uses the old fence is rewritten and its
 | `database_id`| `NULL` (ordinary page) or the id of the database this note is a row of. `ON DELETE SET NULL`. Set together with `parent_id` (§10). |
 | `properties` | JSON object keyed by column id (§10.3). Always an object; `'{}'` by default. |
 | `pinned_at`  | `NULL` (not pinned) or when the note was pinned (Unix ms, ≥ 0). Metadata: see §3.2. |
+| `icon`       | `NULL` (default icon) or a lowercase ASCII icon slug (`[a-z0-9-]`, 1–64 chars). Metadata: see §3.3. |
+| `icon_color` | `NULL` (default color) or one of `default`, `gray`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`, `red`. Metadata: see §3.3. |
 
 ### 3.1 Manual order
 
@@ -201,6 +208,33 @@ pin goes last and the list stays stable.
   does not change any recency order. Title/content updates and moves keep the pin.
 - Deleting a note deletes its pin with it. List and read results (`list_notes`,
   `search_notes`, `get_note`) include `pinnedAt` (`null` when not pinned).
+
+### 3.3 Note icons
+
+Every note carries an optional vector icon (`icon`) and tint color (`icon_color`).
+
+- **`icon`**: `NULL` (renders the default note icon) or a 1–64 character ASCII
+  slug of lowercase letters, digits and single hyphens (`[a-z0-9]`, starting and
+  ending with `[a-z0-9]`, no `--`). Readers treat an unknown stored slug as the
+  default icon rather than failing.
+- **`icon_color`**: `NULL` (reads as `default`) or one of the closed set
+  `default`, `gray`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`,
+  `pink`, `red`.
+- **Create**: When a note or database row is created without an explicit `icon`,
+  the writer assigns a random slug from `defaultRandomIcons` and (when
+  `iconColor` is omitted) a random vibrant color from `randomIconColors`
+  (`notes-contract.json`). Explicit `icon` / `iconColor` values are validated and
+  stored. Duplicating a database row copies its source's `icon` and `icon_color`.
+- **Set icon** (`set_note_icon { noteId, icon, iconColor }`, app and MCP): in one
+  transaction, validates `noteId` (UUID), `icon`, and `iconColor`, fails with
+  `not_found` when the note does not exist, updates both columns, and returns the
+  note. Passing `icon: null, iconColor: null` resets the note to the default icon.
+- Changing a note's icon is metadata, not an edit: it never changes `version` or
+  `updated_at`, so it never causes a `conflict` for a writer holding the previous
+  `version` and does not disturb recency order.
+- List, read, title, backlink and row results (`list_notes`, `search_notes`,
+  `get_note`, `list_note_titles`, `get_backlinks`, `get_note_graph`,
+  `list_database_rows`) include `icon` and `iconColor` (`null` when unset).
 
 Search: case-insensitive substring match on title or content (`LIKE` with `%`,
 `_`, `\` escaped, `ESCAPE '\'`); query trimmed, at most 200 characters; at most

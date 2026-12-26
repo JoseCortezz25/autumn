@@ -213,6 +213,7 @@ mod tests {
                     content: Some(format!("# {title}")),
                     group_id,
                     parent_id: None,
+                    ..Default::default()
                 },
             )
             .expect("create note")

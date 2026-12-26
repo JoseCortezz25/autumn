@@ -26,6 +26,10 @@ pub struct CreateNoteRequest {
     pub parent_id: Option<String>,
     /// Who writes the page marker into the parent (contract §13); `append` when omitted.
     pub page_marker: Option<PageMarkerPlacementDto>,
+    /// Explicit icon slug; omitted assigns a random icon (contract §3.3).
+    pub icon: Option<String>,
+    /// Explicit icon tint color; omitted assigns a random color when `icon` is omitted.
+    pub icon_color: Option<String>,
 }
 
 /// Closed set mirroring `PageMarkerPlacement`.
@@ -72,6 +76,14 @@ pub struct PinNoteRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UnpinNoteRequest {
     pub note_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetNoteIconRequest {
+    pub note_id: String,
+    pub icon: Option<String>,
+    pub icon_color: Option<String>,
 }
 
 /// Side of the anchor note the moved note lands on.
@@ -132,6 +144,10 @@ pub struct NoteDto {
     pub properties: Map<String, Value>,
     /// Additive: when the note was pinned (Unix ms), `null` when not pinned.
     pub pinned_at: Option<i64>,
+    /// Additive: Phosphor icon slug, or `null` for the default note icon.
+    pub icon: Option<String>,
+    /// Additive: closed palette tint color, or `null` for default.
+    pub icon_color: Option<String>,
 }
 
 impl From<Note> for NoteDto {
@@ -154,6 +170,8 @@ impl From<Note> for NoteDto {
                 .map(|id| DatabaseId::as_str(id).to_owned()),
             properties: note.properties,
             pinned_at: note.pinned_at,
+            icon: note.icon,
+            icon_color: note.icon_color,
         }
     }
 }
@@ -173,6 +191,10 @@ pub struct NoteSummaryDto {
     pub position: i64,
     /// Additive: when the note was pinned (Unix ms), `null` when not pinned.
     pub pinned_at: Option<i64>,
+    /// Additive: Phosphor icon slug, or `null` for the default note icon.
+    pub icon: Option<String>,
+    /// Additive: closed palette tint color, or `null` for default.
+    pub icon_color: Option<String>,
 }
 
 impl From<NoteSummary> for NoteSummaryDto {
@@ -191,6 +213,8 @@ impl From<NoteSummary> for NoteSummaryDto {
             database_id: note.database_id.as_ref().map(|id| id.as_str().to_owned()),
             position: note.position,
             pinned_at: note.pinned_at,
+            icon: note.icon,
+            icon_color: note.icon_color,
         }
     }
 }
@@ -221,6 +245,8 @@ pub struct NoteTitleDto {
     pub id: String,
     pub title: String,
     pub created_at: i64,
+    pub icon: Option<String>,
+    pub icon_color: Option<String>,
 }
 
 impl From<NoteTitleEntry> for NoteTitleDto {
@@ -229,6 +255,8 @@ impl From<NoteTitleEntry> for NoteTitleDto {
             id: entry.id.as_str().to_owned(),
             title: entry.title,
             created_at: entry.created_at,
+            icon: entry.icon,
+            icon_color: entry.icon_color,
         }
     }
 }
@@ -377,6 +405,8 @@ mod tests {
             database_id: None,
             properties: Map::new(),
             pinned_at: None,
+            icon: None,
+            icon_color: None,
         });
         let value = serde_json::to_value(&dto).expect("serialize");
         assert_eq!(value["groupId"], serde_json::Value::Null);
@@ -387,7 +417,10 @@ mod tests {
         assert_eq!(value["createdAt"], 10);
         assert_eq!(value["updatedAt"], 20);
         assert_eq!(value["pinnedAt"], serde_json::Value::Null);
+        assert_eq!(value["icon"], serde_json::Value::Null);
+        assert_eq!(value["iconColor"], serde_json::Value::Null);
         assert!(value.get("pinned_at").is_none());
+        assert!(value.get("icon_color").is_none());
     }
 
     #[test]
@@ -405,9 +438,13 @@ mod tests {
             database_id: None,
             properties: Map::new(),
             pinned_at: Some(30),
+            icon: Some("rocket-launch".into()),
+            icon_color: Some("purple".into()),
         }))
         .expect("serialize");
         assert_eq!(note["pinnedAt"], 30);
+        assert_eq!(note["icon"], "rocket-launch");
+        assert_eq!(note["iconColor"], "purple");
 
         let summary = serde_json::to_value(NoteSummaryDto::from(NoteSummary {
             id: id.clone(),
@@ -420,6 +457,8 @@ mod tests {
             database_id: None,
             position: -1,
             pinned_at: Some(40),
+            icon: Some("compass".into()),
+            icon_color: Some("teal".into()),
         }))
         .expect("serialize");
         assert_eq!(
@@ -434,8 +473,38 @@ mod tests {
                 "parentId": null,
                 "databaseId": null,
                 "position": -1,
-                "pinnedAt": 40
+                "pinnedAt": 40,
+                "icon": "compass",
+                "iconColor": "teal"
             })
+        );
+    }
+
+    #[test]
+    fn set_note_icon_request_parses_camel_case_and_rejects_unknown_fields() {
+        let parsed: SetNoteIconRequest = serde_json::from_value(json!({
+            "noteId": "a",
+            "icon": "rocket-launch",
+            "iconColor": "purple"
+        }))
+        .expect("parse set_note_icon");
+        assert_eq!(parsed.note_id, "a");
+        assert_eq!(parsed.icon.as_deref(), Some("rocket-launch"));
+        assert_eq!(parsed.icon_color.as_deref(), Some("purple"));
+        let cleared: SetNoteIconRequest = serde_json::from_value(json!({
+            "noteId": "a",
+            "icon": null,
+            "iconColor": null
+        }))
+        .expect("parse reset");
+        assert_eq!(cleared.icon, None);
+        assert_eq!(cleared.icon_color, None);
+        assert!(
+            serde_json::from_value::<SetNoteIconRequest>(json!({
+                "noteId": "a",
+                "icon_color": "blue"
+            }))
+            .is_err()
         );
     }
 
@@ -533,11 +602,19 @@ mod tests {
             id: id.clone(),
             title: "T".into(),
             created_at: 5,
+            icon: Some("leaf".into()),
+            icon_color: Some("green".into()),
         }))
         .expect("serialize");
         assert_eq!(
             title,
-            json!({ "id": id.as_str(), "title": "T", "createdAt": 5 })
+            json!({
+                "id": id.as_str(),
+                "title": "T",
+                "createdAt": 5,
+                "icon": "leaf",
+                "iconColor": "green"
+            })
         );
         let resolved =
             serde_json::to_value(ResolveNoteLinkResponse { note_id: None }).expect("serialize");

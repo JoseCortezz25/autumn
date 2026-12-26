@@ -335,6 +335,7 @@ mod tests {
                     content: Some(content.to_owned()),
                     group_id,
                     parent_id: None,
+                    ..Default::default()
                 },
             )
             .expect("create note")

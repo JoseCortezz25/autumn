@@ -7,8 +7,8 @@ use crate::features::meetings::adapters::sqlite::{
 };
 use crate::features::notes::domain::{
     Backlink, DailyNoteCount, MAX_NOTE_CONTENT_BYTES, MarkdownContent, Note, NoteGraph,
-    NoteGraphLink, NoteId, NotePlacement, NoteStats, NoteSummary, NoteTitle, NoteTitleEntry,
-    SearchQuery, TimezoneOffset,
+    NoteGraphLink, NoteIcon, NoteIconColor, NoteId, NotePlacement, NoteStats, NoteSummary,
+    NoteTitle, NoteTitleEntry, SearchQuery, TimezoneOffset,
 };
 use crate::features::notes::links::{
     extract_links, indexed_links, is_linkable_title, normalize_link_key, rewrite_links,
@@ -47,6 +47,8 @@ struct NoteRow {
     database_id: Option<String>,
     properties: String,
     pinned_at: Option<i64>,
+    icon: Option<String>,
+    icon_color: Option<String>,
 }
 
 impl NoteRow {
@@ -63,6 +65,8 @@ impl NoteRow {
             database_id: row.get(8)?,
             properties: row.get(9)?,
             pinned_at: row.get(10)?,
+            icon: row.get(11)?,
+            icon_color: row.get(12)?,
         })
     }
 
@@ -79,6 +83,8 @@ impl NoteRow {
             database_id: self.database_id.map(DatabaseId::from_stored),
             properties: parse_properties(&self.properties)?,
             pinned_at: self.pinned_at,
+            icon: self.icon,
+            icon_color: self.icon_color,
         })
     }
 }
@@ -102,11 +108,13 @@ struct NoteSummaryRow {
     database_id: Option<String>,
     position: i64,
     pinned_at: Option<i64>,
+    icon: Option<String>,
+    icon_color: Option<String>,
 }
 
 /// Columns read by `NoteSummaryRow::from_row`, in that order.
 const SUMMARY_COLUMNS: &str = "id, title, group_id, version, created_at, updated_at, parent_id, \
-     database_id, position, pinned_at";
+     database_id, position, pinned_at, icon, icon_color";
 
 impl NoteSummaryRow {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -121,6 +129,8 @@ impl NoteSummaryRow {
             database_id: row.get(7)?,
             position: row.get(8)?,
             pinned_at: row.get(9)?,
+            icon: row.get(10)?,
+            icon_color: row.get(11)?,
         })
     }
 
@@ -136,13 +146,16 @@ impl NoteSummaryRow {
             database_id: self.database_id.map(DatabaseId::from_stored),
             position: self.position,
             pinned_at: self.pinned_at,
+            icon: self.icon,
+            icon_color: self.icon_color,
         })
     }
 }
 
 /// Full note projection, shared with the databases adapter.
 pub(crate) const SELECT_NOTE: &str = "SELECT id, title, content, group_id, version, created_at, \
-     updated_at, parent_id, database_id, properties, pinned_at FROM notes WHERE id = ?1";
+     updated_at, parent_id, database_id, properties, pinned_at, icon, icon_color \
+     FROM notes WHERE id = ?1";
 
 pub(crate) fn load_note(conn: &Connection, id: &str) -> Result<Option<Note>, AppError> {
     conn.query_row(SELECT_NOTE, params![id], NoteRow::from_row)
@@ -186,6 +199,8 @@ pub(crate) struct NoteInsert<'a> {
     pub content: &'a MarkdownContent,
     pub group_id: Option<&'a GroupId>,
     pub parent_id: Option<&'a NoteId>,
+    pub icon: Option<&'a NoteIcon>,
+    pub icon_color: Option<NoteIconColor>,
     pub now: i64,
 }
 
@@ -214,8 +229,8 @@ pub(crate) fn insert_note(conn: &Connection, note: &NoteInsert<'_>) -> Result<()
     let position = top_position(conn, group_id, note.id.as_str())?;
     conn.execute(
         "INSERT INTO notes (id, title, title_key, content, group_id, parent_id, version, \
-         created_at, updated_at, position) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7, ?8)",
+         created_at, updated_at, position, icon, icon_color) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7, ?8, ?9, ?10)",
         params![
             note.id.as_str(),
             note.title.as_str(),
@@ -224,7 +239,9 @@ pub(crate) fn insert_note(conn: &Connection, note: &NoteInsert<'_>) -> Result<()
             group_id,
             note.parent_id.map(NoteId::as_str),
             note.now,
-            position
+            position,
+            note.icon.map(NoteIcon::as_str),
+            note.icon_color.map(NoteIconColor::as_str)
         ],
     )?;
     write_link_index(conn, note.id.as_str(), note.content.as_str())
@@ -514,6 +531,8 @@ impl NoteRepository for SqliteNoteRepository {
                     content: &note.content,
                     group_id: note.group_id.as_ref(),
                     parent_id: note.parent_id.as_ref(),
+                    icon: note.icon.as_ref(),
+                    icon_color: note.icon_color,
                     now: note.now,
                 },
             )?;
@@ -577,13 +596,16 @@ impl NoteRepository for SqliteNoteRepository {
     fn list_titles(&self) -> Result<Vec<NoteTitleEntry>, AppError> {
         self.database.with_connection(|conn| {
             let mut statement = conn.prepare(
-                "SELECT id, title, created_at FROM notes ORDER BY created_at ASC, id ASC",
+                "SELECT id, title, created_at, icon, icon_color FROM notes \
+                 ORDER BY created_at ASC, id ASC",
             )?;
             let rows = statement.query_map([], |row| {
                 Ok(NoteTitleEntry {
                     id: NoteId::from_stored(row.get(0)?),
                     title: row.get(1)?,
                     created_at: row.get(2)?,
+                    icon: row.get(3)?,
+                    icon_color: row.get(4)?,
                 })
             })?;
             Ok(rows.collect::<Result<_, _>>()?)
@@ -612,15 +634,16 @@ impl NoteRepository for SqliteNoteRepository {
             }
             let mut statement = conn.prepare(
                 "SELECT n.id, n.title, n.group_id, n.version, n.created_at, n.updated_at, \
-                 n.parent_id, n.database_id, n.position, n.pinned_at, n.content, COUNT(*) \
+                 n.parent_id, n.database_id, n.position, n.pinned_at, n.icon, n.icon_color, \
+                 n.content, COUNT(*) \
                  FROM note_links l JOIN notes n ON n.id = l.source_note_id \
                  WHERE l.target_key = ?1 AND l.source_note_id <> ?2 \
                  GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC",
             )?;
             let rows = statement.query_map(params![key, id.as_str()], |row| {
                 let summary = NoteSummaryRow::from_row(row)?;
-                let content: String = row.get(10)?;
-                let count: i64 = row.get(11)?;
+                let content: String = row.get(12)?;
+                let count: i64 = row.get(13)?;
                 Ok((summary, content, count))
             })?;
             let mut backlinks = Vec::new();
@@ -878,6 +901,31 @@ impl NoteRepository for SqliteNoteRepository {
 
     fn unpin(&self, id: &NoteId) -> Result<Option<Note>, AppError> {
         self.write_pin(id, None)
+    }
+
+    fn set_icon(
+        &self,
+        id: &NoteId,
+        icon: Option<&NoteIcon>,
+        icon_color: Option<NoteIconColor>,
+    ) -> Result<Option<Note>, AppError> {
+        self.database.with_connection(|conn| {
+            let tx = conn.transaction()?;
+            if !note_exists(&tx, id.as_str())? {
+                return Ok(None);
+            }
+            tx.execute(
+                "UPDATE notes SET icon = ?2, icon_color = ?3 WHERE id = ?1",
+                params![
+                    id.as_str(),
+                    icon.map(NoteIcon::as_str),
+                    icon_color.map(NoteIconColor::as_str)
+                ],
+            )?;
+            let note = load_note(&tx, id.as_str())?;
+            tx.commit()?;
+            Ok(note)
+        })
     }
 }
 

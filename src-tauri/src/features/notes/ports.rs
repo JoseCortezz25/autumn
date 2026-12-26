@@ -1,8 +1,8 @@
 //! Persistence port for notes.
 
 use super::domain::{
-    Backlink, MarkdownContent, Note, NoteGraph, NoteId, NotePlacement, NoteStats, NoteSummary,
-    NoteTitle, NoteTitleEntry, SearchQuery, TimezoneOffset,
+    Backlink, MarkdownContent, Note, NoteGraph, NoteIcon, NoteIconColor, NoteId, NotePlacement,
+    NoteStats, NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery, TimezoneOffset,
 };
 use crate::features::groups::domain::GroupId;
 use crate::ipc::error::AppError;
@@ -27,6 +27,8 @@ pub struct NewNote {
     pub parent_id: Option<NoteId>,
     /// Ignored for a top-level note.
     pub page_marker: PageMarkerPlacement,
+    pub icon: Option<NoteIcon>,
+    pub icon_color: Option<NoteIconColor>,
     pub now: i64,
 }
 
@@ -127,4 +129,12 @@ pub trait NoteRepository {
     /// Clears the pin (a no-op when not pinned). Never bumps `version` or
     /// `updated_at`. `None` when the note does not exist.
     fn unpin(&self, id: &NoteId) -> Result<Option<Note>, AppError>;
+    /// Updates the note's icon and tint color (`None` clears). Never bumps
+    /// `version` or `updated_at`. `None` when the note does not exist.
+    fn set_icon(
+        &self,
+        id: &NoteId,
+        icon: Option<&NoteIcon>,
+        icon_color: Option<NoteIconColor>,
+    ) -> Result<Option<Note>, AppError>;
 }

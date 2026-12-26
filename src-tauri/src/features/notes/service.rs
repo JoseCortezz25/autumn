@@ -1,8 +1,9 @@
 //! Note use cases, shared by UI commands and (future) MCP tools.
 
 use super::domain::{
-    Backlink, LinkTarget, MAX_SEARCH_RESULTS, MarkdownContent, Note, NoteGraph, NoteId,
-    NotePlacement, NoteStats, NoteSummary, NoteTitle, NoteTitleEntry, SearchQuery, TimezoneOffset,
+    Backlink, LinkTarget, MAX_SEARCH_RESULTS, MarkdownContent, Note, NoteGraph, NoteIcon,
+    NoteIconColor, NoteId, NotePlacement, NoteStats, NoteSummary, NoteTitle, NoteTitleEntry,
+    SearchQuery, TimezoneOffset, random_note_icon,
 };
 use super::ports::{
     CreateNoteOutcome, MoveNoteOutcome, MoveNoteToParentOutcome, NewNote, NoteRepository,
@@ -12,12 +13,17 @@ use crate::features::groups::domain::GroupId;
 use crate::ipc::error::AppError;
 use crate::persistence::now_millis;
 
+#[derive(Default)]
 pub struct CreateNoteInput<'a> {
     pub title: Option<&'a str>,
     pub content: Option<String>,
     pub group_id: Option<&'a str>,
     /// Host note of the new page; `None` creates a top-level note.
     pub parent_id: Option<&'a str>,
+    /// Explicit icon slug; `None` assigns a random icon from the default pool.
+    pub icon: Option<&'a str>,
+    /// Explicit tint color; `None` assigns a random vibrant color when `icon` is `None`.
+    pub icon_color: Option<&'a str>,
 }
 
 pub struct UpdateNoteInput<'a> {
@@ -86,12 +92,22 @@ pub fn create_note_with_marker(
     input: CreateNoteInput<'_>,
     page_marker: PageMarkerPlacement,
 ) -> Result<Note, AppError> {
+    let explicit_color = input.icon_color.map(NoteIconColor::parse).transpose()?;
+    let (icon, icon_color) = match input.icon {
+        Some(raw) => (Some(NoteIcon::parse(raw)?), explicit_color),
+        None => {
+            let (random_icon, random_color) = random_note_icon();
+            (Some(random_icon), explicit_color.or(Some(random_color)))
+        }
+    };
     let new_note = NewNote {
         title: NoteTitle::parse_or_default(input.title)?,
         content: MarkdownContent::parse(input.content.unwrap_or_default())?,
         group_id: parse_optional_group(input.group_id)?,
         parent_id: parse_optional_note(input.parent_id)?,
         page_marker,
+        icon,
+        icon_color,
         now: now_millis(),
     };
     match repository.create(new_note)? {
@@ -216,6 +232,22 @@ pub fn unpin_note(repository: &dyn NoteRepository, note_id: &str) -> Result<Note
     repository.unpin(&id)?.ok_or_else(note_not_found)
 }
 
+/// Sets or clears a note's icon and tint color (contract §3.3). Metadata only:
+/// `version` and `updated_at` never change, so open editors never conflict.
+pub fn set_note_icon(
+    repository: &dyn NoteRepository,
+    note_id: &str,
+    icon: Option<&str>,
+    icon_color: Option<&str>,
+) -> Result<Note, AppError> {
+    let id = NoteId::parse(note_id)?;
+    let icon = icon.map(NoteIcon::parse).transpose()?;
+    let icon_color = icon_color.map(NoteIconColor::parse).transpose()?;
+    repository
+        .set_icon(&id, icon.as_ref(), icon_color)?
+        .ok_or_else(note_not_found)
+}
+
 /// Titles of every note (oldest first) for link autocomplete and resolution.
 pub fn list_note_titles(repository: &dyn NoteRepository) -> Result<Vec<NoteTitleEntry>, AppError> {
     repository.list_titles()
@@ -280,6 +312,7 @@ mod tests {
                 content: None,
                 group_id: None,
                 parent_id: None,
+                ..Default::default()
             },
         )
         .expect("create")
@@ -306,6 +339,7 @@ mod tests {
                 content: None,
                 group_id: Some(missing.as_str()),
                 parent_id: None,
+                ..Default::default()
             },
         )
         .expect_err("missing group");
@@ -318,6 +352,7 @@ mod tests {
                 content: Some("x".repeat(MAX_NOTE_CONTENT_BYTES + 1)),
                 group_id: None,
                 parent_id: None,
+                ..Default::default()
             },
         )
         .expect_err("too big");
@@ -442,6 +477,7 @@ mod tests {
                 content: None,
                 group_id,
                 parent_id: None,
+                ..Default::default()
             },
         )
         .expect("create")
@@ -563,6 +599,7 @@ mod tests {
                 content: None,
                 group_id: None,
                 parent_id: Some(a.id.as_str()),
+                ..Default::default()
             },
         )
         .expect("child");
@@ -604,6 +641,7 @@ mod tests {
                     content: Some(content.into()),
                     group_id: None,
                     parent_id: None,
+                    ..Default::default()
                 },
             )
             .expect("create");
@@ -630,6 +668,7 @@ mod tests {
                 content: Some(content.into()),
                 group_id: None,
                 parent_id: None,
+                ..Default::default()
             },
         )
         .expect("create")
@@ -988,6 +1027,7 @@ mod tests {
                 content: None,
                 group_id: None,
                 parent_id: parent.map(|note| note.id.as_str()),
+                ..Default::default()
             },
         )
     }
@@ -1015,6 +1055,7 @@ mod tests {
                 content: None,
                 group_id: None,
                 parent_id: Some(missing.as_str()),
+                ..Default::default()
             },
         )
         .expect_err("unknown parent");
@@ -1124,6 +1165,7 @@ mod tests {
                 content: Some(content.into()),
                 group_id: None,
                 parent_id: None,
+                ..Default::default()
             },
         )
         .expect("create")
@@ -1137,6 +1179,7 @@ mod tests {
                 content: None,
                 group_id: None,
                 parent_id: Some(parent.id.as_str()),
+                ..Default::default()
             },
             PageMarkerPlacement::InsertedByCaller,
         )
@@ -1449,6 +1492,111 @@ mod tests {
             pin_note(&notes, note.id.as_str())
                 .expect_err("deleted")
                 .code,
+            ErrorCode::NotFound
+        );
+    }
+
+    #[test]
+    fn creating_a_note_assigns_a_random_icon_unless_explicitly_given() {
+        let (notes, _) = repositories();
+        let auto_note = create_empty(&notes);
+        let auto_icon = auto_note.icon.as_deref().expect("random icon");
+        let auto_color = auto_note.icon_color.as_deref().expect("random color");
+        assert!(super::super::domain::DEFAULT_RANDOM_NOTE_ICONS.contains(&auto_icon));
+        assert!(super::super::domain::RANDOM_NOTE_ICON_COLOR_NAMES.contains(&auto_color));
+
+        let custom = create_note(
+            &notes,
+            CreateNoteInput {
+                title: Some("Custom"),
+                icon: Some("rocket-launch"),
+                icon_color: Some("purple"),
+                ..Default::default()
+            },
+        )
+        .expect("custom icon note");
+        assert_eq!(custom.icon.as_deref(), Some("rocket-launch"));
+        assert_eq!(custom.icon_color.as_deref(), Some("purple"));
+
+        let titles = list_note_titles(&notes).expect("titles");
+        let title_entry = titles
+            .iter()
+            .find(|entry| entry.id == custom.id)
+            .expect("title entry");
+        assert_eq!(title_entry.icon.as_deref(), Some("rocket-launch"));
+        assert_eq!(title_entry.icon_color.as_deref(), Some("purple"));
+    }
+
+    #[test]
+    fn set_note_icon_updates_and_resets_without_bumping_version_or_updated_at() {
+        let (notes, _) = repositories();
+        let note = create_empty(&notes);
+        let updated = set_note_icon(&notes, note.id.as_str(), Some("compass"), Some("teal"))
+            .expect("set icon");
+        assert_eq!(updated.icon.as_deref(), Some("compass"));
+        assert_eq!(updated.icon_color.as_deref(), Some("teal"));
+        assert_eq!(updated.version, note.version);
+        assert_eq!(updated.updated_at, note.updated_at);
+
+        let listed = list_notes(&notes).expect("list");
+        let summary = listed
+            .iter()
+            .find(|entry| entry.id == note.id)
+            .expect("summary");
+        assert_eq!(summary.icon.as_deref(), Some("compass"));
+        assert_eq!(summary.icon_color.as_deref(), Some("teal"));
+
+        let reset = set_note_icon(&notes, note.id.as_str(), None, None).expect("reset");
+        assert_eq!(reset.icon, None);
+        assert_eq!(reset.icon_color, None);
+        assert_eq!(reset.version, note.version);
+
+        // Editing still succeeds with the original version.
+        update_note(
+            &notes,
+            UpdateNoteInput {
+                note_id: note.id.as_str(),
+                title: "Kept",
+                content: "body".into(),
+                expected_version: note.version,
+            },
+        )
+        .expect("save after icon change");
+    }
+
+    #[test]
+    fn set_note_icon_validates_inputs_and_requires_an_existing_note() {
+        let (notes, _) = repositories();
+        let note = create_empty(&notes);
+        for bad_icon in ["", "Rocket", "-lead", "trail-", "two--dashes", "bad space"] {
+            assert_eq!(
+                set_note_icon(&notes, note.id.as_str(), Some(bad_icon), Some("blue"))
+                    .expect_err(bad_icon)
+                    .code,
+                ErrorCode::ValidationFailed
+            );
+        }
+        assert_eq!(
+            set_note_icon(&notes, note.id.as_str(), Some("code"), Some("neon"))
+                .expect_err("bad color")
+                .code,
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            set_note_icon(&notes, "bad-id", Some("code"), Some("blue"))
+                .expect_err("bad id")
+                .code,
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            set_note_icon(
+                &notes,
+                NoteId::generate().as_str(),
+                Some("code"),
+                Some("blue")
+            )
+            .expect_err("missing")
+            .code,
             ErrorCode::NotFound
         );
     }

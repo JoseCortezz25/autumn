@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "reorder_note",
     "pin_note",
     "unpin_note",
+    "set_note_icon",
     "list_note_titles",
     "resolve_note_link",
     "get_backlinks",

@@ -7,7 +7,7 @@ use super::dto::{
     GetNoteStatsRequest, MoveNoteToGroupRequest, MoveNoteToParentRequest, NoteDto, NoteGraphDto,
     NotePlacementDto, NoteStatsDto, NoteSummaryDto, NoteTitleDto, PinNoteRequest,
     ReorderNoteRequest, ResolveNoteLinkRequest, ResolveNoteLinkResponse, SearchNotesRequest,
-    UnpinNoteRequest, UpdateNoteRequest,
+    SetNoteIconRequest, UnpinNoteRequest, UpdateNoteRequest,
 };
 use super::service::{self, CreateNoteInput, UpdateNoteInput};
 use crate::app_state::AppState;
@@ -58,6 +58,8 @@ pub async fn create_note(
                 content: request.content,
                 group_id: request.group_id.as_deref(),
                 parent_id: request.parent_id.as_deref(),
+                icon: request.icon.as_deref(),
+                icon_color: request.icon_color.as_deref(),
             },
             request.page_marker.map(Into::into).unwrap_or_default(),
         )
@@ -184,6 +186,26 @@ pub async fn unpin_note(
     let repository = state.note_repository();
     run_blocking(move || service::unpin_note(&repository, &request.note_id).map(NoteDto::from))
         .await
+}
+
+/// Updates a note's icon and tint color. Metadata only: `version` and
+/// `updated_at` stay unchanged, so open editors never see a `conflict`.
+#[tauri::command]
+pub async fn set_note_icon(
+    state: State<'_, AppState>,
+    request: SetNoteIconRequest,
+) -> Result<NoteDto, AppErrorDto> {
+    let repository = state.note_repository();
+    run_blocking(move || {
+        service::set_note_icon(
+            &repository,
+            &request.note_id,
+            request.icon.as_deref(),
+            request.icon_color.as_deref(),
+        )
+        .map(NoteDto::from)
+    })
+    .await
 }
 
 #[tauri::command]

@@ -19,8 +19,9 @@ use crate::features::mcp::service::{Platform, SetupEnvironment, get_mcp_setup};
 use crate::features::mcp::sidecar::{BinaryProbe, SIDECAR_NAME, sidecar_candidates};
 use crate::features::meetings::domain::{DEFAULT_MEETING_TITLE, MAX_MEETING_NOTES_BYTES};
 use crate::features::notes::domain::{
-    DEFAULT_NOTE_TITLE, MAX_NOTE_CONTENT_BYTES, MAX_NOTE_TITLE_CHARS, MAX_SEARCH_QUERY_CHARS,
-    MAX_SEARCH_RESULTS,
+    DEFAULT_NOTE_TITLE, DEFAULT_RANDOM_NOTE_ICONS, MAX_NOTE_CONTENT_BYTES, MAX_NOTE_ICON_CHARS,
+    MAX_NOTE_TITLE_CHARS, MAX_SEARCH_QUERY_CHARS, MAX_SEARCH_RESULTS, NOTE_ICON_COLOR_NAMES,
+    RANDOM_NOTE_ICON_COLOR_NAMES,
 };
 use crate::features::notes::links::{
     MAX_LINK_TARGET_CHARS, MAX_LINKS_PER_NOTE, SNIPPET_CHARS_AFTER, SNIPPET_CHARS_BEFORE,
@@ -112,7 +113,32 @@ fn note_and_search_limits_match_contract() {
     let limit = |pointer: &str| usize::try_from(as_u64(&contract, pointer)).expect("usize");
     assert_eq!(limit("/note/maxTitleChars"), MAX_NOTE_TITLE_CHARS);
     assert_eq!(limit("/note/maxContentBytes"), MAX_NOTE_CONTENT_BYTES);
+    assert_eq!(limit("/note/maxIconChars"), MAX_NOTE_ICON_CHARS);
     assert_eq!(as_str(&contract, "/note/defaultTitle"), DEFAULT_NOTE_TITLE);
+    let mut icon_colors: Vec<String> = NOTE_ICON_COLOR_NAMES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect();
+    icon_colors.sort();
+    assert_eq!(string_list(&contract, "/note/iconColors"), icon_colors);
+    let mut random_colors: Vec<String> = RANDOM_NOTE_ICON_COLOR_NAMES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect();
+    random_colors.sort();
+    assert_eq!(
+        string_list(&contract, "/note/randomIconColors"),
+        random_colors
+    );
+    let mut random_icons: Vec<String> = DEFAULT_RANDOM_NOTE_ICONS
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect();
+    random_icons.sort();
+    assert_eq!(
+        string_list(&contract, "/note/defaultRandomIcons"),
+        random_icons
+    );
     assert_eq!(limit("/search/maxQueryChars"), MAX_SEARCH_QUERY_CHARS);
     assert_eq!(limit("/search/maxResults"), MAX_SEARCH_RESULTS);
 }

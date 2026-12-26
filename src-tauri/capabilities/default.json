@@ -28,6 +28,7 @@
     "allow-reorder-note",
     "allow-pin-note",
     "allow-unpin-note",
+    "allow-set-note-icon",
     "allow-list-note-titles",
     "allow-resolve-note-link",
     "allow-get-backlinks",
