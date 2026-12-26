@@ -473,6 +473,8 @@ export function toPaletteNotes(
   return notes.map(note => ({
     id: note.id,
     title: note.title,
+    icon: note.icon,
+    iconColor: note.iconColor,
     groupName: note.groupId ? (groupNames.get(note.groupId) ?? null) : null,
     updatedAt: note.updatedAt,
     updatedLabel: formatUpdatedAt(note.updatedAt)

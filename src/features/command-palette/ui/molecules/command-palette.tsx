@@ -215,6 +215,9 @@ export function CommandPalette({
                       id={optionId(index)}
                       label={item.label}
                       icon={item.icon}
+                      isNote={item.kind === 'note'}
+                      noteIcon={item.noteIcon}
+                      noteIconColor={item.noteIconColor}
                       hint={item.hint}
                       trailing={item.trailing}
                       isShortcut={item.isShortcut}

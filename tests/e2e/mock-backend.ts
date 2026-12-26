@@ -148,6 +148,7 @@ export class MockBackend {
       ['create_note', args => this.createNote(args)],
       ['update_note', args => this.updateNote(args)],
       ['delete_note', args => this.deleteNote(args)],
+      ['set_note_icon', args => this.setNoteIcon(args)],
       ['list_note_titles', () => this.listNoteTitles()],
       ['resolve_note_link', args => this.resolveNoteLink(args)],
       ['get_backlinks', args => this.getBacklinks(args)],
@@ -225,7 +226,15 @@ export class MockBackend {
     const request = readRequest<CreateNoteRequest>(
       args,
       [],
-      ['title', 'content', 'groupId', 'parentId', 'pageMarker']
+      [
+        'title',
+        'content',
+        'groupId',
+        'parentId',
+        'pageMarker',
+        'icon',
+        'iconColor'
+      ]
     );
     const groupId = request.groupId ?? null;
     if (groupId && !this.groups.some(group => group.id === groupId)) {
@@ -244,6 +253,13 @@ export class MockBackend {
       parentId: request.parentId ?? null,
       databaseId: null,
       pinnedAt: null,
+      icon: request.icon === undefined ? 'sparkle' : request.icon,
+      iconColor:
+        request.iconColor === undefined
+          ? request.icon === undefined
+            ? 'blue'
+            : null
+          : request.iconColor,
       version: 1,
       createdAt: now,
       updatedAt: now,
@@ -286,10 +302,28 @@ export class MockBackend {
     this.notes.splice(this.notes.indexOf(this.findNote(noteId)), 1);
   }
 
+  private setNoteIcon(args: unknown): NoteDto {
+    const request = readRequest<{
+      noteId: string;
+      icon: string | null;
+      iconColor: string | null;
+    }>(args, ['noteId', 'icon', 'iconColor']);
+    const note = this.findNote(request.noteId);
+    note.icon = request.icon;
+    note.iconColor = request.iconColor;
+    return toNoteDto(note);
+  }
+
   private listNoteTitles(): NoteTitleDto[] {
     return [...this.notes]
       .sort(byCreation)
-      .map(({ id, title, createdAt }) => ({ id, title, createdAt }));
+      .map(({ id, title, createdAt, icon, iconColor }) => ({
+        id,
+        title,
+        createdAt,
+        icon,
+        iconColor
+      }));
   }
 
   private resolveNoteLink(args: unknown): ResolveNoteLinkResponse {

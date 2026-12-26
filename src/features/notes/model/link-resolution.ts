@@ -5,6 +5,8 @@ export interface LinkTitleEntry {
   id: string;
   title: string;
   createdAt: number;
+  icon?: string | null;
+  iconColor?: string | null;
 }
 
 export const LINK_STATES = {
@@ -29,6 +31,10 @@ export interface LinkTitleIndex {
   titles: ReadonlyArray<LinkTitleEntry>;
   /** The title of the note `noteId` (page blocks), or `null` when unknown. */
   titleOf: (noteId: string) => string | null;
+  /** The icon of the note `noteId` (page blocks), or `null` when unknown. */
+  iconOf: (
+    noteId: string
+  ) => { icon: string | null; iconColor: string | null } | null;
   /**
    * Notes the index knows. `0` until the titles load (a loaded index always
    * knows the open note).
@@ -54,8 +60,16 @@ export function buildLinkTitleIndex(
   const winners = new Map<string, LinkTitleEntry>();
   const counts = new Map<string, number>();
   const titlesById = new Map<string, string>();
+  const iconsById = new Map<
+    string,
+    { icon: string | null; iconColor: string | null }
+  >();
   for (const entry of entries) {
     titlesById.set(entry.id, entry.title);
+    iconsById.set(entry.id, {
+      icon: entry.icon ?? null,
+      iconColor: entry.iconColor ?? null
+    });
     const key = normalizeLinkKey(entry.title);
     counts.set(key, (counts.get(key) ?? 0) + 1);
     const current = winners.get(key);
@@ -69,6 +83,7 @@ export function buildLinkTitleIndex(
   return {
     titles,
     titleOf: noteId => titlesById.get(noteId) ?? null,
+    iconOf: noteId => iconsById.get(noteId) ?? null,
     noteCount: titlesById.size,
     resolve: target => {
       const key = normalizeLinkKey(target);

@@ -24,7 +24,9 @@ function note(
     parentId: null,
     databaseId: null,
     position,
-    pinnedAt: null
+    pinnedAt: null,
+    icon: null,
+    iconColor: null
   };
 }
 

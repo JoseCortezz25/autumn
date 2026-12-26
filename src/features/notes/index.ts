@@ -36,3 +36,6 @@ export { columnLayoutsOf } from './block-editor/markdown/markdown-segmenter';
 export type { ColumnLayoutRange } from './block-editor/markdown/markdown-segmenter';
 export { columnWeights } from './block-editor/markdown/column-layout';
 export type { WikiLink } from './model/wikilink';
+export { NoteIconGlyph } from './ui/atoms/note-icon-glyph';
+export type { NoteIconGlyphProps } from './ui/atoms/note-icon-glyph';
+export type { NoteIconColor } from './model/note-icon';

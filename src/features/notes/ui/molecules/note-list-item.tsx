@@ -6,6 +6,7 @@ import { setNoteDragData } from '@/shared/dnd/note-drag';
 import { Icon } from '@/shared/ui/atoms/icon';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { NoteChildToggle } from '../atoms/note-child-toggle';
+import { NoteIconGlyph } from '../atoms/note-icon-glyph';
 import './note-list-item.css';
 
 /** Side of this row a dragged note would land on. */
@@ -35,6 +36,8 @@ export interface NoteListItemAddChild {
 export interface NoteListItemProps {
   noteId: string;
   title: string;
+  icon?: string | null;
+  iconColor?: string | null;
   /** Hover tooltip (the note's last update); not shown inline. */
   tooltip: string;
   isSelected: boolean;
@@ -63,6 +66,8 @@ export interface NoteListItemProps {
 export function NoteListItem({
   noteId,
   title,
+  icon,
+  iconColor,
   tooltip,
   isSelected,
   menuLabel,
@@ -101,7 +106,12 @@ export function NoteListItem({
       onDrop={dropTarget?.onDrop}
     >
       <span className="note-item__lead">
-        <Icon name="note" size={15} className="note-item__icon" />
+        <NoteIconGlyph
+          icon={icon}
+          color={iconColor}
+          size={15}
+          className="note-item__icon"
+        />
         {childToggle ? (
           <NoteChildToggle
             isExpanded={childToggle.isExpanded}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, KeyboardEvent, MouseEvent } from 'react';
 import { Icon } from '@/shared/ui/atoms/icon';
+import { NoteIconGlyph } from '@/features/notes';
 import { setNoteDragData } from '@/shared/dnd/note-drag';
 import './tab-strip.css';
 
@@ -12,6 +13,8 @@ export interface TabStripTab {
   /** Dragging the tab carries this note (drop it on the main area to split). */
   noteId: string;
   title: string;
+  icon?: string | null;
+  iconColor?: string | null;
   /** The focused tab (or pane). */
   isActive: boolean;
   /** Rendered as a pane right now (it has a tab panel). */
@@ -276,6 +279,12 @@ export function TabStrip({
         }}
         onDragEnd={() => setDropTarget(null)}
       >
+        <NoteIconGlyph
+          icon={tab.icon}
+          color={tab.iconColor}
+          size={14}
+          className="tab-strip__icon"
+        />
         <span className="tab-strip__title">{tab.title}</span>
         {hint ? <kbd className="tab-strip__kbd">{hint}</kbd> : null}
       </button>

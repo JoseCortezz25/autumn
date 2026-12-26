@@ -33,7 +33,9 @@ function note(
     parentId: options.parentId ?? null,
     databaseId: options.databaseId ?? null,
     position: 0,
-    pinnedAt: options.pinnedAt ?? null
+    pinnedAt: options.pinnedAt ?? null,
+    icon: null,
+    iconColor: null
   };
 }
 

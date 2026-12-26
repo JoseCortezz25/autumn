@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getNote, updateNote } from '../api/note-client';
+import { getNote, setNoteIcon, updateNote } from '../api/note-client';
 import type { NoteDto } from '../api/note.contracts';
 import { createDebouncedAction } from '../model/debounce';
 import type { DebouncedAction } from '../model/debounce';
@@ -51,6 +51,8 @@ export interface NoteDocument {
    * note is gone.
    */
   save: () => Promise<boolean>;
+  /** Updates or clears the note's icon/color (metadata only, no version bump). */
+  setIcon: (icon: string | null, iconColor: string | null) => Promise<void>;
   dismissNotice: () => void;
 }
 
@@ -238,6 +240,22 @@ export function useNoteDocument(
     }
   }
 
+  async function updateIcon(
+    icon: string | null,
+    iconColor: string | null
+  ): Promise<void> {
+    try {
+      const note = await setNoteIcon({ noteId, icon, iconColor });
+      apply({ type: 'metadataUpdated', note });
+      callbacksRef.current.onSaved(note);
+    } catch (error: unknown) {
+      if (hasErrorCode(error, ERROR_CODES.notFound)) {
+        apply({ type: 'missing' });
+        callbacksRef.current.onMissing();
+      }
+    }
+  }
+
   return {
     state,
     editTitle: title => edit({ title }),
@@ -255,6 +273,7 @@ export function useNoteDocument(
         !hasUnsavedChanges(after, UNTITLED)
       );
     },
+    setIcon: updateIcon,
     dismissNotice: () => apply({ type: 'noticeDismissed' })
   };
 }

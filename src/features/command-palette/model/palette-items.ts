@@ -33,6 +33,8 @@ export interface PaletteCommand {
 export interface PaletteNote {
   id: string;
   title: string;
+  icon?: string | null;
+  iconColor?: string | null;
   groupName: string | null;
   updatedAt: number;
   /** Formatted `updatedAt` shown on the right. */
@@ -55,6 +57,8 @@ export interface PaletteItem {
   targetId: string;
   label: string;
   icon: IconName;
+  noteIcon?: string | null;
+  noteIconColor?: string | null;
   hint?: string;
   /** Right-aligned muted text: a shortcut or a timestamp. */
   trailing?: string;
@@ -101,6 +105,8 @@ function noteItem(note: PaletteNote, untitledLabel: string): PaletteItem {
     targetId: note.id,
     label: note.title.trim() || untitledLabel,
     icon: 'note',
+    noteIcon: note.icon ?? null,
+    noteIconColor: note.iconColor ?? null,
     hint: note.groupName ?? undefined,
     trailing: note.updatedLabel,
     isShortcut: false

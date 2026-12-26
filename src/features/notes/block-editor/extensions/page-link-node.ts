@@ -4,7 +4,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { NodeView } from '@tiptap/pm/view';
-import { createIconElement } from '@/shared/ui/atoms/icon';
+import { createNoteIconElement } from '../../ui/atoms/note-icon-glyph';
 import type { LinkTitleIndex } from '../../model/link-resolution';
 import { parsePageMarkerLine } from '../../model/page-marker';
 import { HEADLESS_BLOCK_EDITOR_RUNTIME } from './block-editor-runtime';
@@ -125,7 +125,14 @@ export function removedPageIds(
 
 /** What a page block shows. */
 type PageLinkView =
-  { kind: 'page'; noteId: string; title: string } | { kind: 'missing' };
+  | {
+      kind: 'page';
+      noteId: string;
+      title: string;
+      icon: string | null;
+      iconColor: string | null;
+    }
+  | { kind: 'missing' };
 
 const VIEW_SPEC = 'pageLinkView';
 
@@ -140,16 +147,25 @@ function viewOf(
   }
   if (isLoading(index)) {
     // Titles still loading: the page is assumed to exist.
-    return { kind: 'page', noteId, title: labels.untitled };
+    return {
+      kind: 'page',
+      noteId,
+      title: labels.untitled,
+      icon: null,
+      iconColor: null
+    };
   }
   const title = index.titleOf(noteId);
   if (title === null) {
     return { kind: 'missing' };
   }
+  const iconData = index.iconOf(noteId);
   return {
     kind: 'page',
     noteId,
-    title: title.trim() === '' ? labels.untitled : title
+    title: title.trim() === '' ? labels.untitled : title,
+    icon: iconData?.icon ?? null,
+    iconColor: iconData?.iconColor ?? null
   };
 }
 
@@ -186,8 +202,13 @@ function viewFrom(decorations: ReadonlyArray<Decoration>): PageLinkView {
   return { kind: 'missing' };
 }
 
-function pageIcon(): SVGSVGElement {
-  return createIconElement(document, 'note', {
+function pageIcon(
+  icon: string | null = null,
+  color: string | null = null
+): SVGSVGElement {
+  return createNoteIconElement(document, {
+    icon,
+    color,
     size: 18,
     className: 'block-editor__page-icon'
   });
@@ -231,7 +252,7 @@ class PageLinkNodeView implements NodeView {
     text.className = 'block-editor__page-title';
     // Text only: a title is never interpreted as markup.
     text.textContent = shown.title;
-    button.append(pageIcon(), text);
+    button.append(pageIcon(shown.icon, shown.iconColor), text);
     const { noteId } = shown;
     button.addEventListener('mousedown', event => {
       if (event.button === 0) {

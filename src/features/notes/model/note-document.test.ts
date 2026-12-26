@@ -25,6 +25,8 @@ function note(overrides: Partial<NoteDto> = {}): NoteDto {
     parentId: null,
     databaseId: null,
     pinnedAt: null,
+    icon: null,
+    iconColor: null,
     ...overrides
   };
 }
@@ -292,5 +294,38 @@ describe('title commit', () => {
     );
     expect(state.draftTitle).toBe('Mine');
     expect(state.saved.version).toBe(1);
+  });
+
+  it('applies metadataUpdated icon changes without clobbering unsaved drafts', () => {
+    const state = ready(
+      run(
+        { type: 'loaded', note: note() },
+        { type: 'edited', content: 'unsaved draft' },
+        {
+          type: 'metadataUpdated',
+          note: note({ icon: 'rocket-launch', iconColor: 'purple' })
+        }
+      )
+    );
+    expect(state.saved.icon).toBe('rocket-launch');
+    expect(state.saved.iconColor).toBe('purple');
+    expect(state.draftContent).toBe('unsaved draft');
+    expect(state.saveStatus).toBe('pending');
+  });
+
+  it('applies external icon metadata changes even when version is unchanged', () => {
+    const state = ready(
+      run(
+        { type: 'loaded', note: note() },
+        { type: 'edited', content: 'typing' },
+        {
+          type: 'externalUpdate',
+          note: note({ icon: 'compass', iconColor: 'teal', version: 1 })
+        }
+      )
+    );
+    expect(state.saved.icon).toBe('compass');
+    expect(state.saved.iconColor).toBe('teal');
+    expect(state.draftContent).toBe('typing');
   });
 });

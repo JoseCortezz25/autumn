@@ -55,6 +55,8 @@ function row(
     invalidColumnIds: [],
     content: '',
     pinnedAt: null,
+    icon: null,
+    iconColor: null,
     ...options
   };
 }

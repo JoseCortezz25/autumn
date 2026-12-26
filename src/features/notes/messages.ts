@@ -48,7 +48,6 @@ export const noteMessages = {
     renameGroup: 'Rename group',
     deleteGroup: 'Delete group',
     deleteNote: 'Delete note',
-    changeIcon: 'Change icon',
     addSubpage: 'Add subpage',
     moveToTopLevel: 'Move to top level',
     /** Accessible name of the chevron that shows or hides child pages. */

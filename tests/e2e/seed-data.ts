@@ -84,7 +84,9 @@ export function createSeedData(now: number = Date.now()): SeedData {
     version: 1,
     parentId: null,
     databaseId: null,
-    pinnedAt: null
+    pinnedAt: null,
+    icon: null,
+    iconColor: null
   };
   return {
     groups: [
