@@ -233,8 +233,8 @@ Every note carries an optional vector icon (`icon`) and tint color (`icon_color`
   `updated_at`, so it never causes a `conflict` for a writer holding the previous
   `version` and does not disturb recency order.
 - List, read, title, backlink and row results (`list_notes`, `search_notes`,
-  `get_note`, `list_note_titles`, `get_backlinks`, `get_note_graph`,
-  `list_database_rows`) include `icon` and `iconColor` (`null` when unset).
+  `get_note`, `list_note_titles`, `get_backlinks`, `list_database_rows`, and
+  the app's `get_note_graph`) include `icon` and `iconColor` (`null` when unset).
 
 Search: case-insensitive substring match on title or content (`LIKE` with `%`,
 `_`, `\` escaped, `ESCAPE '\'`); query trimmed, at most 200 characters; at most
