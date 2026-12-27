@@ -52,6 +52,7 @@ export type NoteDocumentAction =
   | { type: 'saveFailed'; errorCode: string }
   | { type: 'conflictResolved'; note: NoteDto }
   | { type: 'externalUpdate'; note: NoteDto }
+  | { type: 'metadataUpdated'; note: NoteDto }
   | { type: 'noticeDismissed' };
 
 export const INITIAL_NOTE_DOCUMENT: NoteDocumentState = { kind: 'loading' };
@@ -204,12 +205,41 @@ export function reduceNoteDocument(
         saveStatus: SAVE_STATUSES.error,
         saveErrorCode: action.errorCode
       };
+    case 'metadataUpdated': {
+      return {
+        ...state,
+        saved: {
+          ...state.saved,
+          icon: action.note.icon,
+          iconColor: action.note.iconColor,
+          pinnedAt: action.note.pinnedAt
+        }
+      };
+    }
     case 'externalUpdate': {
+      const metadataChanged =
+        action.note.icon !== state.saved.icon ||
+        action.note.iconColor !== state.saved.iconColor ||
+        action.note.pinnedAt !== state.saved.pinnedAt;
       // Never clobber unsent edits; a later save will surface a conflict instead.
       const isBusy =
         hasUnsavedChanges(state, untitled) ||
         state.saveStatus === SAVE_STATUSES.saving;
-      if (isBusy || action.note.version === state.saved.version) {
+      if (action.note.version === state.saved.version) {
+        if (!metadataChanged) {
+          return state;
+        }
+        return {
+          ...state,
+          saved: {
+            ...state.saved,
+            icon: action.note.icon,
+            iconColor: action.note.iconColor,
+            pinnedAt: action.note.pinnedAt
+          }
+        };
+      }
+      if (isBusy) {
         return state;
       }
       return { ...readyFrom(action.note, false), saveStatus: state.saveStatus };

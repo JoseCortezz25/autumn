@@ -50,6 +50,7 @@ mod tests {
                 content: None,
                 group_id: None,
                 parent_id: None,
+                ..Default::default()
             },
         )
         .expect("note");

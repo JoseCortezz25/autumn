@@ -443,6 +443,8 @@ export function NoteSidebar({
       <NoteListItem
         noteId={note.id}
         title={note.title}
+        icon={note.icon}
+        iconColor={note.iconColor}
         tooltip={messages.updatedTooltip(
           formatNoteTimestamp(note.updatedAt, now)
         )}

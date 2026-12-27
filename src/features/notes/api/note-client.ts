@@ -13,6 +13,7 @@ import type {
   NotesChangedPayload,
   ReorderNoteRequest,
   ResolveNoteLinkResponse,
+  SetNoteIconRequest,
   UpdateNoteRequest
 } from './note.contracts';
 
@@ -58,6 +59,11 @@ export function pinNote(noteId: string): Promise<NoteDto> {
 /** Removes a note's pin (a no-op when it is not pinned). */
 export function unpinNote(noteId: string): Promise<NoteDto> {
   return ipcInvoke<NoteDto>('unpin_note', { request: { noteId } });
+}
+
+/** Updates or clears a note's icon and tint color without bumping `version`. */
+export function setNoteIcon(request: SetNoteIconRequest): Promise<NoteDto> {
+  return ipcInvoke<NoteDto>('set_note_icon', { request });
 }
 
 export function moveNoteToParent(

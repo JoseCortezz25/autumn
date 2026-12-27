@@ -269,7 +269,9 @@ describe('toPaletteNotes', () => {
           parentId: null,
           databaseId: null,
           position: 0,
-          pinnedAt: null
+          pinnedAt: null,
+          icon: 'rocket-launch',
+          iconColor: 'purple'
         },
         {
           id: 'b',
@@ -281,7 +283,9 @@ describe('toPaletteNotes', () => {
           parentId: null,
           databaseId: null,
           position: 0,
-          pinnedAt: null
+          pinnedAt: null,
+          icon: null,
+          iconColor: null
         }
       ],
       [{ id: 'g1', name: 'Work' }],
@@ -291,6 +295,8 @@ describe('toPaletteNotes', () => {
       {
         id: 'a',
         title: 'Plan',
+        icon: 'rocket-launch',
+        iconColor: 'purple',
         groupName: 'Work',
         updatedAt: 5,
         updatedLabel: 'at 5'
@@ -298,6 +304,8 @@ describe('toPaletteNotes', () => {
       {
         id: 'b',
         title: 'Loose',
+        icon: null,
+        iconColor: null,
         groupName: null,
         updatedAt: 7,
         updatedLabel: 'at 7'

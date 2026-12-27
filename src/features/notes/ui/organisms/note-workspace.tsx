@@ -664,7 +664,13 @@ export function NoteWorkspace({
           </div>
 
           <NotePageHeader
-            icon="note"
+            noteIcon={state.saved.icon}
+            noteIconColor={state.saved.iconColor}
+            iconChangeLabel={noteMessages.noteIcon.changeLabel}
+            pickerLabels={noteMessages.noteIcon.picker}
+            onIconChange={(icon, iconColor) => {
+              void noteDocument.setIcon(icon, iconColor);
+            }}
             titleRef={titleRef}
             created={{
               label: messages.createdAt(
@@ -760,6 +766,8 @@ export function NoteWorkspace({
                   items={backlinks.items.map(item => ({
                     noteId: item.note.id,
                     title: item.note.title,
+                    icon: item.note.icon,
+                    iconColor: item.note.iconColor,
                     snippet: item.snippet,
                     linkCountLabel: noteMessages.backlinks.linkCount(
                       item.linkCount

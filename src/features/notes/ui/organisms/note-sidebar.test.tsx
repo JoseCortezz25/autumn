@@ -22,6 +22,8 @@ function note(
     databaseId: null,
     position: 0,
     pinnedAt: null,
+    icon: null,
+    iconColor: null,
     ...options
   };
 }

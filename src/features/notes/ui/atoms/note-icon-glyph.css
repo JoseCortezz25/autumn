@@ -1,0 +1,83 @@
+/*
+ * Phosphor Duotone note icon atom. Adopts the app's contrast-tested highlight
+ * palette in both light and dark modes; `default` inherits the parent's muted
+ * icon color cleanly.
+ */
+.note-icon-glyph {
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.note-icon-glyph[data-icon-color='gray'] {
+  color: var(--color-highlight-gray-text);
+}
+
+.note-icon-glyph[data-icon-color='orange'] {
+  color: var(--color-highlight-orange-text);
+}
+
+.note-icon-glyph[data-icon-color='yellow'] {
+  color: var(--color-highlight-yellow-text);
+}
+
+.note-icon-glyph[data-icon-color='green'] {
+  color: var(--color-highlight-green-text);
+}
+
+.note-icon-glyph[data-icon-color='teal'] {
+  color: var(--color-highlight-teal-text);
+}
+
+.note-icon-glyph[data-icon-color='blue'] {
+  color: var(--color-highlight-blue-text);
+}
+
+.note-icon-glyph[data-icon-color='purple'] {
+  color: var(--color-highlight-purple-text);
+}
+
+.note-icon-glyph[data-icon-color='pink'] {
+  color: var(--color-highlight-pink-text);
+}
+
+.note-icon-glyph[data-icon-color='red'] {
+  color: var(--color-highlight-red-text);
+}
+
+/* Soft tinted tile surface tokens for the note page header icon button. */
+[data-note-icon-tile-color='gray'] {
+  --note-tile-bg: var(--color-highlight-gray-bg);
+}
+
+[data-note-icon-tile-color='orange'] {
+  --note-tile-bg: var(--color-highlight-orange-bg);
+}
+
+[data-note-icon-tile-color='yellow'] {
+  --note-tile-bg: var(--color-highlight-yellow-bg);
+}
+
+[data-note-icon-tile-color='green'] {
+  --note-tile-bg: var(--color-highlight-green-bg);
+}
+
+[data-note-icon-tile-color='teal'] {
+  --note-tile-bg: var(--color-highlight-teal-bg);
+}
+
+[data-note-icon-tile-color='blue'] {
+  --note-tile-bg: var(--color-highlight-blue-bg);
+}
+
+[data-note-icon-tile-color='purple'] {
+  --note-tile-bg: var(--color-highlight-purple-bg);
+}
+
+[data-note-icon-tile-color='pink'] {
+  --note-tile-bg: var(--color-highlight-pink-bg);
+}
+
+[data-note-icon-tile-color='red'] {
+  --note-tile-bg: var(--color-highlight-red-bg);
+}

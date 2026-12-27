@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { Icon } from '@/shared/ui/atoms/icon';
+import { NoteIconGlyph } from '../atoms/note-icon-glyph';
 import './backlinks-panel.css';
 
 export interface BacklinkItem {
   noteId: string;
   title: string;
+  icon?: string | null;
+  iconColor?: string | null;
   snippet: string;
   linkCountLabel: string;
 }
@@ -65,7 +68,11 @@ export function BacklinksPanel({
                 onClick={() => onOpenNote(item.noteId)}
               >
                 <span className="backlinks__item-head">
-                  <Icon name="note" size={13} />
+                  <NoteIconGlyph
+                    icon={item.icon}
+                    color={item.iconColor}
+                    size={14}
+                  />
                   <span className="backlinks__item-title">{item.title}</span>
                   {item.linkCountLabel ? (
                     <span className="backlinks__item-meta">

@@ -110,6 +110,7 @@ pub fn run() {
             notes::commands::reorder_note,
             notes::commands::pin_note,
             notes::commands::unpin_note,
+            notes::commands::set_note_icon,
             notes::commands::list_note_titles,
             notes::commands::resolve_note_link,
             notes::commands::get_backlinks,

@@ -13,6 +13,7 @@ import {
   moveNoteToGroup,
   pinNote,
   searchNotes,
+  setNoteIcon,
   unpinNote,
   updateNote
 } from '../src/features/notes/note-service';
@@ -20,9 +21,11 @@ import type { ErrorCode } from '../src/shared/app-error';
 import { AppError } from '../src/shared/app-error';
 import {
   DEFAULT_NOTE_TITLE,
+  DEFAULT_RANDOM_NOTE_ICONS,
   MAX_NOTE_CONTENT_BYTES,
   MAX_NOTE_TITLE_CHARS,
-  MAX_SEARCH_QUERY_CHARS
+  MAX_SEARCH_QUERY_CHARS,
+  RANDOM_NOTE_ICON_COLORS
 } from '../src/shared/contract';
 import type { TempDatabase } from './test-database';
 import { createTempDatabase } from './test-database';
@@ -506,5 +509,58 @@ describe('note pins (contract §3.2)', () => {
         .map(note => note.id)
     ).toEqual([kept.id]);
     expectAppError(() => pinNote(notes, doomed.id), 'not_found');
+  });
+
+  test('creating a note assigns a random icon unless explicitly given', () => {
+    const auto = createNote(notes, { title: 'Auto' });
+    expect(auto.icon).not.toBeNull();
+    expect(auto.iconColor).not.toBeNull();
+    expect(DEFAULT_RANDOM_NOTE_ICONS as readonly string[]).toContain(
+      auto.icon ?? ''
+    );
+    expect(RANDOM_NOTE_ICON_COLORS as readonly string[]).toContain(
+      auto.iconColor ?? ''
+    );
+
+    const custom = createNote(notes, {
+      title: 'Custom',
+      icon: 'rocket-launch',
+      iconColor: 'purple'
+    });
+    expect(custom.icon).toBe('rocket-launch');
+    expect(custom.iconColor).toBe('purple');
+  });
+
+  test('setNoteIcon updates and clears without touching version or updatedAt', async () => {
+    const note = createNote(notes, { title: 'Styled' });
+    await tick();
+    const updated = setNoteIcon(notes, note.id, 'compass', 'teal');
+    expect(updated.icon).toBe('compass');
+    expect(updated.iconColor).toBe('teal');
+    expect([updated.version, updated.updatedAt]).toEqual([
+      note.version,
+      note.updatedAt
+    ]);
+
+    const cleared = setNoteIcon(notes, note.id, null, null);
+    expect(cleared.icon).toBeNull();
+    expect(cleared.iconColor).toBeNull();
+    expect([cleared.version, cleared.updatedAt]).toEqual([
+      note.version,
+      note.updatedAt
+    ]);
+
+    expectAppError(
+      () => setNoteIcon(notes, note.id, 'Bad Icon', 'blue'),
+      'validation_failed'
+    );
+    expectAppError(
+      () => setNoteIcon(notes, note.id, 'code', 'neon'),
+      'validation_failed'
+    );
+    expectAppError(
+      () => setNoteIcon(notes, crypto.randomUUID(), 'code', 'blue'),
+      'not_found'
+    );
   });
 });

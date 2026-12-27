@@ -71,7 +71,9 @@ function row(
     properties,
     invalidColumnIds: [],
     content: '',
-    pinnedAt: null
+    pinnedAt: null,
+    icon: null,
+    iconColor: null
   };
 }
 

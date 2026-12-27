@@ -1,9 +1,14 @@
+import { randomBytes } from 'node:crypto';
 import { AppError } from '../../shared/app-error';
 import {
   DEFAULT_NOTE_TITLE,
+  DEFAULT_RANDOM_NOTE_ICONS,
   MAX_NOTE_CONTENT_BYTES,
+  MAX_NOTE_ICON_CHARS,
   MAX_NOTE_TITLE_CHARS,
-  MAX_SEARCH_QUERY_CHARS
+  MAX_SEARCH_QUERY_CHARS,
+  NOTE_ICON_COLORS,
+  RANDOM_NOTE_ICON_COLORS
 } from '../../shared/contract';
 import {
   countCharacters,
@@ -24,6 +29,10 @@ export type NoteTitle = string & { readonly brand: 'NoteTitle' };
 export type MarkdownContent = string & { readonly brand: 'MarkdownContent' };
 /** Trimmed, bounded search text; empty means "no filter". */
 export type SearchQuery = string & { readonly brand: 'SearchQuery' };
+/** Lowercase ASCII Phosphor icon slug (1-64 chars). */
+export type NoteIcon = string & { readonly brand: 'NoteIcon' };
+/** Closed palette color name for a note icon. */
+export type NoteIconColor = (typeof NOTE_ICON_COLORS)[number];
 
 export const NOTE_KINDS = ['top_level', 'subpage', 'database_row'] as const;
 export type NoteKind = (typeof NOTE_KINDS)[number];
@@ -39,12 +48,7 @@ export type NoteSortField = (typeof NOTE_SORT_FIELDS)[number];
 export const NOTE_SORT_DIRECTIONS = ['asc', 'desc'] as const;
 export type NoteSortDirection = (typeof NOTE_SORT_DIRECTIONS)[number];
 
-export const SEARCH_SCOPES = [
-  'all',
-  'title',
-  'content',
-  'properties'
-] as const;
+export const SEARCH_SCOPES = ['all', 'title', 'content', 'properties'] as const;
 export type SearchScope = (typeof SEARCH_SCOPES)[number];
 
 export const SEARCH_MATCH_MODES = ['tokens', 'exact'] as const;
@@ -88,6 +92,8 @@ export interface NoteTreeNode {
   parentId: NoteId | null;
   databaseId: DatabaseId | null;
   pinnedAt: number | null;
+  icon: string | null;
+  iconColor: string | null;
   childCount: number;
   databases: NoteRelationDatabase[];
   meetings: NoteRelationMeeting[];
@@ -111,6 +117,10 @@ export interface Note {
   properties: Record<string, unknown>;
   /** When the note was pinned (Unix ms); `null` when it is not pinned. */
   pinnedAt: number | null;
+  /** Phosphor icon slug; `null` renders the default note icon. */
+  icon: string | null;
+  /** Closed palette tint color; `null` renders the default color. */
+  iconColor: string | null;
 }
 
 export interface NoteSummary {
@@ -124,6 +134,10 @@ export interface NoteSummary {
   databaseId: DatabaseId | null;
   /** When the note was pinned (Unix ms); `null` when it is not pinned. */
   pinnedAt: number | null;
+  /** Phosphor icon slug; `null` renders the default note icon. */
+  icon: string | null;
+  /** Closed palette tint color; `null` renders the default color. */
+  iconColor: string | null;
 }
 
 /** A note that links to another note (contract §9.5). */
@@ -220,6 +234,51 @@ export function parseSearchQuery(raw: string): SearchQuery {
 /** `LIKE` pattern with `%`, `_` and `\` escaped (use with `ESCAPE '\'`). */
 export function toLikePattern(query: SearchQuery): string {
   return `%${query.replace(/[%_\\]/g, character => `\\${character}`)}%`;
+}
+
+export function parseNoteIcon(raw: string): NoteIcon {
+  if (!isWellFormedText(raw)) {
+    throw AppError.validation('The note icon name is not valid.');
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_NOTE_ICON_CHARS ||
+    !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(trimmed)
+  ) {
+    throw AppError.validation(
+      `The note icon must be 1 to ${MAX_NOTE_ICON_CHARS} lowercase letters, digits, or single hyphens.`
+    );
+  }
+  return trimmed as NoteIcon;
+}
+
+const NOTE_ICON_COLOR_SET: ReadonlySet<string> = new Set(NOTE_ICON_COLORS);
+
+export function parseNoteIconColor(raw: string): NoteIconColor {
+  if (!NOTE_ICON_COLOR_SET.has(raw)) {
+    throw AppError.validation(
+      `The note icon color is not valid. Use one of: ${NOTE_ICON_COLORS.join(', ')}.`
+    );
+  }
+  return raw as NoteIconColor;
+}
+
+/** Picks a random icon and vibrant tint color for a freshly created note. */
+export function randomNoteIcon(): {
+  icon: NoteIcon;
+  iconColor: NoteIconColor;
+} {
+  const bytes = randomBytes(8);
+  const iconSeed = bytes.readUInt32LE(0);
+  const colorSeed = bytes.readUInt32LE(4);
+  const icon = DEFAULT_RANDOM_NOTE_ICONS[
+    iconSeed % DEFAULT_RANDOM_NOTE_ICONS.length
+  ] as NoteIcon;
+  const iconColor = RANDOM_NOTE_ICON_COLORS[
+    colorSeed % RANDOM_NOTE_ICON_COLORS.length
+  ] as NoteIconColor;
+  return { icon, iconColor };
 }
 
 /**

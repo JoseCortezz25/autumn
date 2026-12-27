@@ -15,6 +15,10 @@ export interface NoteSummaryDto {
   position: number;
   /** When the note was pinned to the sidebar (epoch ms); `null`: not pinned. */
   pinnedAt: number | null;
+  /** Phosphor Duotone icon slug; `null` renders the default note icon. */
+  icon: string | null;
+  /** Closed palette tint color; `null` renders the default color. */
+  iconColor: string | null;
 }
 
 /** A full note; `position` is only listed on summaries. */
@@ -34,6 +38,16 @@ export interface CreateNoteRequest {
    * it is (the editor inserted the block at the caret and saves it).
    */
   pageMarker?: PageMarkerPlacement;
+  /** Optional explicit icon slug; omitted assigns a random icon (contract §3.3). */
+  icon?: string | null;
+  /** Optional explicit tint color; omitted assigns a random color with a random icon. */
+  iconColor?: string | null;
+}
+
+export interface SetNoteIconRequest {
+  noteId: string;
+  icon: string | null;
+  iconColor: string | null;
 }
 
 /** Mirrors `PageMarkerPlacementDto` in `dto.rs`. */
@@ -84,6 +98,8 @@ export interface NoteTitleDto {
   id: string;
   title: string;
   createdAt: number;
+  icon: string | null;
+  iconColor: string | null;
 }
 
 export interface ResolveNoteLinkResponse {

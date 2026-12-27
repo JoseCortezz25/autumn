@@ -1040,15 +1040,21 @@ export function AppShell({
     groupList.groups.find(group => group.id === groupIdPendingDelete)?.name ??
     '';
 
-  // Tab titles: the title typed in an open page wins (it is saved only on
+  // Tab titles & icons: the title typed in an open page wins (it is saved only on
   // commit); then the sidebar list, and while it holds search results, the
   // catalog covers notes outside them.
   const titlesById = new Map<string, string>();
+  const iconsById = new Map<
+    string,
+    { icon: string | null; iconColor: string | null }
+  >();
   for (const note of noteCatalog.notes) {
     titlesById.set(note.id, note.title);
+    iconsById.set(note.id, { icon: note.icon, iconColor: note.iconColor });
   }
   for (const note of noteList.notes) {
     titlesById.set(note.id, note.title);
+    iconsById.set(note.id, { icon: note.icon, iconColor: note.iconColor });
   }
   function tabTitle(tab: Tab): string {
     return resolveTabTitle(
@@ -1059,10 +1065,13 @@ export function AppShell({
     );
   }
   function toStripTab(tab: Tab): TabStripTab {
+    const iconData = iconsById.get(tab.noteId);
     return {
       tabId: tab.id,
       noteId: tab.noteId,
       title: tabTitle(tab),
+      icon: iconData?.icon ?? null,
+      iconColor: iconData?.iconColor ?? null,
       isActive: tab.id === layout.activeTabId,
       isShown: panes.some(pane => pane.tabId === tab.id),
       isPreview: tab.id === layout.previewTabId

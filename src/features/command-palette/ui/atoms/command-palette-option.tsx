@@ -1,11 +1,15 @@
 import { Icon } from '@/shared/ui/atoms/icon';
 import type { IconName } from '@/shared/ui/atoms/icon';
+import { NoteIconGlyph } from '@/features/notes';
 import './command-palette-option.css';
 
 export interface CommandPaletteOptionProps {
   id: string;
   label: string;
   icon: IconName;
+  isNote?: boolean;
+  noteIcon?: string | null;
+  noteIconColor?: string | null;
   /** Muted text after the label (a group name, "Current"). */
   hint?: string;
   /** Right-aligned muted text: a shortcut or a timestamp. */
@@ -27,6 +31,9 @@ export function CommandPaletteOption({
   id,
   label,
   icon,
+  isNote = false,
+  noteIcon,
+  noteIconColor,
   hint,
   trailing,
   isShortcut,
@@ -51,7 +58,16 @@ export function CommandPaletteOption({
       onMouseDown={event => event.preventDefault()}
       onClick={onSelect}
     >
-      <Icon name={icon} size={16} className="command-palette-option__icon" />
+      {isNote ? (
+        <NoteIconGlyph
+          icon={noteIcon}
+          color={noteIconColor}
+          size={16}
+          className="command-palette-option__icon"
+        />
+      ) : (
+        <Icon name={icon} size={16} className="command-palette-option__icon" />
+      )}
       <span className="command-palette-option__text">
         <span className="command-palette-option__label">{label}</span>
         {hint ? (

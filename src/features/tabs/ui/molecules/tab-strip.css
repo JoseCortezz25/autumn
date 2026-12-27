@@ -93,6 +93,11 @@
   outline-offset: -2px;
 }
 
+.tab-strip__icon {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
 .tab-strip__title {
   flex: 1;
   min-width: 0;

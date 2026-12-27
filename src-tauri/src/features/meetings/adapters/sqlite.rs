@@ -12,7 +12,9 @@ use crate::features::meetings::ports::{
     RecordingFiles, StatusChange, UpdateMeetingNotesOutcome,
 };
 use crate::features::notes::adapters::sqlite::{NoteInsert, insert_note, write_link_index};
-use crate::features::notes::domain::{MAX_NOTE_CONTENT_BYTES, MarkdownContent, NoteId, NoteTitle};
+use crate::features::notes::domain::{
+    MAX_NOTE_CONTENT_BYTES, MarkdownContent, NoteId, NoteTitle, random_note_icon,
+};
 use crate::ipc::error::AppError;
 use crate::persistence::Database;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
@@ -347,6 +349,7 @@ impl MeetingRepository for SqliteMeetingRepository {
     fn create_with_host_note(&self, meeting: NewMeeting) -> Result<Meeting, AppError> {
         self.database.with_connection(|conn| {
             let tx = conn.transaction()?;
+            let (icon, icon_color) = random_note_icon();
             insert_note(
                 &tx,
                 &NoteInsert {
@@ -355,6 +358,8 @@ impl MeetingRepository for SqliteMeetingRepository {
                     content: &MarkdownContent::parse(meeting_marker(meeting.id.as_str()))?,
                     group_id: None,
                     parent_id: None,
+                    icon: Some(&icon),
+                    icon_color: Some(icon_color),
                     now: meeting.now,
                 },
             )?;

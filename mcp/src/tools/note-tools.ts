@@ -23,6 +23,7 @@ import {
   patchNote,
   pinNote,
   searchNotesPage,
+  setNoteIcon,
   unpinNote,
   updateNote
 } from '../features/notes/note-service';
@@ -82,7 +83,9 @@ export function noteToDto(note: Note): Record<string, unknown> {
     parentId: note.parentId,
     databaseId: note.databaseId,
     properties: note.properties,
-    pinnedAt: note.pinnedAt
+    pinnedAt: note.pinnedAt,
+    icon: note.icon,
+    iconColor: note.iconColor
   };
 }
 
@@ -97,7 +100,9 @@ function noteToSummaryDto(note: Note | NoteSummary): Record<string, unknown> {
     updatedAt: note.updatedAt,
     parentId: note.parentId,
     databaseId: note.databaseId,
-    pinnedAt: note.pinnedAt
+    pinnedAt: note.pinnedAt,
+    icon: note.icon,
+    iconColor: note.iconColor
   };
 }
 
@@ -172,12 +177,16 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
         .number()
         .int()
         .optional()
-        .describe(`Maximum number of notes to return (1-${MAX_SEARCH_RESULTS}).`),
+        .describe(
+          `Maximum number of notes to return (1-${MAX_SEARCH_RESULTS}).`
+        ),
       offset: z
         .number()
         .int()
         .optional()
-        .describe('Number of matching notes to skip for pagination (default 0).')
+        .describe(
+          'Number of matching notes to skip for pagination (default 0).'
+        )
     },
     annotations: READ_ONLY,
     run: (
@@ -274,15 +283,21 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       rootNoteId: z
         .string()
         .optional()
-        .describe('Start the tree at this note (UUID). Omit for workspace roots.'),
+        .describe(
+          'Start the tree at this note (UUID). Omit for workspace roots.'
+        ),
       groupId: z
         .string()
         .optional()
-        .describe('Only top-level roots in this group (ignored when rootNoteId is set).'),
+        .describe(
+          'Only top-level roots in this group (ignored when rootNoteId is set).'
+        ),
       ungrouped: z
         .boolean()
         .optional()
-        .describe('Only ungrouped top-level roots (not combined with groupId).'),
+        .describe(
+          'Only ungrouped top-level roots (not combined with groupId).'
+        ),
       maxDepth: z
         .number()
         .int()
@@ -291,11 +306,15 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       includeDatabaseRows: z
         .boolean()
         .optional()
-        .describe('Include database rows as children (default false; databases are always listed on their host).'),
+        .describe(
+          'Include database rows as children (default false; databases are always listed on their host).'
+        ),
       includeMeetings: z
         .boolean()
         .optional()
-        .describe('Include hosted meeting summaries on each note (default true).')
+        .describe(
+          'Include hosted meeting summaries on each note (default true).'
+        )
     },
     annotations: READ_ONLY,
     run: (
@@ -339,16 +358,22 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       'Returns `{ results, total, hasMore }`. Call get_note for full content. ' +
       PIN_NOTE,
     inputSchema: {
-      query: z.string().describe('Text to look for in titles, content and row properties.'),
+      query: z
+        .string()
+        .describe('Text to look for in titles, content and row properties.'),
       ...noteFilterFields,
       scope: z
         .enum(SEARCH_SCOPES)
         .optional()
-        .describe('Where to search: `all` (default), `title`, `content`, or `properties`.'),
+        .describe(
+          'Where to search: `all` (default), `title`, `content`, or `properties`.'
+        ),
       matchMode: z
         .enum(SEARCH_MATCH_MODES)
         .optional()
-        .describe('`tokens` (default, all words match) or `exact` (literal substring).'),
+        .describe(
+          '`tokens` (default, all words match) or `exact` (literal substring).'
+        ),
       limit: z
         .number()
         .int()
@@ -358,7 +383,9 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
         .number()
         .int()
         .optional()
-        .describe('Number of matching results to skip for pagination (default 0).')
+        .describe(
+          'Number of matching results to skip for pagination (default 0).'
+        )
     },
     annotations: READ_ONLY,
     run: (
@@ -430,15 +457,36 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
         .optional()
         .describe(
           'Parent note id for a child page, or null/omitted for top-level.'
+        ),
+      icon: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(
+          'Optional Phosphor icon slug (e.g. "rocket-launch"); omitted assigns a random icon.'
+        ),
+      iconColor: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(
+          'Optional icon tint color (default, gray, orange, yellow, green, teal, blue, purple, pink, red).'
         )
     },
     annotations: ADDITIVE_WRITE,
     run: (
       repository: NoteRepository,
-      { title, content, groupId, parentId }
+      { title, content, groupId, parentId, icon, iconColor }
     ) => ({
       note: noteToDto(
-        createNote(repository, { title, content, groupId, parentId })
+        createNote(repository, {
+          title,
+          content,
+          groupId,
+          parentId,
+          icon,
+          iconColor
+        })
       )
     })
   }),
@@ -504,12 +552,18 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
         .number()
         .int()
         .describe('The note `version` you last read.'),
-      oldText: z.string().describe('Exact text to replace (must be non-empty).'),
-      newText: z.string().describe('Replacement Markdown text (may be empty to delete).'),
+      oldText: z
+        .string()
+        .describe('Exact text to replace (must be non-empty).'),
+      newText: z
+        .string()
+        .describe('Replacement Markdown text (may be empty to delete).'),
       replaceAll: z
         .boolean()
         .optional()
-        .describe('Replace every occurrence of `oldText` (default false: must match exactly once).')
+        .describe(
+          'Replace every occurrence of `oldText` (default false: must match exactly once).'
+        )
     },
     annotations: OVERWRITING_WRITE,
     run: (
@@ -626,6 +680,31 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
   }),
 
   defineTool({
+    name: 'set_note_icon',
+    title: 'Set note icon',
+    description:
+      'Set or clear the vector icon (`icon`, a lowercase Phosphor icon slug like "rocket-launch") ' +
+      'and tint color (`iconColor`: default, gray, orange, yellow, green, teal, blue, purple, pink, red) ' +
+      'of a note. Pass null for both to reset to the default note icon. Metadata only: the note ' +
+      '`version` and `updatedAt` do not change, so it never conflicts with edits.',
+    inputSchema: {
+      id: noteIdField,
+      icon: z
+        .string()
+        .nullable()
+        .describe('Phosphor icon slug, or null for the default note icon.'),
+      iconColor: z
+        .string()
+        .nullable()
+        .describe('Icon tint color name, or null for the default color.')
+    },
+    annotations: IDEMPOTENT_WRITE,
+    run: (repository: NoteRepository, { id, icon, iconColor }) => ({
+      note: noteToSummaryDto(setNoteIcon(repository, id, icon, iconColor))
+    })
+  }),
+
+  defineTool({
     name: 'get_backlinks',
     title: 'Get backlinks',
     description:
@@ -667,7 +746,9 @@ export const NOTE_TOOLS: ReadonlyArray<ToolDefinition<NoteRepository>> = [
       includeHierarchy: z
         .boolean()
         .optional()
-        .describe('Include parent-child and database host-row edges alongside wikilinks (default false).')
+        .describe(
+          'Include parent-child and database host-row edges alongside wikilinks (default false).'
+        )
     },
     annotations: READ_ONLY,
     run: (repository: NoteRepository, { noteId, depth, includeHierarchy }) => ({

@@ -89,6 +89,8 @@ mod tests {
                 group_id: None,
                 parent_id: None,
                 page_marker: Default::default(),
+                icon: None,
+                icon_color: None,
                 now: 1,
             })
             .expect("create")

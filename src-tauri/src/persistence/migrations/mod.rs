@@ -85,6 +85,10 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("v017_database_fence.sql"),
         after_sql: None,
     },
+    Migration {
+        sql: include_str!("v018_note_icons.sql"),
+        after_sql: None,
+    },
 ];
 
 /// Schema version this build expects. The MCP process must refuse to run on mismatch.
@@ -233,8 +237,8 @@ mod tests {
     fn fresh_database_has_the_databases_schema() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply_migrations(&mut conn).expect("migrate");
-        assert_eq!(SCHEMA_VERSION, 17);
-        assert_eq!(current_version(&conn).expect("version"), 17);
+        assert_eq!(SCHEMA_VERSION, 18);
+        assert_eq!(current_version(&conn).expect("version"), 18);
         let columns = notes_columns(&conn);
         for expected in [
             "parent_id",
@@ -243,6 +247,8 @@ mod tests {
             "position",
             "pinned_at",
             "row_position",
+            "icon",
+            "icon_color",
         ] {
             assert!(
                 columns.iter().any(|column| column == expected),
@@ -1233,6 +1239,48 @@ mod tests {
             )
             .expect("plain note");
         assert_eq!(untouched, ("no database".to_owned(), 3));
+    }
+
+    #[test]
+    fn v17_notes_keep_null_icon_and_enforce_icon_constraints() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        apply_first(&mut conn, 17);
+        let note_id = "11111111-1111-4111-8111-111111111111";
+        conn.execute(
+            "INSERT INTO notes (id, title, title_key, content, version, created_at, updated_at) \
+             VALUES (?1, 'Legacy', 'legacy', 'body', 4, 10, 20)",
+            [note_id],
+        )
+        .expect("v17 note");
+
+        apply_migrations(&mut conn).expect("migrate");
+        assert_eq!(current_version(&conn).expect("version"), SCHEMA_VERSION);
+
+        let (icon, icon_color, version, updated_at): (Option<String>, Option<String>, i64, i64) =
+            conn.query_row(
+                "SELECT icon, icon_color, version, updated_at FROM notes WHERE id = ?1",
+                [note_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("note");
+        assert_eq!((icon, icon_color, version, updated_at), (None, None, 4, 20));
+        conn.execute(
+            "UPDATE notes SET icon = 'rocket-launch', icon_color = 'purple' WHERE id = ?1",
+            [note_id],
+        )
+        .expect("valid icon accepted");
+        assert!(
+            conn.execute("UPDATE notes SET icon = '' WHERE id = ?1", [note_id])
+                .is_err()
+        );
+        assert!(
+            conn.execute(
+                "UPDATE notes SET icon_color = 'neon' WHERE id = ?1",
+                [note_id]
+            )
+            .is_err()
+        );
     }
 
     #[test]

@@ -4,6 +4,7 @@ import { useCopyFeedback } from '@/shared/hooks/use-copy-feedback';
 import { Button } from '@/shared/ui/atoms/button';
 import { Icon } from '@/shared/ui/atoms/icon';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
+import { NoteIconGlyph } from '@/features/notes';
 import { ConfirmDialog } from '@/shared/ui/molecules/confirm-dialog';
 import { MenuPopover } from '@/shared/ui/molecules/menu-popover';
 import type {
@@ -1258,11 +1259,11 @@ export function DatabaseTable({
                         />
                       </span>
                       <span className="database-table__title-content">
-                        <Icon
-                          name="note"
+                        <NoteIconGlyph
+                          icon={row.icon}
+                          color={row.iconColor}
                           size={14}
                           className="database-table__row-icon"
-                          aria-hidden="true"
                         />
                         {editingTitleRowId === row.id ? (
                           <DatabaseTitleInput

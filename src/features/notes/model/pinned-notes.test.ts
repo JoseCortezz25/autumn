@@ -18,6 +18,8 @@ function note(
     databaseId: null,
     position: 0,
     pinnedAt,
+    icon: null,
+    iconColor: null,
     ...options
   };
 }

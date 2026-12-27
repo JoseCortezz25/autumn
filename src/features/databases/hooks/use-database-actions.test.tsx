@@ -82,7 +82,9 @@ const ROW: DatabaseRowDto = {
   properties: {},
   invalidColumnIds: [],
   content: '',
-  pinnedAt: null
+  pinnedAt: null,
+  icon: null,
+  iconColor: null
 };
 
 let root: Root | null = null;

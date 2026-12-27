@@ -26,10 +26,13 @@ import { buildNoteGraph, neighborhood } from './note-graph';
 import {
   appendText,
   parseMarkdownContent,
+  parseNoteIcon,
+  parseNoteIconColor,
   parseNoteId,
   parseNoteTitle,
   parseNoteTitleOrDefault,
-  parseSearchQuery
+  parseSearchQuery,
+  randomNoteIcon
 } from './note-domain';
 import type {
   NoteListPage,
@@ -98,6 +101,10 @@ export interface CreateNoteInput {
   groupId?: string | null;
   /** Existing note to create the page under; omitted or null is top-level. */
   parentId?: string | null;
+  /** Explicit icon slug; omitted assigns a random icon (contract §3.3). */
+  icon?: string | null;
+  /** Explicit icon tint color; omitted assigns a random vibrant color with a random icon. */
+  iconColor?: string | null;
 }
 
 export interface UpdateNoteInput {
@@ -261,7 +268,9 @@ function toSummaryFromNote(note: Note): NoteSummary {
     updatedAt: note.updatedAt,
     parentId: note.parentId,
     databaseId: note.databaseId,
-    pinnedAt: note.pinnedAt
+    pinnedAt: note.pinnedAt,
+    icon: note.icon,
+    iconColor: note.iconColor
   };
 }
 
@@ -426,7 +435,11 @@ export function getNoteTree(
     );
   }
   const maxDepth = input.maxDepth ?? DEFAULT_TREE_MAX_DEPTH;
-  if (!Number.isSafeInteger(maxDepth) || maxDepth < 1 || maxDepth > MAX_TREE_DEPTH) {
+  if (
+    !Number.isSafeInteger(maxDepth) ||
+    maxDepth < 1 ||
+    maxDepth > MAX_TREE_DEPTH
+  ) {
     throw AppError.validation(
       `The maxDepth must be an integer from 1 to ${MAX_TREE_DEPTH}.`
     );
@@ -465,9 +478,13 @@ export function getNoteTree(
       parentId: summary.parentId,
       databaseId: summary.databaseId,
       pinnedAt: summary.pinnedAt,
+      icon: summary.icon,
+      iconColor: summary.iconColor,
       childCount: directChildren.length,
       databases: raw.databasesByHost.get(summary.id) ?? [],
-      meetings: includeMeetings ? (raw.meetingsByHost.get(summary.id) ?? []) : [],
+      meetings: includeMeetings
+        ? (raw.meetingsByHost.get(summary.id) ?? [])
+        : [],
       children:
         depth < maxDepth
           ? directChildren.map(child => buildNode(child, depth + 1))
@@ -536,9 +553,7 @@ export function patchNote(
           'Call get_note to reload it before patching again.'
       );
     case 'old_text_not_found':
-      throw AppError.validation(
-        '`oldText` was not found in the note content.'
-      );
+      throw AppError.validation('`oldText` was not found in the note content.');
     case 'old_text_ambiguous':
       throw AppError.validation(
         `\`oldText\` matched ${outcome.count} times. Pass more surrounding context or set \`replaceAll: true\`.`
@@ -554,11 +569,30 @@ export function createNote(
   repository: NoteRepository,
   input: CreateNoteInput
 ): Note {
+  const explicitColor =
+    input.iconColor === undefined || input.iconColor === null
+      ? null
+      : parseNoteIconColor(input.iconColor);
+  let icon;
+  let iconColor;
+  if (input.icon === undefined) {
+    const generated = randomNoteIcon();
+    icon = generated.icon;
+    iconColor = explicitColor ?? generated.iconColor;
+  } else if (input.icon === null) {
+    icon = null;
+    iconColor = explicitColor;
+  } else {
+    icon = parseNoteIcon(input.icon);
+    iconColor = explicitColor;
+  }
   const outcome = repository.create({
     title: parseNoteTitleOrDefault(input.title),
     content: parseMarkdownContent(input.content ?? ''),
     groupId: parseOptionalGroupId(input.groupId),
     parentId: parseOptionalNoteId(input.parentId),
+    icon,
+    iconColor,
     now: nowMillis()
   });
   switch (outcome.kind) {
@@ -718,6 +752,22 @@ export function pinNote(repository: NoteRepository, noteId: string): Note {
 /** Removes a note's pin (contract §3.2). Idempotent, metadata only. */
 export function unpinNote(repository: NoteRepository, noteId: string): Note {
   const note = repository.setPin(parseNoteId(noteId), null);
+  if (note === null) {
+    throw noteNotFound();
+  }
+  return note;
+}
+
+/** Updates or clears a note's icon and color (contract §3.3). Metadata only. */
+export function setNoteIcon(
+  repository: NoteRepository,
+  noteId: string,
+  icon: string | null,
+  iconColor: string | null
+): Note {
+  const parsedIcon = icon === null ? null : parseNoteIcon(icon);
+  const parsedColor = iconColor === null ? null : parseNoteIconColor(iconColor);
+  const note = repository.setIcon(parseNoteId(noteId), parsedIcon, parsedColor);
   if (note === null) {
     throw noteNotFound();
   }

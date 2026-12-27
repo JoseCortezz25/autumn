@@ -68,7 +68,7 @@ export const SERVER_INSTRUCTIONS =
   'the `version` from get_note and fail with `conflict` if the note changed meanwhile; prefer ' +
   'patch_note for targeted edits so embedded blocks and formatting stay intact. ' +
   'pin_note and unpin_note pin a note to the top of the app sidebar without changing its ' +
-  '`version`. ' +
+  '`version`. set_note_icon changes or clears a note icon and tint color without changing `version`. ' +
   'delete_note and delete_group are permanent. Errors carry a stable `code`: validation_failed, ' +
   'not_found, conflict, storage_error, internal_error.';
 

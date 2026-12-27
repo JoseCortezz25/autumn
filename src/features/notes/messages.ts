@@ -366,6 +366,43 @@ export const noteMessages = {
       delete: 'Delete'
     }
   },
+  noteIcon: {
+    /** Accessible name of the clickable page icon tile in the note header. */
+    changeLabel: 'Change note icon',
+    picker: {
+      searchLabel: 'Search icons',
+      searchPlaceholder: 'Search icons…',
+      allCategories: 'All',
+      categoryGroupLabel: 'Icon categories',
+      colorGroupLabel: 'Icon color',
+      randomAction: 'Random icon',
+      resetAction: 'Reset to default icon',
+      recentsHeading: 'Recently used',
+      noResults: 'No icons match your search.',
+      categoryNames: {
+        writing: 'Writing',
+        ideas: 'Ideas & Work',
+        tech: 'Tech',
+        planning: 'Planning',
+        nature: 'Nature',
+        creative: 'Creative',
+        life: 'Life',
+        people: 'People & Science'
+      },
+      colorNames: {
+        default: 'Default',
+        gray: 'Gray',
+        orange: 'Orange',
+        yellow: 'Yellow',
+        green: 'Green',
+        teal: 'Teal',
+        blue: 'Blue',
+        purple: 'Purple',
+        pink: 'Pink',
+        red: 'Red'
+      }
+    }
+  },
   callout: {
     /** Body text of a new callout, selected so typing replaces it. */
     placeholder: 'Empty callout',

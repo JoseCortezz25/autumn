@@ -11,6 +11,8 @@ import type {
   Note,
   NoteGraphData,
   NoteGraphLink,
+  NoteIcon,
+  NoteIconColor,
   NoteId,
   NoteKind,
   NoteRef,
@@ -47,6 +49,8 @@ export interface NoteRow {
   database_id: string | null;
   properties: string;
   pinned_at: number | null;
+  icon: string | null;
+  icon_color: string | null;
 }
 
 type NoteSummaryRow = Omit<NoteRow, 'content' | 'properties'>;
@@ -66,12 +70,14 @@ export interface NoteTitleEntry {
   id: NoteId;
   title: string;
   createdAt: number;
+  icon: string | null;
+  iconColor: string | null;
 }
 
 export const NOTE_COLUMNS =
-  'id, title, content, group_id, version, created_at, updated_at, parent_id, database_id, properties, pinned_at';
+  'id, title, content, group_id, version, created_at, updated_at, parent_id, database_id, properties, pinned_at, icon, icon_color';
 const SUMMARY_COLUMNS =
-  'id, title, group_id, version, created_at, updated_at, parent_id, database_id, pinned_at';
+  'id, title, group_id, version, created_at, updated_at, parent_id, database_id, pinned_at, icon, icon_color';
 const LIST_ORDER = 'ORDER BY updated_at DESC, id ASC';
 
 export type DeleteNoteOutcome = 'deleted' | 'not_found' | 'live_meeting';
@@ -128,6 +134,8 @@ export interface NewNote {
   groupId: GroupId | null;
   /** Host of the new ordinary page; `null` for a top-level note. */
   parentId: NoteId | null;
+  icon: NoteIcon | null;
+  iconColor: NoteIconColor | null;
   now: number;
 }
 
@@ -192,7 +200,9 @@ export function toNote(row: NoteRow): Note {
     parentId: row.parent_id as NoteId | null,
     databaseId: row.database_id as DatabaseId | null,
     properties: parseProperties(row.properties),
-    pinnedAt: row.pinned_at
+    pinnedAt: row.pinned_at,
+    icon: row.icon,
+    iconColor: row.icon_color
   };
 }
 
@@ -228,7 +238,9 @@ function toSummary(row: NoteSummaryRow): NoteSummary {
     updatedAt: row.updated_at,
     parentId: row.parent_id as NoteId | null,
     databaseId: row.database_id as DatabaseId | null,
-    pinnedAt: row.pinned_at
+    pinnedAt: row.pinned_at,
+    icon: row.icon,
+    iconColor: row.icon_color
   };
 }
 
@@ -274,7 +286,11 @@ function buildFilterSql(query: NoteListQuery): {
   const conditions: string[] = [];
   const params: (string | number)[] = [];
 
-  if (query.recursive === true && query.parentId !== undefined && query.parentId !== null) {
+  if (
+    query.recursive === true &&
+    query.parentId !== undefined &&
+    query.parentId !== null
+  ) {
     cteParts.push(
       'parent_scope(id) AS (' +
         'SELECT id FROM notes WHERE parent_id = ? ' +
@@ -329,8 +345,10 @@ function buildFilterSql(query: NoteListQuery): {
     conditions.push('pinned_at IS NOT NULL');
   }
 
-  const cte = cteParts.length > 0 ? `WITH RECURSIVE ${cteParts.join(', ')} ` : '';
-  const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
+  const cte =
+    cteParts.length > 0 ? `WITH RECURSIVE ${cteParts.join(', ')} ` : '';
+  const where =
+    conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
   return { cte, where, params };
 }
 
@@ -689,8 +707,8 @@ export class NoteRepository {
       // first in its group (contract §3.1).
       this.#database
         .query(
-          'INSERT INTO notes (id, title, title_key, content, group_id, parent_id, version, created_at, updated_at, position) ' +
-            'VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7, ?8)'
+          'INSERT INTO notes (id, title, title_key, content, group_id, parent_id, version, created_at, updated_at, position, icon, icon_color) ' +
+            'VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7, ?8, ?9, ?10)'
         )
         .run(
           id,
@@ -700,7 +718,9 @@ export class NoteRepository {
           note.groupId,
           note.parentId,
           note.now,
-          this.#topPosition(note.groupId, id)
+          this.#topPosition(note.groupId, id),
+          note.icon,
+          note.iconColor
         );
       this.#writeLinkIndex(id, note.content);
       if (note.parentId !== null) {
@@ -927,6 +947,27 @@ export class NoteRepository {
   }
 
   /**
+   * Updates the note's icon and tint color in one transaction (`null` clears).
+   * Metadata only: never touches `version` or `updated_at` (contract §3.3).
+   */
+  setIcon(
+    id: NoteId,
+    icon: NoteIcon | null,
+    iconColor: NoteIconColor | null
+  ): Note | null {
+    const run = this.#database.transaction((): Note | null => {
+      if (!this.#exists(id)) {
+        return null;
+      }
+      this.#database
+        .query('UPDATE notes SET icon = ?2, icon_color = ?3 WHERE id = ?1')
+        .run(id, icon, iconColor);
+      return this.#loadOrThrow(id);
+    });
+    return run.immediate();
+  }
+
+  /**
    * Position that lists a note first among the top-level notes of `groupId`
    * (`excludedId` ignored), as the Rust core does (contract §3.1).
    */
@@ -944,14 +985,25 @@ export class NoteRepository {
   /** Every note's title, in resolution priority order (oldest first). */
   listTitles(): NoteTitleEntry[] {
     return this.#database
-      .query<{ id: string; title: string; created_at: number }, []>(
-        'SELECT id, title, created_at FROM notes ORDER BY created_at ASC, id ASC'
+      .query<
+        {
+          id: string;
+          title: string;
+          created_at: number;
+          icon: string | null;
+          icon_color: string | null;
+        },
+        []
+      >(
+        'SELECT id, title, created_at, icon, icon_color FROM notes ORDER BY created_at ASC, id ASC'
       )
       .all()
       .map(row => ({
         id: row.id as NoteId,
         title: row.title,
-        createdAt: row.created_at
+        createdAt: row.created_at,
+        icon: row.icon,
+        iconColor: row.icon_color
       }));
   }
 
@@ -977,7 +1029,7 @@ export class NoteRepository {
     return this.#database
       .query<BacklinkRow, [string, string]>(
         'SELECT n.id, n.title, n.content, n.group_id, n.version, n.created_at, ' +
-          'n.updated_at, n.parent_id, n.database_id, n.pinned_at, COUNT(*) AS link_count ' +
+          'n.updated_at, n.parent_id, n.database_id, n.pinned_at, n.icon, n.icon_color, COUNT(*) AS link_count ' +
           'FROM note_links l JOIN notes n ON n.id = l.source_note_id ' +
           'WHERE l.target_key = ?1 AND l.source_note_id <> ?2 ' +
           'GROUP BY n.id ORDER BY n.updated_at DESC, n.id ASC'
