@@ -73,7 +73,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdDNjVEREVGQzFDQUI4NTgKUldSWXVNckI3OTFsZkFndTAzbUQ0ZEdjdllQeG1lZkNaTncya3p0a1l1aTZUQzdxUDRQcWpXVDgK",
       "endpoints": [
         "https://github.com/JoseCortezz25/autumn/releases/latest/download/latest.json"
       ]
