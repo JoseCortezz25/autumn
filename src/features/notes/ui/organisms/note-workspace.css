@@ -87,20 +87,18 @@
   height: 44px;
   margin-bottom: 14px;
   padding: 0;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--radius-lg);
   background: var(--note-tile-bg, var(--color-accent-soft));
   color: var(--color-accent);
   cursor: pointer;
   transition:
     transform 0.14s ease,
-    border-color 0.14s ease,
     filter 0.14s ease;
 }
 
 .workspace__icon:hover,
 .workspace__icon[aria-expanded='true'] {
-  border-color: var(--color-border-strong);
   filter: brightness(0.97);
 }
 
