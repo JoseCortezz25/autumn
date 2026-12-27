@@ -64,11 +64,14 @@ It uses the highest reachable stable version tag for the changelog and omits
 merge commits. Use `--since=<ref>` to select a known ancestor explicitly
 when there is a previous local release but no tag.
 
-Review the changes in a PR. After it is merged, run `pnpm release v0.5.0 --draft`
-from a clean, synced `main` with an authenticated GitHub CLI to create a draft
-for that exact commit. Preparing a version does not commit, tag, or publish
-anything. The draft does not build or attach installers; verify the builds and
-attach any artifacts you want to ship before publishing it.
+Review the changes in a PR. After it is merged into `main`, tag the commit
+(`git tag v0.5.0 && git push origin v0.5.0`) to trigger `.github/workflows/release.yml`,
+which builds macOS, Windows, and Linux installers plus signed updater artifacts
+(`latest.json`) into a draft GitHub Release. See [`docs/releases.md`](docs/releases.md)
+for the one-time updater signing key setup and publishing checklist.
+
+You can also create a changelog-only draft release manually with
+`pnpm release v0.5.0 --draft` from a clean, synced `main`.
 
 ## Project map
 

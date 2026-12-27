@@ -56,6 +56,10 @@ import { EDITOR_MODE_SETTINGS } from '@/features/theme/model/editor-mode-setting
 import { themeMessages } from '@/features/theme/messages';
 import { useNotesExport } from '@/features/export/hooks/use-notes-export';
 import { EXPORT_NOTICE_TONES } from '@/features/export/model/export-summary';
+import { useAppUpdater } from '@/features/updates/hooks/use-app-updater';
+import { UpdateSection } from '@/features/updates/ui/molecules/update-section';
+import { updateMessages } from '@/features/updates/messages';
+import { Button } from '@/shared/ui/atoms/button';
 import { ConfirmDialog } from '@/shared/ui/molecules/confirm-dialog';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
 import { Icon } from '@/shared/ui/atoms/icon';
@@ -176,6 +180,7 @@ export function AppShell({
   const imageUpload = useImageUpload();
   const imageClipboard = useImageClipboard();
   const notesExport = useNotesExport();
+  const appUpdater = useAppUpdater(() => setIsSettingsOpen(true));
   const noteCatalog = useNoteCatalog();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sidebar = useSidebarCollapse();
@@ -979,6 +984,10 @@ export function AppShell({
       case PALETTE_COMMAND_IDS.resetZoom:
         appZoom.resetZoom();
         break;
+      case PALETTE_COMMAND_IDS.checkForUpdates:
+        setIsSettingsOpen(true);
+        void appUpdater.checkNow();
+        break;
     }
   }
 
@@ -1580,6 +1589,38 @@ export function AppShell({
           </div>
         ) : null}
 
+        {appUpdater.showUpdateToast && appUpdater.availableUpdate ? (
+          <div
+            className="app-shell__toast app-shell__toast--info"
+            role="status"
+          >
+            <Icon name="download" size={14} />
+            <span>
+              {updateMessages.toastAvailable(
+                appUpdater.availableUpdate.version
+              )}
+            </span>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                setIsSettingsOpen(true);
+                void pendingEdits
+                  .flushAll()
+                  .then(() => appUpdater.installNow());
+              }}
+            >
+              {updateMessages.toastUpdateAction}
+            </Button>
+            <IconButton
+              icon="close"
+              size="sm"
+              label={sharedMessages.actions.dismiss}
+              onClick={appUpdater.dismissToast}
+            />
+          </div>
+        ) : null}
+
         {errorMessage ? (
           <div className="app-shell__toast" role="alert">
             <Icon name="alert" size={14} />
@@ -1622,6 +1663,19 @@ export function AppShell({
         shortcuts={describeShortcuts(isMac)}
         statsPanel={<NoteStatsPanel revision={notesRevision} />}
         mcpPanel={<McpSetupPanel />}
+        updatesSection={
+          <UpdateSection
+            currentVersion={appUpdater.currentVersion}
+            status={appUpdater.status}
+            availableUpdate={appUpdater.availableUpdate}
+            progress={appUpdater.progress}
+            errorMessage={appUpdater.errorMessage}
+            onCheckForUpdates={() => void appUpdater.checkNow()}
+            onInstallUpdate={() => {
+              void pendingEdits.flushAll().then(() => appUpdater.installNow());
+            }}
+          />
+        }
         onClose={() => setIsSettingsOpen(false)}
       />
 

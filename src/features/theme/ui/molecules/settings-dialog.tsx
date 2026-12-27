@@ -94,6 +94,8 @@ export interface SettingsDialogProps {
   statsPanel: ReactNode;
   /** Content of the AI / MCP section; mounted only while that tab is shown. */
   mcpPanel: ReactNode;
+  /** Optional update status and action controls rendered inside General. */
+  updatesSection?: ReactNode;
   onClose: () => void;
 }
 
@@ -117,6 +119,7 @@ export function SettingsDialog({
   shortcuts,
   statsPanel,
   mcpPanel,
+  updatesSection,
   onClose
 }: SettingsDialogProps) {
   const shortcutsLabelId = useId();
@@ -292,6 +295,14 @@ export function SettingsDialog({
           {messages.exportAllDescription}
         </p>
       </div>
+      {updatesSection ? (
+        <div className="settings-dialog__field">
+          <span className="settings-dialog__label">
+            {messages.updatesLabel}
+          </span>
+          {updatesSection}
+        </div>
+      ) : null}
     </>
   );
 
