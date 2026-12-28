@@ -45,6 +45,7 @@ import { useImageUpload } from '@/features/images/hooks/use-image-upload';
 import { useImageClipboard } from '@/features/images/hooks/use-image-clipboard';
 import { resolveEditorMode } from '@/features/notes/model/note-composition';
 import { SettingsDialog } from '@/features/theme/ui/molecules/settings-dialog';
+import type { SettingsSection } from '@/features/theme/ui/molecules/settings-dialog';
 import type { ThemeControl } from '@/features/theme/hooks/use-theme';
 import type { EditorModeSettingControl } from '@/features/theme/hooks/use-editor-mode-setting';
 import { useCallMeetingCreated } from '@/features/call-detection';
@@ -57,8 +58,9 @@ import { themeMessages } from '@/features/theme/messages';
 import { useNotesExport } from '@/features/export/hooks/use-notes-export';
 import { EXPORT_NOTICE_TONES } from '@/features/export/model/export-summary';
 import { useAppUpdater } from '@/features/updates/hooks/use-app-updater';
-import { UpdateSection } from '@/features/updates/ui/molecules/update-section';
+import { AboutPanel } from '@/features/updates/ui/molecules/about-panel';
 import { updateMessages } from '@/features/updates/messages';
+import { openExternalUrl } from '@/shared/ipc/external-link-client';
 import { Button } from '@/shared/ui/atoms/button';
 import { ConfirmDialog } from '@/shared/ui/molecules/confirm-dialog';
 import { IconButton } from '@/shared/ui/atoms/icon-button';
@@ -151,7 +153,8 @@ const MIN_PANE_WIDTH = 320;
 const INFO_NOTICE_MS = 2400;
 
 type GroupDialogState =
-  { mode: 'create' } | { mode: 'rename'; groupId: string; name: string };
+  | { mode: 'create' }
+  | { mode: 'rename'; groupId: string; name: string };
 
 export interface AppShellProps {
   vimModeSetting: VimModeSettingControl;
@@ -180,7 +183,7 @@ export function AppShell({
   const imageUpload = useImageUpload();
   const imageClipboard = useImageClipboard();
   const notesExport = useNotesExport();
-  const appUpdater = useAppUpdater(() => setIsSettingsOpen(true));
+  const appUpdater = useAppUpdater(() => openSettings('about'));
   const noteCatalog = useNoteCatalog();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const sidebar = useSidebarCollapse();
@@ -234,6 +237,13 @@ export function AppShell({
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const infoTimerRef = useRef<number | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] =
+    useState<SettingsSection>('general');
+
+  function openSettings(section: SettingsSection = 'general') {
+    setSettingsInitialSection(section);
+    setIsSettingsOpen(true);
+  }
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupDialogError, setGroupDialogError] = useState<string | null>(null);
@@ -851,7 +861,7 @@ export function AppShell({
       [SHORTCUT_IDS.findInNote]: openFindInNote,
       [SHORTCUT_IDS.focusSearch]: focusNotesSearch,
       [SHORTCUT_IDS.toggleSidebar]: sidebar.toggle,
-      [SHORTCUT_IDS.openSettings]: () => setIsSettingsOpen(true),
+      [SHORTCUT_IDS.openSettings]: () => openSettings('general'),
       [SHORTCUT_IDS.toggleGraph]: () => toggleGraph(),
       [SHORTCUT_IDS.goHome]: goHome,
       [SHORTCUT_IDS.commandPalette]: togglePalette,
@@ -896,7 +906,7 @@ export function AppShell({
         toggleGraph();
         break;
       case PALETTE_COMMAND_IDS.settings:
-        setIsSettingsOpen(true);
+        openSettings('general');
         break;
       case PALETTE_COMMAND_IDS.newNote:
         void handleCreateNote(null);
@@ -985,7 +995,7 @@ export function AppShell({
         appZoom.resetZoom();
         break;
       case PALETTE_COMMAND_IDS.checkForUpdates:
-        setIsSettingsOpen(true);
+        openSettings('about');
         void appUpdater.checkNow();
         break;
     }
@@ -1407,7 +1417,7 @@ export function AppShell({
         onGoHome={goHome}
         onToggleGraph={() => toggleGraph()}
         onThemeChange={theme.changeMode}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={() => openSettings('general')}
       />
 
       <aside
@@ -1613,7 +1623,7 @@ export function AppShell({
               size="sm"
               variant="primary"
               onClick={() => {
-                setIsSettingsOpen(true);
+                openSettings('about');
                 void pendingEdits
                   .flushAll()
                   .then(() => appUpdater.installNow());
@@ -1672,8 +1682,9 @@ export function AppShell({
         shortcuts={describeShortcuts(isMac)}
         statsPanel={<NoteStatsPanel revision={notesRevision} />}
         mcpPanel={<McpSetupPanel />}
-        updatesSection={
-          <UpdateSection
+        initialSection={settingsInitialSection}
+        aboutPanel={
+          <AboutPanel
             currentVersion={appUpdater.currentVersion}
             status={appUpdater.status}
             availableUpdate={appUpdater.availableUpdate}
@@ -1683,6 +1694,7 @@ export function AppShell({
             onInstallUpdate={() => {
               void pendingEdits.flushAll().then(() => appUpdater.installNow());
             }}
+            onOpenExternalUrl={url => void openExternalUrl(url)}
           />
         }
         onClose={() => setIsSettingsOpen(false)}

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Button } from '@/shared/ui/atoms/button';
 import { Icon } from '@/shared/ui/atoms/icon';
@@ -37,14 +37,15 @@ const TRANSPARENCY_OPTIONS: ReadonlyArray<
   label: messages.transparencyIntensities[intensity]
 }));
 
-const SECTIONS = ['general', 'shortcuts', 'stats', 'mcp'] as const;
-type SettingsSection = (typeof SECTIONS)[number];
+const SECTIONS = ['general', 'shortcuts', 'stats', 'mcp', 'about'] as const;
+export type SettingsSection = (typeof SECTIONS)[number];
 
 const SECTION_ICONS: Record<SettingsSection, IconName> = {
   general: 'settings',
   shortcuts: 'keyboard',
   stats: 'chart',
-  mcp: 'plug'
+  mcp: 'plug',
+  about: 'info'
 };
 
 /** One row of the keyboard shortcut help (copy and keys come from the caller). */
@@ -94,8 +95,10 @@ export interface SettingsDialogProps {
   statsPanel: ReactNode;
   /** Content of the AI / MCP section; mounted only while that tab is shown. */
   mcpPanel: ReactNode;
-  /** Optional update status and action controls rendered inside General. */
-  updatesSection?: ReactNode;
+  /** Content of the About section; mounted only while that tab is shown. */
+  aboutPanel?: ReactNode;
+  /** Section selected when the dialog opens. Defaults to `general`. */
+  initialSection?: SettingsSection;
   onClose: () => void;
 }
 
@@ -119,7 +122,8 @@ export function SettingsDialog({
   shortcuts,
   statsPanel,
   mcpPanel,
-  updatesSection,
+  aboutPanel,
+  initialSection = 'general',
   onClose
 }: SettingsDialogProps) {
   const shortcutsLabelId = useId();
@@ -127,7 +131,13 @@ export function SettingsDialog({
   const vimModeId = useId();
   const transparencyId = useId();
   const tabsId = useId();
-  const [section, setSection] = useState<SettingsSection>('general');
+  const [section, setSection] = useState<SettingsSection>(initialSection);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSection(initialSection);
+    }
+  }, [isOpen, initialSection]);
   const tabId = (value: SettingsSection) => `${tabsId}-tab-${value}`;
   const panelId = (value: SettingsSection) => `${tabsId}-panel-${value}`;
 
@@ -295,14 +305,6 @@ export function SettingsDialog({
           {messages.exportAllDescription}
         </p>
       </div>
-      {updatesSection ? (
-        <div className="settings-dialog__field">
-          <span className="settings-dialog__label">
-            {messages.updatesLabel}
-          </span>
-          {updatesSection}
-        </div>
-      ) : null}
     </>
   );
 
@@ -402,7 +404,8 @@ export function SettingsDialog({
               general,
               shortcuts: shortcutsPanel,
               stats: statsPanel,
-              mcp: mcpPanel
+              mcp: mcpPanel,
+              about: aboutPanel ?? null
             }[section]
           }
         </div>
