@@ -15,7 +15,8 @@ export const themeMessages = {
       general: 'General',
       shortcuts: 'Shortcuts',
       stats: 'Stats',
-      mcp: 'AI / MCP'
+      mcp: 'AI / MCP',
+      about: 'About'
     },
     editorModeLabel: 'Editing mode',
     editorModeToggle: 'Raw & live',
@@ -54,7 +55,6 @@ export const themeMessages = {
     exportAll: 'Export all notes…',
     exportAllPdf: 'Export all as PDF…',
     exportAllDescription:
-      'Saves every note as a .md file (images in assets/) or as a PDF in a folder you choose, with one sub-folder per group.',
-    updatesLabel: 'Updates'
+      'Saves every note as a .md file (images in assets/) or as a PDF in a folder you choose, with one sub-folder per group.'
   }
 } as const;

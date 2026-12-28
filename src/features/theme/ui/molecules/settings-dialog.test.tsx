@@ -113,4 +113,21 @@ describe('SettingsDialog transparency controls', () => {
     expect(transparencyCheckbox).toBeUndefined();
     expect(intensityRadios).toHaveLength(0);
   });
+
+  it('switches to the About section and renders aboutPanel', () => {
+    render({
+      aboutPanel: <div>About Autumn v0.4.1</div>
+    });
+
+    const aboutTab = Array.from(
+      host?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []
+    ).find(tab =>
+      tab.textContent?.includes(themeMessages.settings.sections.about)
+    );
+    expect(aboutTab).toBeDefined();
+
+    act(() => aboutTab?.click());
+    expect(aboutTab?.getAttribute('aria-selected')).toBe('true');
+    expect(host?.textContent).toContain('About Autumn v0.4.1');
+  });
 });
