@@ -80,3 +80,12 @@ You can also create a changelog-only draft release manually with
 - `mcp/` — MCP stdio server for AI agents. See [`mcp/README.md`](mcp/README.md).
 - `docs/contracts/notes-contract.md` — rules every writer of the database enforces.
 - `CLAUDE.md`, `RULES.md`, `.claude/knowledge/` — engineering conventions.
+
+## License & Code Signing
+
+Autumn is open-source software licensed under the [MIT License](LICENSE).
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). See
+[`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md) for details on signed
+artifacts, maintainer roles, and privacy guarantees.
