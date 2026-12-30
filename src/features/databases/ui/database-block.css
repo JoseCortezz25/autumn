@@ -78,17 +78,32 @@
 
 /*
  * Where the page margin is narrower than the gutter, the gutter would be cut
- * off at the pane's edge: it takes its room inside the block instead.
+ * off at the pane's edge. The grid stays aligned with the page text and the
+ * gutter overlays the start of the title cell instead of hanging outside.
  */
 @container workspace (max-width: 880px) {
   .database-block__scroll {
-    margin-left: 0;
+    --database-gutter-width: 0px;
+  }
+
+  .database-table__gutter {
+    right: auto;
+    left: 0;
+    z-index: 1;
+    background: var(--color-bg);
   }
 }
 
 @container workspace (max-width: 968px) {
   .workspace--full-width .database-block__scroll {
-    margin-left: 0;
+    --database-gutter-width: 0px;
+  }
+
+  .workspace--full-width .database-table__gutter {
+    right: auto;
+    left: 0;
+    z-index: 1;
+    background: var(--color-bg);
   }
 }
 
